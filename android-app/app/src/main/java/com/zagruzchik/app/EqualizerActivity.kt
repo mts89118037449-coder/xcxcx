@@ -144,6 +144,30 @@ class EqualizerActivity : AppCompatActivity() {
         virt = slider("Объём (3D-звук)")
         // ---- Звук: громкость, верхи, стыки ----
         root.addView(TextView(this, null, 0, R.style.SectionTitle).apply { text = "Звук" })
+        root.addView(TextView(this).apply {
+            text = "Усиление тихих записей"
+            textSize = 16f
+            setTextColor(onSurface)
+        })
+        val boostAvailable = AudioFx.quietBoostAvailable()
+        root.addView(TextView(this).apply {
+            text = if (boostAvailable) "До +3 дБ для тихих записей. Действует при воспроизведении на устройстве."
+                else "Доступно при локальном воспроизведении на устройствах с поддержкой ограничителя."
+            textSize = 13f
+            setTextColor(muted)
+        })
+        root.addView(Slider(this).apply {
+            valueFrom = 0f
+            valueTo = AudioFx.MAX_QUIET_BOOST_DB.toFloat()
+            stepSize = 1f
+            value = AudioFx.quietBoost(this@EqualizerActivity).toFloat()
+            isEnabled = boostAvailable
+            contentDescription = "Усиление тихих записей"
+            setLabelFormatter { if (it == 0f) "Выключено" else "+${it.toInt()} дБ" }
+            addOnChangeListener { _, value, fromUser ->
+                if (fromUser) AudioFx.setQuietBoost(this@EqualizerActivity, value.toInt())
+            }
+        })
         fun toggle(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, dp(8)) }
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

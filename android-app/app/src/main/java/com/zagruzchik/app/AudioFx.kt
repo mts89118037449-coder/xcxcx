@@ -63,6 +63,12 @@ object AudioFx {
 
     // ---- Отдельно от эквалайзера: громкость, верхи, тишина на стыках ----
     /** Выравнивание громкости: тихие песни подтягиваются, громкие прижимаются — не надо крутить громкость между песнями. */
+    const val MAX_QUIET_BOOST_DB = 3
+    fun quietBoost(ctx: Context) = prefs(ctx).getInt("fx_quiet_boost", 0).coerceIn(0, MAX_QUIET_BOOST_DB)
+    fun setQuietBoost(ctx: Context, db: Int) =
+        prefs(ctx).edit().putInt("fx_quiet_boost", db.coerceIn(0, MAX_QUIET_BOOST_DB)).apply()
+    @Synchronized fun quietBoostAvailable() = dyn != null
+
     fun leveling(ctx: Context) = prefs(ctx).getBoolean("fx_level", false)
     fun setLeveling(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_level", on).apply()
     /** Восстановление верхов: 0 — выкл, 1 — легко, 2 — сильнее. */
@@ -162,7 +168,9 @@ object AudioFx {
                     dynamics.setMbcBandAllChannelsTo(0, android.media.audiofx.DynamicsProcessing.MbcBand(
                         leveling, 20_000f, 40f, 350f, 2.5f, -19f, 6f, -70f, 1f, 0f, 3f,
                     ))
-                    dynamics.enabled = leveling || (on && protectPeaks(ctx))
+                    val boost = quietBoost(ctx)
+                    dynamics.setInputGainAllChannelsTo(boost.toFloat())
+                    dynamics.enabled = boost > 0 || leveling || (on && protectPeaks(ctx))
                 }.onFailure { Log.w(TAG, "dynamics apply", it) }
             }
         }
