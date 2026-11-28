@@ -135,6 +135,12 @@ class SmokeView(ctx: Context) : View(ctx) {
         if (isVisible) invalidate()
     }
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        last = 0L
+        if (hasWindowFocus) invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         if (radius <= 0f || !isShown || windowVisibility != VISIBLE || !getLocalVisibleRect(visibleBounds)) return
         val now = SystemClock.uptimeMillis()
@@ -270,7 +276,7 @@ class SmokeView(ctx: Context) : View(ctx) {
                     if (j.band == 0) 0.3f * (1f - p) + 0.25f * shown else 0.28f + 0.22f * bandShown[j.band])
             }
         }
-        if (playing || kotlin.math.abs(level - target) > 0.01f) postInvalidateOnAnimation()
+        if (hasWindowFocus() && (playing || kotlin.math.abs(level - target) > 0.01f)) postInvalidateOnAnimation()
     }
 
     private val spritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

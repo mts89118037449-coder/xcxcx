@@ -12,8 +12,8 @@ android {
         minSdk = 24 // Android 7.0+
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
         targetSdk = 35
-        versionCode = 206
-        versionName = "9.60"
+        versionCode = 207
+        versionName = "9.61"
     }
 
     // Один постоянный ключ, чтобы новые версии ставились поверх старых без удаления.

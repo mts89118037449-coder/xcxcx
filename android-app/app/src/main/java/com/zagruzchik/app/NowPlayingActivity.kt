@@ -504,8 +504,6 @@ class NowPlayingActivity : AppCompatActivity() {
             tickerPosted = true
             seekView.postDelayed(ticker, 250)
         }
-        // Ссылки для «Отправить» готовим сразу, пока песня играет.
-        currentTrack()?.let { LinkCache.prefetch(it, extras()?.getString(Playback.X_SOURCE_URL)) }
     }
 
     private fun setCover(url: String?, data: ByteArray?, allowRemembered: Boolean = true) {

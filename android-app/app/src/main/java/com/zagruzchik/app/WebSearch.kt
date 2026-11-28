@@ -94,16 +94,24 @@ object WebSearch {
         }
     }
 
+    fun cancelSearch(): Int = synchronized(running) {
+        val generation = gen.incrementAndGet()
+        running.toList().forEach(Ytdlp::cancel)
+        running.clear()
+        generation
+    }
+
     /** Все источники разом. [onResults] вызывается из фоновых потоков по мере ответа каждого источника. */
     fun searchAll(q: String, onResults: (source: String, results: List<WebResult>, error: String?) -> Unit, onDone: () -> Unit): List<Future<*>> {
-        val my = gen.incrementAndGet()
-        synchronized(running) { running.toList().forEach { Ytdlp.cancel(it) }; running.clear() }
+        val my = cancelSearch()
         val left = java.util.concurrent.atomic.AtomicInteger(SOURCES.size)
         return SOURCES.map { s ->
             pool.submit {
-                if (gen.get() != my) return@submit
                 val id = "ws-$my-${s.name}"
-                running += id
+                synchronized(running) {
+                    if (gen.get() != my) return@submit
+                    running += id
+                }
                 processIds.set(id)
                 // «Везде в интернете» — фоном: песня, которую включили, важнее.
                 val r = runCatching { Ytdlp.inBackground { s.search(q) } }

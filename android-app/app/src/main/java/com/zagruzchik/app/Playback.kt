@@ -350,7 +350,6 @@ object Playback {
         requestedIndex = null
         nextToAdd = startIndex + 1
         filling = false
-        LinkCache.prefetch(first.track, first.sourceUrl)
         // Соседние песни готовим, когда нажатая уже зазвучала (или через 8 с): раньше их поиск шёл одновременно с ней
         // и отнимал сеть — журнал 17.11: нажатая песня ждала 12,7 с, пока рядом искались две следующие.
         aheadGen = gen

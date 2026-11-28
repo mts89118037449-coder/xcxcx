@@ -186,12 +186,11 @@ class MainActivity : AppCompatActivity() {
         Library.listen(libraryListener)
         History.listen(libraryListener)
         News.listen(newsListener)
-        News.checkOnLaunch() // вернулись в приложение спустя время — тоже проверяем
         Jobs.listen(listener)
         refreshJobs()
         refreshLibrary()
         refreshSummary()
-        if (::musicSearch.isInitialized) loadHome() // если в прошлый раз не было интернета
+        resumeMusicWork()
         Playback.controller(this) { c ->
             if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@controller
             controller = c
@@ -202,6 +201,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        suspendMusicWork()
+        Streams.prefetchMany(emptyList())
         Library.unlisten(libraryListener)
         History.unlisten(libraryListener)
         News.unlisten(newsListener)
@@ -260,7 +261,12 @@ class MainActivity : AppCompatActivity() {
         ensurePage(id)
         if (id == R.id.nav_library && libraryDirty) refreshLibrary()
 
-        if (previous == R.id.nav_music) hideKeyboard()
+        if (previous != null) Streams.prefetchMany(emptyList())
+        if (previous == R.id.nav_music) {
+            suspendMusicWork()
+            hideKeyboard()
+        }
+        if (id == R.id.nav_music) resumeMusicWork()
         if (outgoing?.hasFocus() == true) nav.focusSelected()
         pages.values.forEach { page ->
             page.animate().withEndAction(null).cancel()
@@ -294,12 +300,6 @@ class MainActivity : AppCompatActivity() {
         toolbar.menu.clear()
         // На «Музыке» своя шапка с логотипом SoundAura — обычный заголовок не нужен.
         toolbar.isVisible = id != R.id.nav_music && id != R.id.nav_library
-        // Медиатека: первые песни, которых нет на телефоне и в памяти, готовим заранее.
-        // (в фоне: проверка «есть ли на телефоне» трогает диск — на всей медиатеке это давало паузу при переключении вкладки)
-        if (id == R.id.nav_library) thread {
-            val first = Library.favorites.take(40).filter { Library.localFor(it) == null && !MediaCache.has(it) && !HeadCache.has(it) }
-            if (first.isNotEmpty()) Streams.prefetchMany(first, 3)
-        }
         if (id == R.id.nav_jobs) toolbar.inflateMenu(R.menu.jobs)
         refreshSummary()
     }
@@ -396,9 +396,46 @@ class MainActivity : AppCompatActivity() {
     // ---------------- Музыка: поиск и библиотека ----------------
 
     private lateinit var musicSearch: TextInputEditText
-    private var musicSeq = 0
+    @Volatile private var musicSeq = 0
     private var library: LibraryPage? = null
     private val musicSearchRun = Runnable { runMusicSearch() }
+    private var webTasks = emptyList<java.util.concurrent.Future<*>>()
+    private var catalogTasks = emptyList<java.util.concurrent.Future<*>>()
+    private var searchInterrupted = false
+    private var searchInProgress = false
+
+    private fun musicIsActive() = shownPage == R.id.nav_music &&
+        lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+
+    private fun suspendMusicWork() {
+        if (!::musicSearch.isInitialized) return
+        musicSearch.removeCallbacks(musicSearchRun)
+        homeGeneration++
+        homeRequests.forEach { it.cancel(true) }
+        homeRequests = emptyList()
+        homeLoading = false
+        searchInterrupted = searchInterrupted || searchInProgress
+        searchInProgress = false
+        musicSeq++
+        catalogTasks.forEach { it.cancel(true) }
+        catalogTasks = emptyList()
+        webTasks.forEach { it.cancel(true) }
+        if (webTasks.isNotEmpty()) WebSearch.cancelSearch()
+        webTasks = emptyList()
+    }
+
+    private fun resumeMusicWork() {
+        if (!::musicSearch.isInitialized || !musicIsActive()) return
+        if ((musicSearch.text?.length ?: 0) < 2) {
+            News.checkOnLaunch()
+            if (homeNeedsRender) renderHomeAgain()
+            loadHome()
+        } else if (searchInterrupted) {
+            searchInterrupted = false
+            searchInProgress = true
+            musicSearch.post(musicSearchRun)
+        }
+    }
     // Изменения сыплются пачками (перенос, обложки в фоне) — перерисовываем один раз, а не на каждое.
     private val libraryRefresh = Runnable { refreshLibrary() }
     private val libraryListener: () -> Unit = {
@@ -443,11 +480,14 @@ class MainActivity : AppCompatActivity() {
             val q = it?.toString()?.trim().orEmpty()
             findViewById<View>(R.id.musicResults).isVisible = q.length >= 2
             findViewById<View>(R.id.homeSection).isVisible = q.length < 2
-            musicSearch.removeCallbacks(musicSearchRun)
-            musicSeq++ // Предыдущий ответ уже относится к другому тексту.
+            suspendMusicWork()
+            searchInterrupted = q.length >= 2 && !musicIsActive()
             if (q.length >= 2) {
+                searchInProgress = musicIsActive()
                 findViewById<View>(R.id.musicProgress).isVisible = true
-                musicSearch.postDelayed(musicSearchRun, 300)
+                if (musicIsActive()) musicSearch.postDelayed(musicSearchRun, 300)
+            } else if (musicIsActive()) {
+                resumeMusicWork()
             }
         }
         musicSearch.setOnEditorActionListener { _, _, _ ->
@@ -462,7 +502,6 @@ class MainActivity : AppCompatActivity() {
             true
         }
         findViewById<View>(R.id.addMusicLink).setOnClickListener { OpenMusic.show(this) }
-        loadHome()
     }
 
     private fun setupLibraryPage() {
@@ -473,28 +512,38 @@ class MainActivity : AppCompatActivity() {
 
     private var homeLoaded = false
     private var homeLoading = false
+    private var homeGeneration = 0
+    private var homeRequests = emptyList<java.util.concurrent.Future<*>>()
+    private var homeNeedsRender = false
 
     /** Главная как в стриминговом сервисе: чарт России, популярные альбомы и исполнители. */
     private fun loadHome() {
-        if (homeLoaded || homeLoading) return
+        if (homeLoaded || homeLoading || !musicIsActive()) return
         homeLoading = true
         val home = findViewById<LinearLayout>(R.id.homeSection)
         if (home.childCount == 0) renderHome(home, emptyList(), emptyList(), emptyList(), emptyList(), last = false) // каркас сразу
+        loadHomePhase(home, ++homeGeneration, offline = true)
+    }
+
+    private fun loadHomePhase(home: LinearLayout, generation: Int, offline: Boolean) {
+        fun <T> load(f: () -> T) = pool { if (offline) Http.fromDisk(f) else f() }
+        val chart = load { Catalog.chartRu() }
+        val world = load { Catalog.chartWorld() }
+        val albums = load { Catalog.topAlbums() }
+        val artists = load { Catalog.topArtists() }
+        homeRequests = listOf(chart, world, albums, artists)
         thread {
-            // 1) Мгновенно — то, что сохранено с прошлого раза; 2) затем свежее из сети.
-            for (offline in listOf(true, false)) {
-                fun <T> load(f: () -> T) = pool { if (offline) Http.fromDisk(f) else f() }
-                val chart = load { Catalog.chartRu() }
-                val world = load { Catalog.chartWorld() }
-                val albums = load { Catalog.topAlbums() }
-                val artists = load { Catalog.topArtists() }
-                val c = runCatching { chart.get() }.getOrDefault(emptyList())
-                val w = runCatching { world.get() }.getOrDefault(emptyList())
-                val al = runCatching { albums.get() }.getOrDefault(emptyList())
-                val ar = runCatching { artists.get() }.getOrDefault(emptyList())
-                if (offline && c.isEmpty() && w.isEmpty() && al.isEmpty() && ar.isEmpty()) continue
-                val last = !offline
-                runOnUiThread { renderHome(home, c, w, al, ar, last) }
+            val c = runCatching { chart.get() }.getOrDefault(emptyList())
+            val w = runCatching { world.get() }.getOrDefault(emptyList())
+            val al = runCatching { albums.get() }.getOrDefault(emptyList())
+            val ar = runCatching { artists.get() }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (generation != homeGeneration || !musicIsActive()) return@runOnUiThread
+                homeRequests = emptyList()
+                if (!offline || c.isNotEmpty() || w.isNotEmpty() || al.isNotEmpty() || ar.isNotEmpty()) {
+                    renderHome(home, c, w, al, ar, last = !offline)
+                }
+                if (offline) loadHomePhase(home, generation, offline = false)
             }
         }
     }
@@ -505,6 +554,11 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("UNCHECKED_CAST")
     private fun renderHomeAgain() {
+        if (!musicIsActive() || (musicSearch.text?.length ?: 0) >= 2) {
+            homeNeedsRender = true
+            return
+        }
+        homeNeedsRender = false
         val d = homeData
         renderHome(findViewById(R.id.homeSection), d[0] as List<Track>, d[1] as List<Track>, d[2] as List<Album>, d[3] as List<Artist>, last = false)
     }
@@ -588,7 +642,7 @@ class MainActivity : AppCompatActivity() {
         if (ar.isNotEmpty()) shelf(home, "Популярные исполнители") { inner -> ar.forEach { inner.addView(Rows.artistCard(this, inner, it)) } }
         if (last) {
             homeLoaded = c.isNotEmpty() || al.isNotEmpty()
-            Streams.prefetchMany(c, 6) // первые песни чарта включатся сразу с начала
+
         }
     }
 
@@ -632,6 +686,7 @@ class MainActivity : AppCompatActivity() {
     /** Поиск: каталоги (быстро, с обложками) + SoundCloud и YouTube (дольше, но там есть всё). */
     private fun runMusicSearch() {
         val q = musicSearch.text?.toString()?.trim().orEmpty()
+        if (!musicIsActive() || q.length < 2) return
         val seq = ++musicSeq
         val catalog = findViewById<LinearLayout>(R.id.catalogList)
         val web = findViewById<LinearLayout>(R.id.webList)
@@ -641,10 +696,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.webProgress).isVisible = true
         val shelves = findViewById<LinearLayout>(R.id.searchShelves)
         shelves.removeAllViews()
-        thread {
+        val shelvesTask = pool {
             // Исполнители и альбомы — как в стриминговом сервисе.
             val artists = runCatching { Catalog.searchArtists(q) }.getOrDefault(emptyList())
                 .filter { WebSearch.relevance(q, WebResult("", it.name, it.name, 0, "")) >= 0.5 }.take(6)
+            if (seq != musicSeq) return@pool
             val albums = runCatching { Catalog.searchAlbums(q) }.getOrDefault(emptyList())
             runOnUiThread {
                 if (seq != musicSeq) return@runOnUiThread
@@ -663,11 +719,12 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        thread {
+        val songsTask = pool {
             val found = runCatching { MusicSearch.search(q) }.getOrDefault(emptyList())
             runOnUiThread {
                 if (seq != musicSeq) return@runOnUiThread
                 findViewById<View>(R.id.musicProgress).isVisible = false
+                if (!findViewById<View>(R.id.webProgress).isVisible) searchInProgress = false
                 findViewById<View>(R.id.catalogEmpty).isVisible = found.isEmpty()
                 Rows.cancelChunked(catalog)
                 catalog.removeAllViews()
@@ -679,10 +736,11 @@ class MainActivity : AppCompatActivity() {
                 Streams.prefetchMany(found, 4) // к нажатию ▶ полная версия уже готова
             }
         }
+        catalogTasks = listOf(shelvesTask, songsTask)
         val collected = mutableListOf<Pair<WebResult, Double>>()
         val failed = mutableListOf<String>()
         var answered = 0
-        WebSearch.searchAll(q, onResults = { src, results, err ->
+        webTasks = WebSearch.searchAll(q, onResults = { src, results, err ->
             val scored = results.map { it to WebSearch.relevance(q, it) }.filter { it.second >= 0.34 }
             synchronized(collected) {
                 collected += scored
@@ -739,6 +797,7 @@ class MainActivity : AppCompatActivity() {
     private fun showWeb(q: String, shown: List<WebResult>, answered: Int, done: Boolean, failed: List<String> = emptyList()) {
         val web = findViewById<LinearLayout>(R.id.webList)
         findViewById<View>(R.id.webProgress).isVisible = !done
+        if (done && !findViewById<View>(R.id.musicProgress).isVisible) searchInProgress = false
         val sources = shown.map { it.source }.distinct()
         findViewById<TextView>(R.id.webHint).text = when {
             shown.isEmpty() && done -> "Нигде не нашлось. Проверьте написание или попробуйте только название."
