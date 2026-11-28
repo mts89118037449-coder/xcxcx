@@ -75,12 +75,13 @@ class LibraryPage(
 
     // Прокрутка остановилась — готовим звук для песен, которые сейчас на экране: нажатие включит сразу.
     private val prefetchVisible = Runnable {
+        if (!scroll.isShown || !scroll.hasWindowFocus()) return@Runnable
         val top = scroll.scrollY; val bottom = top + scroll.height
         val visible = (0 until content.childCount).mapNotNull { i ->
             val v = content.getChildAt(i)
             if (v.bottom > top && v.top < bottom) v.getTag(R.id.libContent) as? Track else null
         }.filter { !MediaCache.has(it) }
-        if (visible.isNotEmpty()) Streams.prefetchMany(visible, 12)
+        if (visible.isNotEmpty()) Streams.prefetchMany(visible, 3)
     }
 
     private fun loadMoreIfNear() {

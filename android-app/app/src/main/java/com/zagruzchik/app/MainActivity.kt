@@ -72,7 +72,7 @@ class MainActivity : AppCompatActivity() {
     private val miniTicker = object : Runnable {
         override fun run() {
             updateMiniProgress()
-            mini.postDelayed(this, 500)
+            if (controller?.isPlaying == true && mini.isShown) mini.postDelayed(this, 500)
         }
     }
     private val playerListener = object : androidx.media3.common.Player.Listener {
@@ -193,12 +193,11 @@ class MainActivity : AppCompatActivity() {
         refreshSummary()
         if (::musicSearch.isInitialized) loadHome() // если в прошлый раз не было интернета
         Playback.controller(this) { c ->
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@controller
             controller = c
             c.addListener(playerListener)
             updateMini()
         }
-        mini.removeCallbacks(miniTicker)
-        mini.post(miniTicker)
         refreshSites()
     }
 
@@ -207,6 +206,7 @@ class MainActivity : AppCompatActivity() {
         History.unlisten(libraryListener)
         News.unlisten(newsListener)
         Jobs.unlisten(listener)
+        window.decorView.removeCallbacks(libraryRefresh)
         controller?.removeListener(playerListener)
         controller = null
         mini.removeCallbacks(miniTicker)
@@ -260,6 +260,7 @@ class MainActivity : AppCompatActivity() {
         ensurePage(id)
         if (id == R.id.nav_library && libraryDirty) refreshLibrary()
 
+        if (previous == R.id.nav_music) hideKeyboard()
         if (outgoing?.hasFocus() == true) nav.focusSelected()
         pages.values.forEach { page ->
             page.animate().withEndAction(null).cancel()
@@ -777,14 +778,13 @@ class MainActivity : AppCompatActivity() {
 
     // Медиатека не на экране — не пересобираем её зря (тысячи песен), обновим при открытии вкладки.
     private var libraryDirty = true
-    private var libraryStamp: String? = null
+    private var libraryStamp: Triple<Long, Long, Int>? = null
     private fun refreshLibrary() {
         val libraryPage = library
         if (shownPage != R.id.nav_library || libraryPage == null) { libraryDirty = true; return }
         libraryDirty = false
         // Пересобираем, только если данные действительно изменились: раньше список строился заново при каждом входе во вкладку.
-        val fav = Library.favorites
-        val stamp = "${fav.size}|${fav.firstOrNull()?.let { it.title + it.artist + (it.cover ?: "") }}|${Jobs.version}|${History.all.size}|${Library.playlists.size}|${Library.albums.size}"
+        val stamp = Triple(Library.version, History.version, Jobs.version)
         if (stamp == libraryStamp) return
         libraryStamp = stamp
         libraryPage.refresh()
@@ -1235,6 +1235,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateMini() {
+        mini.removeCallbacks(miniTicker)
         val c = controller
         val has = c != null && c.mediaItemCount > 0 && c.playbackState != androidx.media3.common.Player.STATE_IDLE
         mini.isVisible = has
@@ -1265,6 +1266,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         updateMiniProgress()
+        if (c.isPlaying && mini.isShown) mini.postDelayed(miniTicker, 500)
     }
 
     private var miniCoverKey: String? = null

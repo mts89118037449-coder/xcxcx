@@ -38,7 +38,7 @@ object MusicSearch {
         }.map { it.value }
         // Без повторов, но версия без цензуры не теряется за «чистой» с тем же названием.
         val seen = HashSet<String>()
-        val result = ranked.filter { seen.add(Match.base(it.title) + "|" + Match.norm(it.artist) + "|" + it.explicit) }.take(limit)
+        val result = ranked.filter { seen.add(Match.streamKey(it) + "|" + it.explicit) }.take(limit)
         if (result.isNotEmpty()) synchronized(searchCache) { searchCache[cacheKey] = System.currentTimeMillis() to result }
         return result
     }
@@ -101,7 +101,7 @@ object Streams {
     /** Подготовка, начатая списком (экраном): при новом экране ещё не начатые — отменяем. */
     private val batch = java.util.Collections.synchronizedList(mutableListOf<Pair<String, java.util.concurrent.Future<StreamInfo>>>())
 
-    private fun key(t: Track) = Match.base(t.title) + "|" + Match.norm(t.artist)
+    private fun key(t: Track) = Match.streamKey(t)
 
     /** Начать готовить поток заранее. */
     fun prefetch(t: Track, full: Boolean = false): java.util.concurrent.Future<StreamInfo>? {

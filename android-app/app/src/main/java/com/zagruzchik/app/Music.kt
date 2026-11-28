@@ -96,6 +96,35 @@ object Match {
 
     private fun isClean(title: String) = !isUncensored(title) && cleanEdition.containsMatchIn(norm(title))
 
+    private val editionTags = mapOf(
+        "remix" to listOf("remix", "rmx", "ремикс"),
+        "live" to listOf("live", "концертная версия"),
+        "instrumental" to listOf("instrumental", "инструментал", "минус"),
+        "acoustic" to listOf("acoustic", "акустика", "акустическая версия"),
+        "slowed" to listOf("slowed", "замедленная версия"),
+        "sped up" to listOf("sped up", "speed up", "speedup", "ускоренная версия"),
+        "karaoke" to listOf("karaoke", "караоке"),
+        "cover" to listOf("cover", "кавер"),
+        "preview" to listOf("preview", "snippet", "teaser", "фрагмент"),
+    )
+    private val suffixes = Regex("""[(\[]([^)]*?)[)\]]|\s[-–—]\s(.+)$""")
+
+    private fun editions(title: String): Set<String> {
+        val qualifiers = suffixes.findAll(title).map { " ${norm(it.value)} " }.toList()
+        val tags = editionTags.filterValues { aliases ->
+            aliases.any { alias -> qualifiers.any { " $alias " in it } }
+        }.keys.toMutableSet()
+        if (isClean(title)) tags += "clean"
+        return tags
+    }
+
+    internal fun streamKey(track: Track): String {
+        val base = base(track.title) + "|" + norm(track.artist)
+        val editions = editions(track.title)
+        return if (editions.isEmpty() && !isUncensored(track.title)) base
+        else base + "|" + norm(track.title)
+    }
+
     /** Слова «другой версии» в названии, которых нет в исходном названии/запросе. */
     fun versionPenaltyWords(title: String, source: String): List<String> {
         val t = norm(title); val src = norm(source)
@@ -185,6 +214,9 @@ object Match {
             if (!artistHit(src, artist, title)) return null
             s += 2
         }
+        val requested = editions(src.title)
+        val offered = editions(title)
+        if (!offered.containsAll(requested) || ("preview" in offered && "preview" !in requested)) return null
         val srcLow = norm(src.title)
         s -= 3 * versionPenaltyWords(title, src.title).size
         if (!isClean(src.title) && isUncensored(title)) s += 2

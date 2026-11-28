@@ -16,7 +16,7 @@ object ProfileBackup {
     private val boolKeys = setOf("coverSmoke", "lyricsInPlayer", "radio", "saveLiked",
         "fx_on", "fx_protect_peaks", "fx_level", "fx_skip_silence", "followSystemNetwork")
     private val intLimits = mapOf("cacheMb" to 0..40960, "fx_exciter" to 0..2,
-        "fx_bass" to 0..1000, "fx_virt" to 0..1000)
+        "fx_quiet_boost" to 0..AudioFx.MAX_QUIET_BOOST_DB, "fx_bass" to 0..1000, "fx_virt" to 0..1000)
 
     internal fun publicUrl(raw: String?): String? {
         if (raw.isNullOrBlank() || raw.length > 4096) return null

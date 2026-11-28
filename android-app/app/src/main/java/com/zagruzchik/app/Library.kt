@@ -13,6 +13,8 @@ import java.util.concurrent.CopyOnWriteArraySet
 object Library {
     private lateinit var file: File
     private val saved = mutableListOf<Track>()
+    private val revision = java.util.concurrent.atomic.AtomicLong()
+    val version: Long get() = revision.get()
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
 
     fun init(ctx: Context) {
@@ -207,6 +209,7 @@ object Library {
     /** Слушатели — это экраны: зовём их в главном потоке (перенос идёт в фоне). */
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
     private fun changed() {
+        revision.incrementAndGet()
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) listeners.forEach { it() }
         else main.post { listeners.forEach { it() } }
     }

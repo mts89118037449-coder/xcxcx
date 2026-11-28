@@ -8,6 +8,20 @@ import org.junit.Test
 class CoreLogicTest {
 
     @Test
+    fun requestedRecordingKeepsItsEditionAndCacheKey() {
+        val original = Track("Northern Lights", "Artist", 180)
+        val remix = original.copy(title = "Northern Lights (Remix)")
+        val clean = original.copy(title = "Northern Lights (Clean)")
+        assertNull(Match.score(remix, original.title, original.artist, 180))
+        assertNull(Match.score(clean, original.title, original.artist, 180))
+        assertNull(Match.score(original, "Northern Lights (Preview)", original.artist, 180))
+        assertTrue((Match.score(remix, remix.title, remix.artist, 180) ?: -1) >= 0)
+        assertTrue(Match.streamKey(original) != Match.streamKey(remix))
+        assertTrue(Match.streamKey(original) != Match.streamKey(clean))
+        assertEquals("northern lights|artist", Match.streamKey(original))
+    }
+
+    @Test
     fun shorterSourceStartsAtBeginningRatherThanSkippingTrack() {
         assertEquals(80_000L, Playback.sourceResumePosition(80_000L, 180_000L))
         assertEquals(0L, Playback.sourceResumePosition(80_000L, 72_000L))

@@ -20,6 +20,8 @@ object History {
 
     private lateinit var file: File
     private val list = mutableListOf<Entry>()
+    private val revision = java.util.concurrent.atomic.AtomicLong()
+    val version: Long get() = revision.get()
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "history-io") }
     private const val MAX = 200
@@ -52,12 +54,14 @@ object History {
             list.toList()
         }
         save(snapshot)
+        revision.incrementAndGet()
         listeners.forEach { it() }
     }
 
     fun clear() {
         synchronized(list) { list.clear() }
         save(emptyList())
+        revision.incrementAndGet()
         listeners.forEach { it() }
     }
 
