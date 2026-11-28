@@ -149,12 +149,19 @@ object Streams {
      * полная версия включалась сразу с начала. Не начатое от прошлого экрана — отменяем.
      */
     fun prefetchMany(tracks: List<Track>, n: Int = 6) {
+        val visible = tracks.take(n).distinctBy(::key)
+        val keys = visible.mapTo(hashSetOf(), ::key)
         synchronized(batch) {
-            batch.forEach { (k, f) -> if (f.cancel(true)) pending.remove(k, f) }
-            batch.clear()
+            val stale = batch.filter { (k, f) -> k !in keys || f.isDone }
+            stale.forEach { (k, f) -> if (k !in keys && f.cancel(true)) pending.remove(k, f) }
+            batch.removeAll(stale.toSet())
+            val active = batch.mapTo(hashSetOf()) { it.first }
+            // Очередь LIFO: сначала ставим в очередь дальние строки.
+            visible.asReversed().forEach { track ->
+                val k = key(track)
+                if (k !in active && pending[k] == null) prefetch(track)?.let { batch += k to it }
+            }
         }
-        // В обратном порядке: очередь LIFO, так первая песня экрана готовится первой.
-        tracks.take(n).reversed().forEach { t -> prefetch(t)?.let { batch += key(t) to it } }
     }
 
     /** Готовый поток (ждёт, если он уже готовится). Вызывать не из главного потока.

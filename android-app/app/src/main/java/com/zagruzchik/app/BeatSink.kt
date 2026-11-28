@@ -31,10 +31,15 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         @Volatile private var playing = false
         @Volatile private var lastPlayed = 0L
         @Volatile private var lastPlayedAt = 0L
+        private const val VISUAL_IDLE_MS = 2000L
+        @Volatile private var lastVisualReadAt = -VISUAL_IDLE_MS
+
+        private fun visualActive() = SystemClock.uptimeMillis() - lastVisualReadAt < VISUAL_IDLE_MS
 
         /** То, что звучит сейчас, мкс по шкале записи. null — не играет или проигрыватель давно не сообщал позицию. */
         private fun nowUs(): Long? {
             val now = SystemClock.uptimeMillis()
+            lastVisualReadAt = now
             if (!playing || posAt == 0L || now - posAt > 1000) return null
             return posUs + (now - posAt) * 1000
         }
@@ -58,20 +63,19 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
         // Три полосы — бас (до ~150 Гц), середина (голос, гитары, клавиши — до ~2 кГц) и верх (тарелки, хэты, шипящие).
         // Уровень каждой (0..1, относительно её собственного среднего) и «ноты» — всплески в каждой полосе, по шкале записи.
+        private val silentBands = FloatArray(3)
         private val levels = ConcurrentLinkedDeque<Pair<Long, FloatArray>>()
         private val notes = ConcurrentLinkedDeque<Triple<Long, Int, Float>>()   // (время в записи, полоса 0..2, сила)
 
         /** Уровни полос сейчас: [бас, середина, верх], 0..1. null — ритма нет. */
         fun bandsNow(): FloatArray? {
             val pos = nowUs() ?: return null
-            var cur: FloatArray? = null
-            val it = levels.iterator()
+            val it = levels.descendingIterator()
             while (it.hasNext()) {
                 val (t, v) = it.next()
-                if (pos - t > 1_000_000) { it.remove(); continue }
-                if (t <= pos) cur = v
+                if (t <= pos) return if (pos - t <= 1_000_000) v else silentBands
             }
-            return cur ?: FloatArray(3)
+            return silentBands
         }
 
         /** Ноты, прозвучавшие после [after] (мкс по шкале записи), по порядку. Пусто — новых нет. */
@@ -162,6 +166,7 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     }
 
     private fun analyze(b: ByteBuffer, ptsUs: Long) {
+        val draw = visualActive()
         val step = channels * 2
         var frame = 0L
         while (b.remaining() >= step) {
@@ -183,10 +188,12 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
                 if (e > previousEnergy[0] * 1.12f && e > average * 1.55f + 0.0004f && atUs - lastBeatUs > 230_000 && e > 0.5f * bandE[1] / samples /* бас правда громче середины: иначе это гитара просачивается в низ (проверено на синтетике: 31 ложный «удар» → 0) */) {
                     if (atUs - lastBeatUs in 250_000..1_500_000) intervals += atUs - lastBeatUs
                     lastBeatUs = atUs
-                    val strength = ((e / (average + 0.0004f) - 1f) / 2.5f).coerceIn(0.35f, 1f)
-                    beats.addLast(atUs to strength)
-                    notes.addLast(Triple(atUs, 0, strength))
-                    while (beats.size > 64) beats.pollFirst()
+                    if (draw) {
+                        val strength = ((e / (average + 0.0004f) - 1f) / 2.5f).coerceIn(0.35f, 1f)
+                        beats.addLast(atUs to strength)
+                        notes.addLast(Triple(atUs, 0, strength))
+                        while (beats.size > 64) beats.pollFirst()
+                    }
                 }
                 average += (e - average) * 0.045f
                 // Полосы: уровень относительно своего среднего и всплески-«ноты» в середине и верху.
@@ -194,7 +201,7 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
                 synchronized(intervals) {
                     bassSum += e; allSum += e + bandE[1] / samples + bandE[2] / samples
                 }
-                val lv = FloatArray(3)
+                val lv = if (draw) FloatArray(3) else null
                 // Вес полосы — её доля в общем звуке: раньше каждая полоса мерилась сама с собой, и тихая гитара давала столько же
                 // «нот», сколько громкая, а тяжёлый бас среди них терялся (владелец 20.11: «гитара перебивает всё, бассы не чувствуются»).
                 val total = bandE.sum() / samples + 1e-9f
@@ -203,22 +210,26 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
                     val floor = if (b == 2) 0.00002f else 0.0001f
                     val ratio = eb / (bandAvg[b] + floor)
                     val presence = if (b == 0) 1f else (eb / total * 2.5f).coerceIn(0.15f, 1f)
-                    lv[b] = ((ratio - 0.6f) / 1.6f).coerceIn(0f, 1f) * presence
+                    if (lv != null) lv[b] = ((ratio - 0.6f) / 1.6f).coerceIn(0f, 1f) * presence
                     // Во время басового удара отдельная атака середины остаётся видна,
                     // если её энергия заметно выше утечки из низкочастотного фильтра.
                     if (b > 0 && eb > previousEnergy[b] * 1.18f && ratio > 1.5f && eb > floor * 2 && atUs - lastNoteUs[b] > 160_000 &&
                         !(b == 1 && kotlin.math.abs(atUs - lastBeatUs) < 70_000 && eb < e * 0.55f)) {
                         lastNoteUs[b] = atUs
                         val strength = ((ratio - 1f) / 2.5f).coerceIn(0.3f, 1f) * presence
-                        if (strength >= 0.25f) notes.addLast(Triple(atUs, b, strength)) // слабая нота тихой полосы — без дыма
+                        if (draw && strength >= 0.25f) notes.addLast(Triple(atUs, b, strength)) // слабая нота тихой полосы — без дыма
                     }
                     previousEnergy[b] = eb
                     bandAvg[b] += (eb - bandAvg[b]) * 0.03f
                     bandE[b] = 0f
                 }
-                levels.addLast(atUs to lv)
-                while (levels.size > 120) levels.pollFirst()
-                while (notes.size > 64) notes.pollFirst()
+                if (lv != null) {
+                    levels.addLast(atUs to lv)
+                    // Уровни старше секунды уже не читаются, но буфер может содержать будущие кадры.
+                    while (levels.peekFirst()?.let { posUs - it.first > 1_000_000 } == true) levels.pollFirst()
+                    while (levels.size > 120) levels.pollFirst()
+                    while (notes.size > 64) notes.pollFirst()
+                }
                 energy = 0f; inWindow = 0
             }
         }

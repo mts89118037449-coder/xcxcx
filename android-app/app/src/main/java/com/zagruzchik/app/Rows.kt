@@ -234,7 +234,9 @@ object VisiblePrefetch {
 
     fun install(a: Activity) {
         val root = a.window.decorView
+        var lastVisible = emptyList<String>()
         val run = Runnable {
+            if (!root.isShown || !root.hasWindowFocus()) return@Runnable
             // В главном потоке — только сбор видимых строк (без диска). Что из них уже готово, решает фоновый поток.
             val screen = android.graphics.Rect(0, 0, root.width, root.height)
             val seen = mutableListOf<Track>()
@@ -248,12 +250,19 @@ object VisiblePrefetch {
                 if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
             }
             walk(root)
+            val visible = seen.map(Library::key)
+            if (visible == lastVisible) return@Runnable
+            lastVisible = visible
             if (seen.isNotEmpty()) io.execute {
                 val need = seen.filter { !MediaCache.has(it) && !HeadCache.has(it) }.take(3)
                 if (need.isNotEmpty()) Streams.prefetchMany(need, 3)
             }
         }
         var lastLayout = 0L
+        root.viewTreeObserver.addOnWindowFocusChangeListener { focused ->
+            root.removeCallbacks(run)
+            if (focused) root.postDelayed(run, 400) else lastVisible = emptyList()
+        }
         root.viewTreeObserver.addOnScrollChangedListener { root.removeCallbacks(run); root.postDelayed(run, 400) }
         // Раскладка меняется постоянно (ползунок мини-плеера, счётчики) — на неё реагируем не чаще раза в полторы секунды.
         root.viewTreeObserver.addOnGlobalLayoutListener {

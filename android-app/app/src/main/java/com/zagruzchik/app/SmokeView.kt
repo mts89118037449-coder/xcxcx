@@ -279,8 +279,12 @@ class SmokeView(ctx: Context) : View(ctx) {
      * Один клуб дыма: рваная текстура в цвет края обложки. Сначала лёгкая тень чуть ниже — она отделяет новый слой от
      * того, что под ним, — затем сам дым. Обычное наложение: новые клубы ложатся поверх старых, а не сливаются в белое.
      */
+    @Suppress("DEPRECATION")
     private fun layer(canvas: Canvas, idx: Int, alpha: Float, x: Float, y: Float, rot: Float, sx: Float, sy: Float, seed: Int = idx, glow: Float = 0f,
                       shade: Boolean = true) {
+        // Квадрат с запасом на поворот и смещённую тень.
+        val extent = (sx + sy) * 1.25f
+        if (canvas.quickReject(x - extent, y - extent, x + extent, y + extent, Canvas.EdgeType.AA)) return
         val sprite = SmokeSprites.all[(seed and 0x7fffffff) % 4]
         val k = SmokeSprites.HALF
         if (shade) drawShade(canvas, sprite, k, alpha, x, y, rot, sx, sy)

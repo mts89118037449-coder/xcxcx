@@ -65,6 +65,7 @@ class NowPlayingActivity : AppCompatActivity() {
         addUpdateListener { if (!seek.isScrubbing) seek.progress = it.animatedValue as Float }
     }
     private var progressItem: androidx.media3.common.MediaItem? = null
+    private var tickerPosted = false
     private val ticker = object : Runnable {
         override fun run() {
             updateProgress()
@@ -77,8 +78,14 @@ class NowPlayingActivity : AppCompatActivity() {
                 }
             }
             // Пока песня ищется — показываем, что уже ответили площадки.
-            seekView.postDelayed(this, 250)
+            tickerPosted = needsTicker()
+            if (tickerPosted) seekView.postDelayed(this, 250)
         }
+    }
+
+    private fun needsTicker(): Boolean {
+        val c = controller ?: return false
+        return c.isPlaying || (!showingPending() && extras()?.getBoolean(Playback.X_PREVIEW) == true && c.playWhenReady)
     }
 
     private lateinit var glow: Aura.Glow
@@ -314,7 +321,6 @@ class NowPlayingActivity : AppCompatActivity() {
             render()
         }
         render()
-        seekView.post(ticker)
         if (!window.decorView.isInTouchMode || isTv) {
             play.post { if (!isFinishing && !isDestroyed) play.requestFocus() }
         }
@@ -330,6 +336,7 @@ class NowPlayingActivity : AppCompatActivity() {
         controller?.removeListener(listener)
         controller = null
         seekView.removeCallbacks(ticker)
+        tickerPosted = false
         progressAnimator.cancel()
         glow.stop()
         smoke?.playing = false
@@ -493,6 +500,10 @@ class NowPlayingActivity : AppCompatActivity() {
         play.contentDescription = if (playRequested) "Пауза" else "Играть"
         play.isEnabled = !pending && c?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
         updateProgress()
+        if (needsTicker() && !tickerPosted) {
+            tickerPosted = true
+            seekView.postDelayed(ticker, 250)
+        }
         // Ссылки для «Отправить» готовим сразу, пока песня играет.
         currentTrack()?.let { LinkCache.prefetch(it, extras()?.getString(Playback.X_SOURCE_URL)) }
     }

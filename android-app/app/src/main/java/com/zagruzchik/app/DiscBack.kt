@@ -19,7 +19,7 @@ import android.os.SystemClock
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DiscBack : Drawable() {
     var playing = false
-        set(v) { field = v; last = 0L; invalidateSelf() }
+        set(v) { if (field != v) { field = v; last = 0L; invalidateSelf() } }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
