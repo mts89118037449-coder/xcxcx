@@ -5,11 +5,11 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.concurrent.thread
 
 object PersonalMixes {
-    enum class Mode(val title: String, val description: String) {
-        MOOD("По настроению", "Спокойно, энергично или басово"),
-        REDISCOVER("Давно не слушали", "Любимые песни, к которым пора вернуться"),
-        DISCOVER("Может понравиться", "Новые для вас треки и исполнители"),
-        LIKES("Из любимого", "Микс из лайков и того, что дослушиваете"),
+    enum class Mode(val title: String, val description: String, val artwork: Int) {
+        MOOD("По настроению", "Спокойно, энергично или басово", R.drawable.mix_mood),
+        REDISCOVER("Давно не слушали", "Любимые песни, к которым пора вернуться", R.drawable.mix_rediscover),
+        DISCOVER("Может понравиться", "Новые для вас треки и исполнители", R.drawable.mix_discover),
+        LIKES("Из любимого", "Микс из лайков и того, что дослушиваете", R.drawable.mix_likes),
     }
 
     fun play(activity: Activity, mode: Mode, feedback: (String) -> Unit) {

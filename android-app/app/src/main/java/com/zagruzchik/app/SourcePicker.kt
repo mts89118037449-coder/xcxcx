@@ -40,9 +40,9 @@ object SourcePicker {
         fun choose(where: String?, label: String, option: Streams.Option? = null) {
             dialog.dismiss()
             if (where == Streams.chosen(t) && where != null) return
-            Streams.pin(t, where, option)
-            AppLog.add("ИСТОЧНИК ВЫБРАН для «${t.label}»: $label")
-            Playback.replay(a, t)
+            Playback.changeSource(a, t, where, option) {
+                if (!a.isDestroyed) android.widget.Toast.makeText(a, "Источник сейчас недоступен", android.widget.Toast.LENGTH_SHORT).show()
+            }
             onChosen()
         }
         fun row(text: String, sub: String?, selected: Boolean, click: () -> Unit) {
@@ -55,21 +55,26 @@ object SourcePicker {
                 setOnClickListener { click() }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(6) })
         }
+        val displayed = mutableSetOf<String>()
+        var retryShown = false
+        row("Автоматически", null, Streams.chosen(t) == null) { choose(null, "автоматически") }
         fun render() {
             if (a.isFinishing || a.isDestroyed) return
             val current = Streams.chosen(t)
-            rows.removeAllViews()
-            row("Автоматически", null, current == null) { choose(null, "автоматически") }
-            row("Искать в браузере", null, false) { OpenMusic.search(a, t.query) }
-            row("Указать ссылку", null, false) { dialog.dismiss(); OpenMusic.show(a, target = t) }
             live.list.forEach { o ->
-                val sub = if (o.title.isNotBlank() && !o.title.equals(t.title, true)) "запись: «${o.title.take(60)}»" else null
-                row(o.label, sub, o.where == current) { choose(o.where, o.label, o) }
+                if (!displayed.add(o.where)) return@forEach
+                val sub = if (o.title.isNotBlank() && !o.title.equals(t.title, true)) "Запись: «${o.title.take(60)}»" else null
+                row(o.label, sub, o.where == current) {
+                    val latest = live.list.firstOrNull { it.where == o.where } ?: o
+                    choose(latest.where, latest.label, latest)
+                }
             }
-            foot.text = if (!live.done) "Ищу на остальных площадках… список пополняется"
-                else if (live.list.isEmpty()) "Площадки сейчас ничего не отдали" else "Поиск закончен: найдено ${live.list.size}"
-            // Поиск закончен — можно опросить площадки ещё раз.
-            if (live.done) row("Искать ещё раз", null, false) { dialog.dismiss(); show(a, t, onChosen, fresh = true) }
+            foot.text = if (!live.done) "Ищу на остальных площадках…"
+                else if (live.list.isEmpty()) "Площадки сейчас ничего не отдали" else "Найдено вариантов: ${live.list.size}"
+            if (live.done && !retryShown) {
+                retryShown = true
+                row("Искать ещё раз", null, false) { dialog.dismiss(); show(a, t, onChosen, fresh = true) }
+            }
         }
         val listener: () -> Unit = { a.runOnUiThread { render() } }
         live.listeners += listener

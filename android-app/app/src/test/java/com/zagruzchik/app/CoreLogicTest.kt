@@ -8,6 +8,15 @@ import org.junit.Test
 class CoreLogicTest {
 
     @Test
+    fun shorterSourceStartsAtBeginningRatherThanSkippingTrack() {
+        assertEquals(80_000L, Playback.sourceResumePosition(80_000L, 180_000L))
+        assertEquals(0L, Playback.sourceResumePosition(80_000L, 72_000L))
+        assertEquals(0L, Playback.sourceResumePosition(80_000L, 81_000L))
+        assertEquals(0L, Playback.sourceResumePosition(80_000L, -1L))
+    }
+
+
+    @Test
     fun portableProfileDoesNotAcceptDeviceOrCredentialLinks() {
         assertEquals("https://example.com/song.mp3", ProfileBackup.publicUrl("https://example.com/song.mp3"))
         assertNull(ProfileBackup.publicUrl("content://music/local/12"))

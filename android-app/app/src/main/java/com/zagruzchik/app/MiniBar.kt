@@ -132,8 +132,8 @@ object MiniBar {
             })
             if (navOnly && (a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
                 android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
-                nav.linkAbove(listOf(R.id.npLike, R.id.npPrev, R.id.npPlay, R.id.npNext, R.id.npShare)
-                    .map { id -> a.findViewById<View>(id) })
+                a.findViewById<View>(R.id.npPlay).nextFocusDownId = nav.selectedItemId
+                nav.linkToPlayer(R.id.npPlay)
             }
             Swipe.attach(view, onRight = { Playback.next(a) }, onLeft = { Playback.previous(a) })
             // Экран может уходить под системную панель навигации — поднимаем полоску над ней.

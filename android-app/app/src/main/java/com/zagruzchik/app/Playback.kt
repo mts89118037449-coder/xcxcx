@@ -135,6 +135,8 @@ object Playback {
     private val main by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
 
     const val X_PREVIEW = "preview"
+    const val X_EXPLICIT = "explicit"
+    const val X_TRACK_DURATION = "track_duration"
     const val X_HEAD = "head"              // играет с сохранённого начала (мгновенный старт)
 
     /** Песня в очереди: из интернета или уже скачанная (тогда играет мгновенно и без сети). */
@@ -195,22 +197,80 @@ object Playback {
         playQueue(ctx, items, startIndex, openScreen = false)
     }
 
-    /**
-     * Включить эту песню заново с начала — после выбора другого источника. Очередь сохраняется.
-     * Всё, что было сохранено от прежнего источника (файл в памяти, начало), убирается.
-     */
-    fun replay(ctx: Context, t: Track) {
-        val k = Library.key(t)
-        val resume = hooked?.takeIf { nowPlayingKey == k }?.let { position(it) } ?: 0L
-        MediaCache.forget(t); HeadCache.drop(t)
-        val i = queue.indexOfFirst { Library.key(it.track) == k }
-        if (Streams.chosen(t) != null) {
-            val selected = QItem(t, sourceUrl = queue.getOrNull(i)?.sourceUrl)
-            val items = if (i >= 0) queue.toMutableList().apply { set(i, selected) } else listOf(selected)
-            playQueue(ctx, items, i.coerceAtLeast(0), openScreen = false, auto = false, resumePosition = resume)
-        } else if (i >= 0) playQueue(ctx, queue, i, openScreen = false, auto = false, resumePosition = resume)
-        else playQueue(ctx, listOf(QItem(t)), 0, openScreen = false, auto = false, resumePosition = resume)
+    private var sourceRequest = 0
+    private var sourceSwap: SourceSwap? = null
+
+    private class SourceSwap(
+        val generation: Int, val track: Track, val where: String?, val stream: StreamInfo,
+        val items: List<MediaItem>, val index: Int, val oldPosition: Long, val position: Long,
+        val play: Boolean, val replacementId: String, val failed: () -> Unit,
+    )
+
+    fun changeSource(ctx: Context, track: Track, where: String?, option: Streams.Option?, failed: () -> Unit) {
+        val app = ctx.applicationContext
+        val request = ++sourceRequest
+        controller(app) { c ->
+            val generation = queueGen
+            val original = c.currentMediaItem
+            val trackKey = Library.key(track)
+            val currentKey = original?.mediaMetadata?.let { Library.key(Track(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty())) }
+            val pendingTrack = Pending.track?.let(Library::key) == trackKey
+            if (currentKey != trackKey && !pendingTrack) return@controller
+            worker.execute {
+                val stream = Streams.resolveSelection(track, where, option)
+                main.post {
+                    if (request != sourceRequest || generation != queueGen || c.currentMediaItem != original) return@post
+                    if (stream == null) { failed(); return@post }
+                    val item = streamItem(QItem(track, sourceUrl = track.url ?: original?.mediaMetadata?.extras?.getString(X_SOURCE_URL)), stream)
+                    if (original == null || currentKey != trackKey) {
+                        Streams.pin(track, where, where?.let { Streams.Option(stream.source, stream.title, it, stream) })
+                        val index = queue.indexOfFirst { Library.key(it.track) == trackKey }
+                        playQueue(app, if (index >= 0) queue else listOf(QItem(track)), index.coerceAtLeast(0),
+                            openScreen = false, auto = false, replacement = stream)
+                        return@post
+                    }
+                    if (original.mediaId == item.mediaId && c.playbackState == androidx.media3.common.Player.STATE_READY &&
+                        original.mediaMetadata.extras?.getBoolean(X_PREVIEW) != true) {
+                        Streams.pin(track, where, where?.let { Streams.Option(stream.source, stream.title, it, stream) })
+                        return@post
+                    }
+                    val index = c.currentMediaItemIndex
+                    val items = (0 until c.mediaItemCount).map(c::getMediaItemAt)
+                    if (index !in items.indices) return@post
+                    val swap = SourceSwap(generation, track, where, stream, items, index,
+                        c.currentPosition, position(c), c.playWhenReady, item.mediaId, failed)
+                    sourceSwap = swap
+                    waitingFull = null
+                    c.pause()
+                    val updated = items.toMutableList().apply {
+                        set(index, item)
+                        val next = getOrNull(index + 1)?.mediaMetadata
+                        if (original.mediaMetadata.extras?.getBoolean(X_PREVIEW) == true && next != null &&
+                            next.title == original.mediaMetadata.title && next.artist == original.mediaMetadata.artist) {
+                            removeAt(index + 1)
+                        }
+                    }
+                    c.setMediaItems(updated, index, 0L)
+                    c.prepare()
+                    main.postDelayed({
+                        if (sourceSwap === swap) abortSourceSwap(c, swap)
+                    }, 10_000L)
+                }
+            }
+        }
     }
+
+    private fun abortSourceSwap(c: MediaController, swap: SourceSwap) {
+        sourceSwap = null
+        if (swap.generation != queueGen || c.currentMediaItemIndex != swap.index) return
+        c.setMediaItems(swap.items, swap.index, swap.oldPosition)
+        c.prepare()
+        c.playWhenReady = swap.play
+        swap.failed()
+    }
+
+    internal fun sourceResumePosition(position: Long, duration: Long): Long =
+        if (duration > 2_000L && position in 0L until duration - 2_000L) position else 0L
 
     private val backStack = java.util.ArrayDeque<QItem>()
 
@@ -272,6 +332,7 @@ object Playback {
         }
         val app = ctx.applicationContext
         val gen = ++queueGen
+        sourceSwap = null
         if (retainHistory) retainHistoryGen = gen
         startPosition = resumePosition.coerceAtLeast(0L)
         waitingFull = null
@@ -559,6 +620,9 @@ object Playback {
         hooked = c
         c.addListener(object : androidx.media3.common.Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                sourceSwap?.let { swap ->
+                    if (c.currentMediaItemIndex != swap.index || mediaItem?.mediaId != swap.replacementId) sourceSwap = null
+                }
                 // В журнал: какая песня пошла и почему (сама доиграла прошлая, человек переключил, поменялась очередь).
                 AppLog.add("СМЕНА ПЕСНИ → «${mediaItem?.mediaMetadata?.artist} — ${mediaItem?.mediaMetadata?.title}» из ${mediaItem?.mediaMetadata?.extras?.getString(X_SOURCE)} · причина: " + when (reason) {
                     androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> "прошлая доиграла"
@@ -576,7 +640,7 @@ object Playback {
                 ) Pending.set(null, loading = false, error = null)
                 // Фрагмент перешёл в полную версию — убираем его из очереди («назад» не вернёт к нему).
                 val i = c.currentMediaItemIndex
-                if (i > 0 && mediaItem?.mediaMetadata?.extras?.getBoolean(X_PREVIEW) != true) {
+                if (sourceSwap == null && i > 0 && mediaItem?.mediaMetadata?.extras?.getBoolean(X_PREVIEW) != true) {
                     val preview = c.getMediaItemAt(i - 1)
                     if (preview.mediaMetadata.extras?.getBoolean(X_PREVIEW) == true &&
                         preview.mediaMetadata.title == mediaItem?.mediaMetadata?.title &&
@@ -598,6 +662,10 @@ object Playback {
             }
             // Фрагмент не открылся — показываем «готовлю», полная версия включится сама, как только найдётся.
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                sourceSwap?.let { swap ->
+                    main.post { if (sourceSwap === swap) abortSourceSwap(c, swap) }
+                    return
+                }
                 // Файл из памяти не играет — выбрасываем его и включаем ту же песню из сети.
                 val m = c.currentMediaItem?.mediaMetadata
                 val resume = position(c)
@@ -685,7 +753,22 @@ object Playback {
 
             private var bufferingAt = 0L
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == androidx.media3.common.Player.STATE_READY) fill(app, queueGen)
+                if (state == androidx.media3.common.Player.STATE_READY) {
+                    sourceSwap?.let { swap ->
+                        sourceSwap = null
+                        if (swap.generation == queueGen && c.currentMediaItemIndex == swap.index &&
+                            c.currentMediaItem?.mediaId == swap.replacementId) {
+                            Streams.pin(swap.track, swap.where,
+                                swap.where?.let { Streams.Option(swap.stream.source, swap.stream.title, it, swap.stream) })
+                            if (c.isCurrentMediaItemSeekable) {
+                                val target = sourceResumePosition(swap.position, c.duration)
+                                if (target > 0) c.seekTo(target)
+                            }
+                            c.playWhenReady = swap.play
+                        }
+                    }
+                    fill(app, queueGen)
+                }
                 // Подгрузка посреди песни (сеть не успевает) — с какой секунды и сколько длилась.
                 if (state == androidx.media3.common.Player.STATE_BUFFERING) {
                     val since = System.currentTimeMillis()
@@ -860,6 +943,7 @@ object Playback {
     /** Другая очередь (файлы, видео): старая больше не продолжается и не включает радио. */
     private fun resetQueue() {
         queueGen++
+        sourceSwap = null
         queue = emptyList()
         requestedIndex = null
         nextToAdd = 0
@@ -869,7 +953,7 @@ object Playback {
     private var radioGen = -1 // для какой очереди уже искали радио (чтобы не искать по кругу)
 
     private fun fill(app: Context, gen: Int) {
-        if (filling || gen != queueGen || gen != activeQueueGen) return
+        if (sourceSwap != null || filling || gen != queueGen || gen != activeQueueGen) return
         val c = hooked ?: return
         if (requestedIndex == null && c.playbackState in setOf(
                 androidx.media3.common.Player.STATE_IDLE, androidx.media3.common.Player.STATE_BUFFERING,
@@ -889,6 +973,7 @@ object Playback {
             main.post {
                 if (gen != queueGen) return@post
                 filling = false
+                if (sourceSwap != null) return@post
                 nextToAdd++
                 prefetchAhead(nextToAdd) // окно подготовки сдвигается вместе с очередью
                 if (item != null) {
@@ -966,6 +1051,8 @@ object Playback {
             .setSubtitle(if (source == "фрагмента") "Фрагмент" else source)
             .setExtras(android.os.Bundle().apply {
                 putString(X_SOURCE, source)
+                putBoolean(X_EXPLICIT, q.track.explicit)
+                putInt(X_TRACK_DURATION, q.track.durationSec)
                 putString(X_SOURCE_URL, q.sourceUrl ?: q.track.url)
                 extra()
             })

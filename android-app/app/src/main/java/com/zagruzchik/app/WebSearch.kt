@@ -117,7 +117,11 @@ object WebSearch {
      * Дополнительные источники для «Слушать»/«Скачать» песни из каталога, если её нет на
      * SoundCloud/YouTube: Яндекс, Rutube, Internet Archive, Dailymotion, Audius.
      */
-    val playbackSources = listOf(::archive, ::rutube, ::dailymotion, ::audius, ::bandcamp, ::commons)
+    val playbackSources = listOf(::archive, ::rutube, ::dailymotion, ::audius, ::bandcamp, ::commons, ::mixcloud)
+
+    internal fun playbackQueries(track: Track): List<String> =
+        listOf(track.query, listOf(track.artist, Match.base(track.title)).filter(String::isNotBlank).joinToString(" "))
+            .filter(String::isNotBlank).distinctBy(Match::norm)
 
     fun rankCandidates(t: Track, results: List<WebResult>) =
         Match.ranked(t, results) { Triple(it.title, it.artist + " | " + it.title.substringBefore(" - ", ""), it.duration) }

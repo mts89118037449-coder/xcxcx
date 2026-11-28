@@ -437,6 +437,16 @@ object Streams {
         }
     }
 
+    fun resolveSelection(t: Track, where: String?, option: Option?): StreamInfo? = runCatching {
+        if (where != null) {
+            option?.takeIf { it.where == where && System.currentTimeMillis() - it.created < 120_000 }
+                ?.ready?.takeUnless { isBlacklisted(it.url, it.pageUrl) } ?: fromKnown(t, where)
+        } else {
+            fgStart()
+            try { findOnce(t, light = false, pin = null) } finally { fgEnd() }
+        }
+    }.getOrNull()
+
     /** Один найденный вариант песни: площадка, название записи и «где лежит» (для запоминания выбора). */
     class Option(val label: String, val title: String, val where: String, val ready: StreamInfo? = null) { val created = System.currentTimeMillis() }
 
@@ -449,7 +459,7 @@ object Streams {
         @Volatile var done = false
         val since = System.currentTimeMillis()
         val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
-        internal fun add(o: Option) {
+        @Synchronized internal fun add(o: Option) {
             val i = list.indexOfFirst { it.where == o.where }
             if (i < 0) list += o else if (list[i].ready == null && o.ready != null) list[i] = o else return
             listeners.forEach { it() }
@@ -720,11 +730,26 @@ object Streams {
         }
         fun startSpare() = if (light) emptyList() else WebSearch.playbackSources.map { lookup ->
             searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) {
-                val matches = WebSearch.rankCandidates(t, lookup(t.query))
-                matches.filter { !isBlacklisted(it.url) }.take(2).firstNotNullOfOrNull { w ->
-                    if (w.direct) StreamInfo(w.url, w.url, w.source, w.cover, w.title)
-                    else { App.awaitReady(); Downloader.streamOf(w.url, w.source, w.title, problems)?.takeUnless { isBlacklisted(it.url, it.pageUrl) } }
+                val candidates = LinkedHashSet<String>()
+                for (query in WebSearch.playbackQueries(t)) {
+                    val results = runCatching { lookup(query) }.getOrDefault(emptyList())
+                    val matches = WebSearch.rankCandidates(t, results)
+                    var found = false
+                    for (w in matches.filter { candidates.add(it.url) && !isBlacklisted(it.url) }.take(3)) {
+                        if (Thread.currentThread().isInterrupted) return@withBackground null
+                        val stream = if (w.direct) {
+                            if (Http.canReadAudio(w.url)) StreamInfo(w.url, w.url, w.source, w.cover, w.title) else null
+                        } else Downloader.streamOf(w.url, w.source, w.title, problems)
+                            ?.takeUnless { isBlacklisted(it.url, it.pageUrl) }
+                        if (stream != null) {
+                            found = true
+                            if (collect == null) return@withBackground stream
+                            collect(Option(stream.source, stream.title, if (w.direct) "direct:${w.url}" else w.url, stream))
+                        }
+                    }
+                    if (found) break
                 }
+                null
             } }
         }
         val started = System.currentTimeMillis()
@@ -749,9 +774,10 @@ object Streams {
             jobs.forEach { if (!it.isDone) it.cancel(true) }
             throw UserError("источники собраны")
         }
+        val publicSources = if (bg) emptyList() else startSpare()
         val preferSoundCloud = Settings.sourceOrder(App.instance) == Settings.SourceOrder.SOUNDCLOUD
         val fastPriority = listOfNotNull(remembered, onPhone.getOrNull(0))
-        val fallback = listOfNotNull(hitmotop, onPhone.getOrNull(1), ytm, zaycev, hearthis, telegram, vk)
+        val fallback = listOfNotNull(hitmotop, onPhone.getOrNull(1), ytm, zaycev, hearthis, telegram, vk) + publicSources
         val graceMs = if (preferSoundCloud) 1600L else 800L
         awaitStream(
             started = started,
@@ -761,7 +787,7 @@ object Streams {
             startSlow = if (light) null else ({
                 val yandex = startYandex()
                 val viaYtdlp = startViaYtdlp()
-                val spare = startSpare()
+                val spare = if (bg) startSpare() else emptyList()
                 val soundcloud = listOfNotNull(viaYtdlp.getOrNull(0), onPhone.getOrNull(0), viaYtdlp.getOrNull(2))
                 listOfNotNull(remembered) + soundcloud + listOfNotNull(viaYtdlp.getOrNull(1), yandex) + spare
             }),
@@ -774,13 +800,13 @@ object Streams {
         val missing = listOf("SoundCloud", "YouTube").filter { it !in foundOn }
         throw UserError(buildString {
             if (problems.any { it.contains(Downloader.YT_BLOCKED) }) append("Песня есть на YouTube, но ${Downloader.YT_BLOCKED}. " +
-                "Помогает одно из двух: войти в YouTube (Настройки → Вход на сайты → YouTube) или исключить SoundAura из VPN.")
+                "В меню источников можно проверить другие площадки.")
             else if (drm.isNotEmpty()) append("На ${drm.joinToString(" и ")} песня есть, но платная (DRM) — бесплатно её не включить.")
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
             append(" Искал: Zaycev, Hitmotop, Hearthis," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Bandcamp, Rutube, Internet Archive, Dailymotion, Audius.")
-            append(" Нажмите на это сообщение — можно указать ссылку на песню вручную.")
+            append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }
 

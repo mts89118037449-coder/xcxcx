@@ -439,10 +439,6 @@ class MainActivity : AppCompatActivity() {
             hideKeyboard()
             true
         }
-        findViewById<View>(R.id.searchBrowser).setOnClickListener {
-            val query = musicSearch.text.toString().trim()
-            if (query.isNotBlank()) OpenMusic.search(this, query)
-        }
         findViewById<View>(R.id.addMusicLink).setOnClickListener { OpenMusic.show(this) }
         loadHome()
     }
@@ -516,13 +512,13 @@ class MainActivity : AppCompatActivity() {
         ) { HomeViews.playAura(this) })
 
         home.addView(sectionHeader("Подборки для вас"))
-        fun mix(mode: PersonalMixes.Mode) = HomeViews.tile(this, mode.title, mode.description, emptyList(), null, null, false) {
+        fun mix(mode: PersonalMixes.Mode) = HomeViews.mixCover(this, mode) {
             PersonalMixes.play(this, mode, ::snack)
         }
         home.addView(HomeViews.grid(this, listOf(
             mix(PersonalMixes.Mode.MOOD) to mix(PersonalMixes.Mode.REDISCOVER),
             mix(PersonalMixes.Mode.DISCOVER) to mix(PersonalMixes.Mode.LIKES),
-        ), listOf(88, 88)))
+        ), listOf(124, 124)))
 
         val releases = News.releases
         val fresh = releases.count { it.isNew }

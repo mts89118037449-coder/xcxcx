@@ -402,7 +402,10 @@ class NowPlayingActivity : AppCompatActivity() {
         if (showingPending()) return Playback.Pending.track
         val m = controller?.mediaMetadata ?: return null
         val t = m.title?.toString() ?: return null
-        return Track(t, m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
+        return Track(t, m.artist?.toString().orEmpty(),
+            durationSec = m.extras?.getInt(Playback.X_TRACK_DURATION) ?: 0,
+            cover = m.artworkUri?.toString(),
+            explicit = m.extras?.getBoolean(Playback.X_EXPLICIT) == true || Match.isUncensored(t))
     }
 
     private fun previewStatus(c: MediaController) =
@@ -777,22 +780,16 @@ class NowPlayingActivity : AppCompatActivity() {
 
     private fun notFoundDialog(t: Track) {
         val report = (Streams.report(t) ?: "Отчёта пока нет — нажмите «Ещё раз».")
-        val input = android.widget.EditText(this).apply {
-            hint = "Ссылка на песню: YouTube, SoundCloud, VK Видео…"; setSingleLine()
-            setText(Streams.pinned(t).orEmpty())
-        }
-        val text = TextView(this).apply { this.text = report; textSize = 12f; setTextIsSelectable(true); setPadding(0, dp(12), 0, 0) }
-        val box = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.VERTICAL; setPadding(dp(22), dp(8), dp(22), 0)
-            addView(input); addView(text)
+        val text = TextView(this).apply {
+            this.text = report
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(dp(24), dp(12), dp(24), dp(12))
         }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("«${t.title}» не нашлась")
-            .setView(android.widget.ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Играть по ссылке") { _, _ ->
-                val url = Links.extract(input.text.toString()) ?: input.text.toString().trim()
-                if (url.startsWith("http")) { Streams.pin(t, url); Playback.retry(this) }
-            }
+            .setView(android.widget.ScrollView(this).apply { addView(text) })
+            .setPositiveButton("Источники") { _, _ -> SourcePicker.show(this, t, fresh = true) }
             .setNeutralButton("Скопировать журнал") { _, _ -> AppLog.copy(this) }
             .setNegativeButton("Закрыть", null).show()
     }

@@ -10,6 +10,8 @@
     <ImageButton
         android:id="@+id/npLike"
         style="@style/PlayerControl"
+        android:layout_width="@dimen/transport_side"
+        android:layout_height="@dimen/transport_side"
         android:contentDescription="В любимое"
         android:nextFocusRight="@+id/npPrev"
         android:src="@drawable/ic_favorite_border"
@@ -18,6 +20,8 @@
     <ImageButton
         android:id="@+id/npPrev"
         style="@style/PlayerControl"
+        android:layout_width="@dimen/transport_step"
+        android:layout_height="@dimen/transport_step"
         android:layout_marginStart="@dimen/player_control_gap"
         android:contentDescription="Предыдущая"
         android:nextFocusLeft="@id/npLike"
@@ -28,6 +32,8 @@
     <ImageButton
         android:id="@+id/npPlay"
         style="@style/PlayerControl"
+        android:layout_width="@dimen/transport_primary"
+        android:layout_height="@dimen/transport_primary"
         android:layout_marginStart="@dimen/player_control_gap"
         android:contentDescription="Играть"
         android:nextFocusLeft="@id/npPrev"
@@ -38,6 +44,8 @@
     <ImageButton
         android:id="@+id/npNext"
         style="@style/PlayerControl"
+        android:layout_width="@dimen/transport_step"
+        android:layout_height="@dimen/transport_step"
         android:layout_marginStart="@dimen/player_control_gap"
         android:contentDescription="Следующая"
         android:nextFocusLeft="@id/npPlay"
@@ -48,6 +56,8 @@
     <ImageButton
         android:id="@+id/npShare"
         style="@style/PlayerControl"
+        android:layout_width="@dimen/transport_side"
+        android:layout_height="@dimen/transport_side"
         android:layout_marginStart="@dimen/player_control_gap"
         android:contentDescription="Поделиться"
         android:nextFocusLeft="@id/npNext"

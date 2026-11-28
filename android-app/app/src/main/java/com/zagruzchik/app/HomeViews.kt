@@ -128,6 +128,43 @@ object HomeViews {
         return v
     }
 
+    fun mixCover(a: Activity, mode: PersonalMixes.Mode, onClick: () -> Unit): View {
+        val card = FrameLayout(a).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(18).toFloat()
+                setColor(0xFF201A2F.toInt())
+            }
+            clipToOutline = true
+            foreground = a.getDrawable(R.drawable.bg_mix_focus)
+            isFocusable = true
+            setOnClickListener { onClick() }
+        }
+        card.addView(ImageView(a).apply {
+            setImageResource(mode.artwork)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(-1, -1))
+        card.addView(View(a).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0x30000000, 0x80000000.toInt(), 0xF0000000.toInt()))
+        }, FrameLayout.LayoutParams(-1, -1))
+        val labels = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(12))
+            addView(text(a, mode.title, 17f, true, Color.WHITE).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            addView(text(a, mode.description, 12f, false, 0xF5FFFFFF.toInt()).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, a.dp(4), 0, 0)
+            })
+        }
+        card.addView(labels, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        return card
+    }
+
     /** Сетка 2×N плиток. */
     fun grid(a: Activity, rows: List<Pair<View, View>>, heightsDp: List<Int>): View {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }

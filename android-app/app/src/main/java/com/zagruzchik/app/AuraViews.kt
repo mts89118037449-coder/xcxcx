@@ -316,11 +316,8 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         badges[id]?.apply { visibility = if (count > 0) VISIBLE else GONE; text = count.toString() }
     }
 
-    fun linkAbove(controls: List<View>) {
-        items.zip(controls).forEach { (item, control) ->
-            views[item.id]?.nextFocusUpId = control.id
-            control.nextFocusDownId = item.id
-        }
+    fun linkToPlayer(playId: Int) {
+        views.values.forEach { it.nextFocusUpId = playId }
     }
 
     fun focusSelected() { views[selectedItemId]?.requestFocus() }
