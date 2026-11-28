@@ -199,12 +199,15 @@ object Playback {
 
     private var sourceRequest = 0
     private var sourceSwap: SourceSwap? = null
+    private var selectedSourceGeneration = -1
 
     private class SourceSwap(
         val generation: Int, val track: Track, val where: String?, val stream: StreamInfo,
         val items: List<MediaItem>, val index: Int, val oldPosition: Long, val position: Long,
         val play: Boolean, val replacementId: String, val failed: () -> Unit,
-    )
+    ) {
+        var positioned = false
+    }
 
     fun changeSource(ctx: Context, track: Track, where: String?, option: Streams.Option?, failed: () -> Unit) {
         val app = ctx.applicationContext
@@ -226,7 +229,7 @@ object Playback {
                         Streams.pin(track, where, where?.let { Streams.Option(stream.source, stream.title, it, stream) })
                         val index = queue.indexOfFirst { Library.key(it.track) == trackKey }
                         playQueue(app, if (index >= 0) queue else listOf(QItem(track)), index.coerceAtLeast(0),
-                            openScreen = false, auto = false, replacement = stream)
+                            openScreen = false, auto = false, replacement = stream, manualSource = true)
                         return@post
                     }
                     if (original.mediaId == item.mediaId && c.playbackState == androidx.media3.common.Player.STATE_READY &&
@@ -319,6 +322,7 @@ object Playback {
         pushHistory: Boolean = true,
         resumePosition: Long = 0L,
         replacement: StreamInfo? = null,
+        manualSource: Boolean = false,
     ) {
         if (given.isEmpty()) return
         // Источник, выбранный человеком для песни, главнее страницы, запомненной в истории.
@@ -333,6 +337,7 @@ object Playback {
         val app = ctx.applicationContext
         val gen = ++queueGen
         sourceSwap = null
+        selectedSourceGeneration = if (manualSource) gen else -1
         if (retainHistory) retainHistoryGen = gen
         startPosition = resumePosition.coerceAtLeast(0L)
         waitingFull = null
@@ -666,6 +671,14 @@ object Playback {
                     main.post { if (sourceSwap === swap) abortSourceSwap(c, swap) }
                     return
                 }
+                if (selectedSourceGeneration == queueGen && activeQueueGen == queueGen) {
+                    selectedSourceGeneration = -1
+                    val metadata = c.currentMediaItem?.mediaMetadata
+                    val title = metadata?.title?.toString().orEmpty()
+                    val track = queue.getOrNull(startIndex)?.track ?: Track(title, metadata?.artist?.toString().orEmpty())
+                    Pending.set(track, loading = false, error = "Выбранный источник сейчас недоступен. Проверьте другие варианты.")
+                    return
+                }
                 // Файл из памяти не играет — выбрасываем его и включаем ту же песню из сети.
                 val m = c.currentMediaItem?.mediaMetadata
                 val resume = position(c)
@@ -754,18 +767,25 @@ object Playback {
             private var bufferingAt = 0L
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == androidx.media3.common.Player.STATE_READY) {
+                    if (selectedSourceGeneration == queueGen && activeQueueGen == queueGen) selectedSourceGeneration = -1
                     sourceSwap?.let { swap ->
-                        sourceSwap = null
                         if (swap.generation == queueGen && c.currentMediaItemIndex == swap.index &&
                             c.currentMediaItem?.mediaId == swap.replacementId) {
-                            Streams.pin(swap.track, swap.where,
-                                swap.where?.let { Streams.Option(swap.stream.source, swap.stream.title, it, swap.stream) })
-                            if (c.isCurrentMediaItemSeekable) {
+                            if (!swap.positioned) {
+                                swap.positioned = true
                                 val target = sourceResumePosition(swap.position, c.duration)
-                                if (target > 0) c.seekTo(target)
+                                if (target > 0L && c.isCurrentMediaItemSeekable) {
+                                    c.seekTo(target)
+                                    if (c.playbackState != androidx.media3.common.Player.STATE_READY) return
+                                }
                             }
-                            c.playWhenReady = swap.play
-                        }
+                            if (sourceSwap === swap) {
+                                sourceSwap = null
+                                Streams.pin(swap.track, swap.where,
+                                    swap.where?.let { Streams.Option(swap.stream.source, swap.stream.title, it, swap.stream) })
+                                c.playWhenReady = swap.play
+                            }
+                        } else sourceSwap = null
                     }
                     fill(app, queueGen)
                 }

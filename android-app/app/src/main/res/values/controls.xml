@@ -1,8 +1,8 @@
 <resources>
     <dimen name="player_control_size">48dp</dimen>
-    <dimen name="player_control_gap">8dp</dimen>
+    <dimen name="player_control_gap">6dp</dimen>
     <dimen name="transport_primary">64dp</dimen>
-    <dimen name="transport_step">54dp</dimen>
+    <dimen name="transport_step">52dp</dimen>
     <dimen name="transport_side">48dp</dimen>
     <dimen name="section_nav_height">60dp</dimen>
     <dimen name="section_nav_edge">12dp</dimen>
