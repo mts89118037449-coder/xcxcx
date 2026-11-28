@@ -190,7 +190,6 @@ class MainActivity : AppCompatActivity() {
         refreshJobs()
         refreshLibrary()
         refreshSummary()
-        resumeMusicWork()
         Playback.controller(this) { c ->
             if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) return@controller
             controller = c
@@ -198,6 +197,11 @@ class MainActivity : AppCompatActivity() {
             updateMini()
         }
         refreshSites()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeMusicWork()
     }
 
     override fun onStop() {
