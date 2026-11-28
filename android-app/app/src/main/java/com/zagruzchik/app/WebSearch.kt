@@ -36,6 +36,9 @@ object WebSearch {
     private val gen = java.util.concurrent.atomic.AtomicInteger()
     private val processIds = ThreadLocal<String?>()
 
+    private val kutx = station("KUTX", 599651321)
+    private val kpsu = station("KPSU", 878736550)
+
     private val SOURCES = listOf(
         // Главные площадки — средствами телефона, без Python: ответ за секунду и не стоит в очереди за фоновой подготовкой.
         // Не получилось — прежний путь через yt-dlp.
@@ -52,8 +55,8 @@ object WebSearch {
         Source("Dailymotion", ::dailymotion),
         Source("Audius", ::audius),
         Source("Mixcloud", ::mixcloud),
-        Source("KUTX", station("KUTX", 599651321)),
-        Source("KPSU", station("KPSU", 878736550)),
+        Source("KUTX", kutx),
+        Source("KPSU", kpsu),
     )
 
     val sourceCount get() = SOURCES.size
@@ -117,7 +120,7 @@ object WebSearch {
      * Дополнительные источники для «Слушать»/«Скачать» песни из каталога, если её нет на
      * SoundCloud/YouTube: Яндекс, Rutube, Internet Archive, Dailymotion, Audius.
      */
-    val playbackSources = listOf(::archive, ::rutube, ::dailymotion, ::audius, ::bandcamp, ::commons, ::mixcloud)
+    val playbackSources = listOf(::archive, ::rutube, ::dailymotion, ::audius, ::bandcamp, ::commons, ::mixcloud, kutx, kpsu)
 
     internal fun playbackQueries(track: Track): List<String> =
         listOf(track.query, listOf(track.artist, Match.base(track.title)).filter(String::isNotBlank).joinToString(" "))
@@ -240,7 +243,7 @@ object WebSearch {
         val creator = meta.optString("creator")
         val files = m.optJSONArray("files") ?: return emptyList()
         val audio = (0 until files.length()).map { files.getJSONObject(it) }
-            .filter { it.optString("format") in setOf("VBR MP3", "MP3", "128Kbps MP3", "64Kbps MP3") }
+            .filter { it.optString("format") in setOf("VBR MP3", "MP3", "128Kbps MP3", "64Kbps MP3", "Ogg Vorbis", "FLAC", "AAC", "M4A") }
         val cover = "https://archive.org/services/img/$id"
         val results = audio.map { f ->
             val name = f.optString("name")

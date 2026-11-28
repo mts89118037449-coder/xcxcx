@@ -534,7 +534,7 @@ class MainActivity : AppCompatActivity() {
 
         home.addView(sectionHeader("Подборки для вас"))
         fun mix(mode: PersonalMixes.Mode) = HomeViews.mixCover(this, mode) {
-            PersonalMixes.play(this, mode, ::snack)
+            PersonalMixes.play(this, mode)
         }
         home.addView(HomeViews.grid(this, listOf(
             mix(PersonalMixes.Mode.MOOD) to mix(PersonalMixes.Mode.REDISCOVER),
@@ -1359,7 +1359,7 @@ class MainActivity : AppCompatActivity() {
         val info = packageManager.getPackageInfo(packageName, 0)
         findViewById<TextView>(R.id.versionText).text = "SoundAura ${info.versionName}"
         val engine = findViewById<TextView>(R.id.engineText)
-        engine.text = "Движок yt-dlp: ${engineVersion()}. Обновляется сам раз в неделю."
+        engine.text = "Движок yt-dlp: ${engineVersion()}. Доступно ручное обновление."
         findViewById<MaterialButton>(R.id.checkSources).setOnClickListener { runDiagnostics() }
         findViewById<MaterialButton>(R.id.updateEngine).setOnClickListener { btn ->
             btn.isEnabled = false
@@ -1379,19 +1379,23 @@ class MainActivity : AppCompatActivity() {
                             else -> "Движок обновлён"
                         }
                     )
-                    engine.text = "Движок yt-dlp: ${engineVersion()}. Обновляется сам раз в неделю."
+                    engine.text = "Движок yt-dlp: ${engineVersion()}. Доступно ручное обновление."
                 }
             }
         }
     }
 
     private fun refreshMusicSettings() {
+        val box = findViewById<LinearLayout>(R.id.musicSettings)
+        box.removeAllViews()
+        val sources = findViewById<LinearLayout>(R.id.sourceSettings)
+        sources.removeAllViews()
         val appearance = findViewById<LinearLayout>(R.id.appearanceSettings)
         appearance.removeAllViews()
         val theme = Settings.theme(this)
         settingRow(appearance, R.drawable.ic_upload_file, "Перенести медиатеку", "Spotify, Яндекс, Apple…",
             "Плейлисты и любимое из других сервисов — по ссылке или файлом") { ImportActivity.open(this) }
-        settingRow(appearance, R.drawable.ic_equalizer, "Эквалайзер",
+        settingRow(box, R.drawable.ic_equalizer, "Эквалайзер",
             if (AudioFx.enabled(this)) "Включён · ${AudioFx.preset(this)}" else "Выключен",
             "Пресеты, своя кривая, усиление баса и объём") { startActivity(Intent(this, EqualizerActivity::class.java)) }
         val smoke = Settings.coverSmoke(this)
@@ -1400,26 +1404,26 @@ class MainActivity : AppCompatActivity() {
         val ly = Settings.lyricsInPlayer(this)
         settingRow(appearance, R.drawable.ic_lyrics, "Текст песни в плеере", if (ly) "Показывать" else "Скрыт",
             "Строки идут вместе с музыкой; нажмите — весь текст") { Settings.setLyricsInPlayer(this, !ly); refreshMusicSettings() }
-        settingRow(appearance, R.drawable.ic_send, "Музыка из Telegram", when {
+        settingRow(sources, R.drawable.ic_send, "Музыка из Telegram", when {
             !Telegram.hasKeys(this) -> "Не подключён"
             Telegram.ready -> "Подключён" + (Telegram.me.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
             else -> "Нужно закончить вход"
         }, "Свой аккаунт Telegram как источник: встроенный поиск музыки, часто 320 kbps") { TelegramActivity.open(this) }
-        settingRow(appearance, R.drawable.ic_play_arrow, "Музыка из ВК", when {
+        settingRow(sources, R.drawable.ic_play_arrow, "Музыка из ВК", when {
             !VkSource.loggedIn -> "Не подключён"
             VkSource.available -> "Подключён"
             else -> "Пауза — ВК просил подождать"
         }, "Свой аккаунт ВКонтакте как источник: почти вся русская музыка, вход через встроенный браузер") { VkLoginActivity.open(this) }
-        settingRow(appearance, R.drawable.ic_upload_file, "Скопировать журнал", "Что искали и почему не включилось",
+        settingRow(sources, R.drawable.ic_upload_file, "Скопировать журнал", "Что искали и почему не включилось",
             "Ответы площадок и ошибки плеера — в буфер обмена; вставьте в чат, если песня не заиграла") { AppLog.copy(this) }
         val sm = Settings.startMode(this)
-        settingRow(appearance, R.drawable.ic_play_arrow, "Начало песни", sm.label, sm.hint) {
+        settingRow(box, R.drawable.ic_play_arrow, "Начало песни", sm.label, sm.hint) {
             choose("Начало песни", Settings.StartMode.entries.map { "${it.label} — ${it.hint}" }, sm.ordinal) {
                 Settings.setStartMode(this, Settings.StartMode.entries[it]); refreshMusicSettings()
             }
         }
         val wm = Settings.warm(this)
-        settingRow(appearance, R.drawable.ic_download, "Мгновенный старт",
+        settingRow(box, R.drawable.ic_download, "Мгновенный старт",
             wm.label + " · готово ${HeadCache.count}" + (Warm.left.takeIf { it > 0 }?.let { ", осталось $it" } ?: ""), wm.hint) {
             choose("Мгновенный старт", Settings.Warm.entries.map { "${it.label} — ${it.hint}" }, wm.ordinal) {
                 Settings.setWarm(this, Settings.Warm.entries[it]); Warm.start(this); refreshMusicSettings()
@@ -1437,14 +1441,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val box = findViewById<LinearLayout>(R.id.musicSettings)
-        box.removeAllViews()
         fun row(icon: Int, title: String, value: String, hint: String, onClick: () -> Unit) = settingRow(box, icon, title, value, hint, onClick)
         val installed = Installed.all(this).toSet()
         val mine = Settings.myService(this)
         val auto = Installed.preferred(this)
-        row(
-            R.drawable.ic_music_note, "Мой сервис",
+        settingRow(
+            sources, R.drawable.ic_music_note, "Мой сервис",
             mine?.title ?: auto?.let { "Авто: ${it.title}" } ?: "Авто",
             "Его ссылка — первой, с кнопкой «Открыть в …»",
         ) { chooseMyService(installed) }
@@ -1480,13 +1482,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val systemNetwork = Settings.followSystemNetwork(this)
-        row(R.drawable.ic_link, "Сеть", if (systemNetwork) "Системное подключение" else "Автоматический маршрут",
+        settingRow(sources, R.drawable.ic_link, "Сеть", if (systemNetwork) "Системное подключение" else "Автоматический маршрут",
             "Системное подключение использует активную сеть Android, включая ваш VPN") {
             Settings.setFollowSystemNetwork(this, !systemNetwork)
             refreshMusicSettings()
         }
         val src = Settings.sourceOrder(this)
-        row(R.drawable.ic_link, "Приоритет источников", src.label, src.hint) {
+        settingRow(sources, R.drawable.ic_link, "Приоритет источников", src.label, src.hint) {
             choose("Приоритет источников", Settings.SourceOrder.entries.map { "${it.label} — ${it.hint}" }, src.ordinal) {
                 Settings.setSourceOrder(this, Settings.SourceOrder.entries[it]); refreshMusicSettings()
             }
@@ -1519,11 +1521,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun choose(title: String, items: List<String>, checked: Int, onPick: (Int) -> Unit) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(title)
-            .setSingleChoiceItems(items.toTypedArray(), checked) { d, which -> onPick(which); d.dismiss() }
-            .setNegativeButton("Отмена", null)
-            .show()
+        showChoiceSheet(this, title, items.map {
+            it.substringBefore(" — ") to it.substringAfter(" — ", "")
+        }, checked, onPick)
     }
 
     private fun runDiagnostics() {

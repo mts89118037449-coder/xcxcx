@@ -19,7 +19,7 @@ import androidx.core.content.res.ResourcesCompat
  * Заставка, пока собирается «Аура дня»: на весь экран — клубящийся дым в цветах ауры и по шагам, что происходит
  * («беру ваших исполнителей…», «ищу новое по тегам…»). Уходит плавно, когда включается первая песня.
  */
-class AuraOverlay private constructor(private val a: ComponentActivity) {
+class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle: String) {
     private val root = FrameLayout(a).apply {
         setBackgroundColor(0xF20B0A10.toInt())
         isClickable = true // экран под заставкой не нажимается
@@ -27,7 +27,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity) {
     }
     private val smoke = SmokeView(a)
     private val title = TextView(a).apply {
-        text = "Аура дня"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        text = mixTitle; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         typeface = ResourcesCompat.getFont(a, R.font.onest_bold); letterSpacing = -0.02f
         setShadowLayer(a.dp(18).toFloat(), 0f, 0f, 0xAA000000.toInt())
     }
@@ -66,7 +66,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity) {
         }
         (a.findViewById<ViewGroup>(android.R.id.content)).addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.animate().alpha(1f).setDuration(140).start()
-        step.text = "Собираю твою ауру…"
+        step.text = "Собираю подборку…"
         // Назад отменяет переход в новую подборку (случайный тап по экрану анимацию не прерывает).
         a.onBackPressedDispatcher.addCallback(a, back)
         title.scaleX = 0.9f; title.scaleY = 0.9f
@@ -116,7 +116,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity) {
     }
 
     companion object {
-        fun show(a: ComponentActivity): AuraOverlay = AuraOverlay(a)
+        fun show(a: ComponentActivity, title: String = "Аура дня"): AuraOverlay = AuraOverlay(a, title)
     }
 }
 

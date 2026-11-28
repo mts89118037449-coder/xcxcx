@@ -12,6 +12,14 @@ object UiWatchdog {
     @Volatile private var tick = 0L
     @Volatile private var started = false
 
+    private val foreground = java.util.concurrent.Semaphore(0)
+    @Volatile private var visible = false
+
+    fun visible(value: Boolean) {
+        visible = value
+        if (value) foreground.release() else foreground.drainPermits()
+    }
+
     fun start() {
         if (started) return
         started = true
@@ -19,6 +27,8 @@ object UiWatchdog {
         val mainThread = Looper.getMainLooper().thread
         Thread({
             while (true) {
+                while (!visible) foreground.acquireUninterruptibly()
+                foreground.drainPermits()
                 val sent = SystemClock.uptimeMillis()
                 tick = 0L
                 main.post { tick = SystemClock.uptimeMillis() }

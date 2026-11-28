@@ -124,3 +124,59 @@ object TrackActions {
         dlg.show()
     }
 }
+
+internal fun showChoiceSheet(
+    activity: Activity,
+    title: String,
+    choices: List<Pair<String, String>>,
+    selected: Int = -1,
+    action: (Int) -> Unit,
+) {
+    val dialog = BottomSheetDialog(activity)
+    val root = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(activity.dp(20), 0, activity.dp(20), activity.dp(16))
+    }
+    root.addView(glassDragHandle(activity))
+    root.addView(TextView(activity).apply {
+        text = title
+        textSize = 22f
+        setTextColor(Color.WHITE)
+        typeface = ResourcesCompat.getFont(activity, R.font.onest_semibold)
+        setPadding(activity.dp(12), 0, 0, activity.dp(10))
+    })
+    val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    choices.forEachIndexed { index, (label, detail) ->
+        list.addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            minimumHeight = activity.dp(48)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8))
+            isFocusable = true
+            background = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let {
+                it.getDrawable(0).also { _ -> it.recycle() }
+            }
+            addView(TextView(activity).apply {
+                text = if (index == selected) "✓  $label" else label
+                textSize = 16f
+                typeface = ResourcesCompat.getFont(activity, R.font.onest_medium)
+                setTextColor(if (index == selected) 0xFFD7BFFF.toInt() else Color.WHITE)
+            })
+            if (detail.isNotEmpty()) addView(TextView(activity).apply {
+                text = detail
+                textSize = 13f
+                setTextColor(0xFFB9B2C7.toInt())
+            })
+            setOnClickListener { dialog.dismiss(); action(index) }
+        })
+    }
+    root.addView(android.widget.ScrollView(activity).apply { addView(list) })
+    dialog.setContentView(root)
+    dialog.makeGlassSheet(root) {
+        val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+        if (sheet != null) com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).state =
+            com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        if (!root.isInTouchMode) list.getChildAt(selected.coerceAtLeast(0))?.requestFocus()
+    }
+    dialog.show()
+}

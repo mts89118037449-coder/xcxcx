@@ -38,7 +38,11 @@ object Rows {
         val row = LayoutInflater.from(act).inflate(R.layout.item_search, parent, false)
         // Песня из каталога (не файл и не конкретная страница) — помечаем: пока строка на экране, готовим её к мгновенному старту.
         if (local == null && pageUrl == null && directUrl == null && !video) row.setTag(R.id.libContent, t)
-        Images.into(row.findViewById(R.id.srCover), t.cover, R.drawable.ph_cover)
+        val artKey = Library.key(t)
+        val artUrl = t.cover ?: Images.trackArtwork(artKey)
+        Images.into(row.findViewById(R.id.srCover), artUrl, R.drawable.ph_cover) {
+            if (artUrl != null) Images.rememberArtwork(artKey, artUrl)
+        }
         row.findViewById<TextView>(R.id.srTitle).text = t.title + if (t.explicit) "  🅴" else ""
         row.findViewById<TextView>(R.id.srNumber).apply { isVisible = number != null; text = number?.toString() }
         val d = if (t.durationSec > 0) "%d:%02d".format(t.durationSec / 60, t.durationSec % 60) else null

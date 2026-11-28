@@ -73,6 +73,24 @@
 
         <TextView
             style="@style/SectionTitle"
+            android:text="Источники и сеть" />
+
+        <com.google.android.material.card.MaterialCardView
+            style="@style/AuraGlassCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:cardCornerRadius="20dp">
+
+            <LinearLayout
+                android:id="@+id/sourceSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingVertical="6dp" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <TextView
+            style="@style/SectionTitle"
             android:text="Аккаунты" />
 
         <TextView

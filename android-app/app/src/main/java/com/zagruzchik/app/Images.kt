@@ -28,7 +28,7 @@ object Images {
     private fun keyOf(url: String, maxPx: Int) = "$maxPx:$url"
     private val requests = mutableMapOf<String, MutableList<Request>>()
     private val recentFailures = android.util.LruCache<String, Long>(128)
-    private data class Request(val maxPx: Int, val wanted: () -> Boolean, val onReady: (Bitmap) -> Unit)
+    private data class Request(val maxPx: Int, val wanted: () -> Boolean, val onReady: (Bitmap) -> Unit, val onFailure: () -> Unit)
 
     private fun targetSize(px: Int) = when {
         px <= 128 && px > 0 -> 128
@@ -43,18 +43,38 @@ object Images {
     }
 
     /** Полноразмерная картинка (обложка в плеере, карточка песни). */
-    fun load(url: String?, onReady: (Bitmap) -> Unit) = load(url, 0, { true }, onReady)
+    fun load(url: String?, onReady: (Bitmap) -> Unit) = load(url, 0, { true }, onReady = onReady)
 
-    private fun load(url: String?, maxPx: Int, wanted: () -> Boolean, onReady: (Bitmap) -> Unit) {
+    fun loadCover(url: String, onResult: (Bitmap?) -> Unit) =
+        load(url, 512, { true }, onFailure = { onResult(null) }, onReady = { onResult(it) })
+
+    private val artworkLinks by lazy { App.instance.getSharedPreferences("artwork_links", 0) }
+
+    fun trackArtwork(trackKey: String?): String? =
+        trackKey?.let { artworkLinks.getString(Http.sha1(it), null) }
+
+    fun rememberArtwork(trackKey: String?, url: String) {
+        if (trackKey != null && trackArtwork(trackKey) != url) {
+            artworkLinks.edit().putString(Http.sha1(trackKey), url).apply()
+        }
+    }
+
+    private fun load(
+        url: String?,
+        maxPx: Int,
+        wanted: () -> Boolean,
+        onFailure: () -> Unit = {},
+        onReady: (Bitmap) -> Unit,
+    ) {
         if (url.isNullOrBlank()) return
         val size = targetSize(maxPx)
         val key = keyOf(url, size)
         memory.get(key)?.let { if (wanted()) onReady(it); return }
         val lastFailure = recentFailures.get(url)
-        if (lastFailure != null && android.os.SystemClock.elapsedRealtime() - lastFailure < 15_000L) return
+        if (lastFailure != null && android.os.SystemClock.elapsedRealtime() - lastFailure < 15_000L) { if (wanted()) onFailure(); return }
         synchronized(requests) {
-            requests[url]?.let { it += Request(size, wanted, onReady); return }
-            requests[url] = mutableListOf(Request(size, wanted, onReady))
+            requests[url]?.let { it += Request(size, wanted, onReady, onFailure); return }
+            requests[url] = mutableListOf(Request(size, wanted, onReady, onFailure))
         }
         pool.execute {
             val bytes = runCatching { imageBytes(url) }.getOrNull()
@@ -66,7 +86,7 @@ object Images {
                     bytes?.let { runCatching { decodeBytes(it, request.maxPx) }.getOrNull() }
                         ?.also { memory.put(variantKey, it) }
                 }
-                if (b != null) main.post { if (request.wanted()) request.onReady(b) }
+                main.post { if (request.wanted()) { if (b != null) request.onReady(b) else request.onFailure() } }
             }
             deliver(pending)
             if (bytes == null || (variants.isNotEmpty() && variants.values.all { it == null })) {
@@ -165,7 +185,8 @@ object Images {
         val key = url?.let { keyOf(it, targetSize(maxPx)) }
         val c = key?.let { memory.get(it) }
         if (c != null) { view.setImageBitmap(c); onReady(c); return }
-        view.setImageResource(placeholder)
+        val previousSize = cached(url)
+        if (previousSize != null) view.setImageBitmap(previousSize) else view.setImageResource(placeholder)
         if (url.isNullOrEmpty()) return
         // Строку убрали с экрана (новый поиск перерисовал список) — её обложка больше не нужна.
         var gone = false
@@ -179,7 +200,7 @@ object Images {
         })
         load(url, maxPx, wanted = { view.tag == url && !gone }) {
             if (view.tag == url && !gone) {
-                view.alpha = 0.4f
+                if (previousSize == null) view.alpha = 0.4f
                 view.setImageBitmap(it)
                 onReady(it)
                 view.animate().alpha(1f).setDuration(160).start()

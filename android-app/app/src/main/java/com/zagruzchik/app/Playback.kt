@@ -461,7 +461,7 @@ object Playback {
             Pending.set(first.track, loading = true, error = null)
         }
         // Место стыка нужно найти, пока фрагмент ещё играет (с запасом на подгрузку полной).
-        // Не успели — полная встанет сразу за фрагментом с начала песни: без паузы, а не через минуты.
+        // При отсутствии точного совпадения используем время, уже сыгранное во фрагменте.
         val alignDeadline = System.currentTimeMillis() + PREVIEW_END_MS - 2500
         // Пока играет фрагмент — разбираем его звук, чтобы потом найти это место в полной версии.
         val previewPcm = preview?.let { url -> alignPool.submit<ShortArray?> { runCatching { Align.pcm(app, url, 31) }.getOrNull() } }
@@ -565,11 +565,16 @@ object Playback {
             // Бесшовно: полная версия встаёт в очередь сразу за фрагментом, обрезанная так, что начинается
             // ровно с того места песни, где фрагмент закончится. Проигрыватель заранее её подгружает и
             // переходит без паузы, перемотки и затухания — на слух звук просто становится полным.
-            // Место не нашлось — полная идёт с начала, но тоже без паузы: сразу после фрагмента, подгруженная заранее.
+            // Без точного совпадения сохраняем прошедшее время фрагмента.
+            fun joinAt(elapsed: Long): Long {
+                val length = (full.mediaMetadata.extras?.getInt(X_TRACK_DURATION) ?: 0) * 1000L
+                val target = align?.fullPositionMs(elapsed) ?: elapsed
+                return if (length > 0) target.coerceAtMost((length - 1000).coerceAtLeast(0)) else target
+            }
             val previewAlive = c.playerError == null &&
                 c.playbackState != androidx.media3.common.Player.STATE_ENDED && c.playbackState != androidx.media3.common.Player.STATE_IDLE
             if (previewAlive) {
-                val start = align?.fullPositionMs(PREVIEW_END_MS) ?: 0L
+                val start = joinAt(PREVIEW_END_MS)
                 val extras = android.os.Bundle(full.mediaMetadata.extras ?: android.os.Bundle()).apply { if (start > 0) putLong(X_OFFSET, start) }
                 val joined = full.buildUpon()
                     .apply { if (start > 0) setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setStartPositionMs(start).build()) }
@@ -584,8 +589,8 @@ object Playback {
                 c.playbackState == androidx.media3.common.Player.STATE_ENDED -> c.duration.coerceAtLeast(0)
                 else -> c.currentPosition
             }
-            // Фрагмент так и не заиграл (ошибка) — полную с начала, а не с середины.
-            val target = if (align != null && c.playerError == null) align.fullPositionMs(previewPos) else 0L
+            // Если фрагмент так и не заиграл, начинаем с нуля.
+            val target = if (previewPos > 0) joinAt(previewPos) else 0L
             val index = c.currentMediaItemIndex
             c.replaceMediaItem(index, full)
             c.seekTo(index, target)
@@ -623,8 +628,25 @@ object Playback {
     private fun hook(app: Context, c: MediaController) {
         if (hooked === c) return
         hooked = c
+        var lastPosition = 0L
+        val samplePosition = object : Runnable {
+            override fun run() {
+                if (hooked !== c || !c.isPlaying) return
+                lastPosition = position(c)
+                main.postDelayed(this, 500)
+            }
+        }
         c.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: androidx.media3.common.Player.PositionInfo,
+                newPosition: androidx.media3.common.Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_SEEK) lastPosition = position(c)
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                lastPosition = position(c)
                 sourceSwap?.let { swap ->
                     if (c.currentMediaItemIndex != swap.index || mediaItem?.mediaId != swap.replacementId) sourceSwap = null
                 }
@@ -659,9 +681,6 @@ object Playback {
                 current = mediaItem?.takeIf { it.mediaMetadata.extras?.getBoolean(X_PREVIEW) != true }
                     ?.mediaMetadata?.let { m -> m.title?.toString()?.let { Track(it, m.artist?.toString().orEmpty()) } }
                 currentSince = System.currentTimeMillis()
-                // Источники этой песни собираем заранее (через пару секунд, если её не переключили) — список откроется мгновенно.
-                // Через 8 с, а не 1,2: при быстром листании не запускаем на каждую мелькнувшую песню полный опрос площадок.
-                current?.let { playingNow -> main.postDelayed({ if (current == playingNow) Streams.live(playingNow) }, 8000) }
                 mediaItem?.let { remember(it) }
                 if (c.playbackState == androidx.media3.common.Player.STATE_READY || !Cast.isPlayingRemotely) fill(app, queueGen)
             }
@@ -681,7 +700,7 @@ object Playback {
                 }
                 // Файл из памяти не играет — выбрасываем его и включаем ту же песню из сети.
                 val m = c.currentMediaItem?.mediaMetadata
-                val resume = position(c)
+                val resume = position(c).takeIf { it > 0L } ?: lastPosition
                 val fromHead = m?.extras?.getBoolean(X_HEAD) == true
                 // То же, если не удалось продолжить песню после сохранённого начала (источник изменился) — играем обычным путём.
                 if (m?.extras?.getString(X_SOURCE) == "памяти" || fromHead) {
@@ -739,6 +758,10 @@ object Playback {
 
             // Фрагмент закончился, а полная версия ещё не готова — не тишина, а «подхватываю».
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (hooked === c) {
+                    main.removeCallbacks(samplePosition)
+                    if (isPlaying) samplePosition.run() else if (position(c) > 0L) lastPosition = position(c)
+                }
                 if (isPlaying && tapAt > 0) {
                     startInfo = "$startPath · ${(System.currentTimeMillis() - tapAt) / 100 / 10.0} с"
                     AppLog.add("ЗВУК ПОШЁЛ «${c.mediaMetadata.title}» из ${c.mediaMetadata.extras?.getString(X_SOURCE)}: $startInfo")
@@ -821,7 +844,7 @@ object Playback {
                                             c.playbackState != androidx.media3.common.Player.STATE_BUFFERING ||
                                             !shouldRecoverStall(c.playWhenReady, false, c.bufferedPosition - c.currentPosition) ||
                                             requestedIndex != null) return@post
-                                        val resume = position(c)
+                                        val resume = position(c).takeIf { it > 0L } ?: lastPosition
                                         MediaCache.forget(t)
                                         HeadCache.drop(t)
                                         val i = queue.indexOfFirst { Library.key(it.track) == key }

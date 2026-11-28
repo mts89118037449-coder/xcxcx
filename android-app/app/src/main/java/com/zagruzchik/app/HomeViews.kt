@@ -17,32 +17,9 @@ import kotlin.concurrent.thread
 /** Главная SoundAura: «Аура дня» и плитки разделов (вместо длинных списков). */
 object HomeViews {
 
-    private fun blob(a: Activity, color: Int, sizeDp: Int, x: Int, y: Int, alpha: Int) = View(a).apply {
-        background = GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = a.dp(sizeDp / 2).toFloat()
-            colors = intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(color, alpha), Color.TRANSPARENT)
-        }
-        layoutParams = FrameLayout.LayoutParams(a.dp(sizeDp), a.dp(sizeDp)).apply { leftMargin = a.dp(x); topMargin = a.dp(y) }
-    }
-
     private fun text(a: Activity, s: String, sizeSp: Float, bold: Boolean, color: Int) = TextView(a).apply {
         text = s; textSize = sizeSp; setTextColor(color)
-        typeface = android.graphics.Typeface.create("sans-serif", if (bold)
-            android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
-    }
-
-    /** Кольца из логотипа — декор в углу карточки. */
-    private class Rings(a: Activity) : View(a) {
-        private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE; strokeWidth = a.dp(1).toFloat() * 1.5f; color = Color.WHITE
-        }
-        override fun onDraw(c: android.graphics.Canvas) {
-            val cx = width / 2f; val cy = height / 2f
-            listOf(0.96f to 36, 0.71f to 52, 0.47f to 76).forEach { (k, alpha) ->
-                p.alpha = alpha; c.drawCircle(cx, cy, width / 2f * k, p)
-            }
-        }
+        typeface = androidx.core.content.res.ResourcesCompat.getFont(a, if (bold) R.font.onest_semibold else R.font.onest_medium)
     }
 
     /** Большая карточка «Аура дня»: радио по вашему вкусу. */
@@ -58,9 +35,15 @@ object HomeViews {
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(220)).apply { bottomMargin = a.dp(14) }
         }
-        card.addView(blob(a, AuraColors.c1(a), 360, -110, -140, 0xCC))
-        card.addView(blob(a, AuraColors.c3(a), 340, 140, 30, 0xB8))
-        card.addView(Rings(a), FrameLayout.LayoutParams(a.dp(240), a.dp(240), Gravity.END).apply { rightMargin = -a.dp(48); topMargin = -a.dp(12) })
+        card.addView(ImageView(a).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setImageResource(R.drawable.aura_daily)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(-1, -1))
+        card.addView(View(a).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0xE00A0713.toInt(), 0x150A0713))
+        }, FrameLayout.LayoutParams(-1, -1))
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(22), a.dp(22), a.dp(22), a.dp(22)) }
         col.addView(text(a, "Аура дня", 31f, true, Color.WHITE).apply { letterSpacing = -0.02f; setPadding(0, a.dp(4), 0, 0) })
         col.addView(text(a, subtitle, 14f, false, 0xE0FFFFFF.toInt()).apply {
@@ -78,7 +61,6 @@ object HomeViews {
             contentDescription = "Слушать «Ауру дня»"
             setOnClickListener { onPlay() }
         }, LinearLayout.LayoutParams(a.dp(56), a.dp(56)))
-        row.addView(EqBarsView(a).apply { playing(true) }, LinearLayout.LayoutParams(a.dp(26), a.dp(22)).apply { leftMargin = a.dp(14) })
         col.addView(row)
         card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         card.setOnClickListener { onPlay() }

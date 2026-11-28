@@ -127,8 +127,16 @@ class SmokeView(ctx: Context) : View(ctx) {
         return ((h xor (h ushr 16)) and 0xFFFF) / 65535f
     }
 
+    private val visibleBounds = android.graphics.Rect()
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        last = 0L
+        if (isVisible) invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
-        if (radius <= 0f) return
+        if (radius <= 0f || !isShown || windowVisibility != VISIBLE || !getLocalVisibleRect(visibleBounds)) return
         val now = SystemClock.uptimeMillis()
         val dt = if (last == 0L) 0f else minOf(64L, now - last) / 1000f
         last = now
@@ -262,7 +270,7 @@ class SmokeView(ctx: Context) : View(ctx) {
                     if (j.band == 0) 0.3f * (1f - p) + 0.25f * shown else 0.28f + 0.22f * bandShown[j.band])
             }
         }
-        if (playing || billows.isNotEmpty() || kotlin.math.abs(level - target) > 0.01f) postInvalidateOnAnimation()
+        if (playing || kotlin.math.abs(level - target) > 0.01f) postInvalidateOnAnimation()
     }
 
     private val spritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)

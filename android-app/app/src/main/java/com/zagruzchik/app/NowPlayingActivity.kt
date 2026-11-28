@@ -332,6 +332,9 @@ class NowPlayingActivity : AppCompatActivity() {
         seekView.removeCallbacks(ticker)
         progressAnimator.cancel()
         glow.stop()
+        smoke?.playing = false
+        discBack.playing = false
+        findViewById<EqBarsView>(R.id.npEq).playing(false)
         super.onStop()
     }
 
@@ -494,11 +497,11 @@ class NowPlayingActivity : AppCompatActivity() {
         currentTrack()?.let { LinkCache.prefetch(it, extras()?.getString(Playback.X_SOURCE_URL)) }
     }
 
-    private fun setCover(url: String?, data: ByteArray?) {
+    private fun setCover(url: String?, data: ByteArray?, allowRemembered: Boolean = true) {
         val track = currentTrack()
         val trackKey = track?.let(Library::key)
-        val resolvedUrl = url ?: catalogCover.takeIf { requestedCatalogCover == trackKey }
-        val key: Any? = data?.let { it.size to it.contentHashCode() } ?: resolvedUrl
+        val resolvedUrl = catalogCover.takeIf { requestedCatalogCover == trackKey } ?: url ?: Images.trackArtwork(trackKey).takeIf { allowRemembered }
+        val key: Any? = (data?.let { it.size to it.contentHashCode() } ?: resolvedUrl)?.let { trackKey to it }
         if (key != null && key == coverKey) return
         coverKey = key
         if (key != null) emptyCoverTrack = null
@@ -538,7 +541,22 @@ class NowPlayingActivity : AppCompatActivity() {
             }
             return
         }
-        Images.load(resolvedUrl) { if (coverKey == key && !isDestroyed) applyCover(it) }
+        val cached = Images.cached(resolvedUrl)
+        if (cached != null) {
+            Images.rememberArtwork(trackKey, resolvedUrl)
+            applyCover(cached)
+            return
+        }
+        Images.loadCover(resolvedUrl) { bitmap ->
+            if (coverKey != key || isDestroyed) return@loadCover
+            if (bitmap != null) {
+                Images.rememberArtwork(trackKey, resolvedUrl)
+                applyCover(bitmap)
+            } else if (requestedCatalogCover != trackKey) {
+                coverKey = null
+                setCover(null, null, allowRemembered = false)
+            }
+        }
     }
 
     private var smoke: SmokeView? = null
@@ -740,29 +758,34 @@ class NowPlayingActivity : AppCompatActivity() {
         val audio = info?.getString(Playback.X_LOCAL_URI) ?: item?.mediaId?.takeIf {
             it.startsWith("http") && info?.getBoolean(Playback.X_PREVIEW) != true && info?.getBoolean(Playback.X_HEAD) != true
         }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle("Поделиться песней")
-            .setItems(arrayOf("Карточкой", "MP3-файлом")) { _, mode ->
-                if (mode == 0) {
-                    val entry = LinkCache.prefetch(t, source)
-                    SongCard.share(this, entry.track, Images.cached(entry.track.cover), LinkCache.linksFor(entry))
-                } else if (!preparingShare) {
-                    preparingShare = true
-                    val status = Snackbar.make(seekView, "Готовлю MP3 · ${t.title}", Snackbar.LENGTH_INDEFINITE)
-                    status.show()
-                    Thread {
-                        val result = runCatching { ShareMp3.intent(applicationContext, t, audio) }
-                        runOnUiThread {
-                            preparingShare = false
-                            if (isDestroyed || isFinishing) return@runOnUiThread
-                            status.dismiss()
-                            result.onSuccess { startActivity(Intent.createChooser(it, "Отправить MP3")) }
-                                .onFailure { Snackbar.make(seekView, "Не удалось подготовить MP3", Snackbar.LENGTH_LONG).show() }
-                        }
-                    }.start()
-                }
-            }.show()
+        showChoiceSheet(this, "Поделиться песней", listOf("Карточкой" to "", "MP3-файлом" to "")) { mode ->
+            if (mode == 0) {
+                val entry = LinkCache.prefetch(t, source)
+                SongCard.share(this, entry.track, Images.cached(entry.track.cover), LinkCache.linksFor(entry))
+            } else if (!preparingShare) {
+                preparingShare = true
+                val status = playerMessage("Готовлю MP3 · ${t.title}", Snackbar.LENGTH_INDEFINITE)
+                status.show()
+                Thread {
+                    val result = runCatching { ShareMp3.intent(applicationContext, t, audio) }
+                    runOnUiThread {
+                        preparingShare = false
+                        if (isDestroyed || isFinishing) return@runOnUiThread
+                        status.dismiss()
+                        result.onSuccess { startActivity(Intent.createChooser(it, "Отправить MP3")) }
+                            .onFailure { playerMessage("Не удалось подготовить MP3", Snackbar.LENGTH_LONG).show() }
+                    }
+                }.start()
+            }
+        }
     }
+
+    private fun playerMessage(message: String, duration: Int): Snackbar =
+        Snackbar.make(seekView, message, duration)
+            .setAnchorView(R.id.npTransport)
+            .setBackgroundTint(0xFF241C34.toInt())
+            .setTextColor(0xFFF5EFFB.toInt())
+            .setActionTextColor(0xFFD7BFFF.toInt())
 
     /** Скачать то, что звучит сейчас: по странице потока — без повторного поиска. */
     private fun downloadCurrent() {
@@ -770,7 +793,7 @@ class NowPlayingActivity : AppCompatActivity() {
         val url = x.getString(Playback.X_PAGE_URL) ?: x.getString(Playback.X_SOURCE_URL) ?: return
         val t = currentTrack()
         DownloadService.enqueue(this, url, Format.MP3, t?.label)
-        Snackbar.make(seekView, "Скачиваю «${t?.title ?: "песню"}»", Snackbar.LENGTH_LONG)
+        playerMessage("Скачиваю «${t?.title ?: "песню"}»", Snackbar.LENGTH_LONG)
             .setAction("Загрузки") {
                 startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_JOBS, true)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))

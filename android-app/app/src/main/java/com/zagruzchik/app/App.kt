@@ -1,6 +1,8 @@
 package com.zagruzchik.app
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -12,6 +14,16 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: Activity) { started++; UiWatchdog.visible(true) }
+            override fun onActivityStopped(activity: Activity) { started--; UiWatchdog.visible(started > 0) }
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         val t0 = android.os.SystemClock.uptimeMillis()
         // Журнал: прошлые запуски без сбоев убираем (в фоне — файл бывает до 400 КБ).
         Thread({
@@ -35,14 +47,10 @@ class App : Application() {
             // Индексы памяти прослушанного и начал песен читаются с диска — не в главном потоке.
             MediaCache.init(this@App)
             HeadCache.init(this@App) // начала песен для мгновенного старта
-            SmokeSprites.all // текстура дыма — заранее, чтобы заставка и плеер показывали дым с первого кадра
             Tags.init(this)
-            News.checkOnLaunch() // новинки любимых исполнителей — проверяем при каждом запуске
             runCatching { Telegram.start(this) } // если аккаунт Telegram уже подключён — поднимаем его (нативная библиотека)
             runCatching { VkSource.init(this) } // сессия ВК — просто настройки, поднимается мгновенно
             Shortcuts.publish(this)
-            Tags.enrichFavorites() // жанры любимых — фоном, раз за запуск, только недостающие
-            AuraDay.prepare(this)  // «Аура дня» — заранее, чтобы нажатие играло сразу
         }, "startup").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
         UiWatchdog.start()     // зависания интерфейса — в журнал, с местом в коде
         val startMs = android.os.SystemClock.uptimeMillis() - t0
@@ -60,35 +68,7 @@ class App : Application() {
             // Движок доступен сразу; обновление — потом и отдельно (раньше всё ждало его и могло зависнуть).
             ready.countDown()
             if (initError == null) {
-                YtdlpDaemon.warmUp() // постоянный yt-dlp — первый поиск уже без ожидания старта Python
-                Warm.start(this) // в фоне узнаём источники любимых песен — потом включаются сразу
                 LibrarySync.start(this) // «Медиатека на телефоне», если включена
-                updateIfNeeded()
-            }
-        }
-    }
-
-    // Сайты постоянно меняются, поэтому раз в неделю обновляем yt-dlp (до первой загрузки, чтобы не мешать ей).
-    private fun updateIfNeeded() {
-        val prefs = getSharedPreferences("app", MODE_PRIVATE)
-        val now = System.currentTimeMillis()
-        if (now - prefs.getLong("lastUpdate", 0) < WEEK_MS) return
-        // Библиотека ходит на GitHub без таймаута — сначала коротко проверяем, что он отвечает.
-        val reachable = runCatching {
-            (java.net.URL("https://api.github.com/").openConnection() as java.net.HttpURLConnection).run {
-                connectTimeout = 5000; readTimeout = 5000
-                try { responseCode in 200..499 } finally { disconnect() }
-            }
-        }.getOrDefault(false)
-        if (!reachable) return
-        // На время замены движка поиски/загрузки ждут (но не дольше пары минут).
-        Ytdlp.exclusive(120) {
-            try {
-                YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel.STABLE)
-                prefs.edit().putLong("lastUpdate", now).apply()
-                YtdlpDaemon.restart() // новая версия — со следующего запроса
-            } catch (e: Exception) {
-                Log.w(TAG, "yt-dlp update failed", e)
             }
         }
     }
@@ -98,7 +78,6 @@ class App : Application() {
             private set
 
         private const val TAG = "Zagruzchik"
-        private const val WEEK_MS = 7L * 24 * 3600 * 1000
         private val ready = CountDownLatch(1)
         @Volatile private var initError: Throwable? = null
 
