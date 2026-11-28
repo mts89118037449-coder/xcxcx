@@ -143,7 +143,11 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_settings to findViewById(R.id.pageSettings),
         )
         nav.setItems(navItems())
-        nav.listener = { applyPage(it) }
+        nav.listener = { id ->
+            applyPage(id)
+            if (id == R.id.nav_music) returnToMusicHome()
+        }
+        nav.onReselect = { id -> if (id == R.id.nav_music) returnToMusicHome() }
         toolbar.setOnMenuItemClickListener {
             if (it.itemId == R.id.action_clear) Jobs.clearFinished()
             true
@@ -222,7 +226,11 @@ class MainActivity : AppCompatActivity() {
             intent.removeExtra("open_music_hint")
         }
         // Вкладка нижнего меню, нажатая на другом экране (подборка, эквалайзер…).
-        intent?.getIntExtra(EXTRA_PAGE, 0)?.takeIf { it != 0 && pages.containsKey(it) }?.let { showPage(it); intent.removeExtra(EXTRA_PAGE) }
+        intent?.getIntExtra(EXTRA_PAGE, 0)?.takeIf(pages::containsKey)?.let { id ->
+            showPage(id)
+            if (id == R.id.nav_music) returnToMusicHome()
+            intent.removeExtra(EXTRA_PAGE)
+        }
         when (intent?.action) {
             ACTION_PASTE_DOWNLOAD, ACTION_PASTE_LINKS -> pendingClipAction = intent.action
         }
@@ -397,23 +405,36 @@ class MainActivity : AppCompatActivity() {
         window.decorView.postDelayed(libraryRefresh, 400)
     }
 
+    private fun setMusicSearchOpen(open: Boolean) {
+        findViewById<View>(R.id.musicSearchLayout).isVisible = open
+        findViewById<View>(R.id.musicLinkActions).isVisible = open
+        if (open) {
+            musicSearch.requestFocus()
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(musicSearch, 0)
+        } else {
+            musicSearch.setText("")
+            musicSearch.clearFocus()
+            hideKeyboard()
+        }
+    }
+
+    private fun returnToMusicHome() {
+        if (!::musicSearch.isInitialized) return
+        if (findViewById<View>(R.id.musicSearchLayout).isVisible || !musicSearch.text.isNullOrEmpty()) {
+            setMusicSearchOpen(false)
+        }
+        val scroll = pages[R.id.nav_music] as? androidx.core.widget.NestedScrollView ?: return
+        if (scroll.scrollY != 0) scroll.post { if (shownPage == R.id.nav_music) scroll.scrollTo(0, 0) }
+    }
+
     private fun setupMusicPage() {
         musicSearch = findViewById(R.id.musicSearch)
         findViewById<TextView>(R.id.brandGreeting).text = Aura.greeting()
-        // Поиск — по кнопке в шапке: поле выезжает, главная остаётся под ним.
         val searchBox = findViewById<View>(R.id.musicSearchLayout)
-        fun openSearch(open: Boolean) {
-            searchBox.isVisible = open
-            findViewById<View>(R.id.musicLinkActions).isVisible = open
-            if (open) {
-                musicSearch.requestFocus()
-                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(musicSearch, 0)
-            } else { musicSearch.setText(""); hideKeyboard() }
-        }
-        findViewById<View>(R.id.searchOpen).setOnClickListener { openSearch(!searchBox.isVisible) }
+        findViewById<View>(R.id.searchOpen).setOnClickListener { setMusicSearchOpen(!searchBox.isVisible) }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (nav.selectedItemId == R.id.nav_music && searchBox.isVisible) openSearch(false)
+                if (nav.selectedItemId == R.id.nav_music && searchBox.isVisible) returnToMusicHome()
                 else { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
             }
         })
@@ -433,7 +454,7 @@ class MainActivity : AppCompatActivity() {
             if (ProfileBackup.publicUrl(input) != null) {
                 musicSearch.removeCallbacks(musicSearchRun)
                 musicSeq++
-                openSearch(false)
+                returnToMusicHome()
                 OpenMusic.show(this, input)
             }
             hideKeyboard()

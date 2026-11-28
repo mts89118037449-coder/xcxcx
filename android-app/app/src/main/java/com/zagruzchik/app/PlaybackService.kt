@@ -18,6 +18,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -39,6 +40,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_AFTER_STOP_OR_ERROR)
         // Свой обработчик звука («восстановление верхов») встраивается в вывод проигрывателя.
         val isTv = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
             Configuration.UI_MODE_TYPE_TELEVISION
@@ -95,6 +97,20 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
             .setCallback(object : MediaSession.Callback {
+                override fun onPlayerCommandRequest(
+                    session: MediaSession, controller: MediaSession.ControllerInfo, command: Int,
+                ): Int {
+                    if ((session.isMediaNotificationController(controller) || controller.packageName != packageName) &&
+                        (command == Player.COMMAND_SEEK_TO_NEXT || command == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) &&
+                        session.player.currentMediaItem?.mediaMetadata?.extras?.getBoolean(Playback.X_VIDEO) != true) {
+                        androidx.core.content.ContextCompat.getMainExecutor(this@PlaybackService).execute {
+                            Playback.next(this@PlaybackService)
+                        }
+                        return SessionResult.RESULT_INFO_SKIPPED
+                    }
+                    return SessionResult.RESULT_SUCCESS
+                }
+
                 // Адрес файла/потока может не дойти от экрана до проигрывателя — восстанавливаем его.
                 override fun onAddMediaItems(
                     mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,

@@ -55,11 +55,11 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     // Профиль запуска ставится и при установке APK не из магазина: интерфейс и запуск быстрее с первого открытия.
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.4.1") // потоки SoundCloud и др. (.m3u8)
-    implementation("androidx.media3:media3-ui:1.4.1")
-    implementation("androidx.media3:media3-session:1.4.1")
-    implementation("androidx.media3:media3-cast:1.4.1") // трансляция на ТВ и колонки (Chromecast)
+    implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.8.0") // потоки SoundCloud и др. (.m3u8)
+    implementation("androidx.media3:media3-ui:1.8.0")
+    implementation("androidx.media3:media3-session:1.8.0")
+    implementation("androidx.media3:media3-cast:1.8.0") // трансляция на ТВ и колонки (Chromecast)
     implementation("androidx.mediarouter:mediarouter:1.7.0") // кнопка трансляции
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
