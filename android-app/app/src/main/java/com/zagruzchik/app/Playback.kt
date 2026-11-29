@@ -160,6 +160,7 @@ object Playback {
     private var retainHistoryGen = -1
     private var activeQueueGen = -1
     private var requestedIndex: Int? = null
+    private var preparedNext: Pair<Int, java.util.concurrent.Future<MediaItem?>>? = null
     private var nextToAdd = 0
     private var filling = false
     private var hooked: MediaController? = null
@@ -336,6 +337,8 @@ object Playback {
         }
         val app = ctx.applicationContext
         val gen = ++queueGen
+        preparedNext?.second?.cancel(true)
+        preparedNext = null
         sourceSwap = null
         selectedSourceGeneration = if (manualSource) gen else -1
         if (retainHistory) retainHistoryGen = gen
@@ -352,8 +355,17 @@ object Playback {
         filling = false
         // Соседние песни готовим, когда нажатая уже зазвучала (или через 8 с): раньше их поиск шёл одновременно с ней
         // и отнимал сеть — журнал 17.11: нажатая песня ждала 12,7 с, пока рядом искались две следующие.
-        aheadGen = gen
-        main.postDelayed({ if (aheadGen == gen) { aheadGen = -1; prefetchAhead(nextToAdd) } }, 8000)
+        aheadGen = if (retainHistory) -1 else gen
+        if (retainHistory) {
+            val next = items.getOrNull(nextToAdd)
+            if (next != null) {
+                preparedNext = nextToAdd to worker.submit<MediaItem?> {
+                    queueItem(next)
+                }
+            }
+        } else {
+            main.postDelayed({ if (aheadGen == gen) { aheadGen = -1; prefetchAhead(nextToAdd) } }, 8000)
+        }
         if (openScreen) {
             val intent = Intent(ctx, NowPlayingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -985,6 +997,8 @@ object Playback {
     /** Другая очередь (файлы, видео): старая больше не продолжается и не включает радио. */
     private fun resetQueue() {
         queueGen++
+        preparedNext?.second?.cancel(true)
+        preparedNext = null
         sourceSwap = null
         queue = emptyList()
         requestedIndex = null
@@ -993,6 +1007,13 @@ object Playback {
     }
 
     private var radioGen = -1 // для какой очереди уже искали радио (чтобы не искать по кругу)
+
+    private fun queueItem(q: QItem, cacheIn: Context? = null): MediaItem? {
+        return q.local?.let { item(it).withTrack(q.track) }
+            ?: MediaCache.fileFor(q.track)?.let { cachedItem(q, it) }
+            ?: (if (q.pageUrl == null && q.directUrl == null) HeadCache.entry(q.track)?.takeIf(HeadCache::ready)?.let { headItem(q, it) } else null)
+            ?: runCatching { Ytdlp.inBackground { resolve(q) }.also { stream -> cacheIn?.let { MediaCache.store(it, q.track, stream) } }.let { streamItem(q, it) } }.getOrNull() // не нашлась — пропускаем
+    }
 
     private fun fill(app: Context, gen: Int) {
         if (sourceSwap != null || filling || gen != queueGen || gen != activeQueueGen) return
@@ -1005,17 +1026,17 @@ object Playback {
         if (nextToAdd >= queue.size) return radio(app, gen)
         val index = nextToAdd
         val q = queue[index]
+        val prepared = preparedNext?.takeIf { it.first == index }?.second
         filling = true
         queueWorker.execute {
             if (gen != queueGen) return@execute
-            val item = q.local?.let { item(it).withTrack(q.track) }
-                ?: MediaCache.fileFor(q.track)?.let { cachedItem(q, it) }
-                ?: (if (q.pageUrl == null && q.directUrl == null) HeadCache.entry(q.track)?.takeIf(HeadCache::ready)?.let { headItem(q, it) } else null)
-                ?: runCatching { Ytdlp.inBackground { resolve(q) }.also { MediaCache.store(app, q.track, it) }.let { streamItem(q, it) } }.getOrNull() // не нашлась — пропускаем
+            val item = if (prepared != null) runCatching { prepared.get() }.getOrNull()
+                else queueItem(q, app)
             main.post {
                 if (gen != queueGen) return@post
                 filling = false
                 if (sourceSwap != null) return@post
+                if (prepared != null) preparedNext = null
                 nextToAdd++
                 prefetchAhead(nextToAdd) // окно подготовки сдвигается вместе с очередью
                 if (item != null) {
