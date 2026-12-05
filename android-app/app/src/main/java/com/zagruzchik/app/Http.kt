@@ -241,6 +241,7 @@ object Http {
 
     fun canReadAudio(url: String, referer: String? = refererFor(url)): Boolean = runCatching {
         val request = Request.Builder().url(url).header("User-Agent", DESKTOP_UA)
+            .header("Accept-Language", "ru,en;q=0.8")
             .header("Range", "bytes=0-0")
             .apply { if (referer != null) header("Referer", referer) }
             .build()

@@ -69,6 +69,13 @@ object Streams {
     private val done = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, StreamInfo>>()
     /** Платные (DRM) записи SoundCloud на этот сеанс: одна и та же запись пробовалась 3 раза подряд по 2–5 с (журнал 24.11) — больше не тратим. */
     private val drmSeen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    /** Удалённые/скрытые (UNPLAYABLE / Video unavailable) ролики YouTube на этот сеанс — не тратим по 6–8 с повторно. */
+    private val unavailableSeen = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private fun isUnavailableError(errs: Collection<String>): Boolean = errs.any { e ->
+        e.contains("UNPLAYABLE", ignoreCase = true) ||
+            e.contains("Video unavailable", ignoreCase = true) ||
+            e.contains("удалено или скрыто", ignoreCase = true)
+    }
     private const val BLACKLIST_TTL_MS = 180_000L // 3 минуты: упавшая ссылка/источник пропускаются при авто-восстановлении
     private val blacklisted = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -722,12 +729,16 @@ object Streams {
                 raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с" } +
                 "\n  поиск за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             if (ok.isNotEmpty()) foundOn += "YouTube Music"
-            ok.take(3).filter { !isBlacklisted(it.url) }.firstNotNullOfOrNull { c ->
+            ok.filter { it.url !in unavailableSeen && !isBlacklisted(it.url) }.take(3).firstNotNullOfOrNull { c ->
                 val t1 = System.currentTimeMillis()
                 val errs = java.util.concurrent.ConcurrentLinkedQueue<String>()
                 Ytdlp.withBackground(bg) { Downloader.streamOf(c.url, "YouTube Music", c.title, errs) }
                     ?.takeUnless { isBlacklisted(it.url, it.pageUrl) }
-                    .also { problems += errs; log += "YouTube Music звук «${c.title.take(40)}»: ${if (it != null) "готов" else "не играет — " + errs.joinToString("; ").ifBlank { "без объяснения" }.take(200)} за ${(System.currentTimeMillis() - t1) / 100 / 10.0} с" }
+                    .also {
+                        problems += errs
+                        if (it == null && isUnavailableError(errs)) unavailableSeen += c.url
+                        log += "YouTube Music звук «${c.title.take(40)}»: ${if (it != null) "готов" else "не играет — " + errs.joinToString("; ").ifBlank { "без объяснения" }.take(200)} за ${(System.currentTimeMillis() - t1) / 100 / 10.0} с"
+                    }
             }
         }
         // Каждая площадка ищется двумя путями сразу — средствами телефона и через yt-dlp. Это отдельные участники гонки:
@@ -738,9 +749,9 @@ object Streams {
             "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.author, c.duration)} · ${c.title.take(50)} | ${c.author.take(26)} | ${c.duration} с"
         }
         fun sounds(name: String, candidates: List<Downloader.Candidate>): StreamInfo? {
-            // Ссылки берём по две одновременно (лучший вариант может оказаться платным — DRM), до 4 вариантов.
-            val fresh = candidates.filter { it.url !in drmSeen && !isBlacklisted(it.url) }
-            if (fresh.size < candidates.size) log += "$name: платных (DRM) знаем заранее — ${candidates.size - fresh.size} пропущено, не тратя время"
+            // Ссылки берём по две одновременно (лучший вариант может оказаться платным — DRM или удалённым), до 4 вариантов.
+            val fresh = candidates.filter { it.url !in drmSeen && it.url !in unavailableSeen && !isBlacklisted(it.url) }
+            if (fresh.size < candidates.size) log += "$name: платных/недоступных знаем заранее — ${candidates.size - fresh.size} пропущено, не тратя время"
             return fresh.take(4).chunked(2).firstNotNullOfOrNull { pair ->
                 val tasks = pair.map { c -> searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) {
                     val t0 = System.currentTimeMillis()
@@ -748,8 +759,9 @@ object Streams {
                     val errs = java.util.concurrent.ConcurrentLinkedQueue<String>()
                     Downloader.streamOf(c.url, name.substringBefore(" ("), c.title, errs)?.takeUnless { isBlacklisted(it.url, it.pageUrl) }.also {
                         problems += errs
-                        // Платная запись повторной попыткой не оживает — запоминаем на сеанс.
+                        // Платная или удалённая запись повторной попыткой не оживает — запоминаем на сеанс.
                         if (it == null && errs.any { e -> e.contains("DRM") || e.contains("платн", ignoreCase = true) }) drmSeen += c.url
+                        if (it == null && isUnavailableError(errs)) unavailableSeen += c.url
                         log += "$name звук «${c.title.take(40)}»: ${if (it != null) "готов" else "не играет — " + (errs.joinToString("; ").ifBlank { "без объяснения" }).take(400)} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
                     }
                 } } }
