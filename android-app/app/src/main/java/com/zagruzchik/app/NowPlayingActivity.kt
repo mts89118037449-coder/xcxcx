@@ -782,6 +782,19 @@ class NowPlayingActivity : AppCompatActivity() {
                 )
             }
         }
+        if (track != null && track.artist.isNotBlank() && track.artist != "Скачано") {
+            val blocked = Taste.isArtistBlocked(track.artist)
+            action(if (blocked) "Снова предлагать: ${track.artist}" else "Не предлагать: ${track.artist}") {
+                if (blocked) {
+                    Taste.unblockArtist(track.artist)
+                    auraSnack("«${track.artist}» снова может появляться в подборках")
+                } else {
+                    Taste.blockArtist(applicationContext, track.artist)
+                    auraSnack("«${track.artist}» скрыт из подборок и радио")
+                    Playback.next(this)
+                }
+            }
+        }
         action("Слушать в другом сервисе", track != null) {
             track?.let { TransferActivity.openTrack(this, it, x?.getString(Playback.X_SOURCE_URL)) }
         }

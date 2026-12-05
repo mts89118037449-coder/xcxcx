@@ -813,4 +813,21 @@ class CoreLogicTest {
         assertTrue("Green should get 7..9 of 12 smoke slots, got $greenSlots", greenSlots in 7..9)
         assertTrue("Orange should get 3..5 of 12 smoke slots, got $orangeSlots", orangeSlots in 3..5)
     }
+
+    @Test
+    fun taste_blockArtist_matchesCyrillicAndLatin_andCatalogArtistGuard() {
+        val cyr = Track("Малый повзрослел", "Макс Корж", 210)
+        val lat = Track("Malyy povzroslel", "Max Korzh", 210)
+        try {
+            Taste.blockArtist(null, "Макс Корж")
+            assertTrue("Cyrillic artist must be blocked", Taste.disliked(cyr))
+            assertTrue("Latin translit of blocked artist must also be blocked", Taste.disliked(lat))
+            Taste.unblockArtist("Макс Корж")
+            assertFalse("Unblocked artist should no longer be blocked", Taste.isArtistBlocked("Max Korzh"))
+        } finally {
+            Taste.unblockArtist("Макс Корж")
+        }
+        assertFalse("Lida must never match unrelated artist LISA", Catalog.artistMatchesQuery("Lida", "LISA"))
+        assertTrue("Cyrillic and Latin artist names must match", Catalog.artistMatchesQuery("Макс Корж", "Max Korzh"))
+    }
 }

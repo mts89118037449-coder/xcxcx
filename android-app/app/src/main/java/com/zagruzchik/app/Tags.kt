@@ -264,12 +264,21 @@ object Recs {
                 list.forEach { r -> related[r.id] = r to ((related[r.id]?.second ?: 0) + 1) }
             }
 
-            val topFutures = related.values.sortedByDescending { it.second }.take(12).map { (artist, votes) ->
-                pool.submit<List<Pair<Track, Double>>> {
-                    val top = runCatching { Catalog.artist(artist.id).top }.getOrDefault(emptyList()).take(5)
-                    top.map { it to (1.0 + 0.5 * votes) }
+            val topFutures = related.values
+                .sortedByDescending { (artist, votes) ->
+                    // Гасим «гравитацию» мейнстрим-хабов Deezer (вроде Макса Коржа), которые приклеены ко всем русским артистам.
+                    val cappedVotes = minOf(votes, 3)
+                    val hubPenalty = if (artist.fans > 50_000) 0.45 * kotlin.math.ln(artist.fans / 50_000.0).coerceAtMost(2.5) else 0.0
+                    cappedVotes - hubPenalty + rnd.nextDouble() * 0.9
                 }
-            }
+                .take(14)
+                .map { (artist, votes) ->
+                    pool.submit<List<Pair<Track, Double>>> {
+                        val top = runCatching { Catalog.artist(artist.id).top }.getOrDefault(emptyList()).shuffled(rnd).take(3)
+                        val hubPenalty = if (artist.fans > 50_000) 0.35 * kotlin.math.ln(artist.fans / 50_000.0).coerceAtMost(2.0) else 0.0
+                        top.map { it to (1.0 + 0.35 * minOf(votes, 3) - hubPenalty) }
+                    }
+                }
             val candidates = ArrayList<Pair<Track, Double>>()
             topFutures.forEach { f ->
                 candidates += runCatching { f.get(10, TimeUnit.SECONDS) }.getOrDefault(emptyList())
@@ -282,7 +291,7 @@ object Recs {
             val scored = candidates.filter { (t, _) -> val k = Library.key(t); k !in known && seen.add(k) && !Taste.disliked(t) && t.title.isNotBlank() }
                 .map { (t, base) ->
                     val cos = Tags.cosineScore(profile, Tags.of(t))
-                    t to (base + 2.5 * cos + rnd.nextDouble() * 0.4)
+                    t to (base + 2.5 * cos + rnd.nextDouble() * 0.6)
                 }
                 .toMutableList()
 
@@ -293,9 +302,10 @@ object Recs {
                 var bestScore = Double.NEGATIVE_INFINITY
                 for (i in scored.indices) {
                     val (track, sc) = scored[i]
-                    val ak = Match.norm(Library.mainArtist(track.artist))
+                    val ak = Match.sound(Match.norm(Library.mainArtist(track.artist)))
                     val cnt = if (ak.isNotEmpty()) (artistCount[ak] ?: 0) else 0
-                    val adj = sc - 0.8 * cnt
+                    // Жёсткий штраф за повтор артиста в одной подборке: максимум разнообразия, никто не залипает пачками.
+                    val adj = sc - 2.2 * cnt
                     if (adj > bestScore) {
                         bestScore = adj
                         bestIdx = i
@@ -303,7 +313,7 @@ object Recs {
                 }
                 val chosen = scored.removeAt(bestIdx).first
                 picked += chosen
-                val ak = Match.norm(Library.mainArtist(chosen.artist))
+                val ak = Match.sound(Match.norm(Library.mainArtist(chosen.artist)))
                 if (ak.isNotEmpty()) artistCount[ak] = (artistCount[ak] ?: 0) + 1
             }
             return picked

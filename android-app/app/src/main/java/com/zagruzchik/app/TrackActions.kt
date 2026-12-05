@@ -99,6 +99,19 @@ object TrackActions {
         }
         if (t.artist.isNotBlank()) {
             item(R.drawable.ic_person_outline, "Исполнитель: ${t.artist}") { Rows.openArtist(a, t.artist) }
+            val blocked = Taste.isArtistBlocked(t.artist)
+            item(
+                R.drawable.ic_close,
+                if (blocked) "Снова предлагать: ${t.artist}" else "Не предлагать: ${t.artist}",
+            ) {
+                if (blocked) {
+                    Taste.unblockArtist(t.artist)
+                    snack("«${t.artist}» снова может появляться в подборках")
+                } else {
+                    Taste.blockArtist(a.applicationContext, t.artist)
+                    snack("«${t.artist}» скрыт из подборок и радио")
+                }
+            }
             item(R.drawable.ic_queue_music, "Радио по этой песне") {
                 snack("Радио: похоже на «${t.title}»")
                 thread {

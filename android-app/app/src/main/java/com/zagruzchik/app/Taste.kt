@@ -24,7 +24,8 @@ object Taste {
     private val artists = HashMap<String, Int>()
     private val names = HashMap<String, String>() // ключ → имя как пишется (для поиска новинок)
     private val artistSkips = HashMap<String, Long>() // ключ артиста → время последнего пропуска
-    private val artistSkipCounts = HashMap<String, Int>() // ключ артиста → сколько раз пропустили (навсегда, пока не дослушают)
+    private val artistSkipCounts = HashMap<String, Int>() // ключ артиста → сколько раз пропустили
+    private val blockedArtists = HashSet<String>() // явно скрытые пользователем исполнители (soundKey)
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "taste-io") }
 
     internal fun daySlotOf(hour: Int): Int = when (hour) {
@@ -69,6 +70,9 @@ object Taste {
         o.optJSONObject("n")?.let { n -> n.keys().forEach { k -> names.putIfAbsent(k, n.optString(k)) } }
         o.optJSONObject("as")?.let { sk -> sk.keys().forEach { k -> artistSkips[k] = maxOf(artistSkips[k] ?: 0, sk.optLong(k).coerceAtMost(System.currentTimeMillis())) } }
         o.optJSONObject("asc")?.let { sc -> sc.keys().forEach { k -> artistSkipCounts[k] = maxOf(artistSkipCounts[k] ?: 0, sc.optInt(k).coerceIn(0, 1_000_000)) } }
+        o.optJSONArray("blk")?.let { blk ->
+            for (i in 0 until blk.length()) blk.optString(i).takeIf { it.isNotEmpty() }?.let { blockedArtists += it }
+        }
     }
 
     @Synchronized internal fun restore(snapshot: JSONObject) {
@@ -82,8 +86,10 @@ object Taste {
     // Нормализация имени дорогая (Unicode + регулярные выражения); на 1400 любимых это 2–2,7 с в главном потоке
     // (журнал 17.11: «ЗАВИСАНИЕ ИНТЕРФЕЙСА … Taste.favoriteArtists»). Запоминаем.
     private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val soundKeys = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val shownNames = java.util.concurrent.ConcurrentHashMap<String, String>()
     private fun artistKey(a: String) = keys.getOrPut(a) { Match.norm(mainArtist(a)) }
+    private fun soundKey(a: String) = soundKeys.getOrPut(a) { Match.sound(Match.norm(mainArtist(a))) }
     private fun mainName(a: String) = shownNames.getOrPut(a) { mainArtist(a) }
     @Volatile private var favMemo: Triple<Int, Int, List<String>>? = null // (размер медиатеки, n, ответ)
 
@@ -124,10 +130,12 @@ object Taste {
         s.slots[currentDaySlot()]++
         if (t.artist.isNotBlank()) {
             val k = artistKey(t.artist)
+            val sk = soundKey(t.artist)
             artists.merge(k, 1, Int::plus)
             names[k] = mainArtist(t.artist)
             artistSkips.remove(k)
             artistSkipCounts.remove(k)
+            if (sk.isNotEmpty()) artistSkipCounts.remove(sk)
         }
         save()
     }
@@ -140,21 +148,51 @@ object Taste {
         s.last = now
         if (t.artist.isNotBlank()) {
             val k = artistKey(t.artist)
+            val sk = soundKey(t.artist)
             artistSkips[k] = now
             artistSkipCounts.merge(k, 1, Int::plus)
+            if (sk.isNotEmpty() && sk != k) artistSkipCounts.merge(sk, 1, Int::plus)
         }
         save()
     }
 
-    /** Исполнителя пропускали 2+ раза, при этом его никогда не дослушивали и нет в «Любимом» — больше не подкидываем. */
+    /** Навсегда скрыть исполнителя из подборок, радио, Ауры дня и рекомендаций (кириллица и латиница считаются вместе). */
+    @Synchronized fun blockArtist(ctx: Context?, artist: String) {
+        val sk = soundKey(artist)
+        if (sk.isEmpty()) return
+        blockedArtists += sk
+        favMemo = null
+        ctx?.let { Recs.invalidate(it) }
+        save()
+    }
+
+    @Synchronized fun unblockArtist(artist: String) {
+        val sk = soundKey(artist)
+        if (sk.isEmpty()) return
+        blockedArtists -= sk
+        artistSkipCounts.remove(artistKey(artist))
+        artistSkipCounts.remove(sk)
+        favMemo = null
+        save()
+    }
+
+    @Synchronized fun isArtistBlocked(artist: String): Boolean {
+        val sk = soundKey(artist)
+        return sk.isNotEmpty() && sk in blockedArtists
+    }
+
+    /** Исполнитель скрыт пользователем или его стабильно пролистывают — больше не подкидываем в подборки. */
     @Synchronized fun artistDisliked(artist: String): Boolean {
         if (artist.isBlank()) return false
         val ak = artistKey(artist)
+        val sk = soundKey(artist)
         if (ak.isEmpty()) return false
-        val skipCnt = artistSkipCounts[ak] ?: 0
+        if (sk.isNotEmpty() && sk in blockedArtists) return true
+        val skipCnt = maxOf(artistSkipCounts[ak] ?: 0, if (sk.isNotEmpty()) artistSkipCounts[sk] ?: 0 else 0)
         if (skipCnt < 2) return false
-        if ((artists[ak] ?: 0) > 0) return false
-        return Library.favorites.none { it.artist.isNotBlank() && artistKey(it.artist) == ak }
+        val plays = artists[ak] ?: 0
+        if (plays > 0 && skipCnt < plays * 2 + 2) return false
+        return Library.favorites.none { it.artist.isNotBlank() && (artistKey(it.artist) == ak || (sk.isNotEmpty() && soundKey(it.artist) == sk)) }
     }
 
     /** Насколько песня «моя»: прослушивания с затуханием, слот суток, ♥, любимый исполнитель, пропуски и cooldown. */
@@ -238,7 +276,9 @@ object Taste {
         artistSkips.forEach { (k, ts) -> if (now - ts < ARTIST_COOLDOWN_MS.toLong()) sk.put(k, ts) }
         val sc = JSONObject()
         artistSkipCounts.forEach { (k, c) -> if (c > 0) sc.put(k, c) }
-        return JSONObject().put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc)
+        val blk = JSONArray()
+        blockedArtists.forEach { blk.put(it) }
+        return JSONObject().put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc).put("blk", blk)
     }
 
     private fun save() {

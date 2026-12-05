@@ -124,12 +124,23 @@ object Catalog {
         ArtistPage(me, runCatching { top.get() }.getOrDefault(emptyList()), uncensoredFirst(al), runCatching { related.get() }.getOrDefault(emptyList()))
     }
 
+    internal fun artistMatchesQuery(query: String, candidate: String): Boolean {
+        val qn = Match.norm(query)
+        val cn = Match.norm(candidate)
+        if (qn.isEmpty() || cn.isEmpty()) return false
+        if (qn == cn) return true
+        val qs = Match.sound(qn)
+        val cs = Match.sound(cn)
+        return qs.length >= 3 && qs == cs
+    }
+
     /** Исполнитель по имени (из плеера, из строки песни). */
     fun artistByName(name: String): Artist? {
         val main = name.split(Regex("""\s*(,|&| feat\.? | ft\.? | x | и )\s*""", RegexOption.IGNORE_CASE)).first().trim()
         if (main.isEmpty()) return null
         val found = searchArtists(main)
-        return found.firstOrNull { Match.norm(it.name) == Match.norm(main) } ?: found.firstOrNull()
+        return found.firstOrNull { Match.norm(it.name) == Match.norm(main) }
+            ?: found.firstOrNull { artistMatchesQuery(main, it.name) }
     }
 
     /** Треки альбома. Альбом из чарта Apple сначала находим в Deezer (версию без цензуры — в приоритете). */
