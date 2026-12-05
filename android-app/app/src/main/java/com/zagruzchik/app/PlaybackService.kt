@@ -51,10 +51,13 @@ class PlaybackService : MediaSessionService() {
                     .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(Exciter())).build()
                     .let { BeatSink(it) } // ритм для экрана — по часам самого звука
         }
+        val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+            .setConstantBitrateSeekingAlwaysEnabled(true)
         val okHttpBypass = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(Http.directOrDefaultCallFactory())
             .setUserAgent(Http.DESKTOP_UA)
             .setDefaultRequestProperties(mapOf("Accept-Language" to "ru,en;q=0.8"))
-        val directPlain = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, okHttpBypass))
+        val directPlain = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, okHttpBypass), extractors)
         fun refererFactory(referer: String): DefaultMediaSourceFactory {
             val headers = mapOf("Accept-Language" to "ru,en;q=0.8", "Referer" to referer)
             val http: androidx.media3.datasource.DataSource.Factory = if (Http.shouldBypassVpn(referer)) {
@@ -67,7 +70,7 @@ class PlaybackService : MediaSessionService() {
                     .setAllowCrossProtocolRedirects(true)
                     .setDefaultRequestProperties(headers)
             }
-            return DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
+            return DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http), extractors)
         }
         val refererFactories = mapOf(
             "https://ru.hitmos.site/" to refererFactory("https://ru.hitmos.site/"),
@@ -78,7 +81,7 @@ class PlaybackService : MediaSessionService() {
         )
         val player = ExoPlayer.Builder(this, renderers.setEnableDecoderFallback(true))
             // «aura://head/…» — начало песни с телефона, продолжение из сети (мгновенный старт); остальное — как обычно.
-            .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this)), refererFactories))
+            .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this, extractors), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this), extractors), refererFactories))
             // Начинаем играть, как только есть 1 с звука (по умолчанию ждёт 2,5 с), и держим запас на минуту вперёд.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(60_000, 60_000, 1_000, 2_200).build())

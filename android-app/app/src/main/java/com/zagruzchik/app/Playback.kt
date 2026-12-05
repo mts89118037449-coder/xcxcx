@@ -376,6 +376,7 @@ object Playback {
             Pending.set(null, loading = false, error = null)
             startPath = "запасной источник"
             start(app, gen, streamItem(first, replacement))
+            cacheAndUpgrade(app, first, replacement)
             return
         }
         first.local?.let { f ->
@@ -403,6 +404,7 @@ object Playback {
         if (ready != null) {
             Pending.set(null, loading = false, error = null)
             startPath = if (tapAt > 0 && System.currentTimeMillis() - tapAt < 150) "ссылка была готова" else "нашёл по нажатию"; start(app, gen, streamItem(first, ready))
+            cacheAndUpgrade(app, first, ready)
             return
         }
         // Без пауз: полная версия готова (выше) — играет с начала; нет — сразу фрагмент, а полная
@@ -423,7 +425,7 @@ object Playback {
                     if (s != null) {
                         Pending.set(null, loading = false, error = null)
                         startPath = "нашёл по нажатию"; start(app, gen, streamItem(first, s))
-                        worker.execute { MediaCache.store(app, first.track, s) }
+                        cacheAndUpgrade(app, first, s)
                     } else {
                         // Не нашлась нигде — сообщение и переход к следующей (без фрагмента).
                         val q = QItem(first.track.copy(preview = null), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
@@ -451,7 +453,7 @@ object Playback {
                 if (ready != null) {
                     Pending.set(null, loading = false, error = null)
                     startPath = if (tapAt > 0 && System.currentTimeMillis() - tapAt < 150) "ссылка была готова" else "нашёл по нажатию"; start(app, gen, streamItem(first, ready))
-                    worker.execute { MediaCache.store(app, first.track, ready) }
+                    cacheAndUpgrade(app, first, ready)
                 } else {
                     val q = QItem(first.track.copy(preview = fresh), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
                     previewThenFull(app, gen, q, fullSoon)
@@ -494,7 +496,7 @@ object Playback {
                     if (preview != null) continueFromPreview(app, gen, full, preview, align) else start(app, gen, full)
                 }
                 // В память — уже после стыка, чтобы скачивание не мешало искать место.
-                MediaCache.store(app, first.track, stream) // в следующий раз — мгновенно
+                cacheAndUpgrade(app, first, stream) // в следующий раз — мгновенно, а неперематываемый поток сразу переведём на локальный файл
             } catch (e: Exception) {
                 val msg = (e as? UserError)?.message ?: "Не получилось включить: ${e.message}"
                 main.post {
@@ -632,6 +634,43 @@ object Playback {
             c.play()
             hook(app, c)
             if (fill && !Cast.isPlayingRemotely) fill(app, gen)
+        }
+    }
+
+    /** Фоном сохраняем сетевой поток в MediaCache; для неперематываемых потоков (LightAudio и др.) сразу переключаемся на локальный файл. */
+    private fun cacheAndUpgrade(app: Context, q: QItem, stream: StreamInfo) {
+        if (!stream.url.startsWith("http")) return
+        if (MediaCache.has(q.track)) {
+            upgradeToCachedIfUnseekable(app, q)
+            return
+        }
+        MediaCache.store(app, q.track, stream) {
+            upgradeToCachedIfUnseekable(app, q)
+        }
+    }
+
+    private fun upgradeToCachedIfUnseekable(app: Context, q: QItem) {
+        val file = MediaCache.fileFor(q.track) ?: return
+        main.post {
+            val c = hooked ?: return@post
+            val cur = c.currentMediaItem ?: return@post
+            if (cur.mediaMetadata.extras?.getBoolean(X_PREVIEW) == true) return@post
+            val curUri = cur.localConfiguration?.uri ?: cur.requestMetadata.mediaUri
+            if (curUri?.scheme == "file" || curUri?.scheme == "content") return@post
+            val curKey = cur.mediaMetadata.title?.toString()?.let {
+                Library.key(Track(it, cur.mediaMetadata.artist?.toString().orEmpty()))
+            }
+            if (curKey != Library.key(q.track)) return@post
+            val isLightAudio = curUri?.host?.contains("lightaudio", ignoreCase = true) == true
+            if (c.isCurrentMediaItemSeekable && !isLightAudio) return@post
+            val idx = c.currentMediaItemIndex
+            if (idx !in 0 until c.mediaItemCount) return@post
+            val pos = position(c).coerceAtLeast(0L)
+            val wasPlaying = c.playWhenReady
+            c.replaceMediaItem(idx, cachedItem(q, file))
+            c.seekTo(idx, pos)
+            c.playWhenReady = wasPlaying
+            AppLog.add("ПЕРЕМОТКА ВКЛЮЧЕНА: «${q.track.title}» переведена на локальный кэш")
         }
     }
 
@@ -818,6 +857,7 @@ object Playback {
                                 Streams.pin(swap.track, swap.where,
                                     swap.where?.let { Streams.Option(swap.stream.source, swap.stream.title, it, swap.stream) })
                                 c.playWhenReady = swap.play
+                                cacheAndUpgrade(app, QItem(swap.track, sourceUrl = swap.track.url), swap.stream)
                             }
                         } else sourceSwap = null
                     }
@@ -1012,7 +1052,7 @@ object Playback {
         return q.local?.let { item(it).withTrack(q.track) }
             ?: MediaCache.fileFor(q.track)?.let { cachedItem(q, it) }
             ?: (if (q.pageUrl == null && q.directUrl == null) HeadCache.entry(q.track)?.takeIf(HeadCache::ready)?.let { headItem(q, it) } else null)
-            ?: runCatching { Ytdlp.inBackground { resolve(q) }.also { stream -> cacheIn?.let { MediaCache.store(it, q.track, stream) } }.let { streamItem(q, it) } }.getOrNull() // не нашлась — пропускаем
+            ?: runCatching { Ytdlp.inBackground { resolve(q) }.also { stream -> cacheIn?.let { cacheAndUpgrade(it, q, stream) } }.let { streamItem(q, it) } }.getOrNull() // не нашлась — пропускаем
     }
 
     private fun fill(app: Context, gen: Int) {

@@ -112,23 +112,33 @@ object MediaCache {
      * запускался отдельный процесс Python — журнал 17.11: телефон захлёбывался, поиск и интерфейс стояли).
      * Потоки по кусочкам (HLS, SoundCloud) не сохраняем — это снова Python.
      */
-    fun store(ctx: Context, t: Track, s: StreamInfo) {
+    fun store(ctx: Context, t: Track, s: StreamInfo, onStored: (() -> Unit)? = null) {
         ensure()
         if (!plain(s.url)) return
-        store(ctx, t, s.url, directOnly = true)
+        store(ctx, t, s.url, directOnly = true, onStored = onStored)
     }
 
     private fun plain(u: String) = u.startsWith("http") && !u.contains(".m3u8")
 
     /** Сохранить песню в память по странице/ссылке, откуда она звучала. Фоном, по одной. */
-    fun store(ctx: Context, t: Track, url: String, directOnly: Boolean = false) {
+    fun store(ctx: Context, t: Track, url: String, directOnly: Boolean = false, onStored: (() -> Unit)? = null) {
         ensure()
         if (Settings.cacheLimitMb(ctx) <= 0) return
         val key = Library.key(t)
-        synchronized(this) { if (index.containsKey(key) || !pending.add(key)) return }
+        val already = synchronized(this) {
+            if (index.containsKey(key)) true
+            else if (!pending.add(key)) return
+            else false
+        }
+        if (already) {
+            onStored?.invoke()
+            return
+        }
         worker.execute {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-            try { download(ctx, t, url, keep = false, direct = directOnly) } finally { synchronized(this) { pending -= key } }
+            try {
+                if (download(ctx, t, url, keep = false, direct = directOnly)) onStored?.invoke()
+            } finally { synchronized(this) { pending -= key } }
         }
     }
 
@@ -163,6 +173,7 @@ object MediaCache {
                     val c = Net.open(java.net.URL(url))
                     c.connectTimeout = 10_000; c.readTimeout = 20_000
                     c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
+                    Http.refererFor(url)?.let { c.setRequestProperty("Referer", it) }
                     c.setRequestProperty("Range", "bytes=$pos-${pos + CHUNK - 1}")
                     try {
                         val code = c.responseCode
