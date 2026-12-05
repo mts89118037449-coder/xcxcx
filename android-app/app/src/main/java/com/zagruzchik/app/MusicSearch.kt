@@ -624,10 +624,18 @@ object Streams {
                 val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
                 totalOk += ok.size
                 if (ok.isNotEmpty()) foundOn += "Hitmotop"
-                val found = ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }
-                if (found != null) {
+                var best: Pair<HitmotopSource.Found, Int>? = null
+                for (c in ok.take(3)) {
+                    if (isBlacklisted(c.url)) continue
+                    val kbps = Http.probeAudio(c.url, c.durationSec.takeIf { it > 0 } ?: t.durationSec)
+                    if (kbps < 0) continue
+                    if (best == null || kbps > best.second) best = c to kbps
+                    if (kbps >= 256) break
+                }
+                best?.let { (found, kbps) ->
                     picked["Hitmotop"] = "direct:${found.url}"
-                    pickedStream = StreamInfo(found.url, found.url, "Hitmotop · MP3", t.cover ?: found.cover, found.title)
+                    val label = if (kbps > 0) "Hitmotop · MP3 $kbps" else "Hitmotop · MP3"
+                    pickedStream = StreamInfo(found.url, found.url, label, t.cover ?: found.cover, found.title)
                 }
                 break
             }
@@ -644,9 +652,18 @@ object Streams {
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "Muzofond"
-            val stream = ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+            var best: Pair<MuzofondSource.Found, Int>? = null
+            for (c in ok.take(3)) {
+                if (isBlacklisted(c.url)) continue
+                val kbps = Http.probeAudio(c.url, c.durationSec.takeIf { it > 0 } ?: t.durationSec)
+                if (kbps < 0) continue
+                if (best == null || kbps > best.second) best = c to kbps
+                if (kbps >= 256) break
+            }
+            val stream = best?.let { (c, kbps) ->
                 picked["Muzofond"] = "direct:${c.url}"
-                StreamInfo(c.url, c.url, "Muzofond · MP3", t.cover ?: c.cover, c.title)
+                val label = if (kbps > 0) "Muzofond · MP3 $kbps" else "Muzofond · MP3"
+                StreamInfo(c.url, c.url, label, t.cover ?: c.cover, c.title)
             }
             if (err == null) muzofondBreaker.ok()
             stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
@@ -661,9 +678,18 @@ object Streams {
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "LightAudio"
-            val stream = ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+            var best: Pair<LightAudioSource.Found, Int>? = null
+            for (c in ok.take(3)) {
+                if (isBlacklisted(c.url)) continue
+                val kbps = Http.probeAudio(c.url, c.durationSec.takeIf { it > 0 } ?: t.durationSec)
+                if (kbps < 0) continue
+                if (best == null || kbps > best.second) best = c to kbps
+                if (kbps >= 256) break
+            }
+            val stream = best?.let { (c, kbps) ->
                 picked["LightAudio"] = "direct:${c.url}"
-                StreamInfo(c.url, c.url, "LightAudio · MP3", t.cover, c.title)
+                val label = if (kbps > 0) "LightAudio · MP3 $kbps" else "LightAudio · MP3"
+                StreamInfo(c.url, c.url, label, t.cover, c.title)
             }
             if (err == null) lightAudioBreaker.ok()
             stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }

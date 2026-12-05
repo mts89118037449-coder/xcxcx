@@ -439,7 +439,7 @@ class LibraryPage(
     }
 
     private fun historyTab() {
-        val all = History.all.filter { matches(it.track.artist + " " + it.track.title) }
+        val all = History.all.filter { matches(it.track.artist + " " + it.track.title) }.distinctBy { Library.looseKey(it.track) }
         if (all.isEmpty()) return empty("Здесь будет всё, что вы слушали и смотрели.\nПовторное включение — мгновенно.")
         pagedChunked(all) { _, e ->
             val local = e.local ?: if (e.kind == Kind.MUSIC) Library.localFor(e.track) else null

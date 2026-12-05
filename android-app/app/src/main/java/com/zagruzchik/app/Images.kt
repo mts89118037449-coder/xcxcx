@@ -71,7 +71,7 @@ object Images {
         val key = keyOf(url, size)
         memory.get(key)?.let { if (wanted()) onReady(it); return }
         val lastFailure = recentFailures.get(url)
-        if (lastFailure != null && android.os.SystemClock.elapsedRealtime() - lastFailure < 15_000L) { if (wanted()) onFailure(); return }
+        if (lastFailure != null && android.os.SystemClock.elapsedRealtime() - lastFailure < 4_000L) { if (wanted()) onFailure(); return }
         synchronized(requests) {
             requests[url]?.let { it += Request(size, wanted, onReady, onFailure); return }
             requests[url] = mutableListOf(Request(size, wanted, onReady, onFailure))
@@ -188,18 +188,8 @@ object Images {
         val previousSize = cached(url)
         if (previousSize != null) view.setImageBitmap(previousSize) else view.setImageResource(placeholder)
         if (url.isNullOrEmpty()) return
-        // Строку убрали с экрана (новый поиск перерисовал список) — её обложка больше не нужна.
-        var gone = false
-        view.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: android.view.View) {}
-            override fun onViewDetachedFromWindow(v: android.view.View) {
-                gone = true
-                v.animate().cancel()
-                v.removeOnAttachStateChangeListener(this)
-            }
-        })
-        load(url, maxPx, wanted = { view.tag == url && !gone }) {
-            if (view.tag == url && !gone) {
+        load(url, maxPx, wanted = { view.tag == url }) {
+            if (view.tag == url) {
                 if (previousSize == null) view.alpha = 0.4f
                 view.setImageBitmap(it)
                 onReady(it)

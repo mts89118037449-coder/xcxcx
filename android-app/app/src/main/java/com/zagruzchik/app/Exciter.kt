@@ -6,17 +6,19 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 
 /**
- * «Восстановление верхов» (эксайтер). Сжатие срезает самые высокие частоты; здесь из верхней части спектра
- * (выше ~5 кГц) строятся гармоники и тихо подмешиваются к звуку — запись слышится ярче.
- * Это эффект, а не восстановление потерянного: на хороших записях его лучше выключать.
+ * «Восстановление верхов / Studio Clarity» (эксайтер + мягкое расширение сцены + аналоговый софт-лимитер).
+ * MP3 режет верхние гармоники выше ~14–16 кГц; из верхней части спектра (> 6.5 кГц) мягко строятся
+ * гармонические обертоны, сцена на СЧ/ВЧ слегка раскрывается (бас остаётся плотно в моно), а на пиках
+ * вместо жёсткого цифрового клиппинга работает плавный софт-лимитер.
  */
 @UnstableApi
 class Exciter : BaseAudioProcessor() {
     companion object {
-        /** 0 — выключено, 1 — легко, 2 — сильнее. Меняется на лету из настроек. */
+        /** 0 — выключено, 1 — легко (Studio), 2 — сильнее (Hi-Res Clarity). Меняется на лету из настроек. */
         @Volatile var level = 0
 
         // Ритм для экрана плеера считается в BeatSink — по часам самого звука.
@@ -28,41 +30,90 @@ class Exciter : BaseAudioProcessor() {
     }
 
     private var channels = 2
-    private var alpha = 0.5f               // коэффициент фильтра верхних частот
-    private var lp = FloatArray(2)         // состояние фильтра по каналам
+    private var alphaHigh = 0.5f            // фильтр верхних частот (~6.5 кГц)
+    private var alphaLow = 0.02f            // фильтр суб-баса (~120 Гц, остаётся в моно)
+    private var lpHigh = FloatArray(2)
+    private var lpLow = FloatArray(2)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         channels = inputAudioFormat.channelCount
-        lp = FloatArray(channels)
-        alpha = (1.0 - exp(-2.0 * PI * 5000.0 / inputAudioFormat.sampleRate)).toFloat()
+        lpHigh = FloatArray(channels)
+        lpLow = FloatArray(channels)
+        val sr = inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0)
+        alphaHigh = (1.0 - exp(-2.0 * PI * 6500.0 / sr)).toFloat()
+        alphaLow = (1.0 - exp(-2.0 * PI * 120.0 / sr)).toFloat()
         return inputAudioFormat
+    }
+
+    private fun softLimit(x: Float): Float {
+        val ax = abs(x)
+        if (ax <= 0.85f) return x
+        val over = ax - 0.85f
+        val limited = 0.85f + 0.15f * (over / (over + 0.15f))
+        return if (x >= 0f) limited else -limited
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val n = inputBuffer.remaining()
         val out = replaceOutputBuffer(n)
-        val mix = when (level) { 1 -> 0.18f; 2 -> 0.32f; else -> 0f }
+        val lvl = level
+        val mix = when (lvl) { 1 -> 0.20f; 2 -> 0.34f; else -> 0f }
         if (mix == 0f) {
             out.put(inputBuffer)
             out.flip()
             return
         }
-        var ch = 0
-        while (inputBuffer.remaining() >= 2) {
-            val s = inputBuffer.short / 32768f
-            lp[ch] += alpha * (s - lp[ch])          // низ и середина
-            val high = s - lp[ch]                   // только верх
-            // Мягкое ограничение рождает гармоники выше исходных; вычитаем сам верх — остаётся добавка.
-            val driven = high * 4f
-            val shaped = driven / (1f + kotlin.math.abs(driven))
-            var y = s + mix * (shaped - high * 0.5f)
-            if (y > 1f) y = 1f else if (y < -1f) y = -1f
-            out.putShort((y * 32767f).toInt().toShort())
-            ch = if (ch + 1 >= channels) 0 else ch + 1
+        val widthBoost = if (lvl >= 2) 0.20f else 0.11f
+        val lowWarmth = if (lvl >= 2) 0.08f else 0.0f
+        if (channels == 2) {
+            while (inputBuffer.remaining() >= 4) {
+                val sl = inputBuffer.short / 32768f
+                val sr = inputBuffer.short / 32768f
+
+                lpHigh[0] += alphaHigh * (sl - lpHigh[0])
+                lpHigh[1] += alphaHigh * (sr - lpHigh[1])
+                val hiL = sl - lpHigh[0]
+                val hiR = sr - lpHigh[1]
+
+                lpLow[0] += alphaLow * (sl - lpLow[0])
+                lpLow[1] += alphaLow * (sr - lpLow[1])
+                val loL = lpLow[0]
+                val loR = lpLow[1]
+
+                val dL = hiL * 3.8f
+                val dR = hiR * 3.8f
+                val exL = dL / (1f + abs(dL)) - hiL * 0.45f
+                val exR = dR / (1f + abs(dR)) - hiR * 0.45f
+
+                // Мягкое расширение стерео только выше 120 Гц (бас остаётся собранным по центру).
+                val sideHi = ((sl - loL) - (sr - loR)) * 0.5f * widthBoost
+                var yL = sl + mix * exL + sideHi + lowWarmth * (loL / (1f + abs(loL)))
+                var yR = sr + mix * exR - sideHi + lowWarmth * (loR / (1f + abs(loR)))
+
+                yL = softLimit(yL)
+                yR = softLimit(yR)
+                out.putShort((yL * 32767f).toInt().toShort())
+                out.putShort((yR * 32767f).toInt().toShort())
+            }
+        } else {
+            var ch = 0
+            while (inputBuffer.remaining() >= 2) {
+                val s = inputBuffer.short / 32768f
+                lpHigh[ch] += alphaHigh * (s - lpHigh[ch])
+                val high = s - lpHigh[ch]
+                val driven = high * 3.8f
+                val shaped = driven / (1f + abs(driven))
+                val y = softLimit(s + mix * (shaped - high * 0.45f))
+                out.putShort((y * 32767f).toInt().toShort())
+                ch = if (ch + 1 >= channels) 0 else ch + 1
+            }
         }
         out.flip()
     }
 
-    override fun onFlush() { lp = FloatArray(channels) }
+    override fun onFlush() {
+        lpHigh = FloatArray(channels)
+        lpLow = FloatArray(channels)
+    }
 }

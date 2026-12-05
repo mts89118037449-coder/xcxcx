@@ -239,7 +239,24 @@ object Http {
 
     private val probeClient = client.newBuilder().callTimeout(2500, TimeUnit.MILLISECONDS).build()
 
-    fun canReadAudio(url: String, referer: String? = refererFor(url)): Boolean = runCatching {
+    internal fun estimateKbps(totalBytes: Long, durationSec: Int): Int {
+        if (totalBytes <= 0L || durationSec <= 0) return 0
+        val raw = ((totalBytes * 8L) / (durationSec * 1000L)).toInt()
+        return when {
+            raw >= 285 -> 320
+            raw >= 220 -> 256
+            raw >= 165 -> 192
+            raw >= 105 -> 128
+            raw >= 64 -> 96
+            else -> 0
+        }
+    }
+
+    /**
+     * Проверяет, что ссылка отдаёт аудио, и заодно оценивает битрейт (kbps) по Content-Range/Content-Length.
+     * Возвращает -1, если поток недоступен; 0 — доступен, но битрейт неизвестен; >0 — оценка kbps (128/192/256/320).
+     */
+    fun probeAudio(url: String, durationSec: Int = 0, referer: String? = refererFor(url)): Int = runCatching {
         val request = Request.Builder().url(url).header("User-Agent", DESKTOP_UA)
             .header("Accept-Language", "ru,en;q=0.8")
             .header("Range", "bytes=0-0")
@@ -247,10 +264,17 @@ object Http {
             .build()
         executeWithBypass(url, 2500, request, fallbackClient = probeClient) { response ->
             val type = response.header("Content-Type").orEmpty().substringBefore(';').lowercase()
-            response.isSuccessful && (type.startsWith("audio/") || type.startsWith("video/") ||
+            val ok = response.isSuccessful && (type.startsWith("audio/") || type.startsWith("video/") ||
                 type.isEmpty() || type == "application/octet-stream" || type == "application/ogg") && response.body?.source()?.exhausted() == false
+            if (!ok) return@executeWithBypass -1
+            val totalBytes = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { response.code == 200 }
+                ?: -1L
+            estimateKbps(totalBytes, durationSec)
         }
-    }.getOrDefault(false)
+    }.getOrDefault(-1)
+
+    fun canReadAudio(url: String, referer: String? = refererFor(url)): Boolean = probeAudio(url, 0, referer) >= 0
 
     fun bytes(url: String, ua: String = MOBILE_UA, timeoutMs: Int = 15_000, maxBytes: Long = Long.MAX_VALUE): ByteArray {
         val req = Request.Builder().url(url)

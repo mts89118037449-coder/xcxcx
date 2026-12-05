@@ -621,7 +621,7 @@ class MainActivity : AppCompatActivity() {
         home.addView(HomeViews.grid(this, listOf(chartTile to newsTile, worldTile to radioTile), listOf(140, 78)))
 
         // Вы недавно слушали — из истории, включаются мгновенно, если есть в памяти.
-        val recent = History.all.filter { it.kind == Kind.MUSIC }.take(12)
+        val recent = History.all.filter { it.kind == Kind.MUSIC }.distinctBy { Library.looseKey(it.track) }.take(12)
         if (recent.isNotEmpty()) shelf(home, "Вы недавно слушали", "История", { showPage(R.id.nav_library) }) { inner ->
             recent.forEachIndexed { i, e ->
                 inner.addView(Rows.card(this, inner, e.track.title, e.track.artist, e.track.cover, false) {
@@ -789,13 +789,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Похожие на запрос — выше; совсем непохожие не показываем; повторы — один раз; сверху — разные площадки. */
+    /** Похожие на запрос — выше; совсем непохожие не показываем; одна песня с разных сайтов — одной карточкой. */
     private fun rankWeb(all: List<Pair<WebResult, Double>>): List<WebResult> {
-        val seen = HashSet<String>()
+        val seenUrl = HashSet<String>()
+        val seenTrack = HashSet<String>()
         return all
             .sortedByDescending { it.second }
             .map { it.first }
-            .filter { seen.add(it.url) }
+            .filter { w ->
+                val tk = Library.looseKey(w.track())
+                seenUrl.add(w.url) && (tk.isBlank() || seenTrack.add(tk))
+            }
             .let { sorted ->
                 val perSource = HashMap<String, Int>()
                 val (head, tail) = sorted.partition { (perSource.merge(it.source, 1, Int::plus) ?: 0) <= 4 }

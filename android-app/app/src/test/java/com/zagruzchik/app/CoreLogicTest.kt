@@ -733,4 +733,18 @@ class CoreLogicTest {
         Taste.played(t3)
         assertFalse("Expected artist to be unbanned once user listens to a track", Taste.artistDisliked(artist))
     }
+
+    @Test
+    fun http_estimateKbps_bucketsStandardMp3Bitrates() {
+        // 320 kbps * 200s = 8,000,000 bytes
+        assertEquals(320, Http.estimateKbps(8_000_000L, 200))
+        // 256 kbps * 200s = 6,400,000 bytes
+        assertEquals(256, Http.estimateKbps(6_400_000L, 200))
+        // 192 kbps * 200s = 4,800,000 bytes
+        assertEquals(192, Http.estimateKbps(4_800_000L, 200))
+        // 128 kbps * 200s = 3,200,000 bytes
+        assertEquals(128, Http.estimateKbps(3_200_000L, 200))
+        assertEquals(0, Http.estimateKbps(-1L, 200))
+        assertEquals(0, Http.estimateKbps(8_000_000L, 0))
+    }
 }
