@@ -705,7 +705,8 @@ object Streams {
             val t0 = System.currentTimeMillis()
             val raw = try { VkSource.search(t.query) } catch (e: Exception) { log += "ВК: ${(e as? UserError)?.message ?: e.message}"; return@submit null }
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-            log += "ВК [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" +
+            val vkNote = if (raw.isEmpty() && VkSource.lastSearchNote.isNotBlank()) " · ${VkSource.lastSearchNote}" else ""
+            log += "ВК [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}$vkNote" +
                 raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с" } +
                 "\n  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             if (ok.isEmpty()) return@submit null

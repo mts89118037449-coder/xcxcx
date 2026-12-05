@@ -622,4 +622,76 @@ class CoreLogicTest {
         assertTrue(!kateUrl.contains("sig="))
         assertTrue(!kateUrl.contains("device_id="))
     }
+
+    @Test
+    fun vkWebSearchFlexibleParsing() {
+        // 1) Стандартный playlist.list с префиксом <!--
+        val standardRaw = """<!--{"payload":[0,["",{"playlist":{"list":[[101,-200,"","Тентакли","Oxxxymiron",215,0,0,"",0,0,"",0,"a/b/h1_std/d/e/h2_std","https://img.vk/1.jpg,https://img.vk/2.jpg"]]}}]]}"""
+        val std = VkSource.parseWebSearch(standardRaw)
+        assertEquals(1, std.size)
+        assertEquals("101", std[0].id)
+        assertEquals("-200", std[0].ownerId)
+        assertEquals("Тентакли", std[0].title)
+        assertEquals("Oxxxymiron", std[0].artist)
+        assertEquals(215, std[0].durationSec)
+        assertEquals("h1_std", std[0].h1)
+        assertEquals("h2_std", std[0].h2)
+        assertEquals("https://img.vk/1.jpg", std[0].cover)
+
+        // 2) Вложенные playlists[*].list и произвольный блок payload с аудио-кортежем
+        val nestedRaw = """
+            <!--{
+              "payload": [
+                0,
+                [
+                  "html",
+                  {
+                    "playlists": [
+                      {"list": [[201, 300, "", "Девочка", "Ноггано", 240, 0, 0, "", 0, 0, "", 0, "x/y/h1_p0/m/n/h2_p0", ""]]},
+                      {"list": [[202, 301, "", "Застрахуй", "Ноггано", 198, 0, 0, "", 0, 0, "", 0, "x/y/h1_p1/m/n/h2_p1", ""]]}
+                    ],
+                    "blocks": {
+                      "search_results": {
+                        "items": [
+                          [203, -400, "", "Кошка &amp; 11:11", "Кишлак", 264, 0, 0, "", 0, 0, "", 0, "x/y/h1_blk/m/n/h2_blk", "https://img.vk/3.jpg"]
+                        ]
+                      }
+                    }
+                  }
+                ]
+              ]
+            }
+        """.trimIndent()
+        val nested = VkSource.parseWebSearch(nestedRaw)
+        assertEquals(3, nested.size)
+        assertEquals("Девочка", nested[0].title)
+        assertEquals("Застрахуй", nested[1].title)
+        assertEquals("Кошка & 11:11", nested[2].title)
+        assertEquals("vk:-400_203_h1_blk_h2_blk", nested[2].key)
+
+        // 3) Истёкшая веб-сессия: payload[0] == "3"
+        var expiredP3 = ""
+        try {
+            VkSource.parseWebSearch("""<!--{"payload":["3",["/login?act=blocked"]]}""")
+        } catch (e: UserError) {
+            expiredP3 = e.message.orEmpty()
+        }
+        assertTrue("Expected UserError for payload[0]==3, got '$expiredP3'", expiredP3.contains("истекла"))
+
+        // 4) Истёкшая веб-сессия: security_check
+        var expiredSec = ""
+        try {
+            VkSource.parseWebSearch("""<!--{"payload":[0,["security_check"]]}""")
+        } catch (e: UserError) {
+            expiredSec = e.message.orEmpty()
+        }
+        assertTrue("Expected UserError for security_check, got '$expiredSec'", expiredSec.contains("истекла"))
+
+        // 5) parseApiSearch: response как JSONArray
+        val arrApiRaw = """{"response":[1,{"id":777,"owner_id":888,"title":"Тентакли","artist":"Oxxxymiron","duration":215,"url":"https://cs9.vkuseraudio.net/1.mp3"}]}"""
+        val arrApi = VkSource.parseApiSearch(arrApiRaw)
+        assertEquals(1, arrApi.size)
+        assertEquals("vkapi:888_777", arrApi[0].key)
+        assertEquals("Тентакли", arrApi[0].title)
+    }
 }

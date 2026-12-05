@@ -33,6 +33,8 @@ object VkSource {
     @Volatile private var apiDisabledForToken: Boolean = false
     /** ВК показал капчу или просил подождать — до этого времени к нему не ходим. */
     @Volatile var pausedUntil = 0L; private set
+    /** Диагностика последнего поиска при 0 результатах (без токенов и кук). */
+    @Volatile var lastSearchNote: String = ""; private set
 
     fun init(ctx: Context) {
         if (::app.isInitialized) return
@@ -172,7 +174,9 @@ object VkSource {
     internal fun parseApiSearch(raw: String): List<Found> {
         val json = JSONObject(raw)
         checkApiError(json)
-        val items = json.optJSONObject("response")?.optJSONArray("items") ?: return emptyList()
+        val items = json.optJSONObject("response")?.optJSONArray("items")
+            ?: json.optJSONArray("response")
+            ?: return emptyList()
         val out = ArrayList<Found>(items.length())
         for (i in 0 until items.length()) {
             val o = items.optJSONObject(i) ?: continue
@@ -410,8 +414,141 @@ object VkSource {
 
     // ---------------- Поиск (VK API или fallback на сайт m.vk.ru) ----------------
 
+    private val SENSITIVE_RE = Regex(
+        """(access_token|remixsid|token|cookie|sid|password|secret)([=:"'\s]+)[^&"'\s,;}\]]+""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun safeSnippet(raw: String, maxLen: Int = 120): String {
+        val compact = raw.replace(Regex("""\s+"""), " ").trim()
+        val redacted = SENSITIVE_RE.replace(compact) { "${it.groupValues[1]}${it.groupValues[2]}***" }
+        return if (redacted.length > maxLen) redacted.take(maxLen) + "…" else redacted
+    }
+
+    private fun apiResponseSummary(raw: String): String {
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return "non-json=${safeSnippet(raw)}"
+        val respObj = json.optJSONObject("response")
+        if (respObj != null) {
+            val keys = buildList {
+                val it = respObj.keys()
+                while (it.hasNext()) add(it.next())
+            }
+            val count = if (respObj.has("count")) " count=${respObj.optInt("count", -1)}" else ""
+            return "respKeys=$keys$count"
+        }
+        val respArr = json.optJSONArray("response")
+        if (respArr != null) return "resp=array(${respArr.length()})"
+        return "resp=${safeSnippet(raw)}"
+    }
+
+    private fun webResponseSummary(raw: String): String {
+        val cleaned = raw.trim().removePrefix("<!--").trim()
+        val json = runCatching { JSONObject(cleaned) }.getOrNull() ?: return "non-json=${safeSnippet(cleaned)}"
+        val payload = json.optJSONArray("payload") ?: return "no-payload ${safeSnippet(cleaned)}"
+        val p0 = payload.opt(0)?.toString().orEmpty()
+        val p1 = payload.optJSONArray(1)
+        val p1Info = when {
+            p1 == null -> "p1=${payload.opt(1)?.javaClass?.simpleName}"
+            p1.optJSONObject(1) != null -> {
+                val keys = buildList {
+                    val it = p1.optJSONObject(1)!!.keys()
+                    while (it.hasNext()) add(it.next())
+                }
+                "p1[1]Keys=$keys"
+            }
+            else -> "p1.len=${p1.length()}"
+        }
+        return "payload[0]=$p0 $p1Info · ${safeSnippet(cleaned)}"
+    }
+
+    private fun parseWebAudioTuple(a: JSONArray): Found? {
+        if (a.length() < 14) return null
+        val hashField = a.optString(13)
+        if ('/' !in hashField) return null
+        val hashes = hashField.split("/")
+        val h1 = hashes.getOrNull(2).orEmpty()
+        val h2 = hashes.getOrNull(5).orEmpty()
+        val id = a.opt(0)?.toString().orEmpty()
+        val owner = a.opt(1)?.toString().orEmpty()
+        if (id.toLongOrNull() == null || owner.toLongOrNull() == null || h1.isEmpty() || h2.isEmpty()) return null
+        val title = stripHtml(a.optString(3))
+        val artist = stripHtml(a.optString(4))
+        if (title.isEmpty()) return null
+        val dur = a.optInt(5, 0)
+        val cover = a.optString(14).split(',').firstOrNull()?.takeIf { it.startsWith("http") }
+        return Found(id, owner, h1, h2, title, artist, dur, cover)
+    }
+
+    private fun addAudioList(list: JSONArray?, out: LinkedHashMap<String, Found>) {
+        if (list == null) return
+        for (i in 0 until list.length()) {
+            val a = list.optJSONArray(i) ?: continue
+            val f = parseWebAudioTuple(a) ?: continue
+            val k = "${f.ownerId}_${f.id}"
+            if (k !in out) out[k] = f
+        }
+    }
+
+    private fun collectWebAudios(node: Any?, out: LinkedHashMap<String, Found>, depth: Int = 0) {
+        if (node == null || depth > 12) return
+        when (node) {
+            is JSONArray -> {
+                val asTrack = parseWebAudioTuple(node)
+                if (asTrack != null) {
+                    val k = "${asTrack.ownerId}_${asTrack.id}"
+                    if (k !in out) out[k] = asTrack
+                    return
+                }
+                for (i in 0 until node.length()) {
+                    collectWebAudios(node.opt(i), out, depth + 1)
+                }
+            }
+            is JSONObject -> {
+                addAudioList(node.optJSONArray("list"), out)
+                val it = node.keys()
+                while (it.hasNext()) {
+                    val k = it.next()
+                    if (k == "list") continue
+                    collectWebAudios(node.opt(k), out, depth + 1)
+                }
+            }
+        }
+    }
+
+    internal fun parseWebSearch(raw: String): List<Found> {
+        val cleaned = raw.trim().removePrefix("<!--").trim()
+        val expiredMsg = "Сессия ВК (веб) истекла — войдите через «Логин ВК (API)» или «Сайт m.vk.ru»"
+        val json = runCatching { JSONObject(cleaned) }.getOrNull()
+        if (json == null) {
+            if (cleaned.contains("login", ignoreCase = true) || cleaned.contains("security_check", ignoreCase = true)) {
+                throw UserError(expiredMsg)
+            }
+            return emptyList()
+        }
+        val payload = json.optJSONArray("payload")
+        if (payload?.opt(0)?.toString() == "3") {
+            throw UserError(expiredMsg)
+        }
+        val out = LinkedHashMap<String, Found>()
+        val section = payload?.opt(1)?.let { it as? JSONArray }?.optJSONObject(1)
+        addAudioList(section?.optJSONObject("playlist")?.optJSONArray("list"), out)
+        val playlists = section?.optJSONArray("playlists")
+        if (playlists != null) {
+            for (i in 0 until playlists.length()) {
+                addAudioList(playlists.optJSONObject(i)?.optJSONArray("list"), out)
+            }
+        }
+        collectWebAudios(payload ?: json, out)
+        if (out.isEmpty() && (cleaned.contains("login", ignoreCase = true) || cleaned.contains("security_check", ignoreCase = true))) {
+            throw UserError(expiredMsg)
+        }
+        return out.values.toList()
+    }
+
     fun search(query: String): List<Found> {
+        lastSearchNote = ""
         if (isApiUsable) {
+            val mode = if (tokenType == TOKEN_TYPE_VK_ANDROID) "API vk_android" else "API kate"
             try {
                 val url = buildApiUrl(
                     "audio.search",
@@ -421,29 +558,28 @@ object VkSource {
                     deviceId(),
                 )
                 val raw = apiRequest(url)
-                return parseApiSearch(raw)
+                val list = parseApiSearch(raw)
+                if (list.isEmpty()) {
+                    lastSearchNote = "$mode · uid=${userId != 0L} · ${apiResponseSummary(raw)}"
+                }
+                return list
             } catch (_: ApiMethodUnavailableError) {
                 // Автоматический переход на веб-поиск al_audio.php по сохранённым кукам
             }
         }
-        ensureUserId()
-        val body = "al=1&act=section&claim=0&is_layer=0&owner_id=$userId&section=search&q=" + Http.enc(query)
+        val uid = runCatching { ensureUserId() }.getOrElse { e ->
+            lastSearchNote = "Web al_audio · uid=false · ${(e as? UserError)?.message ?: e.message}"
+            throw e
+        }
+        if (uid == 0L) {
+            lastSearchNote = "Web al_audio · uid=false · userId=0"
+            return emptyList()
+        }
+        val body = "al=1&act=section&claim=0&is_layer=0&owner_id=$uid&section=search&q=" + Http.enc(query)
         val raw = request("https://vk.ru/al_audio.php", body, xrw = true)
-        val json = JSONObject(raw.removePrefix("<!--"))
-        val section = json.optJSONArray("payload")?.opt(1)?.let { it as? JSONArray }?.optJSONObject(1)
-        val list = section?.optJSONObject("playlist")?.optJSONArray("list")
-            ?: section?.optJSONArray("playlists")?.optJSONObject(0)?.optJSONArray("list")
-            ?: return emptyList()
-        val out = ArrayList<Found>(list.length())
-        for (i in 0 until list.length()) {
-            val a = list.optJSONArray(i) ?: continue
-            val hashes = a.optString(13).split("/")
-            val h1 = hashes.getOrNull(2).orEmpty(); val h2 = hashes.getOrNull(5).orEmpty()
-            val id = a.opt(0)?.toString().orEmpty(); val owner = a.opt(1)?.toString().orEmpty()
-            if (id.isEmpty() || owner.isEmpty() || h1.isEmpty() || h2.isEmpty()) continue
-            val dur = a.optInt(5, 0)
-            val cover = a.optString(14).split(',').firstOrNull()?.takeIf { it.startsWith("http") }
-            out += Found(id, owner, h1, h2, stripHtml(a.optString(3)), stripHtml(a.optString(4)), dur, cover)
+        val out = parseWebSearch(raw)
+        if (out.isEmpty()) {
+            lastSearchNote = "Web al_audio · uid=${userId != 0L} · ${webResponseSummary(raw)}"
         }
         return out
     }
