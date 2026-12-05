@@ -15,11 +15,37 @@ object MuzofondSource {
 
     class Found(val title: String, val artist: String, val durationSec: Int, val url: String, val cover: String?)
 
+    private val UNSAFE_PATH_RE = Regex("""["'«»„“”/\\?#&]+""")
+    private val BRACKETS_RE = Regex("""\s*[(\[].*?[)\]]""")
+    private val FEAT_RE = Regex("""\s+(feat|ft)\.?\s.*$""", RegexOption.IGNORE_CASE)
+    private val SPACES_RE = Regex("""\s+""")
+
+    internal fun sanitizeQuery(query: String): String =
+        query.replace('ё', 'е').replace('Ё', 'Е')
+            .replace(UNSAFE_PATH_RE, " ")
+            .replace('(', ' ').replace(')', ' ')
+            .replace('[', ' ').replace(']', ' ')
+            .replace(SPACES_RE, " ")
+            .trim()
+
     fun search(query: String, limit: Int = 15): List<Found> {
-        val norm = query.replace('ё', 'е').replace('Ё', 'Е').trim()
+        val norm = sanitizeQuery(query)
         if (norm.isEmpty()) return emptyList()
+        val first = runCatching { fetch(norm, limit) }
+        val list = first.getOrNull()
+        if (list != null && list.isNotEmpty()) return list
+        val err = first.exceptionOrNull()
+        val simple = sanitizeQuery(query.replace(BRACKETS_RE, "").replace(FEAT_RE, ""))
+        if (simple.isNotEmpty() && !simple.equals(norm, ignoreCase = true) && (err == null || (err is Http.HttpError && err.code == 404))) {
+            return fetch(simple, limit)
+        }
+        if (err != null) throw err
+        return emptyList()
+    }
+
+    private fun fetch(query: String, limit: Int): List<Found> {
         val html = Http.get(
-            "$BASE/search/${Http.encPath(norm)}",
+            "$BASE/search/${Http.encPath(query)}",
             Http.DESKTOP_UA,
             4500,
             headers = mapOf("Referer" to "$BASE/", "Accept-Language" to "ru-RU,ru;q=0.9,en;q=0.8"),

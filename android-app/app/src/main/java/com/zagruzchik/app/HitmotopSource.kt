@@ -20,8 +20,8 @@ object HitmotopSource {
 
     fun search(query: String, limit: Int = 15): List<Found> {
         for (base in bases()) {
-            val found = searchByBase(query, base, limit)
-            if (found.isNotEmpty()) return found
+            val got = runCatching { searchByBase(query, base, limit) }
+            if (got.isSuccess) return got.getOrDefault(emptyList())
         }
         return emptyList()
     }
@@ -41,9 +41,7 @@ object HitmotopSource {
     }
 
     private fun fetch(query: String, limit: Int, base: String): List<Found> {
-        val html = runCatching {
-            Http.get("$base/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 3500, headers = mapOf("Referer" to "$base/"))
-        }.getOrNull() ?: return emptyList()
+        val html = Http.get("$base/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 3500, headers = mapOf("Referer" to "$base/"))
         return parseHtml(html, limit, base)
     }
 

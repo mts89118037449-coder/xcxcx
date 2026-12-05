@@ -694,4 +694,26 @@ class CoreLogicTest {
         assertEquals("vkapi:888_777", arrApi[0].key)
         assertEquals("Тентакли", arrApi[0].title)
     }
+
+    @Test
+    fun match_splitsMultiArtistsInAnyOrder_andMuzofondSanitizesQuery() {
+        val collab = Track("Делим", "YADDAY, Azzi", 165)
+        assertNotNull(
+            "Expected reversed multi-artist 'Azzi & YADDAY' to match 'YADDAY, Azzi'",
+            Match.score(collab, "Делим", "Azzi   &  YADDAY", 164),
+        )
+        assertNotNull(
+            "Expected single artist 'YADDAY' to match 'YADDAY, Azzi'",
+            Match.score(collab, "Делим", "YADDAY", 165),
+        )
+        val featTrack = Track("Я в моменте", "Джарахов feat. Markul", 200)
+        assertNotNull(
+            "Expected 'Markul & Джарахов' to match 'Джарахов feat. Markul'",
+            Match.score(featTrack, "Я в моменте", "Markul & Джарахов", 200),
+        )
+        assertEquals(
+            "Баста — Страшно так жить Из к ф Текст",
+            MuzofondSource.sanitizeQuery("""Баста — Страшно так жить (Из к/ф "Текст")"""),
+        )
+    }
 }

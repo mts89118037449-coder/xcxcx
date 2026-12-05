@@ -614,7 +614,11 @@ object Streams {
             var pickedStream: StreamInfo? = null
             for (base in HitmotopSource.bases()) {
                 val got = runCatching { HitmotopSource.searchByBase(t.query, base) }
-                got.exceptionOrNull()?.let { lastErr = it }
+                val err = got.exceptionOrNull()
+                if (err != null) {
+                    lastErr = err
+                    continue
+                }
                 val raw = got.getOrDefault(emptyList())
                 totalRaw += raw.size
                 val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
@@ -624,8 +628,8 @@ object Streams {
                 if (found != null) {
                     picked["Hitmotop"] = "direct:${found.url}"
                     pickedStream = StreamInfo(found.url, found.url, "Hitmotop · MP3", t.cover ?: found.cover, found.title)
-                    break
                 }
+                break
             }
             log += "Hitmotop [${t.query.take(40)}]: результатов $totalRaw, подошло $totalOk" + why(lastErr)
             pickedStream.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
@@ -644,8 +648,7 @@ object Streams {
                 picked["Muzofond"] = "direct:${c.url}"
                 StreamInfo(c.url, c.url, "Muzofond · MP3", t.cover ?: c.cover, c.title)
             }
-            if (stream != null || (err == null && ok.isEmpty())) muzofondBreaker.ok()
-            else if (ok.isNotEmpty()) muzofondBreaker.fail()
+            if (err == null) muzofondBreaker.ok()
             stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
         val lightaudio = searchPool.submit<StreamInfo?> {
@@ -662,8 +665,7 @@ object Streams {
                 picked["LightAudio"] = "direct:${c.url}"
                 StreamInfo(c.url, c.url, "LightAudio · MP3", t.cover, c.title)
             }
-            if (stream != null || (err == null && ok.isEmpty())) lightAudioBreaker.ok()
-            else if (ok.isNotEmpty()) lightAudioBreaker.fail()
+            if (err == null) lightAudioBreaker.ok()
             stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
         val jiosaavn = searchPool.submit<StreamInfo?> {

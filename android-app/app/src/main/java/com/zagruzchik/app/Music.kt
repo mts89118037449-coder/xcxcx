@@ -138,8 +138,8 @@ object Match {
     private val NORM_RE = Regex("""[^\p{L}\p{N}]+""")
     private val BRACKETS_RE = Regex("""\s*[(\[].*?[)\]]""")
     private val FEAT_TAIL_RE = Regex("""\s+(feat|ft)\.?\s.*$""", RegexOption.IGNORE_CASE)
-    private val ARTIST_FEAT_RE = Regex("""\b(feat|ft)\b""", RegexOption.IGNORE_CASE)
-    private val ARTIST_SPLIT_RE = Regex("""\s*(,|&|\band\b|\bи\b|\bx\b)\s*""")
+    private val ARTIST_FEAT_RE = Regex("""\b(feat|ft)\.?\b""", RegexOption.IGNORE_CASE)
+    private val ARTIST_SPLIT_RE = Regex("""\s*(,|&|\band\b|\bи\b|\bx\b)\s*""", RegexOption.IGNORE_CASE)
     private val REPEAT_CHAR_RE = Regex("(.)\\1+")
     private val EXTRA_BRACKETS_RE = Regex("""[(\[]([^)\]]+)[)\]]""")
 
@@ -160,8 +160,8 @@ object Match {
     // Приписки, которые не делают запись другой версией: «official audio», «лирик видео», «премьера трека»…
     private val PLAIN_TAGS = listOf("official", "audio", "lyric", "лирик", "текст", "премьера", "visualizer", "визуал", "клип", "video", "видео", "hd", "hq", "4k", "original mix")
 
-    private fun artists(a: String) = norm(a.replace(ARTIST_FEAT_RE, ","))
-        .split(ARTIST_SPLIT_RE).map { it.trim() }.filter { it.isNotEmpty() }
+    private fun artists(a: String) = a.replace(ARTIST_FEAT_RE, ",")
+        .split(ARTIST_SPLIT_RE).map { norm(it) }.filter { it.isNotEmpty() }
 
     // Кириллица и латиница, которые выглядят одинаково (МАЯК Х и МАЯК X): для сравнения — одно и то же.
     private val LOOKALIKE = mapOf('а' to 'a', 'в' to 'b', 'е' to 'e', 'ё' to 'e', 'к' to 'k', 'м' to 'm', 'н' to 'h', 'о' to 'o',
