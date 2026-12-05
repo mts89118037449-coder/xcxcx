@@ -225,9 +225,12 @@ object Playback {
                 main.post {
                     if (request != sourceRequest || generation != queueGen || c.currentMediaItem != original) return@post
                     if (stream == null) { failed(); return@post }
+                    // Сохраняем выбор сразу и сбрасываем старый кэш от прежнего источника, чтобы выбор не терялся.
+                    Streams.pin(track, where, where?.let { Streams.Option(stream.source, stream.title, it, stream) })
+                    MediaCache.forget(track)
+                    HeadCache.drop(track)
                     val item = streamItem(QItem(track, sourceUrl = track.url ?: original?.mediaMetadata?.extras?.getString(X_SOURCE_URL)), stream)
                     if (original == null || currentKey != trackKey) {
-                        Streams.pin(track, where, where?.let { Streams.Option(stream.source, stream.title, it, stream) })
                         val index = queue.indexOfFirst { Library.key(it.track) == trackKey }
                         playQueue(app, if (index >= 0) queue else listOf(QItem(track)), index.coerceAtLeast(0),
                             openScreen = false, auto = false, replacement = stream, manualSource = true)
@@ -235,7 +238,7 @@ object Playback {
                     }
                     if (original.mediaId == item.mediaId && c.playbackState == androidx.media3.common.Player.STATE_READY &&
                         original.mediaMetadata.extras?.getBoolean(X_PREVIEW) != true) {
-                        Streams.pin(track, where, where?.let { Streams.Option(stream.source, stream.title, it, stream) })
+                        cacheAndUpgrade(app, QItem(track, sourceUrl = track.url), stream)
                         return@post
                     }
                     val index = c.currentMediaItemIndex
@@ -662,16 +665,22 @@ object Playback {
                 Library.key(Track(it, cur.mediaMetadata.artist?.toString().orEmpty()))
             }
             if (curKey != Library.key(q.track)) return@post
-            val isLightAudio = curUri?.host?.contains("lightaudio", ignoreCase = true) == true
+            val host = curUri?.host.orEmpty()
+            val srcName = cur.mediaMetadata.extras?.getString(X_SOURCE).orEmpty()
+            val isLightAudio = host.contains("lightaudio", ignoreCase = true) ||
+                host.contains("ligaudio", ignoreCase = true) ||
+                srcName.contains("LightAudio", ignoreCase = true)
             if (c.isCurrentMediaItemSeekable && !isLightAudio) return@post
             val idx = c.currentMediaItemIndex
             if (idx !in 0 until c.mediaItemCount) return@post
             val pos = position(c).coerceAtLeast(0L)
             val wasPlaying = c.playWhenReady
-            c.replaceMediaItem(idx, cachedItem(q, file))
-            c.seekTo(idx, pos)
+            val items = (0 until c.mediaItemCount).map(c::getMediaItemAt).toMutableList()
+            items[idx] = cachedItem(q, file)
+            c.setMediaItems(items, idx, pos)
+            c.prepare()
             c.playWhenReady = wasPlaying
-            AppLog.add("ПЕРЕМОТКА ВКЛЮЧЕНА: «${q.track.title}» переведена на локальный кэш")
+            AppLog.add("ПЕРЕМОТКА ВКЛЮЧЕНА: «${q.track.title}» переведена на локальный кэш (${pos / 1000} с)")
         }
     }
 

@@ -126,8 +126,16 @@ object MediaCache {
         if (Settings.cacheLimitMb(ctx) <= 0) return
         val key = Library.key(t)
         val already = synchronized(this) {
-            if (index.containsKey(key)) true
-            else if (!pending.add(key)) return
+            val existing = index[key]
+            if (existing != null) {
+                if (stale(t, existing)) {
+                    index.remove(key)
+                    File(dir, existing.optString("file")).delete()
+                    save()
+                    if (!pending.add(key)) return
+                    false
+                } else true
+            } else if (!pending.add(key)) return
             else false
         }
         if (already) {
@@ -164,8 +172,10 @@ object MediaCache {
         if (Streams.detoured(t)) return false // выбранный источник не ответил, это замена — на телефон её не кладём
         val pin = Streams.chosen(t)
         val name = key.hashCode().toUInt().toString(16)
+        val useChunks = url.contains("googlevideo.com", ignoreCase = true)
         val ok = if (direct) runCatching {
-            // Прямая ссылка на звук — качаем сами, без Python, кусками по 1 МБ (YouTube режет скорость цельным запросам).
+            // Прямая ссылка на звук: для YouTube качаем кусками по 1 МБ (режет скорость цельным запросам),
+            // для остальных (LightAudio, Muzofond, Hitmotop, Zaycev) — одним GET без Range (LightAudio не любит Range).
             val tmp = File(dir, "$name.part.tmp")
             var pos = 0L; var total = -1L; var ext = "mp3"
             tmp.outputStream().use { out ->
@@ -173,8 +183,9 @@ object MediaCache {
                     val c = Net.open(java.net.URL(url))
                     c.connectTimeout = 10_000; c.readTimeout = 20_000
                     c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
+                    c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
                     Http.refererFor(url)?.let { c.setRequestProperty("Referer", it) }
-                    c.setRequestProperty("Range", "bytes=$pos-${pos + CHUNK - 1}")
+                    if (useChunks) c.setRequestProperty("Range", "bytes=$pos-${pos + CHUNK - 1}")
                     try {
                         val code = c.responseCode
                         if (code !in 200..299) throw java.io.IOException("HTTP $code")
@@ -189,7 +200,7 @@ object MediaCache {
                         // Фоновая загрузка («Медиатека на телефоне») уступает человеку между кусками: нажали песню или открыли
                         // источники — ждёт; и не забирает весь канал (через медленный VPN это душило всё остальное, журнал 20.11).
                         if (keep) { Streams.waitForeground(); Thread.sleep(700) }
-                        if (code == 200 || total < 0) break // сервер отдал всё сразу (или размер не сообщил)
+                        if (!useChunks || code == 200 || total < 0) break // сервер отдал всё сразу (или размер не сообщил)
                     } finally { c.disconnect() }
                 }
             }
