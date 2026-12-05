@@ -31,13 +31,179 @@ object Http {
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 
-    private fun clientFor(timeoutMs: Int): OkHttpClient =
-        if (timeoutMs == 20_000) client
+    private val VPN_BYPASS_HOSTS = listOf(
+        "muzofond.fm",
+        "ligaudio.ru",
+        "lightaudio.ru",
+        "ru.hitmos.site",
+        "zaycev.net",
+        "vk.com",
+        "vk.ru",
+        "api.vk.com",
+        "music.yandex.ru",
+        "api.music.yandex.net",
+        "rutube.ru",
+    )
+
+    internal fun shouldBypassVpn(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host?.lowercase()?.trimEnd('.') }.getOrNull()
+            ?: runCatching { URL(url).host?.lowercase()?.trimEnd('.') }.getOrNull()
+            ?: return false
+        if (host.isEmpty()) return false
+        return VPN_BYPASS_HOSTS.any { d -> host == d || host.endsWith(".$d") }
+    }
+
+    private val vpnBypassWorkedLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val vpnBypassBlockedLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    internal fun noteVpnBypassResult(ok: Boolean, err: Throwable? = null) {
+        if (ok) {
+            if (vpnBypassWorkedLogged.compareAndSet(false, true)) {
+                runCatching { AppLog.add("SPLIT-ROUTING: прямой обход VPN для РФ-источников работает") }
+            }
+        } else {
+            if (vpnBypassBlockedLogged.compareAndSet(false, true)) {
+                val reason = err?.let { "${it.javaClass.simpleName}: ${it.message.orEmpty().take(80)}" } ?: "IOException"
+                runCatching { AppLog.add("SPLIT-ROUTING: прямой обход VPN заблокирован системой ($reason) — использую fallback через VPN") }
+            }
+        }
+    }
+
+    private val directPools = java.util.concurrent.ConcurrentHashMap<android.net.Network, ConnectionPool>()
+    private val directClients = java.util.concurrent.ConcurrentHashMap<Pair<android.net.Network, Int>, OkHttpClient>()
+
+    private fun directClientFor(net: android.net.Network, timeoutMs: Int): OkHttpClient {
+        if (directClients.size > 16) directClients.clear()
+        if (directPools.size > 4) directPools.clear()
+        return directClients.getOrPut(net to timeoutMs) {
+            val pool = directPools.getOrPut(net) { ConnectionPool(6, 3, TimeUnit.MINUTES) }
+            client.newBuilder()
+                .connectionPool(pool)
+                .socketFactory(net.socketFactory)
+                .dns { host -> net.getAllByName(host).toList() }
+                .connectTimeout(minOf(15_000, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .apply {
+                    if (timeoutMs != 20_000) callTimeout(timeoutMs.toLong() + 2000L, TimeUnit.MILLISECONDS)
+                }
+                .build()
+        }
+    }
+
+    private fun activeDirectNetwork(url: String): android.net.Network? = runCatching {
+        if (!shouldBypassVpn(url)) return null
+        val app = App.instance
+        if (!Net.vpnOn(app)) return null
+        Net.directNetwork(app)
+    }.getOrNull()
+
+    fun directOrDefaultClient(timeoutMs: Int = 20_000): OkHttpClient {
+        val net = runCatching {
+            val app = App.instance
+            if (Net.vpnOn(app)) Net.directNetwork(app) else null
+        }.getOrNull()
+        return if (net != null) directClientFor(net, timeoutMs) else clientFor(timeoutMs)
+    }
+
+    fun directOrDefaultCallFactory(timeoutMs: Int = 20_000): okhttp3.Call.Factory = okhttp3.Call.Factory { request ->
+        val directNet = activeDirectNetwork(request.url.toString())
+        if (directNet != null) {
+            FallbackCall(
+                primary = directClientFor(directNet, timeoutMs).newCall(request),
+                fallbackFactory = { clientFor(timeoutMs).newCall(request) },
+            )
+        } else {
+            clientFor(timeoutMs).newCall(request)
+        }
+    }
+
+    private class FallbackCall(
+        private val primary: okhttp3.Call,
+        private val fallbackFactory: () -> okhttp3.Call,
+    ) : okhttp3.Call {
+        @Volatile private var active: okhttp3.Call = primary
+        @Volatile private var canceled = false
+
+        override fun request(): Request = primary.request()
+        override fun timeout(): okio.Timeout = active.timeout()
+        override fun isExecuted(): Boolean = primary.isExecuted()
+        override fun isCanceled(): Boolean = canceled || active.isCanceled()
+        override fun cancel() { canceled = true; active.cancel() }
+        override fun clone(): okhttp3.Call = FallbackCall(primary.clone(), fallbackFactory)
+
+        override fun execute(): okhttp3.Response {
+            return try {
+                primary.execute().also { noteVpnBypassResult(true) }
+            } catch (e: java.io.IOException) {
+                if (canceled) throw e
+                noteVpnBypassResult(false, e)
+                val fb = fallbackFactory()
+                active = fb
+                if (canceled) { fb.cancel(); throw e }
+                fb.execute()
+            }
+        }
+
+        override fun enqueue(responseCallback: okhttp3.Callback) {
+            primary.enqueue(object : okhttp3.Callback {
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    noteVpnBypassResult(true)
+                    responseCallback.onResponse(this@FallbackCall, response)
+                }
+
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (canceled) {
+                        responseCallback.onFailure(this@FallbackCall, e)
+                        return
+                    }
+                    noteVpnBypassResult(false, e)
+                    val fb = fallbackFactory()
+                    active = fb
+                    if (canceled) {
+                        fb.cancel()
+                        responseCallback.onFailure(this@FallbackCall, e)
+                        return
+                    }
+                    fb.enqueue(responseCallback)
+                }
+            })
+        }
+    }
+
+    private fun clientFor(timeoutMs: Int, url: String? = null): OkHttpClient {
+        if (url != null) {
+            activeDirectNetwork(url)?.let { return directClientFor(it, timeoutMs) }
+        }
+        return if (timeoutMs == 20_000) client
         else client.newBuilder()
             .connectTimeout(minOf(15_000, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
             .callTimeout(timeoutMs.toLong() + 2000L, TimeUnit.MILLISECONDS)
             .build()
+    }
+
+    private fun <T> executeWithBypass(
+        url: String,
+        timeoutMs: Int,
+        req: Request,
+        fallbackClient: OkHttpClient = clientFor(timeoutMs),
+        use: (okhttp3.Response) -> T,
+    ): T {
+        val directNet = activeDirectNetwork(url)
+        if (directNet != null) {
+            try {
+                directClientFor(directNet, timeoutMs).newCall(req).execute().use { resp ->
+                    noteVpnBypassResult(true)
+                    return use(resp)
+                }
+            } catch (e: java.io.IOException) {
+                noteVpnBypassResult(false, e)
+            }
+        }
+        fallbackClient.newCall(req).execute().use { resp ->
+            return use(resp)
+        }
+    }
 
     fun get(url: String, ua: String = MOBILE_UA, timeoutMs: Int = 20_000, headers: Map<String, String> = emptyMap()): String {
         val req = Request.Builder().url(url)
@@ -45,9 +211,9 @@ object Http {
             .header("Accept-Language", "ru,en;q=0.8")
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
-        clientFor(timeoutMs).newCall(req).execute().use { resp ->
+        return executeWithBypass(url, timeoutMs, req) { resp ->
             if (!resp.isSuccessful) throw HttpError(resp.code, url)
-            return resp.body?.string().orEmpty()
+            resp.body?.string().orEmpty()
         }
     }
 
@@ -60,6 +226,7 @@ object Http {
     fun refererFor(url: String): String? {
         val lower = url.lowercase()
         return when {
+            "rus.hitmotop" in lower -> "https://rus.hitmotop.com/"
             "eu.hitmotop" in lower -> "https://eu.hitmotop.com/"
             "hitmos.site" in lower || "hitmotop" in lower || "hitmcdn" in lower -> "https://ru.hitmos.site/"
             "muzofond" in lower -> "https://muzofond.fm/"
@@ -75,7 +242,7 @@ object Http {
             .header("Range", "bytes=0-0")
             .apply { if (referer != null) header("Referer", referer) }
             .build()
-        probeClient.newCall(request).execute().use { response ->
+        executeWithBypass(url, 2500, request, fallbackClient = probeClient) { response ->
             val type = response.header("Content-Type").orEmpty().substringBefore(';').lowercase()
             response.isSuccessful && (type.startsWith("audio/") || type.startsWith("video/") ||
                 type.isEmpty() || type == "application/octet-stream" || type == "application/ogg") && response.body?.source()?.exhausted() == false
@@ -86,13 +253,13 @@ object Http {
         val req = Request.Builder().url(url)
             .header("User-Agent", ua)
             .build()
-        clientFor(timeoutMs).newCall(req).execute().use { resp ->
+        return executeWithBypass(url, timeoutMs, req) { resp ->
             if (!resp.isSuccessful) throw HttpError(resp.code, url)
-            val source = resp.body?.source() ?: return ByteArray(0)
+            val source = resp.body?.source() ?: return@executeWithBypass ByteArray(0)
             if (maxBytes != Long.MAX_VALUE && source.request(maxBytes + 1)) {
                 throw java.io.IOException("Изображение слишком большое")
             }
-            return source.readByteArray()
+            source.readByteArray()
         }
     }
 
@@ -110,9 +277,9 @@ object Http {
             .header("Accept-Language", "ru,en;q=0.8")
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
-        clientFor(timeoutMs).newCall(req).execute().use { resp ->
+        return executeWithBypass(url, timeoutMs, req) { resp ->
             if (!resp.isSuccessful) throw HttpError(resp.code, url)
-            return resp.body?.string().orEmpty()
+            resp.body?.string().orEmpty()
         }
     }
 

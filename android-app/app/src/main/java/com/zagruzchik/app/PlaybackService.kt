@@ -51,22 +51,34 @@ class PlaybackService : MediaSessionService() {
                     .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(Exciter())).build()
                     .let { BeatSink(it) } // ритм для экрана — по часам самого звука
         }
+        val okHttpBypass = androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(Http.directOrDefaultCallFactory())
+            .setUserAgent(Http.DESKTOP_UA)
+            .setDefaultRequestProperties(mapOf("Accept-Language" to "ru,en;q=0.8"))
+        val directPlain = DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, okHttpBypass))
         fun refererFactory(referer: String): DefaultMediaSourceFactory {
-            val http = androidx.media3.datasource.DefaultHttpDataSource.Factory()
-                .setUserAgent(Http.DESKTOP_UA)
-                .setAllowCrossProtocolRedirects(true)
-                .setDefaultRequestProperties(mapOf("Accept-Language" to "ru,en;q=0.8", "Referer" to referer))
+            val headers = mapOf("Accept-Language" to "ru,en;q=0.8", "Referer" to referer)
+            val http: androidx.media3.datasource.DataSource.Factory = if (Http.shouldBypassVpn(referer)) {
+                androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(Http.directOrDefaultCallFactory())
+                    .setUserAgent(Http.DESKTOP_UA)
+                    .setDefaultRequestProperties(headers)
+            } else {
+                androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                    .setUserAgent(Http.DESKTOP_UA)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setDefaultRequestProperties(headers)
+            }
             return DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(this, http))
         }
         val refererFactories = mapOf(
             "https://ru.hitmos.site/" to refererFactory("https://ru.hitmos.site/"),
+            "https://rus.hitmotop.com/" to refererFactory("https://rus.hitmotop.com/"),
             "https://eu.hitmotop.com/" to refererFactory("https://eu.hitmotop.com/"),
             "https://muzofond.fm/" to refererFactory("https://muzofond.fm/"),
             "https://web.ligaudio.ru/" to refererFactory("https://web.ligaudio.ru/"),
         )
         val player = ExoPlayer.Builder(this, renderers.setEnableDecoderFallback(true))
             // «aura://head/…» — начало песни с телефона, продолжение из сети (мгновенный старт); остальное — как обычно.
-            .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this), DefaultMediaSourceFactory(AuraDataSourceFactory(this)), refererFactories))
+            .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this)), refererFactories))
             // Начинаем играть, как только есть 1 с звука (по умолчанию ждёт 2,5 с), и держим запас на минуту вперёд.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(60_000, 60_000, 1_000, 2_200).build())
@@ -226,16 +238,19 @@ class PlaybackService : MediaSessionService() {
      */
     private class MergingFactory(
         private val plain: DefaultMediaSourceFactory,
+        private val directPlain: DefaultMediaSourceFactory,
         private val aura: DefaultMediaSourceFactory,
         private val refererFactories: Map<String, DefaultMediaSourceFactory>,
     ) : MediaSource.Factory {
         override fun setDrmSessionManagerProvider(p: DrmSessionManagerProvider) = apply {
             plain.setDrmSessionManagerProvider(p)
+            directPlain.setDrmSessionManagerProvider(p)
             aura.setDrmSessionManagerProvider(p)
             refererFactories.values.forEach { it.setDrmSessionManagerProvider(p) }
         }
         override fun setLoadErrorHandlingPolicy(p: LoadErrorHandlingPolicy) = apply {
             plain.setLoadErrorHandlingPolicy(p)
+            directPlain.setLoadErrorHandlingPolicy(p)
             aura.setLoadErrorHandlingPolicy(p)
             refererFactories.values.forEach { it.setLoadErrorHandlingPolicy(p) }
         }
@@ -243,12 +258,14 @@ class PlaybackService : MediaSessionService() {
 
         override fun createMediaSource(mediaItem: MediaItem): MediaSource {
             // Свой источник данных — только для «начала с телефона» и для YouTube (чтение кусками).
-            // Всё остальное (SoundCloud, файлы, Zaycev, Telegram) идёт стандартным путём проигрывателя.
+            // РФ-источники (Muzofond, LightAudio, ru.hitmos.site, Zaycev и т.п.) идут через Split-Routing мимо VPN.
             val u = mediaItem.localConfiguration?.uri
-            val refFactory = u?.toString()?.let { Http.refererFor(it) }?.let { refererFactories[it] }
+            val urlStr = u?.toString()
+            val refFactory = urlStr?.let { Http.refererFor(it) }?.let { refererFactories[it] }
             val base = when {
                 u?.scheme == "aura" || u?.host?.endsWith("googlevideo.com") == true -> aura
                 refFactory != null -> refFactory
+                urlStr != null && Http.shouldBypassVpn(urlStr) -> directPlain
                 else -> plain
             }
             val audio = mediaItem.requestMetadata.extras?.getString(Playback.EXTRA_AUDIO_URL)

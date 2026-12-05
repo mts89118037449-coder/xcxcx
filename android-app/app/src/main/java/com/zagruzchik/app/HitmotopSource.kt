@@ -8,34 +8,43 @@ import org.json.JSONObject
  */
 object HitmotopSource {
     private const val PRIMARY_BASE = "https://ru.hitmos.site"
-    private val BASES = listOf(PRIMARY_BASE, "https://eu.hitmotop.com")
+    private val VPN_BASES = listOf("https://rus.hitmotop.com", "https://eu.hitmotop.com", PRIMARY_BASE)
+    private val DIRECT_BASES = listOf(PRIMARY_BASE, "https://rus.hitmotop.com", "https://eu.hitmotop.com")
     private val ITEM_RE = Regex("""data-musmeta='(\{[^']+\})'([\s\S]{0,1500}?)<div class="track__fulltime">([^<]+)</div>""")
 
     class Found(val title: String, val artist: String, val durationSec: Int, val url: String, val cover: String?)
 
+    internal fun orderedBases(vpnOn: Boolean): List<String> = if (vpnOn) VPN_BASES else DIRECT_BASES
+
+    fun bases(): List<String> = orderedBases(runCatching { Net.vpnOn(App.instance) }.getOrDefault(false))
+
     fun search(query: String, limit: Int = 15): List<Found> {
+        for (base in bases()) {
+            val found = searchByBase(query, base, limit)
+            if (found.isNotEmpty()) return found
+        }
+        return emptyList()
+    }
+
+    fun searchByBase(query: String, base: String, limit: Int = 15): List<Found> {
         val norm = query.replace('ё', 'е').replace('Ё', 'Е').trim()
-        val first = fetch(norm, limit)
+        val first = fetch(norm, limit, base)
         if (first.isNotEmpty()) return first
         val simple = norm
             .replace(Regex("""\s*[(\[].*?[)\]]"""), "")
             .replace(Regex("""\s+(feat|ft)\.?\s.*$""", RegexOption.IGNORE_CASE), "")
             .trim()
         if (simple.isNotEmpty() && !simple.equals(norm, ignoreCase = true)) {
-            return fetch(simple, limit)
+            return fetch(simple, limit, base)
         }
         return emptyList()
     }
 
-    private fun fetch(query: String, limit: Int): List<Found> {
-        for (base in BASES) {
-            val html = runCatching {
-                Http.get("$base/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 5500, headers = mapOf("Referer" to "$base/"))
-            }.getOrNull() ?: continue
-            val parsed = parseHtml(html, limit, base)
-            if (parsed.isNotEmpty()) return parsed
-        }
-        return emptyList()
+    private fun fetch(query: String, limit: Int, base: String): List<Found> {
+        val html = runCatching {
+            Http.get("$base/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 5500, headers = mapOf("Referer" to "$base/"))
+        }.getOrNull() ?: return emptyList()
+        return parseHtml(html, limit, base)
     }
 
     internal fun parseHtml(html: String, limit: Int = 15, base: String = PRIMARY_BASE): List<Found> {

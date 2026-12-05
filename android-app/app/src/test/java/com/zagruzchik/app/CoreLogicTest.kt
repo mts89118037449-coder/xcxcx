@@ -549,4 +549,41 @@ class CoreLogicTest {
         assertEquals("https://aac.saavncdn.com/song_320.mp4", res[0].url)
         assertEquals("https://c.saavncdn.com/500.jpg", res[0].cover)
     }
+
+    @Test
+    fun httpShouldBypassVpnRouting() {
+        // РФ-источники и их поддомены -> bypass VPN (true)
+        assertTrue(Http.shouldBypassVpn("https://muzofond.fm/search/test"))
+        assertTrue(Http.shouldBypassVpn("https://dl3s4.muzofond.fm/aHR0cDovL3Rlc3QubXAz"))
+        assertTrue(Http.shouldBypassVpn("https://web.ligaudio.ru/mp3/gorillaz"))
+        assertTrue(Http.shouldBypassVpn("https://storage6.lightaudio.ru/dm/a.mp3"))
+        assertTrue(Http.shouldBypassVpn("https://ru.hitmos.site/get/music/1.mp3"))
+        assertTrue(Http.shouldBypassVpn("https://zaycev.net/api/external/track/search"))
+        assertTrue(Http.shouldBypassVpn("https://cdn.zaycev.net/1.mp3"))
+        assertTrue(Http.shouldBypassVpn("https://vk.com/audios123"))
+        assertTrue(Http.shouldBypassVpn("https://vk.ru/audios123"))
+        assertTrue(Http.shouldBypassVpn("https://api.vk.com/method/audio.search"))
+        assertTrue(Http.shouldBypassVpn("https://music.yandex.ru/album/1/track/2"))
+        assertTrue(Http.shouldBypassVpn("https://api.music.yandex.net/tracks/1"))
+        assertTrue(Http.shouldBypassVpn("https://rutube.ru/video/123"))
+
+        // Зарубежные источники и зеркала Hitmotop -> через VPN (false)
+        assertTrue(!Http.shouldBypassVpn("https://www.youtube.com/watch?v=123"))
+        assertTrue(!Http.shouldBypassVpn("https://soundcloud.com/artist/track"))
+        assertTrue(!Http.shouldBypassVpn("https://rus.hitmotop.com/get/music/1.mp3"))
+        assertTrue(!Http.shouldBypassVpn("https://eu.hitmotop.com/get/music/1.mp3"))
+        assertTrue(!Http.shouldBypassVpn("https://saavn.sumit.co/api/search/songs"))
+        assertTrue(!Http.shouldBypassVpn("https://notvk.com/test"))
+
+        // Hitmotop: порядок доменов зависит от VPN
+        assertEquals(
+            listOf("https://ru.hitmos.site", "https://rus.hitmotop.com", "https://eu.hitmotop.com"),
+            HitmotopSource.orderedBases(vpnOn = false),
+        )
+        assertEquals(
+            listOf("https://rus.hitmotop.com", "https://eu.hitmotop.com", "https://ru.hitmos.site"),
+            HitmotopSource.orderedBases(vpnOn = true),
+        )
+        assertEquals("https://rus.hitmotop.com/", Http.refererFor("https://rus.hitmotop.com/get/music/1.mp3"))
+    }
 }

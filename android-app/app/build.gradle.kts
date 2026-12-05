@@ -57,6 +57,7 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.8.0") // потоки SoundCloud и др. (.m3u8)
+    implementation("androidx.media3:media3-datasource-okhttp:1.8.0") // Split-Routing: стриминг РФ-источников мимо VPN
     implementation("androidx.media3:media3-ui:1.8.0")
     implementation("androidx.media3:media3-session:1.8.0")
     implementation("androidx.media3:media3-cast:1.8.0") // трансляция на ТВ и колонки (Chromecast)

@@ -94,6 +94,32 @@ object HeadCache {
 
     private fun storable(s: StreamInfo) = !s.url.contains(".m3u8") && !s.url.startsWith("file:") && s.url.startsWith("http")
 
+    private fun <T> withConnection(url: String, configure: (HttpURLConnection) -> Unit, use: (HttpURLConnection) -> T): T {
+        val directNet = runCatching {
+            if (Http.shouldBypassVpn(url) && Net.vpnOn(App.instance)) Net.directNetwork(App.instance) else null
+        }.getOrNull()
+        if (directNet != null) {
+            val directConn = runCatching { directNet.openConnection(URL(url)) as HttpURLConnection }.getOrNull()
+            if (directConn != null) {
+                try {
+                    configure(directConn)
+                    return use(directConn).also { Http.noteVpnBypassResult(true) }
+                } catch (e: IOException) {
+                    Http.noteVpnBypassResult(false, e)
+                } finally {
+                    runCatching { directConn.disconnect() }
+                }
+            }
+        }
+        val c = Net.open(URL(url))
+        try {
+            configure(c)
+            return use(c)
+        } finally {
+            runCatching { c.disconnect() }
+        }
+    }
+
     /** Скачать и сохранить начало этой записи. true — сохранено (или уже было). */
     fun store(t: Track, s: StreamInfo): Boolean {
         if (!::dir.isInitialized) return false
@@ -102,49 +128,53 @@ object HeadCache {
         if (!storable(s) || Streams.detoured(t)) return false
         val where = Streams.whereOf(t) ?: return false // без памяти источника продолжить ту же запись не получится
         val id = java.util.UUID.nameUUIDFromBytes((key + "|" + where).toByteArray()).toString().replace("-", "")
-        val c = Net.open(URL(s.url))
-        c.connectTimeout = 8000; c.readTimeout = 15000
-        c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
-        c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
-        Http.refererFor(s.url)?.let { c.setRequestProperty("Referer", it) }
-        c.setRequestProperty("Range", "bytes=0-${HEAD - 1}")
-        try {
-            val code = c.responseCode
-            val total = when (code) {
-                206 -> c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: return false
-                200 -> c.contentLengthLong.takeIf { it > 0 } ?: return false
-                else -> return false
-            }
-            val tmp = File(dir, "$id.tmp.${Thread.currentThread().id}")
-            var renamed = false
-            try {
-                var n = 0L
-                c.inputStream.use { ins -> tmp.outputStream().use { out ->
-                    val buf = ByteArray(32 * 1024)
-                    while (n < HEAD) { val r = ins.read(buf, 0, minOf(buf.size.toLong(), HEAD - n).toInt()); if (r < 0) break; out.write(buf, 0, r); n += r }
-                } }
-                if (n < minOf(HEAD, total)) return false
-                val type = c.contentType.orEmpty()
-                val ext = when {
-                    type.contains("webm") || type.contains("opus") -> "webm"
-                    type.contains("mp4") || type.contains("m4a") || type.contains("aac") -> "m4a"
-                    type.contains("flac") -> "flac"
-                    type.contains("ogg") -> "ogg"
-                    else -> "mp3"
+        return withConnection(
+            url = s.url,
+            configure = { c ->
+                c.connectTimeout = 8000; c.readTimeout = 15000
+                c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
+                c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
+                Http.refererFor(s.url)?.let { c.setRequestProperty("Referer", it) }
+                c.setRequestProperty("Range", "bytes=0-${HEAD - 1}")
+            },
+            use = { c ->
+                val code = c.responseCode
+                val total = when (code) {
+                    206 -> c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: return@withConnection false
+                    200 -> c.contentLengthLong.takeIf { it > 0 } ?: return@withConnection false
+                    else -> return@withConnection false
                 }
-                val e = Entry(id, key, t.title, t.artist, t.durationSec, where, s.source, total, n, ext, System.currentTimeMillis())
-                renamed = tmp.renameTo(e.file)
-                if (!renamed) return false
-                byKey[key] = e; byId[id] = e; dirty = true
-                if (code == 206 && n < total) {
-                    tails[id] = System.currentTimeMillis() to java.util.concurrent.CompletableFuture.completedFuture(s.url)
+                val tmp = File(dir, "$id.tmp.${Thread.currentThread().id}")
+                var renamed = false
+                try {
+                    var n = 0L
+                    c.inputStream.use { ins -> tmp.outputStream().use { out ->
+                        val buf = ByteArray(32 * 1024)
+                        while (n < HEAD) { val r = ins.read(buf, 0, minOf(buf.size.toLong(), HEAD - n).toInt()); if (r < 0) break; out.write(buf, 0, r); n += r }
+                    } }
+                    if (n < minOf(HEAD, total)) return@withConnection false
+                    val type = c.contentType.orEmpty()
+                    val ext = when {
+                        type.contains("webm") || type.contains("opus") -> "webm"
+                        type.contains("mp4") || type.contains("m4a") || type.contains("aac") -> "m4a"
+                        type.contains("flac") -> "flac"
+                        type.contains("ogg") -> "ogg"
+                        else -> "mp3"
+                    }
+                    val e = Entry(id, key, t.title, t.artist, t.durationSec, where, s.source, total, n, ext, System.currentTimeMillis())
+                    renamed = tmp.renameTo(e.file)
+                    if (!renamed) return@withConnection false
+                    byKey[key] = e; byId[id] = e; dirty = true
+                    if (code == 206 && n < total) {
+                        tails[id] = System.currentTimeMillis() to java.util.concurrent.CompletableFuture.completedFuture(s.url)
+                    }
+                    trim()
+                    true
+                } finally {
+                    if (!renamed) tmp.delete()
                 }
-                trim()
-                return true
-            } finally {
-                if (!renamed) tmp.delete()
-            }
-        } finally { c.disconnect() }
+            },
+        )
     }
 
     private fun trim() {
@@ -196,18 +226,20 @@ object HeadCache {
     }
     private val pool2 = Executors.newCachedThreadPool()
 
-    private fun totalOf(url: String, from: Long): Long {
-        val c = Net.open(URL(url))
-        c.connectTimeout = 6000; c.readTimeout = 6000
-        c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
-        c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
-        Http.refererFor(url)?.let { c.setRequestProperty("Referer", it) }
-        c.setRequestProperty("Range", "bytes=$from-${from + 1}")
-        try {
-            if (c.responseCode != 206) return -1
-            return c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1
-        } finally { c.disconnect() }
-    }
+    private fun totalOf(url: String, from: Long): Long = withConnection(
+        url = url,
+        configure = { c ->
+            c.connectTimeout = 6000; c.readTimeout = 6000
+            c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
+            c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
+            Http.refererFor(url)?.let { c.setRequestProperty("Referer", it) }
+            c.setRequestProperty("Range", "bytes=$from-${from + 1}")
+        },
+        use = { c ->
+            if (c.responseCode != 206) -1L
+            else c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull() ?: -1L
+        },
+    )
 
     fun awaitTail(e: Entry): String = try {
         resolveAsync(e).get(6, TimeUnit.SECONDS)
@@ -222,7 +254,13 @@ object HeadCache {
 @UnstableApi
 class AuraDataSourceFactory(ctx: Context) : DataSource.Factory {
     private val base = DefaultDataSource.Factory(ctx)
-    override fun createDataSource(): DataSource = AuraDataSource(base)
+    private val directBase = DefaultDataSource.Factory(
+        ctx,
+        androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(Http.directOrDefaultCallFactory())
+            .setUserAgent(Http.DESKTOP_UA)
+            .setDefaultRequestProperties(mapOf("Accept-Language" to "ru,en;q=0.8")),
+    )
+    override fun createDataSource(): DataSource = AuraDataSource(base, directBase)
 }
 
 /**
@@ -287,7 +325,10 @@ private class Chunked(private val base: DataSource.Factory, private val listener
 }
 
 @UnstableApi
-private class AuraDataSource(private val base: DataSource.Factory) : DataSource {
+private class AuraDataSource(
+    private val base: DataSource.Factory,
+    private val directBase: DataSource.Factory = base,
+) : DataSource {
     private val listeners = mutableListOf<TransferListener>()
     private var plain: DataSource? = null      // обычная ссылка/файл
     private var chunked: Chunked? = null       // YouTube — кусками (и обычная ссылка, и продолжение песни)
@@ -311,7 +352,8 @@ private class AuraDataSource(private val base: DataSource.Factory) : DataSource 
                 chunked = c
                 return c.open(dataSpec.uri, dataSpec.position, dataSpec.length)
             }
-            val d = base.createDataSource().also { ds -> listeners.forEach(ds::addTransferListener) }
+            val factory = if (Http.shouldBypassVpn(dataSpec.uri.toString())) directBase else base
+            val d = factory.createDataSource().also { ds -> listeners.forEach(ds::addTransferListener) }
             plain = d
             return d.open(dataSpec)
         }
@@ -346,10 +388,11 @@ private class AuraDataSource(private val base: DataSource.Factory) : DataSource 
                 chunked = c
                 c.open(url, pos, remaining)
             } else {
-                val d = base.createDataSource()
+                val urlStr = url.toString()
+                val d = (if (Http.shouldBypassVpn(urlStr)) directBase else base).createDataSource()
                 upstream = d
                 val request = DataSpec.Builder().setUri(url).setPosition(pos).setLength(remaining)
-                Http.refererFor(url.toString())?.let { ref ->
+                Http.refererFor(urlStr)?.let { ref ->
                     request.setHttpRequestHeaders(mapOf("Referer" to ref, "User-Agent" to Http.DESKTOP_UA, "Accept-Language" to "ru,en;q=0.8"))
                 }
                 d.open(request.build())

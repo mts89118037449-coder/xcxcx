@@ -227,6 +227,14 @@ object Streams {
     private val ytPhoneBreaker = Breaker()
     private val scPhoneBreaker = Breaker()
     private val yandexBreaker = Breaker()
+    private val muzofondBreaker = Breaker()
+    private val lightAudioBreaker = Breaker()
+
+    private fun isBreakerFailure(err: Throwable?): Boolean = err != null && (
+        (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
+            err is java.io.IOException ||
+            err.cause is java.io.IOException
+    )
 
     private const val FAIL_TTL_MS = 3 * 60 * 1000L // авто-переходы не долбят одну и ту же недоступную песню, но 3 минуты — не 20
     private val failed = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, UserError>>()
@@ -593,39 +601,63 @@ object Streams {
         }
         val hitmotop = searchPool.submit<StreamInfo?> {
             val t0 = System.currentTimeMillis()
-            val got = runCatching { HitmotopSource.search(t.query) }
-            val raw = got.getOrDefault(emptyList())
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-            log += "Hitmotop [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
-            if (ok.isNotEmpty()) foundOn += "Hitmotop"
-            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
-                picked["Hitmotop"] = "direct:${c.url}"
-                StreamInfo(c.url, c.url, "Hitmotop · MP3", t.cover ?: c.cover, c.title)
-            }.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            var totalRaw = 0
+            var totalOk = 0
+            var lastErr: Throwable? = null
+            var pickedStream: StreamInfo? = null
+            for (base in HitmotopSource.bases()) {
+                val got = runCatching { HitmotopSource.searchByBase(t.query, base) }
+                got.exceptionOrNull()?.let { lastErr = it }
+                val raw = got.getOrDefault(emptyList())
+                totalRaw += raw.size
+                val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+                totalOk += ok.size
+                if (ok.isNotEmpty()) foundOn += "Hitmotop"
+                val found = ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }
+                if (found != null) {
+                    picked["Hitmotop"] = "direct:${found.url}"
+                    pickedStream = StreamInfo(found.url, found.url, "Hitmotop · MP3", t.cover ?: found.cover, found.title)
+                    break
+                }
+            }
+            log += "Hitmotop [${t.query.take(40)}]: результатов $totalRaw, подошло $totalOk" + why(lastErr)
+            pickedStream.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
         val muzofond = searchPool.submit<StreamInfo?> {
+            if (bg && muzofondBreaker.open) { log += "Muzofond: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submit null }
             val t0 = System.currentTimeMillis()
             val got = runCatching { MuzofondSource.search(t.query) }
+            val err = got.exceptionOrNull()
+            if (isBreakerFailure(err)) muzofondBreaker.fail()
             val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-            log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
+            log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "Muzofond"
-            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+            val stream = ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
                 picked["Muzofond"] = "direct:${c.url}"
                 StreamInfo(c.url, c.url, "Muzofond · MP3", t.cover ?: c.cover, c.title)
-            }.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            }
+            if (stream != null || (err == null && ok.isEmpty())) muzofondBreaker.ok()
+            else if (ok.isNotEmpty()) muzofondBreaker.fail()
+            stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
         val lightaudio = searchPool.submit<StreamInfo?> {
+            if (bg && lightAudioBreaker.open) { log += "LightAudio: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submit null }
             val t0 = System.currentTimeMillis()
             val got = runCatching { LightAudioSource.search(t.query) }
+            val err = got.exceptionOrNull()
+            if (isBreakerFailure(err)) lightAudioBreaker.fail()
             val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-            log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
+            log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "LightAudio"
-            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+            val stream = ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
                 picked["LightAudio"] = "direct:${c.url}"
                 StreamInfo(c.url, c.url, "LightAudio · MP3", t.cover, c.title)
-            }.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            }
+            if (stream != null || (err == null && ok.isEmpty())) lightAudioBreaker.ok()
+            else if (ok.isNotEmpty()) lightAudioBreaker.fail()
+            stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
         val jiosaavn = searchPool.submit<StreamInfo?> {
             val t0 = System.currentTimeMillis()

@@ -1,5 +1,6 @@
 package com.zagruzchik.app
 
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -25,9 +26,12 @@ object Net {
 
     private val cm get() = App.instance.getSystemService(ConnectivityManager::class.java)
 
-    fun vpnActive(): Boolean = runCatching {
-        cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    fun vpnOn(ctx: Context): Boolean = runCatching {
+        val manager = ctx.getSystemService(ConnectivityManager::class.java) ?: return@runCatching false
+        manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
     }.getOrDefault(false)
+
+    fun vpnActive(): Boolean = runCatching { vpnOn(App.instance) }.getOrDefault(false)
 
     /**
      * На телефоне VPN включён, но это приложение ходит в сеть мимо него (исключено в настройках VPN или VPN работает
@@ -38,14 +42,29 @@ object Net {
         !vpnActive() && cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
     }.getOrDefault(false)
 
+    /** Активная не-VPN сеть с интернетом (приоритет Wi-Fi, затем мобильная сеть) для Split-Routing. */
+    @Suppress("DEPRECATION")
+    fun directNetwork(ctx: Context): Network? = runCatching {
+        val manager = ctx.getSystemService(ConnectivityManager::class.java) ?: return@runCatching null
+        manager.allNetworks.mapNotNull { n -> manager.getNetworkCapabilities(n)?.let { n to it } }
+            .filter { (_, c) ->
+                c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                    !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+            }
+            .sortedByDescending { (_, c) ->
+                when {
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 2
+                    c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
+                    else -> 0
+                }
+            }
+            .firstOrNull()?.first
+    }.getOrNull()
+
     /** Обычная сеть телефона (не VPN): Wi‑Fi, иначе мобильная. null — такой нет или VPN не даёт её использовать. */
     @Suppress("DEPRECATION")
-    fun physical(): Network? = runCatching {
-        cm.allNetworks.mapNotNull { n -> cm.getNetworkCapabilities(n)?.let { n to it } }
-            .filter { (_, c) -> c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) }
-            .sortedByDescending { (_, c) -> c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
-            .firstOrNull()?.first
-    }.getOrNull()?.takeIf { canBypass(it) }
+    fun physical(): Network? = directNetwork(App.instance)?.takeIf { canBypass(it) }
 
     // VPN может запрещать приложениям ходить мимо него (журнал 16.11: «Binding socket to network 100 failed: EPERM»).
     // Проверяем один раз на сеть: запрещено — обходной путь не предлагаем вовсе.
