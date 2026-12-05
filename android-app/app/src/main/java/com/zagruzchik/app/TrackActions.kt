@@ -68,21 +68,26 @@ object TrackActions {
         root.addView(head)
         root.addView(glassDivider(a))
 
-        fun item(icon: Int, label: String, action: () -> Unit) {
+        fun item(icon: Int, label: String, iconTint: Int = onSurface, action: () -> Unit) {
             root.addView(LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = a.dp(52)
                 isFocusable = true
                 background = a.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let { ta -> ta.getDrawable(0).also { ta.recycle() } }
-                addView(ImageView(a).apply { setImageResource(icon); setColorFilter(onSurface) }, LinearLayout.LayoutParams(a.dp(24), a.dp(24)))
+                addView(ImageView(a).apply { setImageResource(icon); setColorFilter(iconTint) }, LinearLayout.LayoutParams(a.dp(24), a.dp(24)))
                 addView(TextView(a).apply { text = label; textSize = 16f; setTextColor(onSurface); setPadding(a.dp(16), 0, 0, 0) })
                 setOnClickListener { dlg.dismiss(); action() }
             })
         }
         val saved = Library.isSaved(t)
-        item(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border, if (saved) "Убрать из любимого" else "В любимое") {
+        item(
+            if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
+            if (saved) "Убрать из любимого" else "В любимое",
+            iconTint = if (saved) Aura.PINK else onSurface,
+        ) {
             val now = Library.like(a, t, pageUrl ?: directUrl, t.url)
             onLikeChanged(now)
+            snack(favoriteMessage(now))
         }
         if (local == null) item(R.drawable.ic_download, "Скачать") {
             val u = directUrl ?: pageUrl ?: t.url ?: return@item snack("Эту песню можно только послушать")

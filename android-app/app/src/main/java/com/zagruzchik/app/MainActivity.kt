@@ -986,10 +986,9 @@ class MainActivity : AppCompatActivity() {
                 val job = adapter.items.getOrNull(vh.bindingAdapterPosition) ?: return
                 val pos = Jobs.all.indexOfFirst { it.id == job.id }
                 Jobs.remove(job.id)
-                Snackbar.make(nav, "Убрано из списка", Snackbar.LENGTH_LONG)
-                    .setAnchorView(nav)
-                    .setAction("Вернуть") { Jobs.restore(job, pos) }
-                    .show()
+                auraSnack("Убрано из списка", Snackbar.LENGTH_LONG, "Вернуть") {
+                    Jobs.restore(job, pos)
+                }
             }
         }).attachToRecyclerView(list)
     }
@@ -1676,7 +1675,7 @@ class MainActivity : AppCompatActivity() {
     // ---------------- Общее ----------------
 
     private fun snack(text: String) {
-        Snackbar.make(nav, text, Snackbar.LENGTH_SHORT).setAnchorView(nav).show()
+        auraSnack(text)
     }
 
     private fun askNotificationPermission() {

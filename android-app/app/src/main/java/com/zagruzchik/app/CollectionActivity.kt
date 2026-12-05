@@ -306,7 +306,7 @@ class CollectionActivity : AppCompatActivity() {
         }
     }
 
-    private fun snack(text: String) = Snackbar.make(content, text, Snackbar.LENGTH_SHORT).show()
+    private fun snack(text: String) { auraSnack(text) }
 
     private fun fans(n: Int) = when {
         n >= 1_000_000 -> "%.1f млн".format(n / 1_000_000.0)

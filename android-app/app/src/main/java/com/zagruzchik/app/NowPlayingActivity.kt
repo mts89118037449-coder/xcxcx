@@ -179,9 +179,18 @@ class NowPlayingActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.npClose).setOnClickListener { finish() }
-        play.setOnClickListener { controller?.let { setPlaying(it, !wantsToPlay(it)) } }
-        findViewById<View>(R.id.npPrev).setOnClickListener { Playback.previous(this) }
-        findViewById<View>(R.id.npNext).setOnClickListener { Playback.next(this) }
+        play.setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            controller?.let { setPlaying(it, !wantsToPlay(it)) }
+        }
+        findViewById<View>(R.id.npPrev).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            Playback.previous(this)
+        }
+        findViewById<View>(R.id.npNext).setOnClickListener { v ->
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            Playback.next(this)
+        }
         // Свайп по обложке: вправо — следующая песня из текущего списка, влево — предыдущая.
         Swipe.attach(findViewById(R.id.npCoverFrame), onRight = { Playback.next(this) }, onLeft = { Playback.previous(this) })
         seekView.isFocusable = true
@@ -434,9 +443,13 @@ class NowPlayingActivity : AppCompatActivity() {
         val p = Playback.Pending
         val track = currentTrack()
         val saved = track?.let(Library::isSaved) == true
+        val likeIdleTint = com.google.android.material.color.MaterialColors.getColor(
+            this, com.google.android.material.R.attr.colorOnSurface, 0xFFF4F4F5.toInt()
+        )
         findViewById<ImageView>(R.id.npLike).apply {
             isEnabled = track != null
             setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            imageTintList = android.content.res.ColorStateList.valueOf(if (saved) Aura.PINK else likeIdleTint)
             contentDescription = if (saved) "Убрать из любимого" else "В любимое"
         }
         findViewById<View>(R.id.npPrev).isEnabled = c != null && (Playback.hasPrevious(c) || c.currentPosition > 4_000L)
@@ -699,11 +712,19 @@ class NowPlayingActivity : AppCompatActivity() {
         val saved = Library.like(this, t, x?.getString(Playback.X_PAGE_URL), x?.getString(Playback.X_SOURCE_URL))
         render()
         val heart = findViewById<ImageView>(R.id.npLike)
+        heart.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
         heart.animate().cancel()
-        heart.scaleX = 0.88f
-        heart.scaleY = 0.88f
-        heart.animate().scaleX(1f).scaleY(1f).setDuration(160L).start()
-        heart.announceForAccessibility(TrackActions.favoriteMessage(saved))
+        heart.scaleX = 1f
+        heart.scaleY = 1f
+        heart.animate().scaleX(1.28f).scaleY(1.28f).setDuration(110L)
+            .withEndAction {
+                heart.animate().scaleX(1f).scaleY(1f).setDuration(110L)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(2.2f))
+                    .start()
+            }.start()
+        val msg = TrackActions.favoriteMessage(saved)
+        heart.announceForAccessibility(msg)
+        auraSnack(msg)
     }
 
     private fun showActions(anchor: View) {
@@ -773,8 +794,7 @@ class NowPlayingActivity : AppCompatActivity() {
                 SongCard.share(this, entry.track, Images.cached(entry.track.cover), LinkCache.linksFor(entry))
             } else if (!preparingShare) {
                 preparingShare = true
-                val status = playerMessage("Готовлю MP3 · ${t.title}", Snackbar.LENGTH_INDEFINITE)
-                status.show()
+                val status = auraSnack("Готовлю MP3 · ${t.title}", Snackbar.LENGTH_INDEFINITE)
                 Thread {
                     val result = runCatching { ShareMp3.intent(applicationContext, t, audio) }
                     runOnUiThread {
@@ -782,19 +802,12 @@ class NowPlayingActivity : AppCompatActivity() {
                         if (isDestroyed || isFinishing) return@runOnUiThread
                         status.dismiss()
                         result.onSuccess { startActivity(Intent.createChooser(it, "Отправить MP3")) }
-                            .onFailure { playerMessage("Не удалось подготовить MP3", Snackbar.LENGTH_LONG).show() }
+                            .onFailure { auraSnack("Не удалось подготовить MP3", Snackbar.LENGTH_LONG) }
                     }
                 }.start()
             }
         }
     }
-
-    private fun playerMessage(message: String, duration: Int): Snackbar =
-        Snackbar.make(seekView, message, duration)
-            .setAnchorView(R.id.npTransport)
-            .setBackgroundTint(0xFF241C34.toInt())
-            .setTextColor(0xFFF5EFFB.toInt())
-            .setActionTextColor(0xFFD7BFFF.toInt())
 
     /** Скачать то, что звучит сейчас: по странице потока — без повторного поиска. */
     private fun downloadCurrent() {
@@ -802,12 +815,10 @@ class NowPlayingActivity : AppCompatActivity() {
         val url = x.getString(Playback.X_PAGE_URL) ?: x.getString(Playback.X_SOURCE_URL) ?: return
         val t = currentTrack()
         DownloadService.enqueue(this, url, Format.MP3, t?.label)
-        playerMessage("Скачиваю «${t?.title ?: "песню"}»", Snackbar.LENGTH_LONG)
-            .setAction("Загрузки") {
-                startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_JOBS, true)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-            }
-            .show()
+        auraSnack("Скачиваю «${t?.title ?: "песню"}»", Snackbar.LENGTH_LONG, "Загрузки") {
+            startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SHOW_JOBS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
     }
 
     private fun notFoundDialog(t: Track) {

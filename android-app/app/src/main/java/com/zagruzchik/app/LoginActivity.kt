@@ -63,7 +63,7 @@ class LoginActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 if (n == 0) {
-                    Snackbar.make(web, "Вход не найден. Сначала войдите в аккаунт на этой странице.", Snackbar.LENGTH_LONG).show()
+                    auraSnack("Вход не найден. Сначала войдите в аккаунт на этой странице.", Snackbar.LENGTH_LONG)
                 } else {
                     Toast.makeText(this, "Вход в ${site.name} сохранён", Toast.LENGTH_SHORT).show()
                     finish()

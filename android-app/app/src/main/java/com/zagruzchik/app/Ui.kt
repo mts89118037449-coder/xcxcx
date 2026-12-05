@@ -1,13 +1,117 @@
 package com.zagruzchik.app
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.view.View
+import android.view.ViewGroup
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButtonToggleGroup
+import com.google.android.material.snackbar.Snackbar
 
 fun Context.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+/** Единое тёмно-стеклянное уведомление SoundAura строго поверх PillNav и MiniBar / miniPlayer. */
+fun Activity.auraSnack(
+    text: String,
+    duration: Int = Snackbar.LENGTH_SHORT,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+): Snackbar {
+    val host = findViewById<View>(R.id.root) ?: findViewById(android.R.id.content)
+    return host.auraSnack(text, duration, action, onAction)
+}
+
+fun View.auraSnack(
+    text: String,
+    duration: Int = Snackbar.LENGTH_SHORT,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+): Snackbar {
+    val snackbar = Snackbar.make(this, text, duration)
+    if (!action.isNullOrBlank() && onAction != null) {
+        snackbar.setAction(action) { onAction() }
+    }
+    val ctx = context
+    val sbView = snackbar.view
+    sbView.backgroundTintList = null
+    sbView.background = GradientDrawable().apply {
+        cornerRadius = ctx.dp(18).toFloat()
+        setColor(0xF0161624.toInt())
+        setStroke(ctx.dp(1), 0x38A03EE0)
+    }
+    sbView.elevation = ctx.dp(24).toFloat()
+    sbView.translationZ = ctx.dp(24).toFloat()
+
+    val font = ResourcesCompat.getFont(ctx, R.font.onest_medium)
+    sbView.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)?.apply {
+        setTextColor(0xFFF4F4F5.toInt())
+        textSize = 14f
+        maxLines = 3
+        if (font != null) typeface = font
+    }
+    sbView.findViewById<TextView>(com.google.android.material.R.id.snackbar_action)?.apply {
+        setTextColor(Aura.PINK)
+        textSize = 14f
+        isAllCaps = false
+        if (font != null) typeface = font
+    }
+
+    val act = generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }
+        .filterIsInstance<Activity>()
+        .firstOrNull()
+    val miniBarInset = act?.let { MiniBar.bottomInset(it) } ?: 0
+    val extraBar = act?.findViewById<View>(R.id.bottomBar)?.takeIf { it.isVisible }?.let {
+        if (it.height > 0) it.height else ctx.dp(60)
+    } ?: 0
+    val bottomClearance = if (miniBarInset > 0) {
+        miniBarInset + extraBar + ctx.dp(8)
+    } else {
+        var clearance = 0
+        val bottomNav = act?.findViewById<View>(R.id.bottomNav)
+        if (bottomNav != null && bottomNav.isVisible) {
+            val h = if (bottomNav.height > 0) bottomNav.height else ctx.resources.getDimensionPixelSize(R.dimen.section_nav_height)
+            val mb = (bottomNav.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin
+                ?: ctx.resources.getDimensionPixelSize(R.dimen.section_nav_bottom)
+            clearance += h + mb
+        }
+        val miniPlayer = act?.findViewById<View>(R.id.miniPlayer)
+        if (miniPlayer != null && miniPlayer.isVisible) {
+            val h = if (miniPlayer.height > 0) miniPlayer.height else ctx.dp(64)
+            val mb = (miniPlayer.layoutParams as? ViewGroup.MarginLayoutParams)?.bottomMargin ?: ctx.dp(8)
+            clearance += h + mb
+        }
+        if (clearance > 0) {
+            clearance + extraBar + ctx.dp(12)
+        } else {
+            val sysBottom = ViewCompat.getRootWindowInsets(this)
+                ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
+            val hostFitsSystem = act?.findViewById<View>(R.id.root)?.fitsSystemWindows == true || this.fitsSystemWindows
+            (if (hostFitsSystem) 0 else sysBottom) + extraBar + ctx.dp(16)
+        }
+    }
+
+    snackbar.isGestureInsetBottomIgnored = true
+    ViewCompat.setOnApplyWindowInsetsListener(sbView) { _, insets -> insets }
+    (sbView.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+        val side = ctx.dp(14)
+        lp.leftMargin = side
+        lp.rightMargin = side
+        lp.bottomMargin = bottomClearance
+        sbView.layoutParams = lp
+    }
+
+    snackbar.show()
+    return snackbar
+}
 
 /** Кружок с буквой и фирменным цветом сервиса (вместо логотипов). */
 class Badge(val text: String, val color: Int, val textColor: Int = Color.WHITE)

@@ -87,7 +87,10 @@ object Rows {
         if (!video && t.artist.isNotBlank()) row.setOnLongClickListener { openArtist(act, t.artist); true }
         // Играет сейчас — столбики ауры справа и мягкая аура-подсветка строки.
         // Песня уже в «Любимом» — сердечко ауры справа (видно везде: у исполнителя, в альбоме, в поиске).
-        row.findViewById<View>(R.id.srLiked).isVisible = !video && Library.isSaved(t)
+        val likedView = row.findViewById<android.widget.ImageView>(R.id.srLiked).apply {
+            imageTintList = android.content.res.ColorStateList.valueOf(Aura.PINK)
+            isVisible = !video && Library.isSaved(t)
+        }
         val playingNow = Playback.nowPlayingKey == Library.key(t)
         if (playingNow) {
             row.background = android.graphics.drawable.GradientDrawable(
@@ -104,11 +107,21 @@ object Rows {
             isVisible = !video
             setOnClickListener {
                 TrackActions.show(act, t, snack, pageUrl = pageUrl, directUrl = directUrl, local = local) { liked ->
-                    row.findViewById<View>(R.id.srLiked).apply {
+                    likedView.apply {
                         animate().cancel()
                         isVisible = liked
-                        alpha = if (liked) 0f else 1f
-                        if (liked) animate().alpha(1f).setDuration(160L).start()
+                        if (liked) {
+                            alpha = 0f
+                            scaleX = 0.72f
+                            scaleY = 0.72f
+                            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200L)
+                                .setInterpolator(android.view.animation.OvershootInterpolator(2f))
+                                .start()
+                        } else {
+                            alpha = 1f
+                            scaleX = 1f
+                            scaleY = 1f
+                        }
                     }
                     row.announceForAccessibility(TrackActions.favoriteMessage(liked))
                 }

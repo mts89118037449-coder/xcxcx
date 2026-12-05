@@ -196,7 +196,7 @@ class TransferActivity : AppCompatActivity() {
     }
 
     private fun snack(text: String) {
-        Snackbar.make(services, text, Snackbar.LENGTH_SHORT).apply { if (bottomBar.isVisible) setAnchorView(bottomBar) }.show()
+        auraSnack(text)
     }
 
     override fun onDestroy() {

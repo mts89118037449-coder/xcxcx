@@ -286,7 +286,16 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                 }
                 contentDescription = it.label
                 isClickable = true; isFocusable = true
-                setOnClickListener { _ -> selectedItemId = it.id }
+                setOnClickListener { v ->
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    selectedItemId = it.id
+                    v.animate().cancel()
+                    v.scaleX = 0.94f
+                    v.scaleY = 0.94f
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(180L)
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
+                        .start()
+                }
                 addView(ImageView(context).apply { setImageResource(it.icon); layoutParams = LayoutParams(context.dp(22), context.dp(22)) })
                 addView(TextView(context).apply {
                     text = it.label; setTextColor(Color.WHITE); maxLines = 1

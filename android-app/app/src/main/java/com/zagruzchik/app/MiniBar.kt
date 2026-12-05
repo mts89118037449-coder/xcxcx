@@ -34,6 +34,8 @@ object MiniBar {
     )
     private val bars = WeakHashMap<Activity, Bar>()
 
+    fun bottomInset(a: Activity): Int = bars[a]?.currentBottomInset() ?: 0
+
     fun install(app: Application) {
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityStarted(a: Activity) {
@@ -167,6 +169,17 @@ object MiniBar {
             controller = null
         }
 
+        fun currentBottomInset(): Int {
+            val navInset = ViewCompat.getRootWindowInsets(content)?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
+            val under = content.rootView.height > 0 && run {
+                val at = IntArray(2); content.getLocationInWindow(at)
+                at[1] + content.height >= content.rootView.height
+            }
+            val sys = if (under) navInset else 0
+            val bottom = navBottom + navHeight + a.dp(8) + sys
+            return bottom + if (view.isVisible) a.dp(HEIGHT + 8) else 0
+        }
+
         /** Отступ снизу: над панелью навигации, если экран рисуется под ней; содержимое экрана полоской не закрываем. */
         private fun place() {
             val navInset = ViewCompat.getRootWindowInsets(content)?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
@@ -182,7 +195,7 @@ object MiniBar {
             val room = bottom + if (view.isVisible) a.dp(HEIGHT + 8) else 0
             for (i in 0 until content.childCount) {
                 val child = content.getChildAt(i)
-                if (child === view || child === this.nav) continue
+                if (child === view || child === this.nav || child.javaClass.name.contains("Snackbar")) continue
                 val lp = child.layoutParams as? FrameLayout.LayoutParams ?: continue
                 if (lp.bottomMargin != room) { lp.bottomMargin = room; child.layoutParams = lp }
             }
