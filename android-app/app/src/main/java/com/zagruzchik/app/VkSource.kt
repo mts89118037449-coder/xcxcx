@@ -357,9 +357,43 @@ object VkSource {
         return VkAndroidAuthResult.Success(finalToken, res.userId)
     }
 
+    internal fun md5Hex(input: String): String {
+        val digest = java.security.MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+        val hex = CharArray(digest.size * 2)
+        val digits = "0123456789abcdef"
+        for (i in digest.indices) {
+            val v = digest[i].toInt() and 0xFF
+            hex[i * 2] = digits[v ushr 4]
+            hex[i * 2 + 1] = digits[v and 0x0F]
+        }
+        return String(hex)
+    }
+
+    internal fun buildApiUrl(
+        method: String,
+        params: List<Pair<String, String>>,
+        token: String,
+        tokenType: String = this.tokenType,
+        deviceId: String = deviceId(),
+    ): String {
+        val encodedParams = if (params.isNotEmpty()) {
+            "&" + params.joinToString("&") { "${Http.enc(it.first)}=${Http.enc(it.second)}" }
+        } else ""
+        if (tokenType == TOKEN_TYPE_VK_ANDROID) {
+            val v = VK_ANDROID_VER
+            val rawParams = if (params.isNotEmpty()) "&" + params.joinToString("&") { "${it.first}=${it.second}" } else ""
+            val signBase = "/method/$method?v=$v&access_token=$token&device_id=$deviceId$rawParams"
+            val sig = md5Hex(signBase + VK_ANDROID_CLIENT_SECRET)
+            return "https://api.vk.com/method/$method?v=${Http.enc(v)}&access_token=${Http.enc(token)}&device_id=${Http.enc(deviceId)}&sig=$sig$encodedParams"
+        }
+        val v = API_VER
+        return "https://api.vk.com/method/$method?v=${Http.enc(v)}&access_token=${Http.enc(token)}$encodedParams"
+    }
+
     private fun apiGetById(audios: List<String>, tok: String): Map<String, String> {
         if (audios.isEmpty()) return emptyMap()
-        val raw = apiRequest("https://api.vk.com/method/audio.getById?audios=${Http.enc(audios.joinToString(","))}&v=${apiVersion()}&access_token=${Http.enc(tok)}")
+        val url = buildApiUrl("audio.getById", listOf("audios" to audios.joinToString(",")), tok, tokenType, deviceId())
+        val raw = apiRequest(url)
         val json = JSONObject(raw)
         checkApiError(json)
         val arr = json.optJSONArray("response") ?: return emptyMap()
@@ -379,7 +413,14 @@ object VkSource {
     fun search(query: String): List<Found> {
         if (isApiUsable) {
             try {
-                val raw = apiRequest("https://api.vk.com/method/audio.search?q=${Http.enc(query)}&count=15&auto_complete=1&v=${apiVersion()}&access_token=${Http.enc(accessToken)}")
+                val url = buildApiUrl(
+                    "audio.search",
+                    listOf("q" to query, "count" to "15", "auto_complete" to "1"),
+                    accessToken,
+                    tokenType,
+                    deviceId(),
+                )
+                val raw = apiRequest(url)
                 return parseApiSearch(raw)
             } catch (_: ApiMethodUnavailableError) {
                 // Автоматический переход на веб-поиск al_audio.php по сохранённым кукам
