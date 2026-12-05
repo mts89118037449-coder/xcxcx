@@ -41,7 +41,6 @@ object RingtoneMaker {
         val genitive: String,
         val doneText: String,
         val rmType: Int,
-        val dir: String,
         val folderName: String,
     ) {
         RINGTONE(
@@ -49,7 +48,6 @@ object RingtoneMaker {
             genitive = "мелодию звонка",
             doneText = "Установлено на звонок",
             rmType = RingtoneManager.TYPE_RINGTONE,
-            dir = Environment.DIRECTORY_RINGTONES,
             folderName = "Ringtones",
         ),
         ALARM(
@@ -57,7 +55,6 @@ object RingtoneMaker {
             genitive = "мелодию будильника",
             doneText = "Установлено на будильник",
             rmType = RingtoneManager.TYPE_ALARM,
-            dir = Environment.DIRECTORY_ALARMS,
             folderName = "Alarms",
         ),
         NOTIFICATION(
@@ -65,9 +62,15 @@ object RingtoneMaker {
             genitive = "звук уведомления",
             doneText = "Установлено на уведомление",
             rmType = RingtoneManager.TYPE_NOTIFICATION,
-            dir = Environment.DIRECTORY_NOTIFICATIONS,
             folderName = "Notifications",
-        ),
+        );
+
+        val dir: String
+            get() = when (this) {
+                RINGTONE -> Environment.DIRECTORY_RINGTONES ?: "Ringtones"
+                ALARM -> Environment.DIRECTORY_ALARMS ?: "Alarms"
+                NOTIFICATION -> Environment.DIRECTORY_NOTIFICATIONS ?: "Notifications"
+            }
     }
 
     @Volatile private var busy = false
