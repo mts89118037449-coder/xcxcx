@@ -1298,8 +1298,15 @@ class MainActivity : AppCompatActivity() {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }
-        // Свайп вправо по мини-плееру — следующая песня списка, влево — предыдущая.
-        Swipe.attach(mini, onRight = { Playback.next(this) }, onLeft = { Playback.previous(this) })
+        // Перемотка пальцем прямо по мини-плееру: куда отвёл палец, с того места и играет.
+        MiniBar.attachScrub(
+            bar = mini,
+            progressLine = findViewById(R.id.miniProgressLine),
+            artistView = findViewById(R.id.miniArtist),
+            ring = findViewById(R.id.miniRing),
+            getController = { controller },
+            restoreArtist = { updateMini() },
+        )
     }
 
     private fun updateMini() {
@@ -1310,7 +1317,9 @@ class MainActivity : AppCompatActivity() {
         if (!has || c == null) return
         val m = c.mediaMetadata
         findViewById<TextView>(R.id.miniTitle).text = m.title ?: "Без названия"
-        findViewById<TextView>(R.id.miniArtist).text = listOfNotNull(m.artist, m.albumTitle).joinToString(" · ")
+        if (!MiniBar.isScrubbing(mini)) {
+            findViewById<TextView>(R.id.miniArtist).text = listOfNotNull(m.artist, m.albumTitle).joinToString(" · ")
+        }
         findViewById<MaterialButton>(R.id.miniPlay).apply {
             setIconResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
             contentDescription = if (c.isPlaying) "Пауза" else "Играть"
@@ -1353,6 +1362,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateMiniProgress() {
+        if (MiniBar.isScrubbing(mini)) return
         val c = controller ?: return
         val d = Playback.duration(c)
         val p = if (d > 0) Playback.position(c).toFloat() / d else 0f

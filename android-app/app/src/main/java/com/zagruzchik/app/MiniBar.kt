@@ -51,6 +51,98 @@ object MiniBar {
         })
     }
 
+    private val scrubbingViews = WeakHashMap<View, Boolean>()
+
+    internal fun isScrubbing(v: View): Boolean = scrubbingViews[v] == true
+
+    private fun fmtMs(ms: Long): String {
+        val sec = (ms / 1000L).coerceAtLeast(0L)
+        return "%d:%02d".format(sec / 60L, sec % 60L)
+    }
+
+    /**
+     * Перемотка пальцем прямо по мини-плееру: короткий тап открывает плеер,
+     * а движение пальца влево-вправо плавно двигает полоску прогресса и перематывает трек при отпускании.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    internal fun attachScrub(
+        bar: View,
+        progressLine: AuraProgressLine,
+        artistView: TextView,
+        ring: RingProgressView? = null,
+        getController: () -> MediaController?,
+        restoreArtist: () -> Unit,
+    ) {
+        val slop = android.view.ViewConfiguration.get(bar.context).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var scrubbing = false
+        var savedArtistColor: android.content.res.ColorStateList? = null
+
+        fun applyFraction(v: View, x: Float): Pair<Float, Long>? {
+            val c = getController() ?: return null
+            val d = Playback.duration(c)
+            if (d <= 0L || v.width <= 0) return null
+            val f = (x / v.width.toFloat()).coerceIn(0f, 1f)
+            progressLine.progress = f
+            ring?.progress = f
+            artistView.text = "${fmtMs((f * d).toLong())} / ${fmtMs(d)}"
+            return f to d
+        }
+
+        bar.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = e.x
+                    downY = e.y
+                    scrubbing = false
+                    scrubbingViews[v] = false
+                    false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (!scrubbing) {
+                        val dx = kotlin.math.abs(e.x - downX)
+                        val dy = kotlin.math.abs(e.y - downY)
+                        val c = getController()
+                        if (dx > slop && dx > dy && c != null && Playback.duration(c) > 0L) {
+                            scrubbing = true
+                            scrubbingViews[v] = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                            savedArtistColor = artistView.textColors
+                            artistView.setTextColor(0xFFE2C8FF.toInt())
+                            progressLine.pivotY = progressLine.height.toFloat().coerceAtLeast(1f)
+                            progressLine.animate().scaleY(2.2f).setDuration(100L).start()
+                        }
+                    }
+                    if (scrubbing) {
+                        applyFraction(v, e.x)
+                        true
+                    } else false
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    if (scrubbing) {
+                        scrubbing = false
+                        scrubbingViews[v] = false
+                        progressLine.animate().scaleY(1f).setDuration(120L).start()
+                        savedArtistColor?.let { artistView.setTextColor(it) }
+                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                            val c = getController()
+                            val res = applyFraction(v, e.x)
+                            if (c != null && res != null) {
+                                val target = ((res.first * res.second).toLong() - Playback.offset(c)).coerceAtLeast(0L)
+                                c.seekTo(target)
+                            }
+                        }
+                        restoreArtist()
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
+    }
+
     /**
      * [navOnly] — только меню разделов, без полоски «сейчас играет» (в самом плеере она не нужна). Владелец 20.11: «слушая песню,
      * не могу попасть в остальные пункты» — теперь меню есть и в плеере; нажатие закрывает плеер и открывает раздел.
@@ -92,6 +184,7 @@ object MiniBar {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(progressLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(2), Gravity.BOTTOM))
             setOnClickListener { a.startActivity(Intent(a, NowPlayingActivity::class.java)) }
+            attachScrub(this, progressLine, artist, null, { controller }) { update() }
         }
         private var controller: MediaController? = null
         private var started = false
@@ -104,8 +197,10 @@ object MiniBar {
             override fun run() {
                 val c = controller ?: return
                 if (!started || !view.isVisible) return
-                val d = Playback.duration(c)
-                progressLine.progress = if (d > 0) Playback.position(c).toFloat() / d else 0f
+                if (!isScrubbing(view)) {
+                    val d = Playback.duration(c)
+                    progressLine.progress = if (d > 0) Playback.position(c).toFloat() / d else 0f
+                }
                 if (c.isPlaying) view.postDelayed(this, 500L)
             }
         }
