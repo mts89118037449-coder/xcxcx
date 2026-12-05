@@ -335,13 +335,11 @@ object AuraDay {
         val slotName = Taste.daySlotName(Taste.currentDaySlot())
         // Каждый раз — другие любимые исполнители (из двенадцати самых любимых).
         val artists = Taste.favoriteArtists(12).shuffled(rnd).take(4)
-        progress(if (artists.isEmpty()) "Беру лучшее из чарта…" else "Сегодня в основе:\n${artists.joinToString(", ")}")
+        progress("Собираю Ауру дня…")
         val pool = if (artists.isEmpty()) runCatching { Catalog.chartRu() }.getOrDefault(emptyList()).shuffled(rnd)
         else {
-            var got = 0
             val lists = artists.map { name -> net.submit<List<Track>> { radioOf(name) } }   // все четыре — одновременно
-                .mapIndexed { i, f -> runCatching { f.get() }.getOrDefault(emptyList()).shuffled(rnd)
-                    .also { got += it.size; progress("Радио «${artists[i]}» — ${it.size} песен\nвсего найдено $got") } }
+                .map { f -> runCatching { f.get() }.getOrDefault(emptyList()).shuffled(rnd) }
             val out = mutableListOf<Track>()
             val seen = HashSet<String>()
             for (i in 0 until (lists.maxOfOrNull { it.size } ?: 0)) for (l in lists) l.getOrNull(i)?.let { if (seen.add(Library.key(it))) out += it }
@@ -356,7 +354,7 @@ object AuraDay {
         val base = baseAll.take(20)
         val usedKeys = base.map { Library.key(it) }.toHashSet()
 
-        progress(Tags.topCached.takeIf { it.isNotEmpty() }?.let { "Ищу новое по вашим тегам:\n${it.joinToString(" · ")}" } ?: "Ищу новое, похожее на любимое…")
+        progress("Подбираю треки…")
         // 30% новые открытия (Recs, до 12 из 40).
         val allRecs = runCatching { Recs.today(ctx, 60) }.getOrDefault(emptyList())
             .filter { Library.key(it) !in avoid && Library.key(it) !in usedKeys && !Taste.disliked(it) }
@@ -391,7 +389,6 @@ object AuraDay {
         }
         val mixed = sequenceWithSpacing(interleaved, minGap = 4)
 
-        if (mixed.isNotEmpty()) progress("Смешиваю: ${mixed.size} песен,\nоткрытий ${recs.size}, забытых ${forgotten.size}")
         if (mixed.isNotEmpty()) AppLog.add("АУРА ДНЯ ($slotName): собрана — ${mixed.size} песен (исполнители: ${artists.joinToString(", ")}), " +
             "ядро ${baseFull.size}, открытий ${recs.size}, забытых ${forgotten.size}, из прошлых наборов ${mixed.count { Library.key(it) in before }} (услышанных исключено ${avoid.size})")
         return mixed

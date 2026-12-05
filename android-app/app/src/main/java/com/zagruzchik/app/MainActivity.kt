@@ -360,10 +360,8 @@ class MainActivity : AppCompatActivity() {
         searchBox.isVisible = searching
         input.removeCallbacks(searchRun)
         inputLayout.helperText = when {
-            text.isBlank() -> "Вставьте ссылку или напишите, что найти"
-            searching -> "Поиск песен · нажмите ▶, чтобы слушать сразу"
-            url == null -> "Напишите хотя бы пару букв"
-            else -> Describe.of(url)
+            url != null -> Describe.of(url)
+            else -> null
         }
         if (searching) {
             findViewById<View>(R.id.searchProgress).isVisible = true
@@ -812,12 +810,9 @@ class MainActivity : AppCompatActivity() {
         val web = findViewById<LinearLayout>(R.id.webList)
         findViewById<View>(R.id.webProgress).isVisible = !done
         if (done && !findViewById<View>(R.id.musicProgress).isVisible) searchInProgress = false
-        val sources = shown.map { it.source }.distinct()
-        findViewById<TextView>(R.id.webHint).text = when {
-            shown.isEmpty() && done -> "Нигде не нашлось. Проверьте написание или попробуйте только название."
-            shown.isEmpty() -> "Ищу на ${WebSearch.sourceCount} площадках… ответили $answered"
-            else -> "Нашлось на: ${sources.joinToString(", ")}" + if (done) "" else " · ищу дальше…"
-        } + if (failed.isNotEmpty()) "\nНе ответили: ${failed.joinToString("; ")}" else ""
+        val hint = findViewById<TextView>(R.id.webHint)
+        hint.isVisible = shown.isEmpty()
+        hint.text = if (done) "Ничего не найдено" else "Поиск…"
         if (shown == webDrawn) return
         val previous = webDrawn.mapIndexed { i, result -> result to web.getChildAt(i) }.toMap()
         val wanted = shown.toHashSet()

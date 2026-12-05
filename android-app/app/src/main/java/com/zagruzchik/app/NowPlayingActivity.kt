@@ -70,14 +70,6 @@ class NowPlayingActivity : AppCompatActivity() {
         override fun run() {
             updateProgress()
             updateLyrics()
-            // Пока играет фрагмент — обновляем «найдена · продолжит через N с».
-            if (!showingPending() && extras()?.getBoolean(Playback.X_PREVIEW) == true) {
-                controller?.let { c ->
-                    val text = Cast.deviceName(this@NowPlayingActivity)?.let { "На телевизоре: $it" } ?: previewStatus(c)
-                    if (source.text != text) source.text = text
-                }
-            }
-            // Пока песня ищется — показываем, что уже ответили площадки.
             tickerPosted = needsTicker()
             if (tickerPosted) seekView.postDelayed(this, 250)
         }
@@ -117,11 +109,11 @@ class NowPlayingActivity : AppCompatActivity() {
         title = findViewById(R.id.npTitle)
         artist = findViewById(R.id.npArtist)
         source = findViewById(R.id.npSource)
-        // Верхняя плашка с названием площадки — выбор источника для этой песни.
-        findViewById<View>(R.id.npHeader).setOnClickListener { currentTrack()?.let { SourcePicker.show(this, it) } }
-        // Нажатие на строку «Играет из…» — что ответила каждая площадка и за сколько (чтобы видеть, что тормозит).
-        source.setOnClickListener {
-            val t = currentTrack() ?: return@setOnClickListener
+        // Верхняя плашка с названием площадки — выбор источника; долгое нажатие — диагностика (отчёт площадок).
+        val headerView = findViewById<View>(R.id.npHeader)
+        headerView.setOnClickListener { currentTrack()?.let { SourcePicker.show(this, it) } }
+        headerView.setOnLongClickListener {
+            val t = currentTrack() ?: return@setOnLongClickListener false
             val report = "Старт: ${Playback.startInfo ?: "—"}\n\n" + (Streams.report(t) ?: "Поиска не было: источник уже был известен или песня играла с телефона.")
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Как включилась «${t.title}»")
@@ -132,6 +124,7 @@ class NowPlayingActivity : AppCompatActivity() {
                 }
                 .setNeutralButton("Скопировать журнал") { _, _ -> AppLog.copy(this) }
                 .setNegativeButton("Закрыть", null).show()
+            true
         }
         seekView = findViewById(if (isTv && wave) R.id.npTvWaveSeek else R.id.npSeek)
         if (isTv) {
@@ -467,9 +460,9 @@ class NowPlayingActivity : AppCompatActivity() {
             val t = p.track!!
             title.text = t.title
             artist.text = t.artist
-            source.text = if (p.error != null) "Не получилось включить" else "Включаю…"
-            // На экране — только суть, как в обычном плеере. Подробности (что ответила каждая площадка) — по нажатию и в журнале.
-            status.text = if (p.error != null) "Песня сейчас недоступна" + (if (p.error!!.startsWith("Включаю следующую")) " — включаю следующую" else "") else "Загружается…"
+            source.text = if (p.error != null) "Недоступно" else ""
+            source.isVisible = p.error != null
+            status.text = if (p.error != null) "Недоступно" + (if (p.error!!.startsWith("Включаю следующую")) " · следующая" else "") else "Загрузка…"
             findViewById<TextView>(R.id.npHeader).text = "Сейчас играет"
             findViewById<View>(R.id.npSpinner).isVisible = p.error == null
             retry.isVisible = p.error != null
@@ -482,20 +475,16 @@ class NowPlayingActivity : AppCompatActivity() {
             val src = x?.getString(Playback.X_SOURCE)
             val isPreview = x?.getBoolean(Playback.X_PREVIEW) == true
             val tv = Cast.deviceName(this)
-            source.text = when {
-                tv != null -> "На телевизоре: $tv"
-                src == null -> ""
-                src == "Скачано" -> "Из загрузок · без интернета"
-                isPreview -> previewStatus(c)
-                else -> "Играет из $src" + (Playback.startInfo?.let { " · старт: $it" } ?: "")
-            }
+            // Никакого системного шума под артистом («Играет из памяти · старт…») — источник уже есть на верхней кнопке.
+            source.text = if (tv != null) "На телевизоре: $tv" else ""
+            source.isVisible = tv != null
             setCover(m.artworkUri?.toString(), m.artworkData)
-            // Вверху — откуда играет: площадка, память, телефон или ТВ.
+            // Вверху — чистое название источника (без падежных «Памяти» и технических суффиксов вроде «· MP3 320»).
             findViewById<TextView>(R.id.npHeader).text = when {
                 tv != null -> tv
-                src == "Скачано" -> "С телефона"
+                src == "Скачано" || src.equals("памяти", ignoreCase = true) || src.equals("из памяти", ignoreCase = true) -> "На телефоне"
                 isPreview -> "Фрагмент"
-                src != null -> src.replaceFirstChar { it.uppercase() }
+                src != null -> src.substringBefore(" · ").replaceFirstChar { it.uppercase() }
                 else -> "Сейчас играет"
             }
             if (!isPreview) loadLyrics(Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(),

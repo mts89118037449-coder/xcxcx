@@ -236,13 +236,13 @@ class LibraryPage(
             if (query.isBlank()) content.addView(importCard())
             return empty("Ставьте ♥ песням или перенесите медиатеку из другого сервиса —\nпесни появятся здесь.")
         }
-        content.addView(mixCard("Умный микс", "${items.size} любимых · самое ваше — чаще") {
+        content.addView(mixCard("Умный микс", "${items.size} треков") {
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
         // «Медиатека на телефоне»: сколько песен уже играют без сети; нажатие — включить и настроить.
         content.addView(TextView(a).apply {
             LibrarySync.countAsync()
-            text = "Медиатека на телефоне: " + LibrarySync.status(a) + "  ›"
+            text = "Офлайн-медиатека: " + LibrarySync.status(a) + "  ›"
             textSize = 13f; setTextColor(muted); setPadding(a.dp(4), 0, 0, a.dp(12))
             setOnClickListener { (a as? MainActivity)?.syncDialog() }
         })
@@ -276,7 +276,7 @@ class LibraryPage(
             .mapValues { (_, l) -> l.distinctBy { Library.key(it) } }
             .entries.sortedByDescending { it.value.size }
         if (groups.isEmpty()) return empty("Здесь появятся исполнители песен,\nкоторые вы любите и скачиваете.")
-        content.addView(TextView(a).apply { text = "${groups.size} исполнителей · из любимого и скачанного"; textSize = 13f; setTextColor(muted); setPadding(0, 0, 0, a.dp(12)) })
+        content.addView(TextView(a).apply { text = "${groups.size} исполнителей"; textSize = 13f; setTextColor(muted); setPadding(0, 0, 0, a.dp(12)) })
         val grid = GridLayout(a).apply { columnCount = 3 }
         val fresh = News.releases.map { Match.norm(it.album.artist) }.toSet()
         content.addView(grid)
@@ -393,11 +393,11 @@ class LibraryPage(
         val history = History.all.filter { it.kind == Kind.MUSIC }
         fun q(l: List<Track>) = l.map { Playback.QItem(it, Library.localFor(it), it.url) }
         val lists = listOf(
-            Triple("Умный микс", "любимое, самое ваше — чаще", { Taste.smart(q(fav)) { it.track } }),
-            Triple("Часто слушаю", "по вашим прослушиваниям", { q(Taste.smartStable(history.map { it.track }.distinctBy { Library.key(it) }) { it }.take(50)) }),
-            Triple("Недавно добавленные", "последние ♥", { q(fav.take(30)) }),
-            Triple("Новинки для вас", "свежие релизы ваших исполнителей", { q(News.tracks) }),
-            Triple("Без интернета", "всё, что на телефоне", { Library.downloaded().map { (t, f) -> Playback.QItem(t, f) } }),
+            Triple("Умный микс", "Любимое", { Taste.smart(q(fav)) { it.track } }),
+            Triple("Часто слушаю", "На повторе", { q(Taste.smartStable(history.map { it.track }.distinctBy { Library.key(it) }) { it }.take(50)) }),
+            Triple("Недавно добавленные", "Последние ♥", { q(fav.take(30)) }),
+            Triple("Новинки для вас", "Новые релизы", { q(News.tracks) }),
+            Triple("Без интернета", "На телефоне", { Library.downloaded().map { (t, f) -> Playback.QItem(t, f) } }),
         )
         lists.forEachIndexed { i, (title, sub, make) ->
             if (!matches(title)) return@forEachIndexed
