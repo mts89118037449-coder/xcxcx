@@ -80,7 +80,9 @@ object Http {
             client.newBuilder()
                 .connectionPool(pool)
                 .socketFactory(net.socketFactory)
-                .dns { host -> net.getAllByName(host).toList() }
+                .dns(object : okhttp3.Dns {
+                    override fun lookup(hostname: String): List<java.net.InetAddress> = net.getAllByName(hostname).toList()
+                })
                 .connectTimeout(minOf(15_000, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
                 .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
                 .apply {
