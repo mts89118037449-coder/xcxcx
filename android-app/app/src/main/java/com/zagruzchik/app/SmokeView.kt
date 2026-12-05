@@ -70,54 +70,39 @@ class SmokeView(ctx: Context) : View(ctx) {
         if (x != cx || y != cy || r != radius) { cx = x; cy = y; radius = r; invalidate() }
     }
 
-    /** Цвета берём с краёв обложки: клуб дыма — цвета того места, откуда вышел. */
+    /** Цвета дыма распределяются строго пропорционально площади цветов на обложке (например, 70% зелёный + 30% оранжевый). */
     fun setCover(b: Bitmap?) {
-        val small = b?.let { runCatching { Bitmap.createScaledBitmap(it, GRID, GRID, true) }.getOrNull() }
-        var sr = 0; var sg = 0; var sb = 0
-        for (i in 0 until EDGES) {
-            val a = (i / EDGES.toFloat() * 2 * PI).toFloat()
-            // Обложки нет — дым серебристый, спокойный (раньше был ярких цветов приложения).
-            val c = if (small == null) (if (i % 2 == 0) 0xFFC9CAD6.toInt() else 0xFFA9ABBA.toInt()) else rayColor(small, a)
-            edge[i] = c; sr += Color.red(c); sg += Color.green(c); sb += Color.blue(c)
-
+        val pal = b?.let { Images.palette(it) }.orEmpty()
+        if (pal.isEmpty()) {
+            val lum = b?.let { averageLuma(it) } ?: 0.5f
+            val base = Color.HSVToColor(floatArrayOf(0f, 0f, (0.64f + 0.28f * lum).coerceIn(0.64f, 0.92f)))
+            val alt = Color.HSVToColor(floatArrayOf(0f, 0f, (0.54f + 0.26f * lum).coerceIn(0.54f, 0.84f)))
+            for (i in 0 until EDGES) edge[i] = if (i % 2 == 0) base else alt
+            halo = RadialGradient(0f, 0f, 1f, intArrayOf(ColorUtils.setAlphaComponent(base, 0xC4), ColorUtils.setAlphaComponent(base, 0x50), Color.TRANSPARENT),
+                floatArrayOf(0.35f, 0.62f, 1f), Shader.TileMode.CLAMP)
+            invalidate()
+            return
         }
-        val mean = Color.rgb(sr / EDGES, sg / EDGES, sb / EDGES)
-        halo = RadialGradient(0f, 0f, 1f, intArrayOf(ColorUtils.setAlphaComponent(mean, 0xD0), ColorUtils.setAlphaComponent(mean, 0x60), Color.TRANSPARENT),
+        val boosted = pal.map { (rgb, share) -> liftForSmoke(rgb) to share }
+        edge = distributePalette(boosted, EDGES)
+        val primary = boosted.first().first
+        halo = RadialGradient(0f, 0f, 1f, intArrayOf(ColorUtils.setAlphaComponent(primary, 0xCC), ColorUtils.setAlphaComponent(primary, 0x58), Color.TRANSPARENT),
             floatArrayOf(0.35f, 0.62f, 1f), Shader.TileMode.CLAMP)
         invalidate()
     }
 
-    /**
-     * Цвет дыма в одну сторону — цвет самой обложки вдоль луча от её середины к краю в эту сторону.
-     * Берётся только настоящий цвет: у тёмных и серых точек оттенок случайный (шум сжатия), раньше он раздувался
-     * в яркий розовый/фиолетовый — и дым выглядел чужим. Если цвета на луче нет (чёрная, серая, чёрно-белая обложка) —
-     * дым серебристый, без оттенка. Цвет приложения остаётся только там, где обложки нет вовсе.
-     */
-    private fun rayColor(small: Bitmap, a: Float): Int {
-        var wr = 0f; var wg = 0f; var wb = 0f; var w = 0f; var lum = 0f; var n = 0; var top = 0
-        var d = 0.10f
-        while (d <= 0.48f) {
-            val px = ((0.5f + d * cos(a)) * (GRID - 1)).toInt().coerceIn(0, GRID - 1)
-            val py = ((0.5f + d * sin(a)) * (GRID - 1)).toInt().coerceIn(0, GRID - 1)
-            val p = small.getPixel(px, py)
-            val r = Color.red(p); val g = Color.green(p); val bl = Color.blue(p)
-            val chroma = maxOf(r, g, bl) - minOf(r, g, bl)        // насколько точка цветная, 0..255
-            top = maxOf(top, chroma)
-            val k = (chroma * chroma).toFloat()
-            wr += r * k; wg += g * k; wb += bl * k; w += k
-            lum += (r * 0.3f + g * 0.59f + bl * 0.11f) / 255f; n++
-            d += 0.04f
-        }
+    private fun liftForSmoke(rgb: Int): Int {
         val hsv = FloatArray(3)
-        if (top < NEUTRAL || w <= 0f) {
-            // Цвета нет: серебристый дым, светлее на светлой обложке.
-            hsv[0] = 0f; hsv[1] = 0f; hsv[2] = (0.62f + 0.33f * (lum / maxOf(1, n))).coerceIn(0.62f, 0.95f)
-            return Color.HSVToColor(hsv)
-        }
-        Color.colorToHSV(Color.rgb((wr / w).toInt(), (wg / w).toInt(), (wb / w).toInt()), hsv)
-        // Тот же оттенок, только светлее — чтобы дым был виден на тёмном фоне.
-        hsv[1] = minOf(1f, hsv[1] * 1.1f); hsv[2] = hsv[2].coerceIn(0.74f, 1f)
+        Color.colorToHSV(rgb, hsv)
+        hsv[1] = (hsv[1] * 1.1f).coerceIn(0f, 1f)
+        hsv[2] = hsv[2].coerceIn(0.68f, 0.96f)
         return Color.HSVToColor(hsv)
+    }
+
+    private fun averageLuma(b: Bitmap): Float {
+        val s = runCatching { Bitmap.createScaledBitmap(b, 1, 1, true) }.getOrNull() ?: return 0.5f
+        val p = s.getPixel(0, 0).also { if (s !== b) s.recycle() }
+        return (Color.red(p) * 0.3f + Color.green(p) * 0.59f + Color.blue(p) * 0.11f) / 255f
     }
 
     /** Псевдослучайное число 0..1 по номеру клуба и номеру его «жизни» — каждый новый клуб летит по-своему. */
@@ -313,11 +298,43 @@ class SmokeView(ctx: Context) : View(ctx) {
             return if (w > h) maxOf(r, minDim * 0.28f) else r
         }
 
+        /**
+         * Раскладывает цвета палитры по [slots] секторам строго пропорционально их доле площади,
+         * равномерно перемешивая акценты по кругу (например, 9 зелёных + 3 оранжевых).
+         */
+        @JvmStatic internal fun distributePalette(palette: List<Pair<Int, Float>>, slots: Int): IntArray {
+            if (palette.isEmpty() || slots <= 0) return IntArray(slots.coerceAtLeast(0)) { 0xFFC9CAD6.toInt() }
+            if (palette.size == 1) return IntArray(slots) { palette[0].first }
+            val counts = IntArray(palette.size)
+            var assigned = 0
+            for (i in palette.indices) {
+                val c = if (i == 0) kotlin.math.round(palette[i].second * slots).toInt().coerceAtLeast(1)
+                else kotlin.math.round(palette[i].second * slots).toInt()
+                counts[i] = c.coerceAtMost(slots - assigned)
+                assigned += counts[i]
+            }
+            if (assigned < slots) counts[0] += (slots - assigned)
+            // Распределяем каждый цвет равномерно по кругу, начиная с менее частых акцентов.
+            val out = IntArray(slots) { palette[0].first }
+            val taken = BooleanArray(slots)
+            for (ci in palette.size - 1 downTo 1) {
+                val cnt = counts[ci]
+                if (cnt <= 0) continue
+                val color = palette[ci].first
+                val step = slots.toFloat() / cnt
+                for (k in 0 until cnt) {
+                    var pos = ((k + 0.5f) * step).toInt() % slots
+                    var tries = 0
+                    while (taken[pos] && tries < slots) { pos = (pos + 1) % slots; tries++ }
+                    if (!taken[pos]) { out[pos] = color; taken[pos] = true }
+                }
+            }
+            return out
+        }
+
         // Меньше и мельче клубов: каждый — слой поверх всего экрана, и десятки таких слоёв на кадр давали зависания
         // при переходе в плеер (журнал 17.11: «ЗАВИСАНИЕ ИНТЕРФЕЙСА 2,5–7 с: HardwareRenderer»).
         private const val COUNT = 16
         private const val EDGES = 12
-        private const val GRID = 24
-        private const val NEUTRAL = 34   // ниже этой «цветности» точка считается серой
     }
 }

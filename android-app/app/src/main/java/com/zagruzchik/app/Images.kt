@@ -301,36 +301,105 @@ object Images {
         }
     }
 
-    /** Основной цвет картинки — для фона плеера. */
+    /**
+     * Пропорциональная палитра обложки: до 3 основных оттенков с их долей площади (сумма = 1f).
+     * Вес пикселя почти линейный по площади (не chroma²), чтобы 70% изумрудного зелёного
+     * всегда доминировали над 30% яркого оранжевого, но второй цвет сохранялся пропорционально.
+     */
+    internal fun paletteFromPixels(px: IntArray): List<Pair<Int, Float>> {
+        if (px.isEmpty()) return emptyList()
+        val bins = 12
+        val w = FloatArray(bins)
+        val rSum = FloatArray(bins)
+        val gSum = FloatArray(bins)
+        val bSum = FloatArray(bins)
+        var totalW = 0f
+        for (p in px) {
+            val cr = (p ushr 16) and 0xFF
+            val cg = (p ushr 8) and 0xFF
+            val cb = p and 0xFF
+            val mx = maxOf(cr, cg, cb)
+            val mn = minOf(cr, cg, cb)
+            val chroma = mx - mn
+            if (chroma < 26 || mx < 28) continue
+            val hue = hueDegrees(cr, cg, cb, mx, chroma)
+            val idx = ((hue / 30f).toInt() % bins + bins) % bins
+            // Линейная площадь + мягкий бонус за насыщенность (макс ×1.45, а не ×6 как при chroma²).
+            val weight = 1f + 0.45f * (chroma / 255f)
+            w[idx] += weight
+            rSum[idx] += cr * weight
+            gSum[idx] += cg * weight
+            bSum[idx] += cb * weight
+            totalW += weight
+        }
+        if (totalW <= 0f) return emptyList()
+
+        // Выбираем до 3 отчётливо разных цветовых кластеров, объединяя соседние 30° сектора в ближайший пик.
+        val used = BooleanArray(bins)
+        val clusters = mutableListOf<Pair<Int, Float>>()
+        repeat(3) {
+            var best = -1
+            var bestW = 0f
+            for (i in 0 until bins) {
+                if (!used[i] && w[i] > bestW) { bestW = w[i]; best = i }
+            }
+            if (best < 0 || bestW / totalW < 0.08f) return@repeat
+            var cw = 0f; var cr = 0f; var cg = 0f; var cb = 0f
+            for (d in -1..1) {
+                val j = (best + d + bins) % bins
+                if (!used[j] && w[j] > 0f) {
+                    used[j] = true
+                    cw += w[j]; cr += rSum[j]; cg += gSum[j]; cb += bSum[j]
+                }
+            }
+            if (cw > 0f) {
+                val rgb = (0xFF shl 24) or
+                    (((cr / cw).toInt().coerceIn(0, 255)) shl 16) or
+                    (((cg / cw).toInt().coerceIn(0, 255)) shl 8) or
+                    ((cb / cw).toInt().coerceIn(0, 255))
+                clusters += rgb to cw
+            }
+        }
+        if (clusters.isEmpty()) return emptyList()
+        val sum = clusters.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1f)
+        return clusters.map { (c, cw) -> c to (cw / sum) }
+    }
+
+    private fun hueDegrees(r: Int, g: Int, b: Int, mx: Int, chroma: Int): Float {
+        if (chroma <= 0) return 0f
+        val h = when (mx) {
+            r -> ((g - b).toFloat() / chroma) % 6f
+            g -> (b - r).toFloat() / chroma + 2f
+            else -> (r - g).toFloat() / chroma + 4f
+        } * 60f
+        return if (h < 0f) h + 360f else h
+    }
+
+    fun palette(b: Bitmap): List<Pair<Int, Float>> {
+        val n = 24
+        val small = runCatching { Bitmap.createScaledBitmap(b, n, n, true) }.getOrNull() ?: return emptyList()
+        val px = IntArray(n * n)
+        try { small.getPixels(px, 0, n, 0, 0, n, n) } finally { if (small !== b) small.recycle() }
+        return paletteFromPixels(px)
+    }
+
+    /** Основной цвет картинки (по площади, без грязного смешивания противоположных цветов) — для фона плеера. */
     fun dominant(b: Bitmap): Int {
+        palette(b).firstOrNull()?.first?.let { return it }
         val s = Bitmap.createScaledBitmap(b, 1, 1, true)
         return s.getPixel(0, 0).also { if (s !== b) s.recycle() }
     }
 
     /**
-     * Основной акцент обложки: самый «весомый» оттенок среди по-настоящему цветных точек (серые и тёмные не считаются),
+     * Основной акцент обложки: самый весомый по площади цветной оттенок,
      * достаточно светлый, чтобы быть видным на тёмном фоне. У серой/чёрно-белой обложки — светло-серый.
      */
     fun accent(b: Bitmap): Int {
-        val n = 24
-        val small = runCatching { Bitmap.createScaledBitmap(b, n, n, true) }.getOrNull() ?: return 0xFFD8D8DE.toInt()
-        val px = IntArray(n * n)
-        try { small.getPixels(px, 0, n, 0, 0, n, n) } finally { if (small !== b) small.recycle() }
-        val w = FloatArray(12); val r = FloatArray(12); val g = FloatArray(12); val bl = FloatArray(12)
+        val primary = palette(b).firstOrNull()?.first ?: return 0xFFD8D8DE.toInt()
         val hsv = FloatArray(3)
-        for (p in px) {
-            val cr = android.graphics.Color.red(p); val cg = android.graphics.Color.green(p); val cb = android.graphics.Color.blue(p)
-            val chroma = maxOf(cr, cg, cb) - minOf(cr, cg, cb)
-            if (chroma < 34) continue
-            android.graphics.Color.colorToHSV(p, hsv)
-            val i = (hsv[0] / 30f).toInt().coerceIn(0, 11)
-            val k = (chroma * chroma).toFloat()
-            w[i] += k; r[i] += cr * k; g[i] += cg * k; bl[i] += cb * k
-        }
-        val i = w.indices.maxByOrNull { w[it] } ?: 0
-        if (w[i] <= 0f) return 0xFFD8D8DE.toInt()
-        android.graphics.Color.colorToHSV(android.graphics.Color.rgb((r[i] / w[i]).toInt(), (g[i] / w[i]).toInt(), (bl[i] / w[i]).toInt()), hsv)
-        hsv[2] = hsv[2].coerceIn(0.78f, 1f)
+        android.graphics.Color.colorToHSV(primary, hsv)
+        hsv[1] = (hsv[1] * 1.08f).coerceIn(0f, 1f)
+        hsv[2] = hsv[2].coerceIn(0.76f, 1f)
         return android.graphics.Color.HSVToColor(hsv)
     }
 }

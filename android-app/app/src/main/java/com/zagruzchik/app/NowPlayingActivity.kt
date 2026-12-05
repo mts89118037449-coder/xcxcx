@@ -173,8 +173,8 @@ class NowPlayingActivity : AppCompatActivity() {
             val side = minOf(r - l, b - t).coerceAtLeast(0)
             if (frame.layoutParams.width != side) frame.post {
                 frame.layoutParams = frame.layoutParams.apply { width = side; height = side }
-                // В «кольце» диск всегда помещается внутри кольца прогресса — с зазором.
-                if (ring) (cover.layoutParams as android.widget.FrameLayout.LayoutParams).apply { val m = (side * 0.11f).toInt(); setMargins(m, m, m, m); cover.layoutParams = this }
+                // В «кольце» диск плотно и аккуратно вписан внутрь светящегося кольца прогресса.
+                if (ring) (cover.layoutParams as android.widget.FrameLayout.LayoutParams).apply { val m = (side * 0.068f).toInt(); setMargins(m, m, m, m); cover.layoutParams = this }
             }
         }
 

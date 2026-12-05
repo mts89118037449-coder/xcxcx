@@ -60,7 +60,7 @@ private fun shades(c: Int) = intArrayOf(AuraColors.mix(c, Color.BLACK, 0.22f), c
  * (вариант плеера «Кольцо»), или тонкое кольцо вокруг кнопки мини-плеера.
  */
 class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs), AuraSeek {
-    var stroke = ctx.dp(6).toFloat()
+    var stroke = 3.5f * ctx.resources.displayMetrics.density
     var knob = true
     var seekable = true
     override var progress = 0f
@@ -71,8 +71,10 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
 
     override var accent: Int? = null
         set(v) { if (field != v) { field = v; invalidate() } }
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x24FFFFFF }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x1AFFFFFF }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val knobHalo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val box = RectF()
     private val arcMatrix = android.graphics.Matrix()
@@ -83,23 +85,37 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     fun trackColor(c: Int) { track.color = c; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
-        val pad = stroke / 2 + (if (knob) stroke * 0.9f else 0f)
+        val knobR = if (knob) (if (isScrubbing) stroke * 2.1f else stroke * 1.45f) else 0f
+        val pad = maxOf(stroke * 1.6f, knobR * 1.55f)
         box.set(pad, pad, width - pad, height - pad)
-        track.strokeWidth = stroke; arc.strokeWidth = stroke
+        track.strokeWidth = (stroke * 0.55f).coerceAtLeast(1.5f)
+        arc.strokeWidth = stroke
+        glow.strokeWidth = stroke * 2.8f
         canvas.drawOval(box, track)
         val cx = width / 2f; val cy = height / 2f
+        val baseAccent = accent ?: AuraColors.c2(context)
         if (shaderW != width || shaderH != height || shaderAccent != accent) {
             shaderW = width; shaderH = height; shaderAccent = accent
             val g = accent?.let { shades(it) } ?: intArrayOf(AuraColors.c1(context), AuraColors.c2(context), AuraColors.c3(context))
             arcMatrix.setRotate(-90f, cx, cy)
-            arc.shader = SweepGradient(cx, cy, intArrayOf(g[0], g[1], g[2], g[0]), null)
+            val sweep = SweepGradient(cx, cy, intArrayOf(g[0], g[1], g[2], g[0]), null)
                 .apply { setLocalMatrix(arcMatrix) }
+            arc.shader = sweep
+            glow.shader = sweep
         }
-        if (progress > 0f) canvas.drawArc(box, -90f, 360f * progress, false, arc)
+        if (progress > 0f) {
+            glow.alpha = 52
+            canvas.drawArc(box, -90f, 360f * progress, false, glow)
+            canvas.drawArc(box, -90f, 360f * progress, false, arc)
+        }
         if (knob) {
             val a = (progress * 2 * PI - PI / 2).toFloat()
             val r = box.width() / 2
-            canvas.drawCircle(cx + r * cos(a), cy + r * sin(a), stroke * 1.6f, knobPaint)
+            val kx = cx + r * cos(a)
+            val ky = cy + r * sin(a)
+            knobHalo.color = androidx.core.graphics.ColorUtils.setAlphaComponent(baseAccent, if (isScrubbing) 115 else 75)
+            canvas.drawCircle(kx, ky, knobR * 1.65f, knobHalo)
+            canvas.drawCircle(kx, ky, knobR, knobPaint)
         }
     }
 
@@ -118,13 +134,13 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // Только по самому кольцу, а не по обложке в середине.
-                if (r < outer * 0.72f) return false
+                if (r < outer * 0.68f) return false
                 isScrubbing = true; parent?.requestDisallowInterceptTouchEvent(true)
                 progress = fraction(); onScrub?.invoke(progress)
             }
             MotionEvent.ACTION_MOVE -> if (isScrubbing) { progress = fraction(); onScrub?.invoke(progress) }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (isScrubbing) {
-                isScrubbing = false; progress = fraction(); onSeek?.invoke(progress)
+                isScrubbing = false; progress = fraction(); onSeek?.invoke(progress); invalidate()
             }
         }
         return true

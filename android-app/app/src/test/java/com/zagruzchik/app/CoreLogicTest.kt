@@ -790,4 +790,27 @@ class CoreLogicTest {
         assertEquals(60 to 68, RingtoneMaker.defaultRange(200, 60, RingtoneMaker.Kind.NOTIFICATION))
         assertEquals(195 to 200, RingtoneMaker.defaultRange(200, 195, RingtoneMaker.Kind.ALARM))
     }
+
+    @Test
+    fun coverPalette_proportionalGreenAndOrange_preservesDominantArea() {
+        // 70% тёмно-изумрудный зелёный + 30% ярко-оранжевый (как обложка Oxxxymiron — Грязь)
+        val green = (0xFF shl 24) or (36 shl 16) or (126 shl 8) or 52
+        val orange = (0xFF shl 24) or (235 shl 16) or (72 shl 8) or 22
+        val px = IntArray(100) { i -> if (i < 70) green else orange }
+        val pal = Images.paletteFromPixels(px)
+        assertEquals(2, pal.size)
+        val primary = pal[0].first
+        val secondary = pal[1].first
+        // Основной цвет обязан быть зелёным (G > R), а второй — оранжевым (R > G)
+        assertTrue("Primary color must be green", ((primary ushr 8) and 0xFF) > ((primary ushr 16) and 0xFF))
+        assertTrue("Secondary color must be orange", ((secondary ushr 16) and 0xFF) > ((secondary ushr 8) and 0xFF))
+        assertTrue("Green share should be >= 60%", pal[0].second >= 0.60f)
+        assertTrue("Orange share should be between 20% and 40%", pal[1].second in 0.20f..0.40f)
+
+        val slots = SmokeView.distributePalette(pal, 12)
+        val greenSlots = slots.count { it == primary }
+        val orangeSlots = slots.count { it == secondary }
+        assertTrue("Green should get 7..9 of 12 smoke slots, got $greenSlots", greenSlots in 7..9)
+        assertTrue("Orange should get 3..5 of 12 smoke slots, got $orangeSlots", orangeSlots in 3..5)
+    }
 }
