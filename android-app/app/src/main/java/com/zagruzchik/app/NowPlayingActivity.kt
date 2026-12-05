@@ -154,13 +154,18 @@ class NowPlayingActivity : AppCompatActivity() {
             // Своё свечение приложения (с фиолетовым оттенком) под дымом не нужно: оно подмешивало к цветам обложки чужой цвет.
             aura.visibility = View.INVISIBLE
             smoke = SmokeView(this).also { layer.addView(it, layer.indexOfChild(aura) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
-            // Положение дыма следует за обложкой при любой раскладке (и в «кольце», и в «волне»).
-            cover.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                val sm = smoke ?: return@addOnLayoutChangeListener
-                val a = IntArray(2); val b = IntArray(2)
-                cover.getLocationInWindow(a); sm.getLocationInWindow(b)
-                sm.place(a[0] - b[0] + cover.width / 2f, a[1] - b[1] + cover.height / 2f, minOf(cover.width, cover.height) / 2f)
+            // Положение дыма берём по неподвижному контейнеру frame (cover вращается, и его getLocationInWindow смещается).
+            val placeSmoke = {
+                val sm = smoke
+                if (sm != null && frame.width > 0 && frame.height > 0) {
+                    val a = IntArray(2); val b = IntArray(2)
+                    frame.getLocationInWindow(a); sm.getLocationInWindow(b)
+                    val r = minOf(cover.width, cover.height).takeIf { it > 0 }?.div(2f) ?: (minOf(frame.width, frame.height) / 2f)
+                    sm.place(a[0] - b[0] + frame.width / 2f, a[1] - b[1] + frame.height / 2f, r)
+                }
             }
+            frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeSmoke() }
+            cover.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeSmoke() }
         }
         box.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val side = minOf(r - l, b - t).coerceAtLeast(0)
