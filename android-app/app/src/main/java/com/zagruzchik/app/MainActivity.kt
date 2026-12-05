@@ -1302,12 +1302,13 @@ class MainActivity : AppCompatActivity() {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }
-        // Перемотка пальцем прямо по мини-плееру: куда отвёл палец, с того места и играет.
+        // Перемотка пальцем прямо по мини-плееру: вся заливка окрашивается до пальца, куда отвёл — с того места и играет.
         MiniBar.attachScrub(
             bar = mini,
             progressLine = findViewById(R.id.miniProgressLine),
             artistView = findViewById(R.id.miniArtist),
             ring = findViewById(R.id.miniRing),
+            fillView = findViewById(R.id.miniFill),
             getController = { controller },
             restoreArtist = { updateMini() },
         )
@@ -1372,6 +1373,7 @@ class MainActivity : AppCompatActivity() {
         val p = if (d > 0) Playback.position(c).toFloat() / d else 0f
         findViewById<RingProgressView>(R.id.miniRing).progress = p
         findViewById<AuraProgressLine>(R.id.miniProgressLine).progress = p
+        findViewById<AuraMiniFillView>(R.id.miniFill).progress = p
     }
 
     private fun open(job: Job) {

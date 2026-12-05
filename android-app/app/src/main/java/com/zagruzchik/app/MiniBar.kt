@@ -70,6 +70,7 @@ object MiniBar {
         progressLine: AuraProgressLine,
         artistView: TextView,
         ring: RingProgressView? = null,
+        fillView: AuraMiniFillView? = null,
         getController: () -> MediaController?,
         restoreArtist: () -> Unit,
     ) {
@@ -85,6 +86,7 @@ object MiniBar {
             if (d <= 0L || v.width <= 0) return null
             val f = (x / v.width.toFloat()).coerceIn(0f, 1f)
             progressLine.progress = f
+            fillView?.progress = f
             ring?.progress = f
             artistView.text = "${fmtMs((f * d).toLong())} / ${fmtMs(d)}"
             return f to d
@@ -107,12 +109,13 @@ object MiniBar {
                         if (dx > slop && dx > dy && c != null && Playback.duration(c) > 0L) {
                             scrubbing = true
                             scrubbingViews[v] = true
+                            fillView?.scrubbing = true
                             v.parent?.requestDisallowInterceptTouchEvent(true)
                             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                             savedArtistColor = artistView.textColors
                             artistView.setTextColor(0xFFE2C8FF.toInt())
                             progressLine.pivotY = progressLine.height.toFloat().coerceAtLeast(1f)
-                            progressLine.animate().scaleY(2.2f).setDuration(100L).start()
+                            progressLine.animate().scaleY(2.0f).setDuration(100L).start()
                         }
                     }
                     if (scrubbing) {
@@ -124,6 +127,7 @@ object MiniBar {
                     if (scrubbing) {
                         scrubbing = false
                         scrubbingViews[v] = false
+                        fillView?.scrubbing = false
                         progressLine.animate().scaleY(1f).setDuration(120L).start()
                         savedArtistColor?.let { artistView.setTextColor(it) }
                         if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
@@ -164,6 +168,7 @@ object MiniBar {
         private val play = button(R.drawable.ic_pause, "Пауза") { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
         private val next = button(R.drawable.ic_skip_next, "Следующая") { Playback.next(a) }
         private val progressLine = AuraProgressLine(a)
+        private val progressFill = AuraMiniFillView(a)
         private val view = FrameLayout(a).apply {
             setBackgroundResource(R.drawable.bg_mini_player)
             clipToOutline = true
@@ -171,6 +176,7 @@ object MiniBar {
             isClickable = true; isFocusable = true
             visibility = View.GONE
             contentDescription = "Сейчас играет — открыть плеер"
+            addView(progressFill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(a.dp(8), 0, a.dp(4), 0)
@@ -184,7 +190,7 @@ object MiniBar {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(progressLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(2), Gravity.BOTTOM))
             setOnClickListener { a.startActivity(Intent(a, NowPlayingActivity::class.java)) }
-            attachScrub(this, progressLine, artist, null, { controller }) { update() }
+            attachScrub(this, progressLine, artist, null, progressFill, { controller }) { update() }
         }
         private var controller: MediaController? = null
         private var started = false
@@ -199,7 +205,9 @@ object MiniBar {
                 if (!started || !view.isVisible) return
                 if (!isScrubbing(view)) {
                     val d = Playback.duration(c)
-                    progressLine.progress = if (d > 0) Playback.position(c).toFloat() / d else 0f
+                    val p = if (d > 0) Playback.position(c).toFloat() / d else 0f
+                    progressLine.progress = p
+                    progressFill.progress = p
                 }
                 if (c.isPlaying) view.postDelayed(this, 500L)
             }

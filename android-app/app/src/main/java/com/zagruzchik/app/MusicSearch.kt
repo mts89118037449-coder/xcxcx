@@ -236,6 +236,7 @@ object Streams {
     private val yandexBreaker = Breaker()
     private val muzofondBreaker = Breaker()
     private val lightAudioBreaker = Breaker()
+    private val jioSaavnBreaker = Breaker()
 
     private fun isBreakerFailure(err: Throwable?): Boolean = err != null && (
         (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
@@ -695,11 +696,14 @@ object Streams {
             stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
         val jiosaavn = searchPool.submit<StreamInfo?> {
+            if (jioSaavnBreaker.open) return@submit null
             val t0 = System.currentTimeMillis()
             val got = runCatching { JioSaavnSource.search(t.query) }
+            val err = got.exceptionOrNull()
+            if (isBreakerFailure(err)) jioSaavnBreaker.fail() else jioSaavnBreaker.ok()
             val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-            log += "JioSaavn [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
+            log += "JioSaavn [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "JioSaavn"
             ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
                 picked["JioSaavn"] = "direct:${c.url}"

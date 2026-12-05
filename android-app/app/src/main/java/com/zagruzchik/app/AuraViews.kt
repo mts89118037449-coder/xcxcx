@@ -389,6 +389,57 @@ class AuraProgressLine @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     }
 }
 
+/** Полноразмерная стеклянная заливка прогресса по всей высоте мини-плеера (усиливается при перемотке пальцем). */
+class AuraMiniFillView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var shaderW = -1
+    private var shaderScrub = false
+
+    var progress: Float = 0f
+        set(v) {
+            val clamped = v.coerceIn(0f, 1f)
+            if (field != clamped) {
+                field = clamped
+                invalidate()
+            }
+        }
+
+    var scrubbing: Boolean = false
+        set(v) {
+            if (field != v) {
+                field = v
+                shaderW = -1
+                invalidate()
+            }
+        }
+
+    private fun ensureShader(w: Int) {
+        if (w <= 0 || (shaderW == w && shaderScrub == scrubbing)) return
+        shaderW = w
+        shaderScrub = scrubbing
+        val a1 = if (scrubbing) 0x52 else 0x24
+        val a2 = if (scrubbing) 0x48 else 0x1E
+        val a3 = if (scrubbing) 0x58 else 0x28
+        val c1 = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraColors.c1(context), a1)
+        val c2 = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraColors.c2(context), a2)
+        val c3 = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraColors.c3(context), a3)
+        fillPaint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(c1, c2, c3), null, Shader.TileMode.CLAMP)
+        edgePaint.color = if (scrubbing) 0xCCFFFFFF.toInt() else 0x48C084FC
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width
+        val h = height.toFloat()
+        if (w <= 0 || h <= 0f || progress <= 0f) return
+        ensureShader(w)
+        val x = w * progress
+        c.drawRect(0f, 0f, x, h, fillPaint)
+        val edgeW = context.dp(if (scrubbing) 2 else 1).toFloat()
+        c.drawRect((x - edgeW).coerceAtLeast(0f), 0f, x, h, edgePaint)
+    }
+}
+
 /** Стеклянные строки-скелетоны для подгрузки списков (аниматор отменяется при detach). */
 object AuraSkeleton {
     private class Row(ctx: Context) : LinearLayout(ctx) {
