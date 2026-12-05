@@ -106,7 +106,7 @@ object HeadCache {
         c.connectTimeout = 8000; c.readTimeout = 15000
         c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
         c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
-        if ("hitmotop" in s.url || "hitmcdn" in s.url) c.setRequestProperty("Referer", "https://rus.hitmotop.com/")
+        Http.refererFor(s.url)?.let { c.setRequestProperty("Referer", it) }
         c.setRequestProperty("Range", "bytes=0-${HEAD - 1}")
         try {
             val code = c.responseCode
@@ -201,7 +201,7 @@ object HeadCache {
         c.connectTimeout = 6000; c.readTimeout = 6000
         c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
         c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
-        if ("hitmotop" in url || "hitmcdn" in url) c.setRequestProperty("Referer", "https://rus.hitmotop.com/")
+        Http.refererFor(url)?.let { c.setRequestProperty("Referer", it) }
         c.setRequestProperty("Range", "bytes=$from-${from + 1}")
         try {
             if (c.responseCode != 206) return -1
@@ -349,9 +349,8 @@ private class AuraDataSource(private val base: DataSource.Factory) : DataSource 
                 val d = base.createDataSource()
                 upstream = d
                 val request = DataSpec.Builder().setUri(url).setPosition(pos).setLength(remaining)
-                val host = url.host.orEmpty()
-                if (host.contains("hitmotop") || host.contains("hitmcdn")) {
-                    request.setHttpRequestHeaders(mapOf("Referer" to "https://rus.hitmotop.com/", "User-Agent" to Http.DESKTOP_UA))
+                Http.refererFor(url.toString())?.let { ref ->
+                    request.setHttpRequestHeaders(mapOf("Referer" to ref, "User-Agent" to Http.DESKTOP_UA, "Accept-Language" to "ru,en;q=0.8"))
                 }
                 d.open(request.build())
             }

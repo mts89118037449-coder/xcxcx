@@ -452,4 +452,96 @@ class CoreLogicTest {
         assertEquals("Track 60", firstPopped)
         assertEquals("Track 11", lastTitle)
     }
+
+    @Test
+    fun hitmotopRelativeUrlAndRefererResolution() {
+        val html = """
+            <div data-musmeta='{"url":"/get/music/20261015/Kishlak_-_Koshka_82522870.mp3","title":"Кошка","artist":"Кишлак","img":"/covers/1.jpg"}'>
+                <div class="track__fulltime">04:25</div>
+            </div>
+        """.trimIndent()
+        val res = HitmotopSource.parseHtml(html, base = "https://ru.hitmos.site")
+        assertEquals(1, res.size)
+        assertEquals("Кошка", res[0].title)
+        assertEquals("Кишлак", res[0].artist)
+        assertEquals(265, res[0].durationSec)
+        assertEquals("https://ru.hitmos.site/get/music/20261015/Kishlak_-_Koshka_82522870.mp3", res[0].url)
+        assertEquals("https://ru.hitmos.site/covers/1.jpg", res[0].cover)
+
+        assertEquals("https://ru.hitmos.site/", Http.refererFor("https://ru.hitmos.site/get/music/1.mp3"))
+        assertEquals("https://eu.hitmotop.com/", Http.refererFor("https://eu.hitmotop.com/get/music/1.mp3"))
+        assertEquals("https://muzofond.fm/", Http.refererFor("https://dl3s4.muzofond.fm/abc"))
+        assertEquals("https://web.ligaudio.ru/", Http.refererFor("https://storage6.lightaudio.ru/dm/a.mp3"))
+    }
+
+    @Test
+    fun muzofondParseHtml() {
+        val html = """
+            <ul class="mainSongs">
+              <li class="item" data-id="4760342" data-duration="264" data-img="/img/albums/376422_small.jpg">
+                <div class="actions"><ul><li class="play" data-id="4760342" data-url="https://dl3s4.muzofond.fm/aHR0cDovL3Rlc3QubXAz"></li></ul></div>
+                <div class="desc"><h3><span class="artist">Кишлак</span><span class="track">Кошка &amp; 11:11</span></h3></div>
+              </li>
+            </ul>
+        """.trimIndent()
+        val res = MuzofondSource.parseHtml(html)
+        assertEquals(1, res.size)
+        assertEquals("Кишлак", res[0].artist)
+        assertEquals("Кошка & 11:11", res[0].title)
+        assertEquals(264, res[0].durationSec)
+        assertEquals("https://dl3s4.muzofond.fm/aHR0cDovL3Rlc3QubXAz", res[0].url)
+        assertEquals("https://muzofond.fm/img/albums/376422_small.jpg", res[0].cover)
+    }
+
+    @Test
+    fun lightAudioParseHtml() {
+        val html = """
+            <div class="item" id="id-1" itemprop="track">
+              <div class="title"><span class="title" itemprop="name">El Manana</span><i class="m"> &mdash; </i><span class="autor" itemprop="byArtist"><a href="/mp3/gorillaz">Gorillaz</a></span></div>
+              <span class="d">4:09</span>
+              <a class="down" href="//storage6.lightaudio.ru/dm/39923ead/b77e033/Gorillaz%20El%20Manana.mp3?d=249" itemprop="url"></a>
+            </div>
+        """.trimIndent()
+        val res = LightAudioSource.parseHtml(html)
+        assertEquals(1, res.size)
+        assertEquals("Gorillaz", res[0].artist)
+        assertEquals("El Manana", res[0].title)
+        assertEquals(249, res[0].durationSec)
+        assertEquals("https://storage6.lightaudio.ru/dm/39923ead/b77e033/Gorillaz%20El%20Manana.mp3?d=249", res[0].url)
+    }
+
+    @Test
+    fun jioSaavnParseJsonSelects320kbps() {
+        val json = """
+            {
+              "success": true,
+              "data": {
+                "results": [
+                  {
+                    "name": "The Less I Know The Better",
+                    "duration": 216,
+                    "artists": { "primary": [{ "name": "Tame Impala" }] },
+                    "image": [
+                      { "quality": "150x150", "url": "https://c.saavncdn.com/150.jpg" },
+                      { "quality": "500x500", "url": "https://c.saavncdn.com/500.jpg" }
+                    ],
+                    "downloadUrl": [
+                      { "quality": "96kbps", "url": "https://aac.saavncdn.com/song_96.mp4" },
+                      { "quality": "320kbps", "url": "https://aac.saavncdn.com/song_320.mp4" },
+                      { "quality": "160kbps", "url": "https://aac.saavncdn.com/song_160.mp4" }
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val res = JioSaavnSource.parseJson(json)
+        assertEquals(1, res.size)
+        assertEquals("Tame Impala", res[0].artist)
+        assertEquals("The Less I Know The Better", res[0].title)
+        assertEquals(216, res[0].durationSec)
+        assertEquals(320, res[0].bitrate)
+        assertEquals("https://aac.saavncdn.com/song_320.mp4", res[0].url)
+        assertEquals("https://c.saavncdn.com/500.jpg", res[0].cover)
+    }
 }

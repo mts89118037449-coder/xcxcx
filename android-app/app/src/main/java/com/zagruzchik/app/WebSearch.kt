@@ -44,11 +44,12 @@ object WebSearch {
         // Не получилось — прежний путь через yt-dlp.
         Source("SoundCloud") { q -> fast("SoundCloud") { NewPipeSource.search(true, q) } ?: ytdlp("scsearch8:$q", "SoundCloud") },
         Source("Hitmotop", ::hitmotop),
+        Source("Muzofond", ::muzofond),
+        Source("LightAudio", ::lightaudio),
+        Source("JioSaavn", ::jiosaavn),
         Source("YouTube Music") { q -> fast("YouTube Music") { NewPipeSource.searchSongs(q) } ?: emptyList() },
         Source("YouTube") { q -> fast("YouTube") { NewPipeSource.search(false, q) } ?: ytdlp("ytsearch8:$q", "YouTube") },
         Source("Яндекс Музыка", ::yandex),
-        Source("Hearthis", ::hearthis),
-        Source("Bandcamp", ::bandcamp),
         Source("Rutube", ::rutube),
         Source("Internet Archive", ::archive),
         Source("Wikimedia Commons", ::commons),
@@ -125,10 +126,10 @@ object WebSearch {
     }
 
     /**
-     * Дополнительные источники для «Слушать»/«Скачать» песни из каталога, если её нет на
-     * SoundCloud/YouTube: Яндекс, Rutube, Internet Archive, Dailymotion, Audius.
+     * Дополнительные источники для «Слушать»/«Скачать» песни из каталога (Hitmotop/Muzofond/LightAudio/JioSaavn
+     * идут отдельными быстрыми задачами в MusicSearch.kt без дублирования запросов).
      */
-    val playbackSources = listOf(::archive, ::rutube, ::dailymotion, ::audius, ::bandcamp, ::commons, ::mixcloud, kutx, kpsu)
+    val playbackSources = listOf(::rutube, ::dailymotion, ::audius, ::archive, ::commons, ::mixcloud, kutx, kpsu)
 
     internal fun playbackQueries(track: Track): List<String> =
         listOf(track.query, listOf(track.artist, Match.base(track.title)).filter(String::isNotBlank).joinToString(" "))
@@ -139,7 +140,7 @@ object WebSearch {
 
     fun extraCandidates(t: Track): List<WebResult> {
         val q = t.query
-        val jobs = listOf(::yandex, ::hearthis, ::archive, ::rutube, ::dailymotion, ::audius, ::bandcamp, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
+        val jobs = listOf(::yandex, ::muzofond, ::lightaudio, ::jiosaavn, ::rutube, ::dailymotion, ::audius, ::archive, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
         // Ждём все площадки не дольше 6 с суммарно: медленная не задерживает остальных.
         val deadline = System.currentTimeMillis() + 6000
         val all = jobs.flatMap { j ->
@@ -287,21 +288,15 @@ object WebSearch {
         }.filter { it.url.startsWith("http") }
     }
 
-    /** Bandcamp: открытый поиск сайта (без ключа). Звук со страницы трека достаёт движок (yt-dlp). */
     private fun hitmotop(q: String): List<WebResult> =
         HitmotopSource.search(q, 10).map { WebResult(it.url, it.title, it.artist, it.durationSec, "Hitmotop", it.cover, direct = true) }
 
-    private fun hearthis(q: String): List<WebResult> =
-        HearthisSource.search(q, 10).map { WebResult(it.url, it.title, it.artist, it.durationSec, "Hearthis", it.cover, direct = true, views = it.views) }
+    private fun muzofond(q: String): List<WebResult> =
+        MuzofondSource.search(q, 10).map { WebResult(it.url, it.title, it.artist, it.durationSec, "Muzofond", it.cover, direct = true) }
 
-    private fun bandcamp(q: String): List<WebResult> {
-        val html = Http.get("https://bandcamp.com/search?q=" + Http.enc(q) + "&item_type=t", Http.DESKTOP_UA, 6000)
-        return Regex("data-search=\"([^\"]+)\"").findAll(html).mapNotNull { m ->
-            val o = runCatching { JSONObject(android.text.Html.fromHtml(m.groupValues[1], 0).toString()) }.getOrNull() ?: return@mapNotNull null
-            if (o.optString("type") != "t") return@mapNotNull null
-            val url = o.optString("url").takeIf { it.startsWith("http") } ?: return@mapNotNull null
-            WebResult(url, o.optString("name"), o.optString("artist"), 0, "Bandcamp",
-                o.optLong("art_id").takeIf { it > 0 }?.let { "https://f4.bcbits.com/img/a${it}_10.jpg" })
-        }.take(8).toList()
-    }
+    private fun lightaudio(q: String): List<WebResult> =
+        LightAudioSource.search(q, 10).map { WebResult(it.url, it.title, it.artist, it.durationSec, "LightAudio", null, direct = true) }
+
+    private fun jiosaavn(q: String): List<WebResult> =
+        JioSaavnSource.search(q, 8).map { WebResult(it.url, it.title, it.artist, it.durationSec, "JioSaavn", it.cover, direct = true) }
 }

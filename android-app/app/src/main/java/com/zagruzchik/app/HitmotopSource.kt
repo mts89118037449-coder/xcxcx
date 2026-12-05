@@ -3,11 +3,12 @@ package com.zagruzchik.app
 import org.json.JSONObject
 
 /**
- * Hitmotop (rus.hitmotop.com) — открытый MP3-каталог без входа и без Python:
+ * Hitmotop (ru.hitmos.site / eu.hitmotop.com) — открытый MP3-каталог без входа и без Python:
  * один быстрый HTTP-запрос сразу даёт прямую ссылку на MP3, длительность и обложку.
  */
 object HitmotopSource {
-    private const val BASE = "https://rus.hitmotop.com"
+    private const val PRIMARY_BASE = "https://ru.hitmos.site"
+    private val BASES = listOf(PRIMARY_BASE, "https://eu.hitmotop.com")
     private val ITEM_RE = Regex("""data-musmeta='(\{[^']+\})'([\s\S]{0,1500}?)<div class="track__fulltime">([^<]+)</div>""")
 
     class Found(val title: String, val artist: String, val durationSec: Int, val url: String, val cover: String?)
@@ -27,19 +28,38 @@ object HitmotopSource {
     }
 
     private fun fetch(query: String, limit: Int): List<Found> {
-        val html = Http.get("$BASE/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 7000, headers = mapOf("Referer" to "$BASE/"))
-        return parseHtml(html, limit)
+        for (base in BASES) {
+            val html = runCatching {
+                Http.get("$base/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 5500, headers = mapOf("Referer" to "$base/"))
+            }.getOrNull() ?: continue
+            val parsed = parseHtml(html, limit, base)
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyList()
     }
 
-    internal fun parseHtml(html: String, limit: Int = 15): List<Found> {
+    internal fun parseHtml(html: String, limit: Int = 15, base: String = PRIMARY_BASE): List<Found> {
+        val cleanBase = base.trimEnd('/')
         return ITEM_RE.findAll(html).mapNotNull { m ->
             val o = runCatching { JSONObject(m.groupValues[1]) }.getOrNull() ?: return@mapNotNull null
-            val url = o.optString("url").takeIf { it.startsWith("http") } ?: return@mapNotNull null
+            val rawUrl = o.optString("url").trim()
+            val url = when {
+                rawUrl.startsWith("http") -> rawUrl
+                rawUrl.startsWith("//") -> "https:$rawUrl"
+                rawUrl.startsWith("/") -> "$cleanBase$rawUrl"
+                else -> return@mapNotNull null
+            }
             val title = o.optString("title").trim()
             val artist = o.optString("artist").trim()
             if (title.isEmpty() || artist.isEmpty()) return@mapNotNull null
             val dur = m.groupValues[3].trim().split(':').mapNotNull { it.toIntOrNull() }.fold(0) { acc, x -> acc * 60 + x }
-            val cover = o.optString("img").takeIf { it.startsWith("http") }
+            val rawCover = o.optString("img").trim()
+            val cover = when {
+                rawCover.startsWith("http") -> rawCover
+                rawCover.startsWith("//") -> "https:$rawCover"
+                rawCover.startsWith("/") -> "$cleanBase$rawCover"
+                else -> null
+            }
             Found(title, artist, dur, url, cover)
         }.take(limit).toList()
     }

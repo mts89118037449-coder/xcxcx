@@ -598,22 +598,47 @@ object Streams {
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Hitmotop [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
             if (ok.isNotEmpty()) foundOn += "Hitmotop"
-            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url, "https://rus.hitmotop.com/") }?.let { c ->
+            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
                 picked["Hitmotop"] = "direct:${c.url}"
                 StreamInfo(c.url, c.url, "Hitmotop · MP3", t.cover ?: c.cover, c.title)
             }.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
-        val hearthis = searchPool.submit<StreamInfo?> {
+        val muzofond = searchPool.submit<StreamInfo?> {
             val t0 = System.currentTimeMillis()
-            val got = runCatching { HearthisSource.search(t.query) }
-            val raw = got.getOrDefault(emptyList()).filter { it.durationSec <= 900 }
+            val got = runCatching { MuzofondSource.search(t.query) }
+            val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-            log += "Hearthis [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
-            if (ok.isNotEmpty()) foundOn += "Hearthis"
-            ok.firstOrNull { !isBlacklisted(it.url) }?.let { c ->
-                picked["Hearthis"] = "direct:${c.url}"
-                StreamInfo(c.url, c.url, "Hearthis · MP3", t.cover ?: c.cover, c.title)
-            }.also { log += "Hearthis звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
+            if (ok.isNotEmpty()) foundOn += "Muzofond"
+            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+                picked["Muzofond"] = "direct:${c.url}"
+                StreamInfo(c.url, c.url, "Muzofond · MP3", t.cover ?: c.cover, c.title)
+            }.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+        }
+        val lightaudio = searchPool.submit<StreamInfo?> {
+            val t0 = System.currentTimeMillis()
+            val got = runCatching { LightAudioSource.search(t.query) }
+            val raw = got.getOrDefault(emptyList())
+            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
+            if (ok.isNotEmpty()) foundOn += "LightAudio"
+            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+                picked["LightAudio"] = "direct:${c.url}"
+                StreamInfo(c.url, c.url, "LightAudio · MP3", t.cover, c.title)
+            }.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+        }
+        val jiosaavn = searchPool.submit<StreamInfo?> {
+            val t0 = System.currentTimeMillis()
+            val got = runCatching { JioSaavnSource.search(t.query) }
+            val raw = got.getOrDefault(emptyList())
+            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            log += "JioSaavn [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull())
+            if (ok.isNotEmpty()) foundOn += "JioSaavn"
+            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+                picked["JioSaavn"] = "direct:${c.url}"
+                val label = if (c.bitrate > 0) "JioSaavn · AAC ${c.bitrate}" else "JioSaavn · AAC"
+                StreamInfo(c.url, c.url, label, t.cover ?: c.cover, c.title)
+            }.also { log += "JioSaavn звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
         }
         // Telegram (свой аккаунт): встроенный поиск музыки, файлы обычно 320 kbps, бывает FLAC. Только по нажатию —
         // в фоновой подготовке не используем: Telegram ограничивает частые запросы.
@@ -765,7 +790,7 @@ object Streams {
             val viaYtdlp = startViaYtdlp()
             val spare = startSpare()
             val soundcloud = listOfNotNull(viaYtdlp.getOrNull(0), onPhone.getOrNull(0), viaYtdlp.getOrNull(2))
-            val jobs = listOfNotNull(remembered, zaycev, hitmotop, hearthis, yandex) + soundcloud + listOf(telegram, vk, ytm) + listOfNotNull(onPhone.getOrNull(1), viaYtdlp.getOrNull(1)) + spare
+            val jobs = listOfNotNull(remembered, zaycev, hitmotop, muzofond, lightaudio, jiosaavn, yandex) + soundcloud + listOf(telegram, vk, ytm) + listOfNotNull(onPhone.getOrNull(1), viaYtdlp.getOrNull(1)) + spare
             // Режим «показать все источники»: отдаём каждый найденный вариант сразу, как только площадка ответила.
             val told = HashSet<Any>()
             while (true) {
@@ -784,7 +809,7 @@ object Streams {
         val publicSources = if (bg) emptyList() else startSpare()
         val preferSoundCloud = Settings.sourceOrder(App.instance) == Settings.SourceOrder.SOUNDCLOUD
         val fastPriority = listOfNotNull(remembered, onPhone.getOrNull(0))
-        val fallback = listOfNotNull(hitmotop, onPhone.getOrNull(1), ytm, zaycev, hearthis, telegram, vk) + publicSources
+        val fallback = listOfNotNull(telegram, vk, ytm, zaycev, onPhone.getOrNull(1), hitmotop, muzofond, lightaudio, jiosaavn) + publicSources
         val graceMs = if (preferSoundCloud) 1600L else 800L
         awaitStream(
             started = started,
@@ -812,7 +837,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Hearthis," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Bandcamp, Rutube, Internet Archive, Dailymotion, Audius.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Audius, Internet Archive.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }

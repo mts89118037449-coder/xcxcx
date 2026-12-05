@@ -56,9 +56,20 @@ object Http {
             uri.path.substringAfterLast('.').lowercase() in setOf("mp3", "flac", "m4a", "ogg", "oga", "opus", "wav", "aac")
     }.getOrDefault(false)
 
+    fun refererFor(url: String): String? {
+        val lower = url.lowercase()
+        return when {
+            "eu.hitmotop" in lower -> "https://eu.hitmotop.com/"
+            "hitmos.site" in lower || "hitmotop" in lower || "hitmcdn" in lower -> "https://ru.hitmos.site/"
+            "muzofond" in lower -> "https://muzofond.fm/"
+            "lightaudio" in lower || "ligaudio" in lower -> "https://web.ligaudio.ru/"
+            else -> null
+        }
+    }
+
     private val probeClient = client.newBuilder().callTimeout(2500, TimeUnit.MILLISECONDS).build()
 
-    fun canReadAudio(url: String, referer: String? = null): Boolean = runCatching {
+    fun canReadAudio(url: String, referer: String? = refererFor(url)): Boolean = runCatching {
         val request = Request.Builder().url(url).header("User-Agent", DESKTOP_UA)
             .header("Range", "bytes=0-0")
             .apply { if (referer != null) header("Referer", referer) }
