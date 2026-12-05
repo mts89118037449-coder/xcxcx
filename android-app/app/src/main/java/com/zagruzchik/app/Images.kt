@@ -230,7 +230,8 @@ object Images {
             val title = o.optString("trackName")
             val artist = o.optString("artistName")
             val sc = Match.score(t, title, artist, (o.optLong("trackTimeMillis") / 1000L).toInt()) ?: continue
-            val raw = o.optString("artworkUrl100").ifBlank { continue }
+            val raw = o.optString("artworkUrl100")
+            if (raw.isBlank()) continue
             val hd = raw.replace("100x100bb", "600x600bb")
             if (sc > bestScore) { bestScore = sc; bestUrl = hd }
         }
