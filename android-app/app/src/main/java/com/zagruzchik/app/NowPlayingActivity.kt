@@ -328,27 +328,39 @@ class NowPlayingActivity : AppCompatActivity() {
         }
     }
 
-    private var discSpin: android.animation.ObjectAnimator? = null
+    private var discSpinning = false
+    private var discSpinLastMs = 0L
+    private var discAngle = 0f
+    private val discSpinTick = object : Runnable {
+        override fun run() {
+            if (!discSpinning || !ring || isDestroyed || isFinishing) return
+            val now = android.os.SystemClock.uptimeMillis()
+            val dt = if (discSpinLastMs == 0L) 0f else minOf(64L, now - discSpinLastMs) / 1000f
+            discSpinLastMs = now
+            discAngle = (discAngle + dt * 22f) % 360f
+            cover.rotation = discAngle
+            cover.postOnAnimation(this)
+        }
+    }
 
     private fun updateDiscSpin(shouldSpin: Boolean) {
         if (!ring) return
-        val anim = discSpin ?: android.animation.ObjectAnimator.ofFloat(cover, View.ROTATION, 0f, 360f).apply {
-            duration = 18_000L
-            repeatCount = android.animation.ValueAnimator.INFINITE
-            interpolator = android.view.animation.LinearInterpolator()
-            discSpin = this
-        }
         if (shouldSpin) {
-            if (!anim.isStarted) anim.start()
-            else if (anim.isPaused) anim.resume()
-        } else {
-            if (anim.isRunning) anim.pause()
+            if (!discSpinning) {
+                discSpinning = true
+                discSpinLastMs = android.os.SystemClock.uptimeMillis()
+                cover.removeCallbacks(discSpinTick)
+                cover.postOnAnimation(discSpinTick)
+            }
+        } else if (discSpinning) {
+            discSpinning = false
+            discSpinLastMs = 0L
+            cover.removeCallbacks(discSpinTick)
         }
     }
 
     override fun onDestroy() {
-        discSpin?.cancel()
-        discSpin = null
+        updateDiscSpin(false)
         if (::glow.isInitialized) glow.stop()
         super.onDestroy()
     }
@@ -614,7 +626,10 @@ class NowPlayingActivity : AppCompatActivity() {
             cover.setImageDrawable(if (discFlipped) discBack else front)
             cover.rotationY = -90f
             cover.animate().rotationY(0f).setDuration(190).setInterpolator(android.view.animation.DecelerateInterpolator())
-                .withEndAction { flipping = false }.start()
+                .withEndAction {
+                    flipping = false
+                    updateDiscSpin(controller?.isPlaying == true && !discFlipped)
+                }.start()
         }.start()
     }
     private var shownKey: String? = null
