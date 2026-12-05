@@ -774,6 +774,25 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         action(when { local -> "Скачано"; downloading -> "Скачивается…"; else -> "Скачать" },
             !pending && !local && !downloading && url != null) { downloadCurrent() }
+        action("Поставить на звонок / будильник", track != null) {
+            track?.let { t ->
+                val curPosSec = c?.let { (Playback.position(it) / 1000L).toInt() }?.coerceAtLeast(0) ?: 0
+                val curDurSec = c?.let { (Playback.duration(it) / 1000L).toInt() }?.coerceAtLeast(0) ?: 0
+                val localFile = x?.getString(Playback.X_LOCAL_URI)?.let { SavedFile(it, t.label, "audio/mpeg") }
+                val directAudio = c?.currentMediaItem?.mediaId?.takeIf {
+                    it.startsWith("http") && x?.getBoolean(Playback.X_PREVIEW) != true && x?.getBoolean(Playback.X_HEAD) != true
+                }
+                RingtoneMaker.show(
+                    a = this,
+                    t = t,
+                    snack = { msg -> auraSnack(msg) },
+                    local = localFile,
+                    directUrl = directAudio,
+                    currentPosSec = curPosSec,
+                    durationSec = curDurSec,
+                )
+            }
+        }
         action("Слушать в другом сервисе", track != null) {
             track?.let { TransferActivity.openTrack(this, it, x?.getString(Playback.X_SOURCE_URL)) }
         }

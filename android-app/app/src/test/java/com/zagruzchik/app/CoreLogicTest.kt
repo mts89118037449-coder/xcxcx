@@ -780,4 +780,14 @@ class CoreLogicTest {
         assertEquals(2, rebalanced.size)
         assertTrue("Contrasting high-energy track should remain", rebalanced.any { it.title == rap1.title })
     }
+
+    @Test
+    fun ringtoneMaker_helpersFormatAndClampRange() {
+        assertEquals("Linkin Park - Numb", RingtoneMaker.safeName(Track("Numb", "Linkin Park", 185)))
+        assertEquals("0:05", RingtoneMaker.formatSec(5))
+        assertEquals("1:30", RingtoneMaker.formatSec(90))
+        assertEquals(60 to 90, RingtoneMaker.defaultRange(200, 60, RingtoneMaker.Kind.RINGTONE))
+        assertEquals(60 to 68, RingtoneMaker.defaultRange(200, 60, RingtoneMaker.Kind.NOTIFICATION))
+        assertEquals(195 to 200, RingtoneMaker.defaultRange(200, 195, RingtoneMaker.Kind.ALARM))
+    }
 }

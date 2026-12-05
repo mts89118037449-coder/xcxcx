@@ -94,6 +94,9 @@ object TrackActions {
             DownloadService.enqueue(a, u, Format.MP3, t.label)
             snack("Скачиваю «${t.title}»")
         }
+        item(R.drawable.ic_ringtone, "Поставить на звонок / будильник") {
+            RingtoneMaker.show(a, t, snack, local = local, directUrl = directUrl ?: pageUrl)
+        }
         if (t.artist.isNotBlank()) {
             item(R.drawable.ic_person_outline, "Исполнитель: ${t.artist}") { Rows.openArtist(a, t.artist) }
             item(R.drawable.ic_queue_music, "Радио по этой песне") {
