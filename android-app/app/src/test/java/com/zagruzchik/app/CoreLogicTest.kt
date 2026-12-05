@@ -797,7 +797,7 @@ class CoreLogicTest {
         val green = (0xFF shl 24) or (36 shl 16) or (126 shl 8) or 52
         val orange = (0xFF shl 24) or (235 shl 16) or (72 shl 8) or 22
         val px = IntArray(100) { i -> if (i < 70) green else orange }
-        val pal = Images.paletteFromPixels(px)
+        val pal = extractCoverPalette(px)
         assertEquals(2, pal.size)
         val primary = pal[0].first
         val secondary = pal[1].first
