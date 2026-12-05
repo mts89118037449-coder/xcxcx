@@ -698,18 +698,18 @@ class CoreLogicTest {
     @Test
     fun match_splitsMultiArtistsInAnyOrder_andMuzofondSanitizesQuery() {
         val collab = Track("Делим", "YADDAY, Azzi", 165)
-        assertNotNull(
+        assertTrue(
             "Expected reversed multi-artist 'Azzi & YADDAY' to match 'YADDAY, Azzi'",
-            Match.score(collab, "Делим", "Azzi   &  YADDAY", 164),
+            Match.score(collab, "Делим", "Azzi   &  YADDAY", 164) != null,
         )
-        assertNotNull(
+        assertTrue(
             "Expected single artist 'YADDAY' to match 'YADDAY, Azzi'",
-            Match.score(collab, "Делим", "YADDAY", 165),
+            Match.score(collab, "Делим", "YADDAY", 165) != null,
         )
         val featTrack = Track("Я в моменте", "Джарахов feat. Markul", 200)
-        assertNotNull(
+        assertTrue(
             "Expected 'Markul & Джарахов' to match 'Джарахов feat. Markul'",
-            Match.score(featTrack, "Я в моменте", "Markul & Джарахов", 200),
+            Match.score(featTrack, "Я в моменте", "Markul & Джарахов", 200) != null,
         )
         assertEquals(
             "Баста — Страшно так жить Из к ф Текст",
