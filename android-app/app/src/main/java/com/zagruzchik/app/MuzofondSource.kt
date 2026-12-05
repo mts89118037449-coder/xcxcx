@@ -19,7 +19,7 @@ object MuzofondSource {
         val norm = query.replace('ё', 'е').replace('Ё', 'Е').trim()
         if (norm.isEmpty()) return emptyList()
         val html = Http.get(
-            "$BASE/search/${Http.enc(norm)}",
+            "$BASE/search/${Http.encPath(norm)}",
             Http.DESKTOP_UA,
             4500,
             headers = mapOf("Referer" to "$BASE/", "Accept-Language" to "ru-RU,ru;q=0.9,en;q=0.8"),

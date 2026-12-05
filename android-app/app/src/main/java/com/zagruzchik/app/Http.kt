@@ -36,6 +36,7 @@ object Http {
         else client.newBuilder()
             .connectTimeout(minOf(15_000, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+            .callTimeout(timeoutMs.toLong() + 2000L, TimeUnit.MILLISECONDS)
             .build()
 
     fun get(url: String, ua: String = MOBILE_UA, timeoutMs: Int = 20_000, headers: Map<String, String> = emptyMap()): String {
@@ -173,6 +174,8 @@ object Http {
     }
 
     fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    fun encPath(s: String): String = enc(s).replace("+", "%20")
 
     /**
      * Раскрывает короткую ссылку (spotify.link, deezer.page.link и т.п.), не переходя в приложения:

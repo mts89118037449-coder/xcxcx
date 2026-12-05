@@ -508,6 +508,11 @@ class CoreLogicTest {
         assertEquals("El Manana", res[0].title)
         assertEquals(249, res[0].durationSec)
         assertEquals("https://storage6.lightaudio.ru/dm/39923ead/b77e033/Gorillaz%20El%20Manana.mp3?d=249", res[0].url)
+
+        val encodedPath = Http.encPath("Playingtheangel ждать ее")
+        assertTrue(!encodedPath.contains("+"))
+        assertTrue(encodedPath.contains("%20"))
+        assertTrue(encodedPath.startsWith("Playingtheangel%20"))
     }
 
     @Test

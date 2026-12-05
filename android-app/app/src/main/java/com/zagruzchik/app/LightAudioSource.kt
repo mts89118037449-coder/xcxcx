@@ -10,16 +10,16 @@ object LightAudioSource {
     private val ARTIST_RE = Regex("""itemprop="byArtist"[^>]*>([\s\S]*?)</span>""")
     private val DUR_RE = Regex("""<span[^>]*class="d"[^>]*>(\d+:\d+(?::\d+)?)</span>""")
     private val DOWN_RE = Regex("""<a[^>]*class="down"[^>]*href="([^"]+)"""")
-    private val HREF_MP3_RE = Regex("""href="(//[^"]+\.mp3[^"]*)" """)
+    private val HREF_MP3_RE = Regex("""href="(//[^"]+\.mp3[^"]*)"""")
     private val TAG_RE = Regex("""<[^>]+>""")
 
     class Found(val title: String, val artist: String, val durationSec: Int, val url: String)
 
-    fun search(query: String, limit: Int = 15): List<Found> {
+    fun search(query: String, limit: Int = 20): List<Found> {
         val norm = query.replace('ё', 'е').replace('Ё', 'Е').trim()
         if (norm.isEmpty()) return emptyList()
         val html = Http.get(
-            "$BASE/mp3/${Http.enc(norm)}",
+            "$BASE/mp3/${Http.encPath(norm)}",
             Http.DESKTOP_UA,
             4500,
             headers = mapOf("Referer" to "$BASE/", "Accept-Language" to "ru-RU,ru;q=0.9,en;q=0.8"),
@@ -27,7 +27,7 @@ object LightAudioSource {
         return parseHtml(html, limit)
     }
 
-    internal fun parseHtml(html: String, limit: Int = 15): List<Found> {
+    internal fun parseHtml(html: String, limit: Int = 20): List<Found> {
         val parts = html.split("class=\"item\"")
         if (parts.size <= 1) return emptyList()
         val out = ArrayList<Found>(minOf(limit, parts.size - 1))
