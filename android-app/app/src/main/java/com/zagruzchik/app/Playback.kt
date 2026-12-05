@@ -429,20 +429,20 @@ object Playback {
                     } else {
                         // Не нашлась нигде — сообщение и переход к следующей (без фрагмента).
                         val q = QItem(first.track.copy(preview = null), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
-                        previewThenFull(app, gen, q, fullSoon)
+                        previewThenFull(app, gen, q, fullSoon, auto)
                     }
                 }
             }
             return
         }
-        viaPreview(app, gen, first, fullSoon)
+        viaPreview(app, gen, first, fullSoon, auto)
     }
 
     /** Полной версии под рукой нет: фрагмент сразу, полная подхватывает. */
-    private fun viaPreview(app: Context, gen: Int, first: QItem, fullSoon: java.util.concurrent.Future<StreamInfo>) {
+    private fun viaPreview(app: Context, gen: Int, first: QItem, fullSoon: java.util.concurrent.Future<StreamInfo>, auto: Boolean) {
         val preview = first.track.preview
         val canPreview = first.pageUrl == null && first.directUrl == null
-        if (!canPreview || (preview != null && Previews.fresh(preview))) return previewThenFull(app, gen, first, fullSoon)
+        if (!canPreview || (preview != null && Previews.fresh(preview))) return previewThenFull(app, gen, first, fullSoon, auto)
         // Фрагмента нет или ссылка устарела (Deezer даёт её на ~15 минут) — берём свежую, это доли секунды.
         Pending.set(first.track, loading = true, error = null)
         worker.execute {
@@ -456,14 +456,14 @@ object Playback {
                     cacheAndUpgrade(app, first, ready)
                 } else {
                     val q = QItem(first.track.copy(preview = fresh), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
-                    previewThenFull(app, gen, q, fullSoon)
+                    previewThenFull(app, gen, q, fullSoon, auto)
                 }
             }
         }
     }
 
     /** Полная версия ещё ищется: играем официальный фрагмент, потом подхватываем полную с того же места. */
-    private fun previewThenFull(app: Context, gen: Int, first: QItem, fullSoon: java.util.concurrent.Future<StreamInfo>) {
+    private fun previewThenFull(app: Context, gen: Int, first: QItem, fullSoon: java.util.concurrent.Future<StreamInfo>, auto: Boolean) {
         // Мгновенно — официальный фрагмент, пока ищется полная версия.
         val preview = first.track.preview
         if (preview != null) {
