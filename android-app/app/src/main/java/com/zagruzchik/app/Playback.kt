@@ -397,6 +397,10 @@ object Playback {
         if (first.pageUrl == null && first.directUrl == null) HeadCache.entry(first.track)?.takeIf(HeadCache::ready)?.let { e ->
             Pending.set(null, loading = false, error = null)
             startPath = "начало на телефоне"; start(app, gen, headItem(first, e))
+            val rawUrl = e.where.removePrefix("direct:")
+            if (rawUrl.startsWith("http")) {
+                cacheAndUpgrade(app, first, StreamInfo(rawUrl, rawUrl, e.label.ifBlank { "интернета" }, first.track.cover, first.track.title))
+            }
             return
         }
         val ready = when {

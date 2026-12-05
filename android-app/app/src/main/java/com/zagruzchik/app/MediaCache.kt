@@ -120,6 +120,8 @@ object MediaCache {
 
     private fun plain(u: String) = u.startsWith("http") && !u.contains(".m3u8")
 
+    private val urgentWorker = java.util.concurrent.Executors.newFixedThreadPool(2)
+
     /** Сохранить песню в память по странице/ссылке, откуда она звучала. Фоном, по одной. */
     fun store(ctx: Context, t: Track, url: String, directOnly: Boolean = false, onStored: (() -> Unit)? = null) {
         ensure()
@@ -142,8 +144,12 @@ object MediaCache {
             onStored?.invoke()
             return
         }
-        worker.execute {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        val exec = if (onStored != null) urgentWorker else worker
+        exec.execute {
+            android.os.Process.setThreadPriority(
+                if (onStored != null) android.os.Process.THREAD_PRIORITY_DEFAULT
+                else android.os.Process.THREAD_PRIORITY_BACKGROUND
+            )
             try {
                 if (download(ctx, t, url, keep = false, direct = directOnly)) onStored?.invoke()
             } finally { synchronized(this) { pending -= key } }
@@ -173,9 +179,37 @@ object MediaCache {
         val pin = Streams.chosen(t)
         val name = key.hashCode().toUInt().toString(16)
         val useChunks = url.contains("googlevideo.com", ignoreCase = true)
-        val ok = if (direct) runCatching {
-            // Прямая ссылка на звук: для YouTube качаем кусками по 1 МБ (режет скорость цельным запросам),
-            // для остальных (LightAudio, Muzofond, Hitmotop, Zaycev) — одним GET без Range (LightAudio не любит Range).
+        val isLight = url.contains("lightaudio", ignoreCase = true) || url.contains("ligaudio", ignoreCase = true)
+        var lastErr: Throwable? = null
+        val ok = if (direct && !useChunks) runCatching {
+            // Прямая ссылка (LightAudio, Muzofond, Hitmotop, Zaycev) — качаем через OkHttp, как ExoPlayer:
+            // корректные кросс-протокольные редиректы, Referer, Accept-Language и Split-Routing.
+            val tmp = File(dir, "$name.part.tmp")
+            val req = okhttp3.Request.Builder()
+                .url(url)
+                .header("User-Agent", Http.DESKTOP_UA)
+                .header("Accept-Language", "ru,en;q=0.8")
+                .apply { Http.refererFor(url)?.let { header("Referer", it) } }
+                .build()
+            val call = Http.directOrDefaultCallFactory().newCall(req)
+            var ext = "mp3"
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code}")
+                val type = resp.header("Content-Type").orEmpty()
+                ext = when {
+                    type.contains("flac") -> "flac"
+                    type.contains("mp4") || type.contains("m4a") || type.contains("aac") -> "m4a"
+                    type.contains("ogg") || type.contains("opus") -> "ogg"
+                    type.contains("webm") -> "webm"
+                    else -> "mp3"
+                }
+                val body = resp.body ?: throw java.io.IOException("Empty body")
+                tmp.outputStream().use { out -> body.byteStream().copyTo(out, 64 * 1024) }
+            }
+            tmp.renameTo(File(dir, "$name.$ext"))
+        }.onFailure { lastErr = it }.getOrDefault(false)
+        else if (direct) runCatching {
+            // YouTube: качаем кусками по 1 МБ (режет скорость цельным запросам).
             val tmp = File(dir, "$name.part.tmp")
             var pos = 0L; var total = -1L; var ext = "mp3"
             tmp.outputStream().use { out ->
@@ -185,7 +219,7 @@ object MediaCache {
                     c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
                     c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
                     Http.refererFor(url)?.let { c.setRequestProperty("Referer", it) }
-                    if (useChunks) c.setRequestProperty("Range", "bytes=$pos-${pos + CHUNK - 1}")
+                    c.setRequestProperty("Range", "bytes=$pos-${pos + CHUNK - 1}")
                     try {
                         val code = c.responseCode
                         if (code !in 200..299) throw java.io.IOException("HTTP $code")
@@ -197,15 +231,13 @@ object MediaCache {
                         val n = c.inputStream.use { it.copyTo(out, 64 * 1024) }
                         if (n <= 0) break
                         pos += n
-                        // Фоновая загрузка («Медиатека на телефоне») уступает человеку между кусками: нажали песню или открыли
-                        // источники — ждёт; и не забирает весь канал (через медленный VPN это душило всё остальное, журнал 20.11).
                         if (keep) { Streams.waitForeground(); Thread.sleep(700) }
-                        if (!useChunks || code == 200 || total < 0) break // сервер отдал всё сразу (или размер не сообщил)
+                        if (code == 200 || total < 0) break
                     } finally { c.disconnect() }
                 }
             }
             tmp.renameTo(File(dir, "$name.$ext"))
-        }.getOrDefault(false) else run {
+        }.onFailure { lastErr = it }.getOrDefault(false) else run {
             App.awaitReadyOrNull() ?: return false
             val r = YoutubeDLRequest(url).apply {
                 addOption("--no-playlist")
@@ -221,7 +253,11 @@ object MediaCache {
         // В память — только целиком скачанное: загрузка завершилась и длительность файла как у песни.
         val dur = f?.let { durationMs(it) } ?: 0L
         val whole = ok && f != null && dur > 0 && (t.durationSec <= 0 || dur >= t.durationSec * 1000L * 0.9)
-        if (!whole) { pieces.forEach { it.delete() }; return false }
+        if (!whole) {
+            if (isLight) AppLog.add("КЭШ LightAudio не сохранён «${t.title}»: ok=$ok dur=${dur / 1000}с/${t.durationSec}с err=${lastErr?.message ?: "нет"}")
+            pieces.forEach { it.delete() }
+            return false
+        }
         // Пока качали, человек выбрал другой источник — скачанное уже «не то».
         if (Streams.chosen(t) != pin) { pieces.forEach { it.delete() }; return false }
         pieces.filter { it != f }.forEach { it.delete() }
