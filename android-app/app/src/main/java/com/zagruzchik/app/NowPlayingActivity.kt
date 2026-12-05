@@ -552,7 +552,7 @@ class NowPlayingActivity : AppCompatActivity() {
                 requestedCatalogCover = trackKey
                 catalogCover = null
                 kotlin.concurrent.thread(name = "cover") {
-                    val found = runCatching { Catalog.coverFor(track) }.getOrNull() ?: return@thread
+                    val found = runCatching { Images.resolveCoverSync(track) ?: Catalog.coverFor(track) }.getOrNull() ?: return@thread
                     runOnUiThread {
                         if (isFinishing || isDestroyed || requestedCatalogCover != trackKey ||
                             currentTrack()?.let(Library::key) != trackKey || coverKey != null) return@runOnUiThread

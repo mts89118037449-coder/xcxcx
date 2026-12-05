@@ -175,8 +175,87 @@ object Images {
         })
     }
 
+    private val coverPool = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val coverMisses = android.util.LruCache<String, Long>(256)
+    private val coverPending = HashMap<String, MutableList<(String?) -> Unit>>()
+
+    /**
+     * Универсальный поиск HD-обложки по названию и исполнителю — не зависит от источника аудио.
+     * Каскад: запомненная ссылка → Deezer (cover_xl/cover_big) → Apple iTunes (600×600).
+     */
+    fun resolveCoverSync(t: Track): String? {
+        if (t.title.isBlank()) return null
+        val key = Library.key(t)
+        trackArtwork(key)?.takeIf { it.isNotBlank() }?.let { return it }
+        val missedAt = coverMisses.get(key)
+        if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) return null
+        val q = listOf(t.artist, Match.base(t.title).ifEmpty { t.title }).filter { it.isNotBlank() }.joinToString(" ").trim()
+        if (q.isEmpty()) return null
+        val found = findDeezerCover(t, q) ?: findItunesCover(t, q)
+        if (!found.isNullOrBlank()) {
+            rememberArtwork(key, found)
+            return found
+        }
+        coverMisses.put(key, android.os.SystemClock.elapsedRealtime())
+        return null
+    }
+
+    private fun findDeezerCover(t: Track, query: String): String? = runCatching {
+        val arr = org.json.JSONObject(Http.get("https://api.deezer.com/search?limit=5&q=${Http.enc(query)}", timeoutMs = 4500)).optJSONArray("data")
+            ?: return@runCatching null
+        var bestUrl: String? = null
+        var bestScore = Int.MIN_VALUE
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = o.optString("title")
+            val artist = o.optJSONObject("artist")?.optString("name").orEmpty()
+            val sc = Match.score(t, title, artist, o.optInt("duration")) ?: continue
+            val alb = o.optJSONObject("album")
+            val u = alb?.optString("cover_xl")?.ifBlank { null }
+                ?: alb?.optString("cover_big")?.ifBlank { null }
+                ?: alb?.optString("cover_medium")?.ifBlank { null }
+                ?: continue
+            if (sc > bestScore) { bestScore = sc; bestUrl = u }
+        }
+        bestUrl
+    }.getOrNull()
+
+    private fun findItunesCover(t: Track, query: String): String? = runCatching {
+        val arr = org.json.JSONObject(Http.get("https://itunes.apple.com/search?media=music&entity=song&limit=5&country=RU&term=${Http.enc(query)}", timeoutMs = 4500))
+            .optJSONArray("results") ?: return@runCatching null
+        var bestUrl: String? = null
+        var bestScore = Int.MIN_VALUE
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = o.optString("trackName")
+            val artist = o.optString("artistName")
+            val sc = Match.score(t, title, artist, (o.optLong("trackTimeMillis") / 1000L).toInt()) ?: continue
+            val raw = o.optString("artworkUrl100").ifBlank { continue }
+            val hd = raw.replace("100x100bb", "600x600bb")
+            if (sc > bestScore) { bestScore = sc; bestUrl = hd }
+        }
+        bestUrl
+    }.getOrNull()
+
+    fun resolveCover(t: Track, onFound: (String?) -> Unit) {
+        if (t.title.isBlank()) { onFound(null); return }
+        val key = Library.key(t)
+        trackArtwork(key)?.takeIf { it.isNotBlank() }?.let { onFound(it); return }
+        val missedAt = coverMisses.get(key)
+        if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) { onFound(null); return }
+        synchronized(coverPending) {
+            coverPending[key]?.let { it += onFound; return }
+            coverPending[key] = mutableListOf(onFound)
+        }
+        coverPool.execute {
+            val url = runCatching { resolveCoverSync(t) }.getOrNull()
+            val callbacks = synchronized(coverPending) { coverPending.remove(key).orEmpty() }
+            main.post { callbacks.forEach { it(url) } }
+        }
+    }
+
     /** В список: картинка размером с вид; подставляется, только если строку не переиспользовали под другую песню. */
-    fun into(view: ImageView, url: String?, placeholder: Int, onReady: (Bitmap) -> Unit = {}) {
+    fun into(view: ImageView, url: String?, placeholder: Int, onFailure: () -> Unit = {}, onReady: (Bitmap) -> Unit = {}) {
         view.animate().cancel()
         view.alpha = 1f
         view.tag = url
@@ -187,14 +266,37 @@ object Images {
         if (c != null) { view.setImageBitmap(c); onReady(c); return }
         val previousSize = cached(url)
         if (previousSize != null) view.setImageBitmap(previousSize) else view.setImageResource(placeholder)
-        if (url.isNullOrEmpty()) return
-        load(url, maxPx, wanted = { view.tag == url }) {
+        if (url.isNullOrEmpty()) { onFailure(); return }
+        load(url, maxPx, wanted = { view.tag == url }, onFailure = { if (view.tag == url) onFailure() }) {
             if (view.tag == url) {
                 if (previousSize == null) view.alpha = 0.4f
                 view.setImageBitmap(it)
                 onReady(it)
                 view.animate().alpha(1f).setDuration(160).start()
             }
+        }
+    }
+
+    /** Обложка трека с универсальным фолбэком (Deezer → iTunes HD), если у источника нет картинки или она не загрузилась. */
+    fun intoTrack(view: ImageView, t: Track, placeholder: Int, onReady: (Bitmap) -> Unit = {}) {
+        val artKey = Library.key(t)
+        val initial = t.cover?.takeIf { it.isNotBlank() } ?: trackArtwork(artKey)
+        fun fallback() {
+            val marker = "resolve:$artKey"
+            view.tag = marker
+            resolveCover(t) { found ->
+                if (view.tag != marker || found.isNullOrBlank()) return@resolveCover
+                into(view, found, placeholder, onReady = onReady)
+            }
+        }
+        if (initial.isNullOrBlank()) {
+            view.setImageResource(placeholder)
+            fallback()
+            return
+        }
+        into(view, initial, placeholder, onFailure = { fallback() }) { bmp ->
+            rememberArtwork(artKey, initial)
+            onReady(bmp)
         }
     }
 

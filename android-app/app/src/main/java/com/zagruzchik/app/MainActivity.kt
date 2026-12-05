@@ -1344,7 +1344,8 @@ class MainActivity : AppCompatActivity() {
                 }
             } else {
                 miniGlow(null)
-                Images.into(cover, url, R.drawable.ph_cover) { bmp -> if (miniCoverKey == key) miniGlow(bmp) }
+                val miniTrack = Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), cover = url)
+                Images.intoTrack(cover, miniTrack, R.drawable.ph_cover) { bmp -> if (miniCoverKey == key) miniGlow(bmp) }
             }
         }
         updateMiniProgress()
