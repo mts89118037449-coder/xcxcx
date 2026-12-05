@@ -812,6 +812,18 @@ class CoreLogicTest {
         val orangeSlots = slots.count { it == secondary }
         assertTrue("Green should get 7..9 of 12 smoke slots, got $greenSlots", greenSlots in 7..9)
         assertTrue("Orange should get 3..5 of 12 smoke slots, got $orangeSlots", orangeSlots in 3..5)
+
+        // 98% ч/б + 2% бежевой кожи -> палитра пустая (чистый серебристый дым, не коричневый!)
+        val grey = (0xFF shl 24) or (70 shl 16) or (70 shl 8) or 70
+        val skin = (0xFF shl 24) or (160 shl 16) or (125 shl 8) or 110
+        val bwPx = IntArray(100) { i -> if (i < 98) grey else skin }
+        assertTrue("Monochrome cover with 2% skin pixels must stay neutral", extractCoverPalette(bwPx).isEmpty())
+
+        // 97% чёрный + 3% яркий неон (как ЛСП — Коктейль) -> неон сохраняется!
+        val black = (0xFF shl 24) or (8 shl 16) or (8 shl 8) or 8
+        val neon = (0xFF shl 24) or (20 shl 16) or (230 shl 8) or 130
+        val neonPx = IntArray(100) { i -> if (i < 97) black else neon }
+        assertEquals("Black cover with vivid neon accent must keep neon color", 1, extractCoverPalette(neonPx).size)
     }
 
     @Test

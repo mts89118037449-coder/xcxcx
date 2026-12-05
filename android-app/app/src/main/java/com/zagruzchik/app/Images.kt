@@ -343,6 +343,8 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
     val gSum = FloatArray(bins)
     val bSum = FloatArray(bins)
     var totalW = 0f
+    var colorfulCount = 0
+    var vividCount = 0
     for (p in px) {
         val cr = (p ushr 16) and 0xFF
         val cg = (p ushr 8) and 0xFF
@@ -350,7 +352,9 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
         val mx = maxOf(cr, cg, cb)
         val mn = minOf(cr, cg, cb)
         val chroma = mx - mn
-        if (chroma < 26 || mx < 28) continue
+        if (chroma < 30 || mx < 28) continue
+        colorfulCount++
+        if (chroma >= 75) vividCount++
         val hue = coverHueDegrees(cr, cg, cb, mx, chroma)
         val idx = ((hue / 30f).toInt() % bins + bins) % bins
         // Линейная площадь + мягкий бонус за насыщенность (макс ×1.45, а не ×6 как при chroma²).
@@ -361,7 +365,9 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
         bSum[idx] += cb * weight
         totalW += weight
     }
-    if (totalW <= 0f) return emptyList()
+    // Если цветных точек меньше 5% (и ярких неоновых меньше 1.5%) — обложка ч/б или серая:
+    // не раздуваем 3 пикселя кожи/шума на весь экран в бежевый дым, оставляем чистый серебристый.
+    if (totalW <= 0f || (colorfulCount < px.size * 0.05f && vividCount < px.size * 0.015f)) return emptyList()
 
     val used = BooleanArray(bins)
     val clusters = mutableListOf<Pair<Int, Float>>()
