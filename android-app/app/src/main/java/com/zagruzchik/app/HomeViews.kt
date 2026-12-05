@@ -68,13 +68,29 @@ object HomeViews {
     }
 
     /** Плитка раздела: заголовок, подпись, обложки-превью, необязательная плашка («3 новых»). */
-    fun tile(a: Activity, title: String, sub: String, covers: List<String?>, badge: String?, foot: String?, tall: Boolean, onClick: () -> Unit): View {
+    fun tile(
+        a: Activity,
+        title: String,
+        sub: String,
+        covers: List<String?>,
+        badge: String?,
+        foot: String?,
+        tall: Boolean,
+        accentColor: Int = 0x246A3DF0,
+        onClick: () -> Unit,
+    ): View {
         val onSurface = com.google.android.material.color.MaterialColors.getColor(a, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
         val muted = com.google.android.material.color.MaterialColors.getColor(a, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
         val v = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            background = a.getDrawable(R.drawable.bg_card)
-            setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(accentColor, 0xD4141422.toInt(), 0xE010101A.toInt())
+            ).apply {
+                cornerRadius = a.dp(18).toFloat()
+                setStroke(a.dp(1), 0x22FFFFFF)
+            }
+            setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
             isClickable = true; isFocusable = true
             setOnClickListener { onClick() }
         }

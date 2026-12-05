@@ -1,35 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Фон экранов: глубокий космический градиент с мягким свечением ауры сверху -->
+<!-- Фон экранов: глубокий космический тёмный фон с деликатным свечением ауры сверху -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape>
             <gradient
                 android:angle="270"
-                android:startColor="#09090E"
-                android:centerColor="#120E20"
-                android:endColor="#09090E" />
+                android:startColor="#08080D"
+                android:centerColor="#0E0B18"
+                android:endColor="#08080D" />
         </shape>
     </item>
     <item>
         <shape>
             <gradient
                 android:type="radial"
-                android:gradientRadius="320dp"
-                android:centerX="0.18"
-                android:centerY="0.06"
-                android:startColor="#2E6A3DF0"
-                android:endColor="#0009090E" />
+                android:gradientRadius="300dp"
+                android:centerX="0.15"
+                android:centerY="0.04"
+                android:startColor="#246A3DF0"
+                android:endColor="#0008080D" />
         </shape>
     </item>
     <item>
         <shape>
             <gradient
                 android:type="radial"
-                android:gradientRadius="280dp"
-                android:centerX="0.86"
-                android:centerY="0.12"
-                android:startColor="#22FF4F9A"
-                android:endColor="#0009090E" />
+                android:gradientRadius="260dp"
+                android:centerX="0.88"
+                android:centerY="0.10"
+                android:startColor="#1AE04098"
+                android:endColor="#0008080D" />
         </shape>
     </item>
 </layer-list>

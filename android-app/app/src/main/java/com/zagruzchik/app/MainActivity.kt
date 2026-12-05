@@ -604,15 +604,19 @@ class MainActivity : AppCompatActivity() {
         val fresh = releases.count { it.isNew }
         val chartTile = HomeViews.tile(this, "Чарт России", if (c.isEmpty()) "загружаю…" else "${c.size} песен · сегодня",
             c.take(3).map { it.cover }, null, c.firstOrNull()?.let { "1. ${it.title} — ${it.artist}" }, tall = true,
+            accentColor = 0x306A3DF0,
         ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) }
         val newsTile = HomeViews.tile(this, "Новинки", if (releases.isEmpty()) "ставьте ♥ — тут появятся" else "ваших исполнителей",
             releases.take(3).map { it.album.cover }, if (fresh > 0) "$fresh новых" else null,
             releases.firstOrNull()?.let { "${it.album.artist} — «${it.album.title}»" }, tall = true,
+            accentColor = 0x30E04098,
         ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_NEWS)) }
         val worldTile = HomeViews.tile(this, "Мировой чарт", w.take(2).joinToString(", ") { it.artist }.ifEmpty { "Deezer" },
             emptyList(), null, null, tall = false,
+            accentColor = 0x2E3B82F6,
         ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) }
         val radioTile = HomeViews.tile(this, "Радио", "похожее на последнюю песню", emptyList(), null, null, tall = false,
+            accentColor = 0x2E9333EA,
         ) { HomeViews.playRadio(this, ::snack) }
         home.addView(HomeViews.grid(this, listOf(chartTile to newsTile, worldTile to radioTile), listOf(140, 78)))
 
@@ -661,24 +665,26 @@ class MainActivity : AppCompatActivity() {
         }
         row.addView(TextView(this, null, 0, R.style.SectionTitle).apply {
             text = title
+            textSize = 18f
+            letterSpacing = -0.02f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                topMargin = dp(22); bottomMargin = dp(10); marginStart = dp(2)
+                topMargin = dp(16); bottomMargin = dp(8); marginStart = dp(2)
             }
         })
         if (action != null && onAction != null) {
             // «Слушать» — главная кнопка ауры; остальное («Все», «История») — тихая ссылка.
             val primary = action == "Слушать"
             row.addView(MaterialButton(this, null, if (primary) com.google.android.material.R.attr.materialButtonStyle else androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                text = action
+                text = if (primary) action else "$action ›"
                 if (primary) {
                     setIconResource(R.drawable.ic_play_arrow)
                     Aura.primaryButton(this)
                     setPadding(dp(14), 0, dp(16), 0)
                 } else {
-                    setTextColor(MaterialColors.getColor(this, M.attr.colorOnSurfaceVariant))
-                    setPadding(dp(8), 0, dp(8), 0)
+                    setTextColor(0xFFC084FC.toInt())
+                    setPadding(dp(8), 0, dp(4), 0)
                 }
-                minHeight = dp(40); minimumHeight = dp(40)
+                minHeight = dp(36); minimumHeight = dp(36)
                 insetTop = 0; insetBottom = 0
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { topMargin = dp(12) }
                 setOnClickListener { onAction() }

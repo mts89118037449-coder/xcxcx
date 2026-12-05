@@ -115,21 +115,35 @@ class LibraryPage(
     private fun font(id: Int) = ResourcesCompat.getFont(a, id)
 
     private fun buildTabs() {
+        fun chipBg(on: Boolean) = GradientDrawable().apply {
+            cornerRadius = a.dp(18).toFloat()
+            if (on) {
+                setColor(0x2EA855F7)
+                setStroke(a.dp(1), 0x55C084FC)
+            } else {
+                setColor(0x10FFFFFF)
+                setStroke(a.dp(1), 0x1AFFFFFF)
+            }
+        }
         if (bar.childCount > 0) {
             Tab.entries.forEachIndexed { index, item ->
-                val cell = bar.getChildAt(index) as LinearLayout
+                val chip = bar.getChildAt(index) as TextView
                 val on = item == tab
-                cell.isSelected = on
-                (cell.getChildAt(0) as TextView).setTextColor(if (on) onSurface else muted)
-                cell.getChildAt(1).alpha = if (on) 1f else 0f
+                chip.isSelected = on
+                chip.setTextColor(if (on) 0xFFF5F0FF.toInt() else muted)
+                chip.background = chipBg(on)
             }
             return
         }
-        Tab.entries.forEach { t ->
+        Tab.entries.forEachIndexed { idx, t ->
             val on = t == tab
-            val cell = LinearLayout(a).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(a.dp(8), a.dp(4), a.dp(8), 0)
+            val chip = TextView(a).apply {
+                text = t.label
+                textSize = 13.5f
+                typeface = font(R.font.onest_semibold)
+                setTextColor(if (on) 0xFFF5F0FF.toInt() else muted)
+                background = chipBg(on)
+                setPadding(a.dp(14), a.dp(7), a.dp(14), a.dp(7))
                 isClickable = true; isFocusable = true
                 isSelected = on
                 setOnClickListener {
@@ -142,16 +156,9 @@ class LibraryPage(
                     content.animate().alpha(1f).setDuration(180L).start()
                 }
             }
-            cell.addView(TextView(a).apply {
-                text = t.label; textSize = 15f; typeface = font(R.font.onest_semibold)
-                setTextColor(if (on) onSurface else muted)
+            bar.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                if (idx > 0) marginStart = a.dp(8)
             })
-            // Подчёркивание активной вкладки — градиентом ауры.
-            cell.addView(View(a).apply {
-                background = AuraColors.drawable(a, a.dp(2).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
-                alpha = if (on) 1f else 0f
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(3)).apply { topMargin = a.dp(10) })
-            bar.addView(cell)
         }
     }
 
