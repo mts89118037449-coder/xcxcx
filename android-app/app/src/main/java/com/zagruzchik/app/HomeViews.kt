@@ -33,7 +33,7 @@ object HomeViews {
                 setStroke(a.dp(1), 0x33FFFFFF)
             }
             clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(220)).apply { bottomMargin = a.dp(14) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(168)).apply { bottomMargin = a.dp(12) }
         }
         card.addView(ImageView(a).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -44,23 +44,23 @@ object HomeViews {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(0xE00A0713.toInt(), 0x150A0713))
         }, FrameLayout.LayoutParams(-1, -1))
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(22), a.dp(22), a.dp(22), a.dp(22)) }
-        col.addView(text(a, "Аура дня", 31f, true, Color.WHITE).apply { letterSpacing = -0.02f; setPadding(0, a.dp(4), 0, 0) })
-        col.addView(text(a, subtitle, 14f, false, 0xE0FFFFFF.toInt()).apply {
-            maxWidth = a.dp(240); setPadding(0, a.dp(6), 0, 0); maxLines = 2
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16)) }
+        col.addView(text(a, "Аура дня", 26f, true, Color.WHITE).apply { letterSpacing = -0.02f; setPadding(0, a.dp(2), 0, 0) })
+        col.addView(text(a, subtitle, 13f, false, 0xE0FFFFFF.toInt()).apply {
+            maxWidth = a.dp(240); setPadding(0, a.dp(4), 0, 0); maxLines = 2
         })
         col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         row.addView(ImageView(a).apply {
             setImageResource(R.drawable.ic_play_arrow); setColorFilter(Color.WHITE)
-            background = AuraColors.drawable(a, a.dp(28).toFloat(), GradientDrawable.Orientation.TL_BR).apply {
+            background = AuraColors.drawable(a, a.dp(24).toFloat(), GradientDrawable.Orientation.TL_BR).apply {
                 setStroke(a.dp(1), 0x4DFFFFFF)
             }
             elevation = a.dp(4).toFloat()
-            setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14))
+            setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
             contentDescription = "Слушать «Ауру дня»"
             setOnClickListener { onPlay() }
-        }, LinearLayout.LayoutParams(a.dp(56), a.dp(56)))
+        }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
         col.addView(row)
         card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         card.setOnClickListener { onPlay() }
@@ -212,7 +212,7 @@ object HomeViews {
             ?: return snack("Включите любую песню — радио подберёт похожее")
         snack("Радио: похоже на «${seed.artist}»")
         thread {
-            val list = runCatching { Catalog.radio(seed, emptyList()) }.getOrDefault(emptyList())
+            val list = runCatching { Catalog.radio(seed, emptyList()) }.getOrDefault(emptyList()).filter { !Taste.disliked(it) }
             a.runOnUiThread {
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                 if (list.isEmpty()) snack("Радио сейчас недоступно")
@@ -331,7 +331,7 @@ object AuraDay {
         }
 
         // 50% ядро под текущий вкус/слот дня (до 20 из 40), с ограничением повторов из прошлых наборов.
-        val (oldPool, freshPool) = pool.filter { Library.key(it) !in avoid }.partition { Library.key(it) in before }
+        val (oldPool, freshPool) = pool.filter { Library.key(it) !in avoid && !Taste.disliked(it) }.partition { Library.key(it) in before }
         val rankedFresh = Taste.smart(freshPool) { it }
         val rankedOld = Taste.smart(oldPool) { it }
         val baseAll = rankedFresh + rankedOld.take(8)
@@ -341,7 +341,7 @@ object AuraDay {
         progress(Tags.topCached.takeIf { it.isNotEmpty() }?.let { "Ищу новое по вашим тегам:\n${it.joinToString(" · ")}" } ?: "Ищу новое, похожее на любимое…")
         // 30% новые открытия (Recs, до 12 из 40).
         val allRecs = runCatching { Recs.today(ctx, 60) }.getOrDefault(emptyList())
-            .filter { Library.key(it) !in avoid && Library.key(it) !in usedKeys }
+            .filter { Library.key(it) !in avoid && Library.key(it) !in usedKeys && !Taste.disliked(it) }
         val newRecs = allRecs.filter { Library.key(it) !in before }.shuffled(rnd)
         val oldBudget = maxOf(0, 10 - base.count { Library.key(it) in before })
         val recs = (newRecs + allRecs.filter { Library.key(it) in before }.shuffled(rnd).take(oldBudget)).take(12)

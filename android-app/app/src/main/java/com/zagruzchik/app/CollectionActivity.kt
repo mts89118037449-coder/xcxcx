@@ -131,6 +131,14 @@ class CollectionActivity : AppCompatActivity() {
         }
     }
 
+    private var newsListener: (() -> Unit)? = null
+
+    override fun onDestroy() {
+        newsListener?.let { News.unlisten(it) }
+        newsListener = null
+        super.onDestroy()
+    }
+
     /** Чарт России, мировой чарт или новинки — полный список с «Слушать». */
     private fun loadList(which: String) {
         val (name, sub) = when (which) {
@@ -141,12 +149,15 @@ class CollectionActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.colTitle).text = name
         findViewById<TextView>(R.id.colSub).text = sub
         findViewById<android.widget.ImageView>(R.id.colImage).setImageResource(R.drawable.ic_logo_mark)
+        if (which == LIST_NEWS) {
+            loadNewsLive()
+            return
+        }
         thread {
             val list = runCatching {
                 when (which) {
                     LIST_RU -> Catalog.chartRu()
-                    LIST_WORLD -> Catalog.chartWorld()
-                    else -> News.tracks
+                    else -> Catalog.chartWorld()
                 }
             }
             runOnUiThread {
@@ -155,17 +166,69 @@ class CollectionActivity : AppCompatActivity() {
                 list.onFailure { return@runOnUiThread error(it) }
                 content.removeAllViews()
                 val l = list.getOrThrow()
-                if (l.isEmpty()) return@runOnUiThread error(UserError(when {
-                    which != LIST_NEWS -> "Не загрузилось. Проверьте интернет."
-                    Library.favorites.isEmpty() -> "Ставьте ♥ песням — здесь появятся новинки ваших исполнителей"
-                    // Любимые есть, а новинок нет: либо за последние недели ничего не вышло, либо проверка не прошла — запускаем её заново.
-                    else -> { News.check(); "Свежих релизов ваших исполнителей пока не нашлось. Проверяю ещё раз — загляните через минуту." }
-                }))
+                if (l.isEmpty()) return@runOnUiThread error(UserError("Не загрузилось. Проверьте интернет."))
                 tracks = l
-                showTracks(l, numbered = which != LIST_NEWS)
+                showTracks(l, numbered = true)
                 Streams.prefetchMany(l, 6)
             }
         }
+    }
+
+    private fun loadNewsLive() {
+        val ready = News.tracks
+        if (ready.isNotEmpty()) {
+            findViewById<View>(R.id.colProgress).isVisible = false
+            content.removeAllViews()
+            tracks = ready
+            showTracks(ready, numbered = false)
+            Streams.prefetchMany(ready, 6)
+            return
+        }
+        if (Library.favorites.isEmpty()) {
+            findViewById<View>(R.id.colProgress).isVisible = false
+            error(UserError("Ставьте ♥ песням — здесь появятся новинки ваших исполнителей"))
+            return
+        }
+        findViewById<View>(R.id.colProgress).isVisible = true
+        findViewById<TextView>(R.id.colSub).text = "Ищу свежие релизы ваших исполнителей…"
+        AuraSkeleton.fill(content, 6)
+        newsListener?.let { News.unlisten(it) }
+        val listener: () -> Unit = {
+            if (!isDestroyed && !News.checking) {
+                newsListener?.let { News.unlisten(it) }
+                newsListener = null
+                val fresh = News.tracks
+                if (fresh.isNotEmpty()) {
+                    findViewById<View>(R.id.colProgress).isVisible = false
+                    findViewById<TextView>(R.id.colSub).text = "Свежие релизы ваших исполнителей"
+                    content.removeAllViews()
+                    tracks = fresh
+                    showTracks(fresh, numbered = false)
+                    Streams.prefetchMany(fresh, 6)
+                } else {
+                    // У любимых артистов нет релизов за 90 дней — показываем свежее из чарта вместо пустой ошибки.
+                    thread {
+                        val fallback = runCatching { Catalog.chartRu().filter { !Taste.disliked(it) }.take(30) }.getOrDefault(emptyList())
+                        runOnUiThread {
+                            if (isDestroyed) return@runOnUiThread
+                            findViewById<View>(R.id.colProgress).isVisible = false
+                            content.removeAllViews()
+                            if (fallback.isNotEmpty()) {
+                                findViewById<TextView>(R.id.colSub).text = "Свежее из чарта (у ваших исполнителей пока тихо)"
+                                tracks = fallback
+                                showTracks(fallback, numbered = false)
+                                Streams.prefetchMany(fallback, 6)
+                            } else {
+                                error(UserError("Свежих релизов пока не нашлось. Проверьте интернет."))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        newsListener = listener
+        News.listen(listener)
+        News.check()
     }
 
     private fun loadArtist(id: Long?, name: String) {

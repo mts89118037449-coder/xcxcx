@@ -4,13 +4,13 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginVertical="2dp"
-    android:background="?attr/selectableItemBackground"
+    android:layout_marginVertical="3dp"
+    android:background="@drawable/bg_track_row"
     android:gravity="center_vertical"
-    android:minHeight="68dp"
+    android:minHeight="60dp"
     android:orientation="horizontal"
     android:paddingHorizontal="10dp"
-    android:paddingVertical="8dp">
+    android:paddingVertical="6dp">
 
     <TextView
         android:id="@+id/srNumber"
@@ -24,8 +24,8 @@
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/srCover"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop"
         app:shapeAppearanceOverlay="@style/MiniCoverShape" />
@@ -33,7 +33,7 @@
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginStart="14dp"
+        android:layout_marginStart="12dp"
         android:layout_weight="1"
         android:orientation="vertical">
 

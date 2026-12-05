@@ -257,14 +257,15 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val pad = ctx.dp(6)
-        setPadding(pad, 0, pad, 0)
+        val padH = ctx.dp(6)
+        val padV = ctx.dp(5)
+        setPadding(padH, padV, padH, padV)
         background = GradientDrawable().apply {
-            cornerRadius = ctx.dp(24).toFloat()
-            setColor(ContextCompat.getColor(ctx, R.color.nav_bg))
-            setStroke(ctx.dp(1), ContextCompat.getColor(ctx, R.color.nav_line))
+            cornerRadius = ctx.dp(26).toFloat()
+            setColor(0xEC12121D.toInt())
+            setStroke(ctx.dp(1), 0x24FFFFFF)
         }
-        elevation = ctx.dp(8).toFloat()
+        elevation = ctx.dp(10).toFloat()
     }
 
     fun setItems(list: List<Item>) {
@@ -276,10 +277,10 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                 orientation = VERTICAL; gravity = Gravity.CENTER
                 list.getOrNull(index - 1)?.let { item -> nextFocusLeftId = item.id }
                 list.getOrNull(index + 1)?.let { item -> nextFocusRightId = item.id }
-                setPadding(context.dp(3), 0, context.dp(3), 0)
+                setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
                 setOnFocusChangeListener { v, focused ->
                     v.foreground = if (focused) GradientDrawable().apply {
-                        cornerRadius = context.dp(20).toFloat()
+                        cornerRadius = context.dp(18).toFloat()
                         setColor(Color.TRANSPARENT)
                         setStroke(context.dp(2), Color.WHITE)
                     } else null
@@ -296,7 +297,7 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                         .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
                         .start()
                 }
-                addView(ImageView(context).apply { setImageResource(it.icon); layoutParams = LayoutParams(context.dp(22), context.dp(22)) })
+                addView(ImageView(context).apply { setImageResource(it.icon); layoutParams = LayoutParams(context.dp(21), context.dp(21)) })
                 addView(TextView(context).apply {
                     text = it.label; setTextColor(Color.WHITE); maxLines = 1
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.section_nav_label))
@@ -306,7 +307,10 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                     setPadding(0, context.dp(2), 0, 0)
                 })
             }
-            box.addView(cell, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, resources.getDimensionPixelSize(R.dimen.section_nav_cell), Gravity.CENTER))
+            box.addView(cell, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER).apply {
+                marginStart = context.dp(2)
+                marginEnd = context.dp(2)
+            })
             val badge = TextView(context).apply {
                 textSize = 10f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; visibility = GONE
                 background = AuraColors.drawable(context, context.dp(9).toFloat())
@@ -332,16 +336,20 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     fun focusSelected() { views[selectedItemId]?.requestFocus() }
 
     private fun paint() {
-        val idle = ContextCompat.getColor(context, R.color.nav_idle)
+        val idle = 0x8CA4A4B8.toInt()
         for (it in items) {
             val cell = views[it.id] ?: continue
             val on = it.id == selectedItemId
             val icon = cell.getChildAt(0) as ImageView
             val label = cell.getChildAt(1) as TextView
             cell.isSelected = on
-            label.setTextColor(if (on) Color.WHITE else idle)
-            icon.setColorFilter(if (on) Color.WHITE else idle)
-            cell.background = if (on) AuraColors.drawable(context, context.dp(20).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT) else null
+            label.setTextColor(if (on) 0xFFF4F0FF.toInt() else idle)
+            icon.setColorFilter(if (on) 0xFFE2C8FF.toInt() else idle)
+            cell.background = if (on) GradientDrawable().apply {
+                cornerRadius = context.dp(18).toFloat()
+                setColor(0x28A855F7)
+                setStroke(context.dp(1), 0x4AC084FC)
+            } else null
         }
     }
 }

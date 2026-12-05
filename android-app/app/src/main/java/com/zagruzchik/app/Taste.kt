@@ -24,6 +24,7 @@ object Taste {
     private val artists = HashMap<String, Int>()
     private val names = HashMap<String, String>() // ключ → имя как пишется (для поиска новинок)
     private val artistSkips = HashMap<String, Long>() // ключ артиста → время последнего пропуска
+    private val artistSkipCounts = HashMap<String, Int>() // ключ артиста → сколько раз пропустили (навсегда, пока не дослушают)
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "taste-io") }
 
     internal fun daySlotOf(hour: Int): Int = when (hour) {
@@ -67,6 +68,7 @@ object Taste {
         o.optJSONObject("a")?.let { a -> a.keys().forEach { k -> artists[k] = maxOf(artists[k] ?: 0, a.optInt(k).coerceIn(0, 1_000_000)) } }
         o.optJSONObject("n")?.let { n -> n.keys().forEach { k -> names.putIfAbsent(k, n.optString(k)) } }
         o.optJSONObject("as")?.let { sk -> sk.keys().forEach { k -> artistSkips[k] = maxOf(artistSkips[k] ?: 0, sk.optLong(k).coerceAtMost(System.currentTimeMillis())) } }
+        o.optJSONObject("asc")?.let { sc -> sc.keys().forEach { k -> artistSkipCounts[k] = maxOf(artistSkipCounts[k] ?: 0, sc.optInt(k).coerceIn(0, 1_000_000)) } }
     }
 
     @Synchronized internal fun restore(snapshot: JSONObject) {
@@ -98,7 +100,7 @@ object Taste {
             val k = artistKey(t.artist); w.merge(k, 3.0, Double::plus); shown.putIfAbsent(k, mainName(t.artist))
         }
         artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, c.toDouble(), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
-        return w.entries.sortedByDescending { it.value }.mapNotNull { shown[it.key] }.take(maxOf(n, 12))
+        return w.entries.sortedByDescending { it.value }.mapNotNull { shown[it.key] }.filter { !artistDisliked(it) }.take(maxOf(n, 12))
             .also { favMemo = Triple(fav.size, maxOf(n, 12), it); memoAt = System.currentTimeMillis() }.take(n)
     }
     @Volatile private var memoAt = 0L
@@ -125,6 +127,7 @@ object Taste {
             artists.merge(k, 1, Int::plus)
             names[k] = mainArtist(t.artist)
             artistSkips.remove(k)
+            artistSkipCounts.remove(k)
         }
         save()
     }
@@ -136,9 +139,22 @@ object Taste {
         s.skips++
         s.last = now
         if (t.artist.isNotBlank()) {
-            artistSkips[artistKey(t.artist)] = now
+            val k = artistKey(t.artist)
+            artistSkips[k] = now
+            artistSkipCounts.merge(k, 1, Int::plus)
         }
         save()
+    }
+
+    /** Исполнителя пропускали 2+ раза, при этом его никогда не дослушивали и нет в «Любимом» — больше не подкидываем. */
+    @Synchronized fun artistDisliked(artist: String): Boolean {
+        if (artist.isBlank()) return false
+        val ak = artistKey(artist)
+        if (ak.isEmpty()) return false
+        val skipCnt = artistSkipCounts[ak] ?: 0
+        if (skipCnt < 2) return false
+        if ((artists[ak] ?: 0) > 0) return false
+        return Library.favorites.none { it.artist.isNotBlank() && artistKey(it.artist) == ak }
     }
 
     /** Насколько песня «моя»: прослушивания с затуханием, слот суток, ♥, любимый исполнитель, пропуски и cooldown. */
@@ -169,6 +185,10 @@ object Taste {
                     x -= 2.5 * (1.0 - skipAge / ARTIST_COOLDOWN_MS)
                 }
             }
+            val skipCnt = artistSkipCounts[ak] ?: 0
+            if (skipCnt > 0 && artist == 0 && !Library.isSaved(t)) {
+                x -= 3.0 * skipCnt
+            }
         }
         if (Library.isSaved(t)) x += 3.0
         x += 2.0 * artist / maxArtist
@@ -197,8 +217,11 @@ object Taste {
     /** Песню слушали (дослушали или пропустили) после момента [since] — для «Ауры дня»: такое в новый набор не берём. */
     @Synchronized fun heardSince(key: String, since: Long): Boolean = tracks[key]?.let { it.last >= since } ?: false
 
-    /** Часто пропускаемые песни радио не предлагает. */
-    @Synchronized fun disliked(t: Track): Boolean = tracks[Library.key(t)]?.let { it.skips >= 2 && it.skips > it.plays } ?: false
+    /** Часто пропускаемые песни и нелюбимых исполнителей радио и рекомендации не предлагают. */
+    @Synchronized fun disliked(t: Track): Boolean {
+        if (artistDisliked(t.artist)) return true
+        return tracks[Library.key(t)]?.let { it.skips >= 2 && it.skips > it.plays } ?: false
+    }
 
     @Synchronized internal fun backup(): JSONObject {
         val t = JSONObject()
@@ -213,7 +236,9 @@ object Taste {
         val sk = JSONObject()
         val now = System.currentTimeMillis()
         artistSkips.forEach { (k, ts) -> if (now - ts < ARTIST_COOLDOWN_MS.toLong()) sk.put(k, ts) }
-        return JSONObject().put("t", t).put("a", a).put("n", n).put("as", sk)
+        val sc = JSONObject()
+        artistSkipCounts.forEach { (k, c) -> if (c > 0) sc.put(k, c) }
+        return JSONObject().put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc)
     }
 
     private fun save() {

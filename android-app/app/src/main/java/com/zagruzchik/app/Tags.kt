@@ -219,7 +219,7 @@ object Recs {
             val o = JSONObject(file(ctx).readText())
             if (o.optLong("day") == day()) {
                 val a = o.getJSONArray("t")
-                return (0 until a.length()).map { trackFrom(a.getJSONObject(it)) }
+                return (0 until a.length()).map { trackFrom(a.getJSONObject(it)) }.filter { !Taste.disliked(it) }
             }
         }
         return build(n).also { list ->
@@ -255,7 +255,7 @@ object Recs {
                 pool.submit<List<Artist>> {
                     val a = runCatching { Catalog.artistByName(name) }.getOrNull() ?: return@submit emptyList()
                     val page = runCatching { Catalog.artist(a.id) }.getOrNull() ?: return@submit emptyList()
-                    page.related.filter { Match.norm(it.name) !in favKeys }
+                    page.related.filter { Match.norm(it.name) !in favKeys && !Taste.artistDisliked(it.name) }
                 }
             }
             val related = HashMap<Long, Pair<Artist, Int>>()

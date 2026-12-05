@@ -598,7 +598,7 @@ class MainActivity : AppCompatActivity() {
         home.addView(HomeViews.grid(this, listOf(
             mix(PersonalMixes.Mode.MOOD) to mix(PersonalMixes.Mode.REDISCOVER),
             mix(PersonalMixes.Mode.DISCOVER) to mix(PersonalMixes.Mode.LIKES),
-        ), listOf(124, 124)))
+        ), listOf(102, 102)))
 
         val releases = News.releases
         val fresh = releases.count { it.isNew }
@@ -614,7 +614,7 @@ class MainActivity : AppCompatActivity() {
         ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) }
         val radioTile = HomeViews.tile(this, "Радио", "похожее на последнюю песню", emptyList(), null, null, tall = false,
         ) { HomeViews.playRadio(this, ::snack) }
-        home.addView(HomeViews.grid(this, listOf(chartTile to newsTile, worldTile to radioTile), listOf(168, 92)))
+        home.addView(HomeViews.grid(this, listOf(chartTile to newsTile, worldTile to radioTile), listOf(140, 78)))
 
         // Вы недавно слушали — из истории, включаются мгновенно, если есть в памяти.
         val recent = History.all.filter { it.kind == Kind.MUSIC }.take(12)

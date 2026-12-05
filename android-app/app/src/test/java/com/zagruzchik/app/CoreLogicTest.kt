@@ -1,6 +1,7 @@
 package com.zagruzchik.app
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -715,5 +716,21 @@ class CoreLogicTest {
             "Баста — Страшно так жить Из к ф Текст",
             MuzofondSource.sanitizeQuery("""Баста — Страшно так жить (Из к/ф "Текст")"""),
         )
+    }
+
+    @Test
+    fun taste_artistDisliked_bansAfterTwoSkipsWithoutLikes() {
+        val artist = "ТестовыйНелюбимыйАртист999"
+        val t1 = Track("Песня 1", artist, 180)
+        val t2 = Track("Песня 2", artist, 190)
+        val t3 = Track("Совсем Другая Песня 3", artist, 200)
+        assertFalse(Taste.artistDisliked(artist))
+        Taste.skipped(t1)
+        assertFalse(Taste.artistDisliked(artist))
+        Taste.skipped(t2)
+        assertTrue("Expected artist to be banned after 2 skips", Taste.artistDisliked(artist))
+        assertTrue("Expected any track by banned artist to be disliked", Taste.disliked(t3))
+        Taste.played(t3)
+        assertFalse("Expected artist to be unbanned once user listens to a track", Taste.artistDisliked(artist))
     }
 }

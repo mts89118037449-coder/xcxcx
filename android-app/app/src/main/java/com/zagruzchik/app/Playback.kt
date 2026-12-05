@@ -506,8 +506,9 @@ object Playback {
                         // Фрагмент уже играет — не прерываем, но честно говорим, что полной версии не будет.
                         Pending.set(first.track, loading = false, error = "Бесплатной полной версии нет — только фрагмент, дальше включу следующую.\n$msg")
                         fill(app, gen)
-                    } else if (nextToAdd < queue.size && skips < 5) {
-                        // Ничего не играет и не заиграет — не стоим на месте, включаем следующую из очереди.
+                    } else if (auto && nextToAdd < queue.size && skips < 5) {
+                        // Автопереход по очереди: не стоим на месте, включаем следующую.
+                        // При ручном нажатии человека (!auto) соседнюю НЕ подсовываем — оставляем выбранную песню с ошибкой.
                         AppLog.add("НЕ НАШЛАСЬ «${first.track.label}» — включаю следующую из очереди: «${queue.getOrNull(nextToAdd)?.track?.label}»")
                         Pending.set(first.track, loading = false, error = "Включаю следующую — эту бесплатно не нашёл.\n$msg")
                         main.postDelayed({
@@ -820,8 +821,19 @@ object Playback {
                 if (isPlaying && aheadGen == queueGen) { aheadGen = -1; prefetchAhead(nextToAdd) }
             }
 
+            private var focusLostAt = 0L
+            private var resumeAfterFocus = false
+
             // Остановки посреди песни: кто поставил на паузу и почему.
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady && reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                    focusLostAt = System.currentTimeMillis()
+                    resumeAfterFocus = true
+                } else if (playWhenReady && resumeAfterFocus) {
+                    val lostMs = System.currentTimeMillis() - focusLostAt
+                    resumeAfterFocus = false
+                    if (lostMs >= 5_000L) verifyResumedAfterCall(c, app, queueGen)
+                }
                 AppLog.add((if (playWhenReady) "ИГРАТЬ" else "ПАУЗА") + " на ${c.currentPosition / 1000} с «${c.mediaMetadata.title}» · причина: " + when (reason) {
                     androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "кнопка (экран, уведомление, наушники)"
                     androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "звук забрало другое приложение / звонок / уведомление"
@@ -833,8 +845,46 @@ object Playback {
             }
 
             override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-                if (playbackSuppressionReason != androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+                if (playbackSuppressionReason != androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                    if (playbackSuppressionReason == androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
+                        focusLostAt = System.currentTimeMillis()
+                        resumeAfterFocus = true
+                    }
                     AppLog.add("ЗВУК ПРИГЛУШЁН системой на ${c.currentPosition / 1000} с · причина $playbackSuppressionReason (1 — временно потерян звук, например уведомление)")
+                } else if (resumeAfterFocus) {
+                    val lostMs = System.currentTimeMillis() - focusLostAt
+                    resumeAfterFocus = false
+                    if (c.mediaItemCount > 0) {
+                        AppLog.add("ФОКУС ВЕРНУЛСЯ после ${lostMs / 1000} с — восстанавливаю воспроизведение")
+                        if (c.playbackState == androidx.media3.common.Player.STATE_IDLE) c.prepare()
+                        if (c.playWhenReady) c.play()
+                        if (lostMs >= 5_000L) verifyResumedAfterCall(c, app, queueGen)
+                    }
+                }
+            }
+
+            private fun verifyResumedAfterCall(c: MediaController, app: Context, gen: Int) {
+                val posBefore = c.currentPosition.coerceAtLeast(0L)
+                main.postDelayed({
+                    if (gen != queueGen || !c.playWhenReady || c.mediaItemCount == 0) return@postDelayed
+                    val stuck = c.playbackState == androidx.media3.common.Player.STATE_IDLE ||
+                        c.playbackState == androidx.media3.common.Player.STATE_BUFFERING ||
+                        (c.playbackState == androidx.media3.common.Player.STATE_READY && !c.isPlaying) ||
+                        (c.currentPosition <= posBefore + 150L)
+                    if (!stuck) return@postDelayed
+                    AppLog.add("ПОСЛЕ ЗВОНКА поток завис на ${posBefore / 1000} с — переподключаю")
+                    c.seekTo(posBefore)
+                    c.prepare()
+                    c.play()
+                    main.postDelayed({
+                        if (gen != queueGen || !c.playWhenReady || c.isPlaying) return@postDelayed
+                        val item = currentQItem() ?: return@postDelayed
+                        val resume = (position(c).takeIf { it > 0L } ?: posBefore).coerceAtLeast(0L)
+                        AppLog.add("ПОСЛЕ ЗВОНКА повторный старт «${item.track.label}» с ${resume / 1000} с")
+                        val idx = queue.indexOfFirst { Library.key(it.track) == Library.key(item.track) }.coerceAtLeast(0)
+                        playQueue(app, if (queue.isNotEmpty()) queue else listOf(item), idx, openScreen = false, auto = false, resumePosition = resume)
+                    }, 3_000L)
+                }, 2_500L)
             }
 
             private var bufferingAt = 0L
