@@ -328,7 +328,27 @@ class NowPlayingActivity : AppCompatActivity() {
         }
     }
 
+    private var discSpin: android.animation.ObjectAnimator? = null
+
+    private fun updateDiscSpin(shouldSpin: Boolean) {
+        if (!ring) return
+        val anim = discSpin ?: android.animation.ObjectAnimator.ofFloat(cover, View.ROTATION, 0f, 360f).apply {
+            duration = 18_000L
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            discSpin = this
+        }
+        if (shouldSpin) {
+            if (!anim.isStarted) anim.start()
+            else if (anim.isPaused) anim.resume()
+        } else {
+            if (anim.isRunning) anim.pause()
+        }
+    }
+
     override fun onDestroy() {
+        discSpin?.cancel()
+        discSpin = null
         if (::glow.isInitialized) glow.stop()
         super.onDestroy()
     }
@@ -340,6 +360,7 @@ class NowPlayingActivity : AppCompatActivity() {
         seekView.removeCallbacks(ticker)
         tickerPosted = false
         progressAnimator.cancel()
+        updateDiscSpin(false)
         glow.stop()
         smoke?.playing = false
         discBack.playing = false
@@ -499,6 +520,7 @@ class NowPlayingActivity : AppCompatActivity() {
         glow.playing(playing && !isTv && smoke == null)
         smoke?.playing = playing
         discBack.playing = playing
+        updateDiscSpin(playing && !discFlipped)
         play.contentDescription = if (playRequested) "Пауза" else "Играть"
         play.isEnabled = !pending && c?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
         updateProgress()
