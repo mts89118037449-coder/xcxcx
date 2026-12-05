@@ -196,6 +196,8 @@ object HomeViews {
                     (proposed + Library.downloaded().map { it.first }.shuffled() + Library.favorites.shuffled())
                         .distinctBy { Library.key(it) }.take(30)
                 }
+                val session = AuraSession(Taste.favoriteArtists(4))
+                if (mixed.isNotEmpty()) session.registerFeatures(mixed)
                 a.runOnUiThread {
                     auraLaunching = false
                     if (overlay.cancelled || a.isFinishing || a.isDestroyed) return@runOnUiThread
@@ -208,7 +210,7 @@ object HomeViews {
                         overlay.dismiss(1500)
                     } else {
                         thread { AuraDay.played(a.applicationContext, mixed) }
-                        Playback.playAura(a, mixed.map { Playback.QItem(it, Library.localFor(it), it.url) })
+                        Playback.playAura(a, mixed.map { Playback.QItem(it, Library.localFor(it), it.url) }, session)
                         overlay.dismiss(extraMs = 450, now = false)
                     }
                 }
@@ -410,5 +412,52 @@ object AuraDay {
                 runCatching { Recs.today(ctx, 60) }
             } finally { building = false }
         }
+    }
+
+    /**
+     * Бесконечная следующая волна Ауры дня (вызывается в фоне, когда впереди <= 8 треков или после смены настроения).
+     * Строится от живого вектора [session]: зашедшие артисты + свежие любимые + открытия + забытые + оффлайн-страховка.
+     */
+    fun nextWave(ctx: android.content.Context, session: AuraSession, count: Int = 25): List<Track> {
+        val rnd = java.util.Random()
+        val seen = session.seenSnapshot().toMutableSet()
+        val sessionSeeds = session.topSessionArtists(2)
+        val favSeeds = Taste.favoriteArtists(18).shuffled(rnd).filter { a ->
+            sessionSeeds.none { it.equals(a, ignoreCase = true) }
+        }.take(if (session.pivotCount > 0) 4 else 3)
+        val seeds = (sessionSeeds + favSeeds).distinctBy { Match.norm(it) }.take(4)
+
+        val candidates = ArrayList<Track>(64)
+        val localSeen = HashSet<String>(seen)
+        fun addTrack(t: Track) {
+            val k = Library.key(t)
+            if (t.title.isNotBlank() && !Taste.disliked(t) && !session.isMuted(t) && localSeen.add(k)) {
+                candidates += t
+            }
+        }
+
+        // 1) Радио от живых семян сессии (параллельно в AuraDay.net).
+        val futures = seeds.map { name -> net.submit<List<Track>> { radioOf(name) } }
+        futures.forEach { f ->
+            runCatching { f.get(10, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(emptyList())
+                .shuffled(rnd).forEach(::addTrack)
+        }
+        // 2) Открытия по тегам + забытые любимые.
+        runCatching { Recs.today(ctx, 60) }.getOrDefault(emptyList()).shuffled(rnd).take(15).forEach(::addTrack)
+        runCatching { Taste.forgottenFavorites(10) }.getOrDefault(emptyList()).forEach(::addTrack)
+
+        // 3) Оффлайн / мало кандидатов: подстраховка из чарта, любимых и скачанных — поток никогда не обрывается.
+        if (candidates.size < 8) {
+            runCatching { Catalog.chartRu() }.getOrDefault(emptyList()).shuffled(rnd).take(20).forEach(::addTrack)
+        }
+        if (candidates.size < 8) {
+            (Library.downloaded().map { it.first } + Library.favorites).shuffled(rnd).take(25).forEach(::addTrack)
+        }
+        if (candidates.isEmpty()) return emptyList()
+
+        session.registerFeatures(candidates)
+        val ordered = session.rebalance(candidates) { it }.take(count)
+        AppLog.add("АУРА ВОЛНА: +${ordered.size} песен (${session.moodSummary()})")
+        return ordered
     }
 }

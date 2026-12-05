@@ -747,4 +747,37 @@ class CoreLogicTest {
         assertEquals(0, Http.estimateKbps(-1L, 200))
         assertEquals(0, Http.estimateKbps(8_000_000L, 0))
     }
+
+    @Test
+    fun auraSession_adaptsToFeedback_mutesSkippedArtist_andPivotsMood() {
+        val session = AuraSession()
+        val rock1 = Track("Numb", "Linkin Park", 185)
+        val rock2 = Track("Faint", "Linkin Park", 162)
+        val pop1 = Track("Поп Хит 1", "НелюбимыйПоп", 180)
+        val pop2 = Track("Поп Хит 2", "НелюбимыйПоп", 190)
+        val pop3 = Track("Поп Хит 3", "НелюбимыйПоп", 200)
+        val rap1 = Track("Тентакли", "Oxxxymiron", 210)
+
+        session.putFeatures(rock1, listOf("иностранный", "рок", "быстрая"), baseTaste = 1.0, bpm = 140, bass = 0.5f)
+        session.putFeatures(rock2, listOf("иностранный", "рок", "быстрая"), baseTaste = 1.0, bpm = 138, bass = 0.5f)
+        session.putFeatures(pop1, listOf("русский", "поп", "медленная"), baseTaste = 1.2, bpm = 85, bass = 0.2f)
+        session.putFeatures(pop2, listOf("русский", "поп", "медленная"), baseTaste = 1.2, bpm = 85, bass = 0.2f)
+        session.putFeatures(pop3, listOf("русский", "поп", "медленная"), baseTaste = 1.2, bpm = 85, bass = 0.2f)
+        session.putFeatures(rap1, listOf("русский", "рэп", "быстрая"), baseTaste = 1.0, bpm = 135, bass = 0.6f)
+
+        // 1) Дослушали рок -> буст рока и Linkin Park
+        assertFalse(session.onFeedback(rock1, skipped = false, listenedMs = 120_000L, bpm = 140, bass = 0.5f))
+        assertTrue("Rock should outscore pop after listening to rock", session.score(rock2) > session.score(pop1))
+
+        // 2) Два быстрых скипа подряд поп-артиста -> Mood Pivot + бан артиста на всю сессию
+        assertFalse(session.onFeedback(pop1, skipped = true, listenedMs = 4_000L))
+        assertTrue("Second consecutive skip must trigger mood pivot", session.onFeedback(pop2, skipped = true, listenedMs = 5_000L))
+        assertTrue("Artist with 2 session skips and 0 plays must be muted", session.isMuted(pop3))
+
+        // 3) Rebalance выкидывает замьюченного артиста и поднимает треки под текущее настроение
+        val rebalanced = session.rebalance(listOf(pop3, rap1, rock2)) { it }
+        assertFalse("Muted artist track must be removed from queue tail", rebalanced.any { it.title == pop3.title })
+        assertEquals(2, rebalanced.size)
+        assertTrue("Contrasting high-energy track should remain", rebalanced.any { it.title == rap1.title })
+    }
 }
