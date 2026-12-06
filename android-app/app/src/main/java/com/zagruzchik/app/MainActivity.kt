@@ -610,6 +610,9 @@ class MainActivity : AppCompatActivity() {
                 .orEmpty(),
         ) { HomeViews.playAura(this) })
 
+        home.addView(sectionHeader("Свои волны"))
+        home.addView(CustomStations.buildHomeStrip(this, ::snack) { renderHomeAgain() })
+
         home.addView(sectionHeader("Подборки для вас"))
         fun mix(mode: PersonalMixes.Mode) = HomeViews.mixCover(this, mode) {
             PersonalMixes.play(this, mode)
@@ -1496,29 +1499,46 @@ class MainActivity : AppCompatActivity() {
         val appearance = findViewById<LinearLayout>(R.id.appearanceSettings)
         appearance.removeAllViews()
         val theme = Settings.theme(this)
-        settingRow(appearance, R.drawable.ic_upload_file, "Перенести медиатеку", "Spotify, Яндекс, Apple…",
-            "Плейлисты и любимое из других сервисов — по ссылке или файлом") { ImportActivity.open(this) }
-        settingRow(appearance, R.drawable.ic_send, "Перенос профиля по коду / QR", "Мгновенная синхронизация",
-            "Перенести лайки, плейлисты и настройки на другой телефон за 3 секунды по коду") {
-            QrSync.showSheet(this, snack = { snack(it) }, onRestored = {
-                libraryStamp = null; refreshLibrary(); refreshMusicSettings(); AudioFx.apply(this)
-            })
+        // --- Звук и воспроизведение ---
+        val smode = SoundModes.current()
+        val eqParts = buildList {
+            if (AudioFx.enabled(this@MainActivity)) add(AudioFx.preset(this@MainActivity))
+            if (smode != SoundModes.Mode.NORMAL) add(smode.label)
+            if (SoundModes.isVocalReduce()) add("Минус")
+            val cf = Settings.crossfadeSec(this@MainActivity)
+            if (cf > 0) add("Кроссфейд ${cf}с")
+            if (isEmpty()) add(AudioFx.currentOutputDevice(this@MainActivity))
         }
-        settingRow(box, R.drawable.ic_equalizer, "Эквалайзер",
-            if (AudioFx.enabled(this)) "${AudioFx.preset(this)} · ${AudioFx.currentOutputDevice(this)}" else "Выключен",
-            "Pro-пресеты, кривая, автопрофили для Bluetooth-наушников и колонок") { startActivity(Intent(this, EqualizerActivity::class.java)) }
-        settingRow(box, R.drawable.ic_favorite, "Карта вкуса (Wrapped)",
-            "${Library.favorites.size} любимых · ${History.all.size} в истории",
-            "Топ-5 артистов, музыкальная ДНК и карточка для соцсетей") { TasteMapSheet.show(this) { snack(it) } }
-        settingRow(box, R.drawable.ic_download, "Запас в дорогу (Smart Offline)",
-            if (TripCache.isRunning()) "Скачивается…" else "30 / 50 / 100 треков",
-            "Заранее скачать свежие треки из «Моей волны» и любимых без сети") { TripCache.showSheet(this) { snack(it) } }
+        settingRow(box, R.drawable.ic_equalizer, "Эквалайзер и эффекты",
+            eqParts.joinToString(" · "),
+            "Slowed / 8D, караоке-минус, пресеты Bluetooth, кроссфейд и обрезка тишины") {
+            startActivity(Intent(this, EqualizerActivity::class.java))
+        }
+        val autoBt = PlayerGestures.autoResumeEnabled(this)
+        settingRow(box, R.drawable.ic_headphones, "Авто-старт при наушниках",
+            if (autoBt) "Включён" else "Выключен",
+            "Автоматически продолжать музыку при подключении Bluetooth-наушников") {
+            PlayerGestures.setAutoResumeEnabled(this, !autoBt); refreshMusicSettings()
+        }
         settingRow(box, R.drawable.ic_ringtone, "Музыкальный будильник",
             if (AuraAlarm.isEnabled(this)) AuraAlarm.timeLabel(this) else "Выключен",
             "Плавное пробуждение под «Мою волну» с нарастанием громкости") {
             AuraAlarm.showSheet(this) { snack(it); refreshMusicSettings() }
         }
-        settingRow(box, R.drawable.ic_headphones, "Что играет рядом?",
+
+        // --- Умные функции, профиль и оформление ---
+        settingRow(appearance, R.drawable.ic_favorite, "Карта вкуса (Wrapped)",
+            "${Library.favorites.size} любимых · ${History.all.size} в истории",
+            "Топ-5 артистов, музыкальная ДНК и карточка для соцсетей") { TasteMapSheet.show(this) { snack(it) } }
+        settingRow(appearance, R.drawable.ic_ringtone, "Радар новинок",
+            "Релизы любимых артистов",
+            "Свежие альбомы и синглы ваших исполнителей за последний месяц") {
+            ReleaseRadar.showSheet(this) { snack(it) }
+        }
+        settingRow(appearance, R.drawable.ic_download, "Запас в дорогу (Smart Offline)",
+            if (TripCache.isRunning()) "Скачивается…" else "30 / 50 / 100 треков",
+            "Заранее скачать свежие треки из «Моей волны» и любимых без сети") { TripCache.showSheet(this) { snack(it) } }
+        settingRow(appearance, R.drawable.ic_headphones, "Что играет рядом?",
             "Распознать музыку",
             "Послушать 6 секунд вокруг и найти трек (как Shazam)") {
             MusicRecognizer.showSheet(
@@ -1528,38 +1548,30 @@ class MainActivity : AppCompatActivity() {
                 snack = { snack(it) },
             )
         }
-        settingRow(box, R.drawable.ic_queue_music, "Совместный зал (Aura Jam)",
+        settingRow(appearance, R.drawable.ic_queue_music, "Совместный зал (Aura Jam)",
             AuraJam.roomCode()?.let { "В комнате · $it" } ?: "Слушать вместе с другом",
-            "Синхронное прослушивание одной очереди по коду комнаты") {
+            "Синхронное прослушивание, реакции и общая очередь по коду комнаты") {
             AuraJam.showSheet(this) { snack(it); refreshMusicSettings() }
         }
-        val autoBt = PlayerGestures.autoResumeEnabled(this)
-        settingRow(box, R.drawable.ic_headphones, "Авто-старт при наушниках",
-            if (autoBt) "Включён" else "Выключен",
-            "Автоматически продолжать музыку при подключении Bluetooth-наушников") {
-            PlayerGestures.setAutoResumeEnabled(this, !autoBt); refreshMusicSettings()
+        settingRow(appearance, R.drawable.ic_send, "Перенос профиля по коду / QR", "Мгновенная синхронизация",
+            "Перенести лайки, плейлисты и настройки на другой телефон за 3 секунды по коду") {
+            QrSync.showSheet(this, snack = { snack(it) }, onRestored = {
+                libraryStamp = null; refreshLibrary(); refreshMusicSettings(); AudioFx.apply(this)
+            })
         }
-        val cf = Settings.crossfadeSec(this)
-        settingRow(box, R.drawable.ic_queue_music, "Плавные переходы (Кроссфейд)",
-            if (cf <= 0) "Выключен" else "$cf с",
-            "Мягкое сведение конца трека с началом следующего") {
-            val opts = Settings.CROSSFADE_OPTIONS
-            showChoiceSheet(
-                this,
-                "Плавные переходы",
-                opts.map { s -> (if (s == 0) "Выключен" else "$s с") to "" },
-                selected = opts.indexOf(cf),
-            ) { idx ->
-                Settings.setCrossfadeSec(this, opts[idx])
-                refreshMusicSettings()
-            }
-        }
+        settingRow(appearance, R.drawable.ic_upload_file, "Перенести медиатеку", "Spotify, Яндекс, Apple…",
+            "Плейлисты и любимое из других сервисов — по ссылке или файлом") { ImportActivity.open(this) }
         val smoke = Settings.coverSmoke(this)
         settingRow(appearance, R.drawable.ic_headphones, "Дым вокруг обложки", if (smoke) "Включён" else "Выключен",
             "В плеере вокруг обложки плывёт цветной дым её же цветов, пока играет музыка") { Settings.setCoverSmoke(this, !smoke); refreshMusicSettings() }
         val ly = Settings.lyricsInPlayer(this)
         settingRow(appearance, R.drawable.ic_lyrics, "Текст песни в плеере", if (ly) "Показывать" else "Скрыт",
             "Строки идут вместе с музыкой; нажмите — весь текст") { Settings.setLyricsInPlayer(this, !ly); refreshMusicSettings() }
+        val lyRu = LyricsTranslator.isEnabledInPlayer(this)
+        settingRow(appearance, R.drawable.ic_lyrics, "Перевод строк в плеере", if (lyRu) "На русском" else "Оригинал",
+            "Подставлять переведённые на русский синхронные строки прямо на экране плеера") {
+            LyricsTranslator.setEnabledInPlayer(this, !lyRu); refreshMusicSettings()
+        }
         settingRow(sources, R.drawable.ic_send, "Музыка из Telegram", when {
             !Telegram.hasKeys(this) -> "Не подключён"
             Telegram.ready -> "Подключён" + (Telegram.me.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")

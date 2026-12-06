@@ -267,6 +267,9 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
             AuraTuner.Lang.INSTRUMENTAL -> s += if (f.tags.any { it in setOf("инструментал", "lo-fi", "классика", "саундтрек") }) 3.0 else -1.5
             AuraTuner.Lang.ANY -> Unit
         }
+        if (cfg.era != AuraTuner.Era.ANY) {
+            s += AuraTuner.eraScoreDelta(cfg.era, "${t.title} ${t.artist}", f.tags)
+        }
         return s
     }
 

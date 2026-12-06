@@ -420,23 +420,37 @@ class NowPlayingActivity : AppCompatActivity() {
 
     private var lyricsKey: String? = null
     private var lyrics: Lyrics.Result? = null
+    private var translatedLyrics: List<Lyrics.Line>? = null
+    private var lyricsInRu = false
+    private var translatingKey: String? = null
     private var lyricLine = -2
 
-    /** Текст новой песни — фоном; синхронный (LRCLIB) — строки пойдут вместе с музыкой. */
+    /** Текст новой песни — фоном; синхронный (LRCLIB) — строки пойдут вместе с музыкой (и в переводе, если включён). */
     private fun loadLyrics(t: Track) {
         if (t.title.isBlank() || !Settings.lyricsInPlayer(this)) {
             lyricsKey = null
             lyrics = null
+            translatedLyrics = null
             findViewById<View>(R.id.npLyricsPeek).isVisible = false
             return
         }
         val key = Library.key(t)
         if (key == lyricsKey) return
-        lyricsKey = key; lyrics = null; lyricLine = -2
+        lyricsKey = key; lyrics = null; translatedLyrics = null; translatingKey = null; lyricLine = -2
+        lyricsInRu = LyricsTranslator.isEnabledInPlayer(this)
         findViewById<View>(R.id.npLyricsPeek).isVisible = false
         Thread {
             val r = runCatching { Lyrics.find(t) }.getOrNull()
-            runOnUiThread { if (lyricsKey == key && !isDestroyed) { lyrics = r; updateLyrics() } }
+            val tr = if (r != null && r.synced.isNotEmpty() && LyricsTranslator.isEnabledInPlayer(this)) {
+                LyricsTranslator.cached(t) ?: runCatching { LyricsTranslator.translateSynced(t, r.synced) }.getOrNull()
+            } else null
+            runOnUiThread {
+                if (lyricsKey == key && !isDestroyed) {
+                    lyrics = r
+                    translatedLyrics = tr
+                    updateLyrics()
+                }
+            }
         }.start()
     }
 
@@ -459,13 +473,40 @@ class NowPlayingActivity : AppCompatActivity() {
             peek.isVisible = lines.isNotEmpty()
             return
         }
+        val wantRu = LyricsTranslator.isEnabledInPlayer(this)
+        if (wantRu != lyricsInRu) {
+            lyricsInRu = wantRu
+            lyricLine = -2
+        }
+        val curTrack = currentTrack()
+        if (wantRu && translatedLyrics == null && curTrack != null) {
+            val cached = LyricsTranslator.cached(curTrack)
+            if (cached != null) {
+                translatedLyrics = cached
+                lyricLine = -2
+            } else if (translatingKey != lyricsKey) {
+                val key = lyricsKey
+                translatingKey = key
+                Thread {
+                    val tr = runCatching { LyricsTranslator.translateSynced(curTrack, r.synced) }.getOrNull()
+                    runOnUiThread {
+                        if (lyricsKey == key && !isDestroyed && tr != null) {
+                            translatedLyrics = tr
+                            lyricLine = -2
+                            updateLyrics()
+                        }
+                    }
+                }.start()
+            }
+        }
+        val activeLines = if (wantRu && !translatedLyrics.isNullOrEmpty()) translatedLyrics!! else r.synced
         val pos = Playback.position(c) + 300
-        val i = r.synced.indexOfLast { it.timeMs <= pos }
+        val i = activeLines.indexOfLast { it.timeMs <= pos }
         if (i == lyricLine && peek.isVisible) return
         lyricLine = i
-        prev.text = r.synced.getOrNull(i - 1)?.text.orEmpty()
-        now.text = r.synced.getOrNull(i)?.text?.ifEmpty { "♪" } ?: "♪"
-        next.text = r.synced.getOrNull(i + 1)?.text.orEmpty()
+        prev.text = activeLines.getOrNull(i - 1)?.text.orEmpty()
+        now.text = activeLines.getOrNull(i)?.text?.ifEmpty { "♪" } ?: "♪"
+        next.text = activeLines.getOrNull(i + 1)?.text.orEmpty()
         now.animate().cancel()
         now.alpha = 0.35f; now.translationY = dp(5).toFloat()
         now.animate().alpha(1f).translationY(0f).setDuration(180L)
@@ -776,7 +817,7 @@ class NowPlayingActivity : AppCompatActivity() {
         val t = currentTrack() ?: return
         val d = controller?.let { Playback.duration(it) }?.takeIf { it > 0 }?.let { (it / 1000).toInt() } ?: 0
         LyricsSheet.show(this, t.copy(durationSec = d), position = { controller?.let { Playback.position(it) } ?: 0L },
-            seek = { ms -> controller?.let { Playback.seek(it, ms) } }, onVisibilityChanged = { render() })
+            seek = { ms -> controller?.let { Playback.seek(it, ms) } }, onVisibilityChanged = { lyricLine = -2; render() })
     }
 
     private fun toggleLike() {
@@ -822,16 +863,25 @@ class NowPlayingActivity : AppCompatActivity() {
         action("Настроить волну", track != null) {
             AuraTuner.show(this, { msg -> auraSnack(msg) })
         }
+        action("Текст песни", track != null) { openLyrics() }
+        val smode = SoundModes.current()
+        val eqLabel = when {
+            SoundModes.isVocalReduce() -> "Эквалайзер и эффекты · Минус"
+            smode != SoundModes.Mode.NORMAL -> "Эквалайзер и эффекты · ${smode.label}"
+            else -> "Эквалайзер и эффекты"
+        }
+        action(eqLabel) {
+            startActivity(Intent(this, EqualizerActivity::class.java))
+        }
         val sleepLeft = SleepTimer.remainingLabel()
         action(if (sleepLeft != null) "Таймер сна · $sleepLeft" else "Таймер сна") {
             SleepTimer.showSheet(this) { msg -> auraSnack(msg) }
         }
+        action(AuraJam.roomCode()?.let { "Совместный зал · $it" } ?: "Совместный зал (Aura Jam)") {
+            AuraJam.showSheet(this) { msg -> auraSnack(msg) }
+        }
         action("Режим за рулём", c != null) {
             startActivity(Intent(this, CarModeActivity::class.java))
-        }
-        val smode = SoundModes.current()
-        action(if (smode == SoundModes.Mode.NORMAL) "Звуковые эффекты (Slowed / 8D)" else "Звук · ${smode.label}", c != null) {
-            SoundModes.showSheet(this, c) { msg -> auraSnack(msg) }
         }
         val vmode = VisualMode.currentMode(this)
         action("Визуализация · ${vmode.label}") {
@@ -841,10 +891,6 @@ class NowPlayingActivity : AppCompatActivity() {
             applyVisualMode()
             auraSnack("Визуализация: ${next.label}")
         }
-        action(AuraJam.roomCode()?.let { "Совместный зал · $it" } ?: "Совместный зал (Aura Jam)") {
-            AuraJam.showSheet(this) { msg -> auraSnack(msg) }
-        }
-        action("Текст песни", track != null) { openLyrics() }
         action("Перемешать", c != null) { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }.apply {
             isCheckable = true
             isChecked = c?.shuffleModeEnabled == true

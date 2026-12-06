@@ -1,0 +1,395 @@
+package com.zagruzchik.app
+
+import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.res.ResourcesCompat
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/**
+ * «Радар релизов» — отслеживает свежие альбомы и синглы любимых артистов через Deezer API
+ * и присылает аккуратное уведомление при выходе новинок.
+ */
+object ReleaseRadar {
+    private const val CHANNEL_ID = "soundaura_releases"
+    private const val CHANNEL_NAME = "Радар релизов"
+    private const val NOTIFY_ID = 4208
+    private const val PREFS_NAME = "soundaura_release_radar"
+    private const val KEY_SEEN = "seen_keys"
+    private const val LOOKBACK_DAYS = 30
+    private const val MAX_ARTISTS = 6
+
+    data class ReleaseItem(
+        val title: String,
+        val artist: String,
+        val cover: String?,
+        val releaseDate: String,
+        val track: Track,
+    )
+
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "sa-radar-io") }
+
+    @Volatile private var cached: List<ReleaseItem> = emptyList()
+    @Volatile private var lastCheckedAt: Long = 0L
+
+    /**
+     * Парсит JSON-ответ Deezer (`/artist/{id}/albums` или `/search/album?q=`)
+     * и возвращает релизы с `release_date >= cutoffIso` (формат `YYYY-MM-DD`).
+     */
+    internal fun parseRecentDeezerAlbums(
+        rawJson: String,
+        artistName: String,
+        cutoffIso: String,
+    ): List<ReleaseItem> {
+        if (rawJson.isBlank()) return emptyList()
+        return runCatching {
+            val data = JSONObject(rawJson).optJSONArray("data") ?: return emptyList()
+            val out = ArrayList<ReleaseItem>()
+            val seen = HashSet<String>()
+            for (i in 0 until data.length()) {
+                val o = data.optJSONObject(i) ?: continue
+                val title = o.optString("title", "").trim()
+                val releaseDate = o.optString("release_date", "").trim()
+                if (title.isEmpty() || releaseDate.length < 10) continue
+                val isoDate = releaseDate.take(10)
+                if (isoDate < cutoffIso) continue
+
+                val resolvedArtist = o.optJSONObject("artist")
+                    ?.optString("name", "")
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: artistName.trim().ifEmpty { "Неизвестный исполнитель" }
+
+                val key = "${title.lowercase()}|${resolvedArtist.lowercase()}"
+                if (!seen.add(key)) continue
+
+                val cover = listOf(
+                    o.optString("cover_big", ""),
+                    o.optString("cover_medium", ""),
+                    o.optString("cover_xl", ""),
+                    o.optString("cover", ""),
+                ).firstOrNull { it.isNotBlank() && it != "null" }
+
+                val track = Track(
+                    title = title,
+                    artist = resolvedArtist,
+                    durationSec = 0,
+                    cover = cover,
+                )
+                out += ReleaseItem(
+                    title = title,
+                    artist = resolvedArtist,
+                    cover = cover,
+                    releaseDate = isoDate,
+                    track = track,
+                )
+            }
+            out.sortedByDescending { it.releaseDate }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun cutoffIso(daysAgo: Int = LOOKBACK_DAYS): String {
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, -daysAgo)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+
+    private fun topFavoriteArtists(limit: Int = MAX_ARTISTS): List<String> =
+        Library.favorites
+            .map { it.artist.trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+
+    fun checkAsync(ctx: Context, notify: Boolean = true, onReady: (List<ReleaseItem>) -> Unit = {}) {
+        val app = ctx.applicationContext
+        io.execute {
+            val artists = topFavoriteArtists(MAX_ARTISTS)
+            val cutoff = cutoffIso(LOOKBACK_DAYS)
+            val collected = ArrayList<ReleaseItem>()
+
+            artists.forEach { artist ->
+                val rawAlbums = fetchArtistAlbumsJson(artist)
+                if (!rawAlbums.isNullOrBlank()) {
+                    collected.addAll(parseRecentDeezerAlbums(rawAlbums, artist, cutoff))
+                }
+            }
+
+            val deduped = collected
+                .distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }
+                .sortedByDescending { it.releaseDate }
+
+            cached = deduped
+            lastCheckedAt = System.currentTimeMillis()
+
+            if (notify && deduped.isNotEmpty()) {
+                val unseen = filterAndMarkUnseen(app, deduped)
+                if (unseen.isNotEmpty()) {
+                    postReleaseNotification(app, unseen)
+                }
+            }
+
+            main.post { onReady(deduped) }
+        }
+    }
+
+    private fun fetchArtistAlbumsJson(artist: String): String? {
+        val encoded = Http.enc(artist)
+        val artistId = runCatching {
+            val search = Http.json("https://api.deezer.com/search/artist?limit=1&q=$encoded")
+            search.optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L) ?: 0L
+        }.getOrDefault(0L)
+
+        if (artistId > 0L) {
+            val raw = runCatching {
+                Http.get("https://api.deezer.com/artist/$artistId/albums?limit=12", timeoutMs = 8000)
+            }.getOrNull()
+            if (!raw.isNullOrBlank()) return raw
+        }
+        return runCatching {
+            Http.get("https://api.deezer.com/search/album?limit=10&q=$encoded", timeoutMs = 8000)
+        }.getOrNull()
+    }
+
+    private fun filterAndMarkUnseen(ctx: Context, items: List<ReleaseItem>): List<ReleaseItem> {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val seen = prefs.getStringSet(KEY_SEEN, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val fresh = items.filter { item ->
+            val key = "${item.releaseDate}|${item.artist.lowercase()}|${item.title.lowercase()}"
+            !seen.contains(key)
+        }
+        if (fresh.isNotEmpty()) {
+            fresh.forEach { item ->
+                seen += "${item.releaseDate}|${item.artist.lowercase()}|${item.title.lowercase()}"
+            }
+            prefs.edit().putStringSet(KEY_SEEN, seen.take(200).toSet()).apply()
+        }
+        return fresh
+    }
+
+    private fun postReleaseNotification(ctx: Context, fresh: List<ReleaseItem>) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                    nm.createNotificationChannel(
+                        NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                            description = "Уведомления о свежих релизах любимых исполнителей"
+                        }
+                    )
+                }
+            }
+            val first = fresh.first()
+            val title = if (fresh.size == 1) {
+                "Новый релиз: ${first.artist}"
+            } else {
+                "Новых релизов: ${fresh.size}"
+            }
+            val text = if (fresh.size == 1) {
+                "${first.title} (${first.releaseDate})"
+            } else {
+                fresh.take(3).joinToString(", ") { "${it.artist} — ${it.title}" }
+            }
+            val smallIcon = ctx.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_media_play
+            val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(smallIcon)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+            NotificationManagerCompat.from(ctx).notify(NOTIFY_ID, notif)
+        }
+    }
+
+    fun showSheet(a: Activity, snack: (String) -> Unit) {
+        val dlg = BottomSheetDialog(a)
+        val muted = 0xFFA8A4B8.toInt()
+        val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
+        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(20), 0, a.dp(20), a.dp(22))
+        }
+        root.addView(glassDragHandle(a))
+        root.addView(TextView(a).apply {
+            text = "Радар релизов (Новинки недели)"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            typeface = fontBold
+        })
+        root.addView(TextView(a).apply {
+            text = "Свежие синглы и альбомы ваших любимых исполнителей за 30 дней"
+            textSize = 13f
+            setTextColor(muted)
+            setPadding(0, a.dp(4), 0, a.dp(14))
+        })
+
+        val statusView = TextView(a).apply {
+            text = "Проверяем новинки…"
+            textSize = 13.5f
+            setTextColor(muted)
+            typeface = fontMed
+            gravity = Gravity.CENTER
+            setPadding(0, a.dp(18), 0, a.dp(18))
+        }
+        root.addView(statusView)
+
+        val listScroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false }
+        val listHost = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        listScroll.addView(listHost)
+        root.addView(listScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(340)))
+
+        fun renderItems(items: List<ReleaseItem>) {
+            listHost.removeAllViews()
+            if (items.isEmpty()) {
+                statusView.visibility = View.VISIBLE
+                statusView.text = if (Library.favorites.isEmpty()) {
+                    "Добавьте любимые треки, чтобы радар отслеживал ваших артистов"
+                } else {
+                    "За последние 30 дней новинок пока не найдено"
+                }
+                listScroll.visibility = View.GONE
+                return
+            }
+            statusView.visibility = View.GONE
+            listScroll.visibility = View.VISIBLE
+            items.forEachIndexed { idx, item ->
+                val row = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(a.dp(10), a.dp(10), a.dp(12), a.dp(10))
+                    background = GradientDrawable().apply {
+                        cornerRadius = a.dp(16).toFloat()
+                        setColor(0x14FFFFFF)
+                        setStroke(a.dp(1), 0x1EFFFFFF)
+                    }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        Playback.playQueue(a, listOf(Playback.QItem(item.track)), 0, openScreen = true)
+                        dlg.dismiss()
+                    }
+                }
+                val cover = ImageView(a).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    clipToOutline = true
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: android.graphics.Outline) {
+                            o.setRoundRect(0, 0, v.width, v.height, a.dp(10).toFloat())
+                        }
+                    }
+                    Images.into(this, item.cover, R.drawable.ph_cover)
+                }
+                row.addView(cover, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
+
+                val textCol = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+                textCol.addView(TextView(a).apply {
+                    text = item.title
+                    textSize = 14.5f
+                    setTextColor(Color.WHITE)
+                    typeface = fontSemi
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                textCol.addView(TextView(a).apply {
+                    text = "${item.artist} · ${item.releaseDate}"
+                    textSize = 12.5f
+                    setTextColor(muted)
+                    typeface = fontMed
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, a.dp(2), 0, 0)
+                })
+                row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = a.dp(12)
+                })
+
+                row.addView(TextView(a).apply {
+                    text = "▶"
+                    textSize = 14f
+                    setTextColor(Aura.PINK)
+                    typeface = fontBold
+                    setPadding(a.dp(8), 0, 0, 0)
+                })
+
+                listHost.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    if (idx > 0) topMargin = a.dp(8)
+                })
+            }
+        }
+
+        val checkBtn = TextView(a).apply {
+            text = "Проверить сейчас"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = fontSemi
+            setPadding(a.dp(16), a.dp(13), a.dp(16), a.dp(13))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Aura.VIOLET, Aura.PINK),
+            ).apply { cornerRadius = a.dp(18).toFloat() }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                statusView.visibility = View.VISIBLE
+                statusView.text = "Обновляем радар релизов…"
+                checkAsync(a, notify = false) { fresh ->
+                    if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
+                    renderItems(fresh)
+                    snack(if (fresh.isEmpty()) "Новинок пока нет" else "Найдено новинок: ${fresh.size}")
+                }
+            }
+        }
+        root.addView(checkBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = a.dp(14)
+        })
+
+        if (cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L) {
+            renderItems(cached)
+        } else {
+            listScroll.visibility = View.GONE
+            checkAsync(a, notify = false) { fresh ->
+                if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
+                renderItems(fresh)
+            }
+        }
+
+        dlg.setContentView(root)
+        dlg.makeGlassSheet(root) {
+            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (sheet != null) BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
+        }
+        dlg.show()
+    }
+}

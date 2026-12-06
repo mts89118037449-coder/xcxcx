@@ -2,18 +2,19 @@ package com.zagruzchik.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isVisible
-import com.google.android.material.imageview.ShapeableImageView
-import com.google.android.material.shape.ShapeAppearanceModel
-import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.button.MaterialButton
 import kotlin.concurrent.thread
 
-/** Страница исполнителя (популярное, альбомы, похожие, радио) или альбома (все треки). */
+/** Страница исполнителя (Artist 2.0: популярное, альбомы, похожие, радио по артисту) или альбома/плейлиста. */
 class CollectionActivity : AppCompatActivity() {
 
     private lateinit var content: LinearLayout
@@ -49,7 +50,9 @@ class CollectionActivity : AppCompatActivity() {
                 findViewById<View>(R.id.colHero).isVisible = true
                 findViewById<View>(R.id.colHead).isVisible = false
                 findViewById<TextView>(R.id.colHeroName).text = title
-                Images.load(i.getStringExtra(X_IMAGE)) { findViewById<android.widget.ImageView>(R.id.colHeroImage).setImageBitmap(it) }
+                i.getStringExtra(X_IMAGE)?.takeIf { !isBlankArtistAvatar(it) }?.let { url ->
+                    Images.load(url) { findViewById<android.widget.ImageView>(R.id.colHeroImage).setImageBitmap(it) }
+                }
                 AuraSkeleton.fill(content, 6)
                 loadArtist(i.getLongExtra(X_ID, 0).takeIf { it > 0 }, title)
             }
@@ -247,17 +250,20 @@ class CollectionActivity : AppCompatActivity() {
                 findViewById<TextView>(R.id.colHeroName).text = p.artist.name
                 findViewById<TextView>(R.id.colHeroSub).text =
                     if (p.artist.fans > 0) "${fans(p.artist.fans)} слушателей" else "Исполнитель"
-                p.artist.picture?.let { url -> Images.load(url) { findViewById<android.widget.ImageView>(R.id.colHeroImage).setImageBitmap(it) } }
-                findViewById<View>(R.id.colRadio).apply {
-                    isVisible = true
-                    setOnClickListener { radio(p.artist) }
+                p.artist.picture?.takeIf { !isBlankArtistAvatar(it) }?.let { url ->
+                    Images.load(url) { findViewById<android.widget.ImageView>(R.id.colHeroImage).setImageBitmap(it) }
                 }
+
+                // Artist 2.0: заметная стеклянная пилюля «Радио по артисту» прямо рядом с кнопкой Play.
+                setupArtistRadioButton(p)
+
                 // Песни этого исполнителя, которые уже у вас: любимые и скачанные.
                 val covers = p.top.associateBy({ Match.base(it.title) }, { it.cover })
+                val artistPhoto = p.artist.picture?.takeIf { !isBlankArtistAvatar(it) }
                 val mine = (Library.favorites + Library.downloaded().map { it.first })
                     .filter { Library.hasArtist(it, p.artist.name) }
                     .distinctBy { Library.looseKey(it) }
-                    .map { t -> if (t.cover == null) t.copy(cover = covers[Match.base(t.title)] ?: p.artist.picture) else t }
+                    .map { t -> if (t.cover == null) t.copy(cover = covers[Match.base(t.title)] ?: artistPhoto) else t }
                 if (mine.isNotEmpty()) {
                     section("В вашей медиатеке · ${mine.size}")
                     showFolded(mine, 5)
@@ -276,14 +282,45 @@ class CollectionActivity : AppCompatActivity() {
                     list.forEach { inner.addView(Rows.albumCard(this, inner, it)) }
                     content.addView(scroll)
                 }
-                if (p.related.isNotEmpty()) {
+                // Похожие исполнители с фильтрацией пустых аватаров Deezer (/artist//).
+                val similar = filterSimilarArtists(p.related, p.artist.id, p.artist.name)
+                if (similar.isNotEmpty()) {
                     section("Похожие исполнители")
                     val (scroll, inner) = Rows.shelf(this)
-                    p.related.forEach { inner.addView(Rows.artistCard(this, inner, it)) }
+                    similar.forEach { inner.addView(Rows.artistCard(this, inner, it)) }
                     content.addView(scroll)
                 }
             }
         }
+    }
+
+    /** Настраивает стеклянную пилюлю «Радио по артисту» прямо рядом с кнопкой Play. */
+    private fun setupArtistRadioButton(page: ArtistPage) {
+        val buttons = findViewById<LinearLayout>(R.id.colButtons)
+        val radioBtn = findViewById<MaterialButton>(R.id.colRadio)
+        if (radioBtn.parent === buttons) {
+            buttons.removeView(radioBtn)
+            buttons.addView(radioBtn, 1) // сразу после colPlay
+        }
+        radioBtn.apply {
+            isVisible = true
+            text = "Радио по артисту"
+            isAllCaps = false
+            typeface = ResourcesCompat.getFont(this@CollectionActivity, R.font.onest_semibold)
+            backgroundTintList = ColorStateList.valueOf(0x28FFFFFF)
+            strokeColor = ColorStateList.valueOf(0x66B388FF)
+            strokeWidth = dp(1)
+            cornerRadius = dp(24)
+            setPadding(dp(16), 0, dp(18), 0)
+            (layoutParams as? LinearLayout.LayoutParams)?.apply {
+                marginStart = dp(12)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                radio(page)
+            }
+        }
+        buttons.isVisible = true
     }
 
     private fun showTracks(list: List<Track>, numbered: Boolean) {
@@ -322,7 +359,7 @@ class CollectionActivity : AppCompatActivity() {
         fun row(i: Int) = Rows.track(this, content, list[i], ::snack, local = items[i].local, onPlay = { Playback.playQueue(this, items, i) })
         for (i in 0 until minOf(shown, list.size)) content.addView(row(i))
         if (list.size <= shown) return
-        val more = com.google.android.material.button.MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        val more = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Показать все · ${list.size}"
             isAllCaps = false
         }
@@ -335,19 +372,44 @@ class CollectionActivity : AppCompatActivity() {
     }
 
     private fun playAll(shuffle: Boolean) {
+        if (tracks.isEmpty()) return
         val items = tracks.map { Playback.QItem(it, Library.localFor(it), it.url) }.let { if (shuffle) it.shuffled() else it }
         Playback.playQueue(this, items, 0)
     }
 
-    /** Радио исполнителя: его песни вперемешку с похожими, бесконечно. */
-    private fun radio(a: Artist) {
-        snack("Включаю радио «${a.name}»…")
+    /**
+     * Радио по артисту: треки исполнителя + радио Deezer + треки похожих артистов,
+     * запускается как бесконечный поток Aura.
+     */
+    private fun radio(page: ArtistPage) {
+        val artist = page.artist
+        snack("Включаю радио «${artist.name}»…")
         thread {
-            val list = runCatching { Catalog.radio(Track(a.name, a.name), emptyList()) }.getOrDefault(emptyList())
+            val radioTracks = runCatching {
+                Catalog.radio(Track(artist.name, artist.name), emptyList())
+            }.getOrDefault(emptyList())
+
+            val relatedTracks = mutableListOf<Track>()
+            if (radioTracks.size < 15 && page.related.isNotEmpty()) {
+                for (rel in page.related.shuffled().take(3)) {
+                    val top = runCatching { Catalog.artist(rel.id).top.take(4) }.getOrDefault(emptyList())
+                    relatedTracks += top
+                }
+            }
+
+            val combined = buildArtistRadioQueue(
+                artistTop = page.top.filter { !Taste.disliked(it) },
+                radioTracks = radioTracks.filter { !Taste.disliked(it) },
+                relatedTracks = relatedTracks.filter { !Taste.disliked(it) },
+            )
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                if (list.isEmpty()) snack("Радио сейчас недоступно")
-                else Playback.playQueue(this, list.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
+                if (combined.isEmpty()) {
+                    snack("Радио сейчас недоступно")
+                } else {
+                    val items = combined.map { Playback.QItem(it, Library.localFor(it), it.url) }
+                    Playback.playAura(this, items)
+                }
             }
         }
     }
@@ -394,13 +456,13 @@ class CollectionActivity : AppCompatActivity() {
         private const val KIND_ARTIST = "artist"
         private const val KIND_LIST = "list"
         private const val KIND_PLAYLIST = "playlist"
-
-        fun playlist(ctx: Context, id: String) = Intent(ctx, CollectionActivity::class.java)
-            .putExtra(X_KIND, KIND_PLAYLIST).putExtra(X_ID_S, id)
         private const val X_ID_S = "list_id"
         const val LIST_RU = "ru"
         const val LIST_WORLD = "world"
         const val LIST_NEWS = "news"
+
+        fun playlist(ctx: Context, id: String) = Intent(ctx, CollectionActivity::class.java)
+            .putExtra(X_KIND, KIND_PLAYLIST).putExtra(X_ID_S, id)
 
         fun list(ctx: Context, which: String) = Intent(ctx, CollectionActivity::class.java)
             .putExtra(X_KIND, KIND_LIST).putExtra(X_ID_S, which)
@@ -414,5 +476,50 @@ class CollectionActivity : AppCompatActivity() {
 
         fun artistByName(ctx: Context, name: String) = Intent(ctx, CollectionActivity::class.java)
             .putExtra(X_KIND, KIND_ARTIST).putExtra(X_TITLE, name)
+
+        /** Проверяет, является ли URL пустой заглушкой аватара Deezer (/artist//). */
+        internal fun isBlankArtistAvatar(url: String?): Boolean {
+            val u = url?.trim() ?: return true
+            if (u.isEmpty()) return true
+            if (u.contains("/artist//", ignoreCase = true)) return true
+            if (u.contains("/images/artist/0", ignoreCase = true)) return true
+            return false
+        }
+
+        /** Фильтрует похожих исполнителей: убирает самого артиста, дубли и пустые заглушки Deezer. */
+        internal fun filterSimilarArtists(related: List<Artist>, selfId: Long, selfName: String): List<Artist> {
+            val seen = HashSet<Long>()
+            return related.filter { a ->
+                a.id != selfId &&
+                    !a.name.equals(selfName, ignoreCase = true) &&
+                    !isBlankArtistAvatar(a.picture) &&
+                    seen.add(a.id)
+            }
+        }
+
+        /** Собирает сбалансированную очередь радио по артисту: чередует треки артиста с радио и похожими исполнителями. */
+        internal fun buildArtistRadioQueue(
+            artistTop: List<Track>,
+            radioTracks: List<Track>,
+            relatedTracks: List<Track>,
+            limit: Int = 35,
+        ): List<Track> {
+            val seen = HashSet<String>()
+            fun keyOf(t: Track) = "${t.title.trim().lowercase()}|${t.artist.trim().lowercase()}"
+
+            val own = artistTop.filter { seen.add(keyOf(it)) }
+            val others = (radioTracks + relatedTracks).filter { seen.add(keyOf(it)) }
+
+            val result = ArrayList<Track>(minOf(limit, own.size + others.size))
+            var oi = 0
+            var ri = 0
+            // Сначала 1-2 хита артиста, затем чередование с похожими для ощущения настоящего радио.
+            while (result.size < limit && (oi < own.size || ri < others.size)) {
+                if (oi < own.size) result += own[oi++]
+                if (result.size < limit && ri < others.size) result += others[ri++]
+                if (result.size < limit && ri < others.size) result += others[ri++]
+            }
+            return result
+        }
     }
 }

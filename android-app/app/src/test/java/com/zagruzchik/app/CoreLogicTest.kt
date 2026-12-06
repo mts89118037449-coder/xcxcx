@@ -946,11 +946,51 @@ class CoreLogicTest {
         // 9. QrSync
         assertEquals("ABC123", QrSync.normalizeCode("https://dpaste.com/ABC123.txt"))
 
-        // 10. AuraJam
+        // 10. AuraJam 2.0 (ntfy.sh)
         val st = AuraJam.JamState("Host", "Track", "Artist", null, null, 12_000L, true, now)
         val parsed = AuraJam.JamState.fromJson(st.toJson())
         assertEquals("Track", parsed?.title)
         assertEquals(12_000L, parsed?.positionMs)
-        assertEquals("abc123", AuraJam.extractBlobId("https://jsonblob.com/api/jsonBlob/abc123"))
+        assertEquals("A7K9P2", AuraJam.normalizeRoomCode(" sa-a7k9p2 "))
+        val ndjson = """{"id":"1","event":"message","message":"{\"type\":\"react\",\"emoji\":\"🔥\"}"}"""
+        assertEquals(1, AuraJam.parseNtfyNdjson(ndjson).size)
+    }
+
+    @Test
+    fun soundAura12_pureModules_workOnJvm() {
+        // 1. LyricsTranslator synced 1-to-1 merge
+        val orig = listOf(Lyrics.Line(1000L, "Hello world"), Lyrics.Line(4000L, "Goodbye"))
+        val merged = LyricsTranslator.mergeTranslatedLines(orig, "Привет мир\nДо свидания")
+        assertEquals(2, merged.size)
+        assertEquals(1000L, merged[0].timeMs)
+        assertEquals("Привет мир", merged[0].text)
+        assertEquals(4000L, merged[1].timeMs)
+        assertEquals("До свидания", merged[1].text)
+
+        // 2. Vocal Reducer gain curve
+        assertTrue("Vocal frequencies must be attenuated", SoundModes.vocalReduceGainDb(1200f) < -6f)
+        assertTrue("Sub-bass must stay intact", SoundModes.vocalReduceGainDb(60f) >= -1f)
+
+        // 3. Time Machine era scoring
+        assertTrue(AuraTuner.eraScoreDelta(AuraTuner.Era.E90, "Track 1995", listOf("90s")) > 0.0)
+
+        // 4. CustomStations JSON round-trip
+        val stList = listOf(CustomStations.Station("id1", "Ночной вайб", listOf("Кишлак"), AuraTuner.Mood.NIGHT, AuraTuner.Lang.RU))
+        val back = CustomStations.parseJson(CustomStations.toJson(stList))
+        assertEquals(1, back.size)
+        assertEquals("Ночной вайб", back[0].name)
+        assertEquals(AuraTuner.Mood.NIGHT, back[0].mood)
+
+        // 5. ReleaseRadar Deezer album parser
+        val radarJson = """{"data":[{"title":"Новый альбом","release_date":"2026-12-01","cover_xl":"https://img/1.jpg"},{"title":"Старый","release_date":"2020-01-01"}]}"""
+        val fresh = ReleaseRadar.parseRecentDeezerAlbums(radarJson, "Артист", "2026-11-15")
+        assertEquals(1, fresh.size)
+        assertEquals("Новый альбом", fresh[0].title)
+
+        // 6. Artist 2.0 blank avatar guard & Equalizer crossfade formatting
+        assertTrue(CollectionActivity.isBlankArtistAvatar("https://e-cdns-images.dzcdn.net/images/artist//500x500.jpg"))
+        assertFalse(CollectionActivity.isBlankArtistAvatar("https://e-cdns-images.dzcdn.net/images/artist/abc123/500x500.jpg"))
+        assertEquals("Выкл", EqualizerActivity.formatCrossfadeOption(0))
+        assertEquals("4 с", EqualizerActivity.formatCrossfadeOption(4))
     }
 }

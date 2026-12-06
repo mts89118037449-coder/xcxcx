@@ -10,13 +10,16 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.content.res.ResourcesCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -24,20 +27,29 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.SecureRandom
+import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
 /**
- * «Aura Jam» — совместная комната прослушивания без регистрации и ключей.
- * Хост транслирует текущий трек, паузу и позицию через jsonblob.com,
- * а гости автоматически синхронизируют воспроизведение каждые 3.5 секунды.
+ * «Aura Jam 2.0» — совместная комната прослушивания в реальном времени через ntfy.sh.
+ * Поддерживает синхронизацию трека/позиции/паузы, живые эмодзи-реакции и предложения треков от гостей.
  */
 object AuraJam {
-    private const val BLOB_ENDPOINT = "https://jsonblob.com/api/jsonBlob"
-    private const val TIMEOUT_MS = 10_000
+    private const val TOPIC_PREFIX = "soundaura-jam-"
+    private const val NTFY_BASE = "https://ntfy.sh/"
+    private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    private const val CODE_LENGTH = 6
+    private const val TIMEOUT_MS = 8_000
     private const val HOST_PUSH_MS = 2_500L
-    private const val GUEST_POLL_MS = 3_500L
+    private const val POLL_INTERVAL_MS = 2_500L
     private const val SEEK_DRIFT_MS = 4_500L
+    private const val INITIAL_LOOKBACK_SEC = 120L
+    private const val POLL_LOOKBACK_SEC = 15L
+    private const val MAX_SEEN_IDS = 250
+
+    private val REACTIONS = listOf("🔥", "♥", "🤯", "🕺")
 
     data class JamState(
         val host: String,
@@ -50,6 +62,7 @@ object AuraJam {
         val updatedAt: Long,
     ) {
         fun toJson(): String = JSONObject().apply {
+            put("type", "state")
             put("host", host)
             put("title", title)
             put("artist", artist)
@@ -87,6 +100,11 @@ object AuraJam {
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "sa-jam-io") }
+    private val rng = SecureRandom()
+    private val clientId = UUID.randomUUID().toString().take(8)
+    private val seenIds = LinkedHashSet<String>()
+
+    @Volatile var onReaction: ((emoji: String, sender: String) -> Unit)? = null
 
     @Volatile private var role: Role = Role.NONE
     @Volatile private var currentCode: String? = null
@@ -95,6 +113,7 @@ object AuraJam {
     @Volatile private var lastSyncedTrackKey: String? = null
     @Volatile private var lastSyncedPlaying: Boolean? = null
     @Volatile private var lastKnownState: JamState? = null
+    @Volatile private var hasPolledOnce: Boolean = false
     @Volatile private var generation: Int = 0
 
     fun isActive(): Boolean = role != Role.NONE && !currentCode.isNullOrBlank()
@@ -111,23 +130,93 @@ object AuraJam {
         lastSyncedTrackKey = null
         lastSyncedPlaying = null
         lastKnownState = null
-        main.removeCallbacks(hostTick)
-        main.removeCallbacks(guestTick)
+        hasPolledOnce = false
+        synchronized(seenIds) { seenIds.clear() }
+        runCatching {
+            main.removeCallbacks(hostTick)
+            main.removeCallbacks(pollTick)
+        }
     }
 
-    /** Извлекает ID комнаты из заголовка `Location` или пользовательского ввода. */
-    internal fun extractBlobId(raw: String?): String? {
-        val s = raw?.trim().orEmpty()
-        if (s.isEmpty()) return null
-        val tail = s.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
-        val clean = tail.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
-        return clean.takeIf { it.length >= 4 }
+    fun sendReaction(emoji: String) {
+        val code = currentCode ?: return
+        if (!isActive() || emoji.isBlank()) return
+        val payload = JSONObject().apply {
+            put("type", "react")
+            put("emoji", emoji)
+            put("sender", deviceLabel())
+            put("senderId", clientId)
+            put("ts", System.currentTimeMillis())
+        }.toString()
+        io.execute { postNtfy(code, payload) }
     }
+
+    fun suggestTrack(t: Track) {
+        val code = currentCode ?: return
+        if (!isActive()) return
+        val payload = JSONObject().apply {
+            put("type", "enqueue")
+            put("title", t.title)
+            put("artist", t.artist)
+            if (!t.cover.isNullOrBlank()) put("cover", t.cover)
+            if (!t.url.isNullOrBlank()) put("url", t.url)
+            put("sender", deviceLabel())
+            put("senderId", clientId)
+            put("ts", System.currentTimeMillis())
+        }.toString()
+        io.execute { postNtfy(code, payload) }
+    }
+
+    /** Извлекает полезную нагрузку всех событий `event == "message"` из NDJSON-ответа ntfy.sh. */
+    internal fun parseNtfyNdjson(raw: String): List<String> {
+        if (raw.isBlank()) return emptyList()
+        val out = ArrayList<String>()
+        raw.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@forEach
+            runCatching {
+                val obj = JSONObject(trimmed)
+                if (obj.optString("event") == "message") {
+                    val msg = obj.optString("message", "").trim()
+                    if (msg.isNotEmpty()) out += msg
+                }
+            }
+        }
+        return out
+    }
+
+    /** Нормализует 6-символьный код комнаты из ручного ввода или ссылки ntfy.sh. */
+    internal fun normalizeRoomCode(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val afterPrefix = when {
+            trimmed.contains(TOPIC_PREFIX, ignoreCase = true) -> {
+                val idx = trimmed.lowercase().indexOf(TOPIC_PREFIX)
+                trimmed.substring(idx + TOPIC_PREFIX.length)
+            }
+            trimmed.contains('/') -> trimmed.substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
+            else -> trimmed
+        }
+        return afterPrefix
+            .uppercase()
+            .filter { it in 'A'..'Z' || it in '0'..'9' }
+            .take(CODE_LENGTH)
+    }
+
+    internal fun generateRoomCode(): String {
+        val sb = StringBuilder(CODE_LENGTH)
+        repeat(CODE_LENGTH) {
+            sb.append(CODE_ALPHABET[rng.nextInt(CODE_ALPHABET.length)])
+        }
+        return sb.toString()
+    }
+
+    private fun topicUrl(code: String): String = "$NTFY_BASE$TOPIC_PREFIX${code.lowercase()}"
 
     private val hostTick = object : Runnable {
         override fun run() {
             val ctx = appCtx ?: return
-            val id = currentCode ?: return
+            val code = currentCode ?: return
             val gen = generation
             if (role != Role.HOST) return
 
@@ -137,9 +226,12 @@ object AuraJam {
                 val sig = "${state.title}|${state.artist}|${state.isPlaying}|${state.positionMs / 2500L}"
                 if (sig != lastPushedSignature) {
                     lastPushedSignature = sig
+                    val body = JSONObject(state.toJson()).apply {
+                        put("senderId", clientId)
+                    }.toString()
                     io.execute {
                         if (generation == gen && role == Role.HOST) {
-                            putBlob(id, state.toJson())
+                            postNtfy(code, body)
                         }
                     }
                 }
@@ -148,25 +240,118 @@ object AuraJam {
         }
     }
 
-    private val guestTick = object : Runnable {
+    private val pollTick = object : Runnable {
         override fun run() {
             val ctx = appCtx ?: return
-            val id = currentCode ?: return
+            val code = currentCode ?: return
             val gen = generation
-            if (role != Role.GUEST) return
+            val activeRole = role
+            if (activeRole == Role.NONE) return
 
+            val lookback = if (hasPolledOnce) POLL_LOOKBACK_SEC else INITIAL_LOOKBACK_SEC
             io.execute {
-                val raw = getBlob(id)
-                val state = raw?.let { JamState.fromJson(it) }
+                val raw = pollNtfy(code, lookback)
+                val events = parseNtfyEvents(raw)
                 main.post {
-                    if (generation != gen || role != Role.GUEST) return@post
-                    if (state != null) {
+                    if (generation != gen || role == Role.NONE) return@post
+                    hasPolledOnce = true
+                    var latestGuestState: JamState? = null
+                    events.forEach { (id, message) ->
+                        if (!markSeen(id)) return@forEach
+                        val obj = runCatching { JSONObject(message) }.getOrNull() ?: return@forEach
+                        val senderId = obj.optString("senderId", "")
+                        if (senderId.isNotEmpty() && senderId == clientId) return@forEach
+
+                        when (obj.optString("type", "state")) {
+                            "state" -> {
+                                if (role == Role.GUEST) {
+                                    JamState.fromJson(message)?.let { latestGuestState = it }
+                                }
+                            }
+                            "react" -> {
+                                val emoji = obj.optString("emoji", "").trim()
+                                val sender = obj.optString("sender", "Участник").ifBlank { "Участник" }
+                                if (emoji.isNotEmpty()) {
+                                    handleReaction(ctx, emoji, sender)
+                                }
+                            }
+                            "enqueue" -> {
+                                if (role == Role.HOST) {
+                                    handleGuestEnqueue(ctx, obj)
+                                }
+                            }
+                        }
+                    }
+                    latestGuestState?.let { state ->
                         lastKnownState = state
                         applyGuestState(ctx, state)
                     }
-                    main.postDelayed(this, GUEST_POLL_MS)
+                    main.postDelayed(this, POLL_INTERVAL_MS)
                 }
             }
+        }
+    }
+
+    private fun parseNtfyEvents(raw: String?): List<Pair<String, String>> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        raw.lineSequence().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@forEach
+            runCatching {
+                val obj = JSONObject(trimmed)
+                if (obj.optString("event") == "message") {
+                    val msg = obj.optString("message", "").trim()
+                    if (msg.isNotEmpty()) {
+                        val id = obj.optString("id", "").ifBlank { "${obj.optLong("time", 0L)}:${msg.hashCode()}" }
+                        out += id to msg
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun markSeen(id: String): Boolean = synchronized(seenIds) {
+        if (seenIds.contains(id)) return false
+        seenIds.add(id)
+        if (seenIds.size > MAX_SEEN_IDS) {
+            val it = seenIds.iterator()
+            if (it.hasNext()) {
+                it.next()
+                it.remove()
+            }
+        }
+        true
+    }
+
+    private fun handleReaction(ctx: Context, emoji: String, sender: String) {
+        val cb = onReaction
+        if (cb != null) {
+            runCatching { cb(emoji, sender) }
+        } else {
+            runCatching {
+                Toast.makeText(ctx, "$emoji $sender", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun handleGuestEnqueue(ctx: Context, obj: JSONObject) {
+        val title = obj.optString("title", "").trim()
+        val artist = obj.optString("artist", "").trim()
+        if (title.isEmpty()) return
+        val cover = obj.optString("cover", "").takeIf { it.isNotBlank() && it != "null" }
+        val url = obj.optString("url", "").takeIf { it.isNotBlank() && it != "null" }
+        val sender = obj.optString("sender", "Гость").ifBlank { "Гость" }
+        val track = Track(
+            title = title,
+            artist = artist.ifBlank { "Неизвестный исполнитель" },
+            cover = cover,
+            url = url,
+        )
+        runCatching {
+            Playback.playNext(ctx, Playback.QItem(track, Library.localFor(track), track.url))
+            Toast.makeText(ctx, "➕ $sender добавил(а): $title", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -183,7 +368,7 @@ object AuraJam {
                 cover = s.cover,
                 url = s.url,
             )
-            Playback.playQueue(ctx, listOf(Playback.QItem(t)), 0, openScreen = false)
+            Playback.playQueue(ctx, listOf(Playback.QItem(t, Library.localFor(t), t.url)), 0, openScreen = false)
             if (!s.isPlaying) {
                 main.postDelayed({
                     if (role == Role.GUEST && lastSyncedTrackKey == trackKey && lastSyncedPlaying == false) {
@@ -200,364 +385,353 @@ object AuraJam {
                 lastSyncedPlaying = s.isPlaying
                 if (s.isPlaying) c.play() else c.pause()
             }
-            if (s.positionMs > 0L) {
-                val elapsed = if (s.isPlaying && s.updatedAt > 0L) {
-                    (System.currentTimeMillis() - s.updatedAt).coerceIn(0L, 15_000L)
-                } else 0L
-                val targetPos = s.positionMs + elapsed
-                if (abs(c.currentPosition - targetPos) > SEEK_DRIFT_MS) {
-                    c.seekTo(targetPos)
+            val now = System.currentTimeMillis()
+            val expectedPos = if (s.isPlaying && s.updatedAt > 0L) {
+                s.positionMs + (now - s.updatedAt).coerceIn(0L, 12_000L)
+            } else {
+                s.positionMs
+            }
+            val drift = abs(c.currentPosition - expectedPos)
+            if (drift > SEEK_DRIFT_MS && expectedPos >= 0L) {
+                val dur = c.duration
+                if (dur <= 0L || expectedPos < dur - 1_500L) {
+                    runCatching { c.seekTo(expectedPos) }
                 }
             }
         }
     }
 
     private fun snapshotPlayback(ctx: Context, onReady: (JamState) -> Unit) {
-        val hostName = Build.MODEL?.takeIf { it.isNotBlank() } ?: "SoundAura"
-        val cur = Playback.currentItem()?.track
+        val item = Playback.currentItem()
+        val hostName = deviceLabel()
         Playback.controller(ctx) { c ->
-            val meta = c.mediaMetadata
-            val title = cur?.title?.takeIf { it.isNotBlank() }
-                ?: meta.title?.toString()?.trim().orEmpty()
-            val artist = cur?.artist?.takeIf { it.isNotBlank() }
-                ?: meta.artist?.toString()?.trim().orEmpty()
-            val cover = cur?.cover ?: meta.artworkUri?.toString()?.takeIf { it.startsWith("http") }
+            val track = item?.track
+            val title = track?.title ?: c.mediaMetadata.title?.toString().orEmpty()
+            val artist = track?.artist ?: c.mediaMetadata.artist?.toString().orEmpty()
+            val cover = track?.cover ?: c.mediaMetadata.artworkUri?.toString()
+            val url = item?.streamUrl ?: track?.url
             onReady(
                 JamState(
                     host = hostName,
                     title = title,
                     artist = artist,
                     cover = cover,
-                    url = cur?.url,
+                    url = url,
                     positionMs = c.currentPosition.coerceAtLeast(0L),
                     isPlaying = c.isPlaying,
                     updatedAt = System.currentTimeMillis(),
-                ),
+                )
             )
         }
     }
 
-    private fun createBlob(json: String): String? {
-        val conn = (URL(BLOB_ENDPOINT).openConnection() as HttpURLConnection).apply {
+    private fun deviceLabel(): String =
+        Build.MODEL?.trim()?.takeIf { it.isNotEmpty() } ?: "SoundAura"
+
+    private fun postNtfy(code: String, jsonBody: String): Boolean = runCatching {
+        val conn = (URL(topicUrl(code)).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
             doOutput = true
-            doInput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "SoundAura")
+            setRequestProperty("User-Agent", "SoundAura/12.0")
         }
-        return try {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(json) }
-            if (conn.responseCode !in 200..299) return null
-            val loc = conn.getHeaderField("Location") ?: conn.getHeaderField("X-jsonblob")
-            extractBlobId(loc)
-        } catch (_: Throwable) {
-            null
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    private fun putBlob(id: String, json: String): Boolean {
-        val conn = (URL("$BLOB_ENDPOINT/$id").openConnection() as HttpURLConnection).apply {
-            requestMethod = "PUT"
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "SoundAura")
-        }
-        return try {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(json) }
+        try {
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
             conn.responseCode in 200..299
-        } catch (_: Throwable) {
-            false
         } finally {
             conn.disconnect()
         }
-    }
+    }.getOrDefault(false)
 
-    private fun getBlob(id: String): String? {
-        val conn = (URL("$BLOB_ENDPOINT/$id").openConnection() as HttpURLConnection).apply {
+    private fun pollNtfy(code: String, lastPollSec: Long): String? = runCatching {
+        val url = "${topicUrl(code)}/json?poll=1&since=${lastPollSec}s"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = TIMEOUT_MS
             readTimeout = TIMEOUT_MS
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "SoundAura")
+            setRequestProperty("Accept", "application/x-ndjson, application/json")
+            setRequestProperty("User-Agent", "SoundAura/12.0")
         }
-        return try {
-            if (conn.responseCode !in 200..299) return null
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching null
             conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } catch (_: Throwable) {
-            null
         } finally {
             conn.disconnect()
         }
-    }
+    }.getOrNull()
 
-    /** Открывает стеклянную панель управления комнатой «Aura Jam». */
     fun showSheet(a: Activity, snack: (String) -> Unit) {
+        val app = a.applicationContext
+        appCtx = app
         val dlg = BottomSheetDialog(a)
         val muted = 0xFFA8A4B8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
-        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
 
         val root = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(20), 0, a.dp(20), a.dp(26))
+            setPadding(a.dp(20), 0, a.dp(20), a.dp(24))
         }
         root.addView(glassDragHandle(a))
-
         root.addView(TextView(a).apply {
-            text = "Aura Jam"
+            text = "Aura Jam 2.0"
             textSize = 21f
             setTextColor(Color.WHITE)
-            typeface = fontSemi
+            typeface = fontBold
         })
         root.addView(TextView(a).apply {
-            text = "Слушайте музыку вместе в реальном времени"
+            text = "Слушайте вместе в реальном времени — синхронизация, реакции и очередь"
             textSize = 13f
             setTextColor(muted)
-            typeface = fontReg
-            setPadding(0, a.dp(3), 0, a.dp(16))
+            setPadding(0, a.dp(4), 0, a.dp(16))
         })
 
-        val contentBox = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(contentBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val bodyHost = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(bodyHost)
 
-        fun primaryBtn(label: String, onClick: () -> Unit): TextView = TextView(a).apply {
+        fun pillBg(fill: Int, stroke: Int = 0x26FFFFFF, radiusDp: Int = 16) = GradientDrawable().apply {
+            cornerRadius = a.dp(radiusDp).toFloat()
+            setColor(fill)
+            setStroke(a.dp(1), stroke)
+        }
+
+        fun gradientBg(radiusDp: Int = 18) = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Aura.VIOLET, Aura.PINK),
+        ).apply { cornerRadius = a.dp(radiusDp).toFloat() }
+
+        fun makeButton(label: String, primary: Boolean, onClick: () -> Unit): TextView = TextView(a).apply {
             text = label
             textSize = 15f
-            typeface = fontSemi
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(a.dp(18), a.dp(13), a.dp(18), a.dp(13))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(16).toFloat() }
+            typeface = fontSemi
+            setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13))
+            background = if (primary) gradientBg() else pillBg(0x18FFFFFF, 0x28FFFFFF, 16)
             setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 onClick()
             }
         }
 
-        fun secondaryBtn(label: String, danger: Boolean = false, onClick: () -> Unit): TextView = TextView(a).apply {
-            text = label
-            textSize = 14f
-            typeface = fontMed
-            setTextColor(if (danger) 0xFFFF6B8A.toInt() else 0xFFE4E2EE.toInt())
+        fun buildReactionRow(): LinearLayout = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(a.dp(18), a.dp(11), a.dp(18), a.dp(11))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(15).toFloat()
-                setColor(if (danger) 0x22FF4D79 else 0x18FFFFFF)
-                setStroke(a.dp(1), if (danger) 0x44FF4D79 else 0x28FFFFFF)
-            }
-            setOnClickListener {
-                performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                onClick()
+            REACTIONS.forEachIndexed { idx, emoji ->
+                val btn = TextView(a).apply {
+                    text = emoji
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
+                    background = pillBg(0x1CFFFFFF, 0x2EFFFFFF, 16)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        sendReaction(emoji)
+                        snack("Реакция $emoji отправлена")
+                    }
+                }
+                addView(
+                    btn,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        if (idx > 0) marginStart = a.dp(8)
+                    }
+                )
             }
         }
 
         lateinit var render: () -> Unit
         render = {
-            contentBox.removeAllViews()
+            bodyHost.removeAllViews()
             if (isActive()) {
-                val code = currentCode.orEmpty()
-                val hostMode = isHost()
+                val code = roomCode().orEmpty()
+                val roleLabel = if (isHost()) "Вы ведущий (Хост)" else "Вы слушаете в комнате (Гость)"
                 val statusCard = LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(18).toFloat()
-                        setColor(0x208B5CF6)
-                        setStroke(a.dp(1), 0x669D7AFF)
-                    }
+                    background = pillBg(0x208B5CF6, 0x66A78BFA, 18)
                 }
                 statusCard.addView(TextView(a).apply {
-                    text = if (hostMode) "Вы ведёте комнату" else "Подключено к комнате"
-                    textSize = 13f
-                    typeface = fontMed
-                    setTextColor(Aura.PINK)
+                    text = roleLabel
+                    textSize = 14f
+                    setTextColor(0xFFE9D5FF.toInt())
+                    typeface = fontSemi
                 })
                 statusCard.addView(TextView(a).apply {
                     text = code
-                    textSize = 18f
-                    typeface = fontBold
+                    textSize = 28f
+                    letterSpacing = 0.16f
                     setTextColor(Color.WHITE)
-                    setPadding(0, a.dp(4), 0, a.dp(4))
+                    typeface = fontBold
+                    setPadding(0, a.dp(6), 0, a.dp(4))
                 })
-                val nowInfo = lastKnownState?.takeIf { it.title.isNotBlank() }
-                    ?.let { "Сейчас: ${it.title} — ${it.artist}" }
-                    ?: if (hostMode) "Включите любой трек — друзья услышат его автоматически" else "Ожидание трека от ведущего…"
+                val nowPlaying = lastKnownState?.takeIf { it.title.isNotBlank() }?.let {
+                    "${it.title} — ${it.artist}"
+                } ?: Playback.currentItem()?.track?.let { "${it.title} — ${it.artist}" }
+                    ?: "Ожидание трека…"
                 statusCard.addView(TextView(a).apply {
-                    text = nowInfo
+                    text = "Сейчас: $nowPlaying"
                     textSize = 13f
-                    typeface = fontReg
                     setTextColor(muted)
+                    typeface = fontMed
+                    maxLines = 2
                 })
-                contentBox.addView(
-                    statusCard,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = a.dp(14)
-                    },
-                )
+                bodyHost.addView(statusCard)
 
-                contentBox.addView(
-                    primaryBtn("Скопировать код") {
+                val actionRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+                val copyBtn = makeButton("Скопировать", primary = false) {
+                    runCatching {
                         val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Aura Jam", code))
-                        snack("Код комнаты скопирован")
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = a.dp(10)
-                    },
-                )
+                    }
+                    snack("Код $code скопирован")
+                }
+                val shareBtn = makeButton("Поделиться", primary = true) {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            "Подключайся к моей комнате Aura Jam в SoundAura! Код: $code",
+                        )
+                    }
+                    runCatching { a.startActivity(Intent.createChooser(shareIntent, "Пригласить в Aura Jam")) }
+                }
+                actionRow.addView(copyBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                actionRow.addView(shareBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = a.dp(10)
+                })
+                bodyHost.addView(actionRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = a.dp(12)
+                })
 
-                contentBox.addView(
-                    secondaryBtn("Поделиться приглашением") {
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, "Заходи в мою комнату Aura Jam в SoundAura! Код: $code")
-                        }
-                        runCatching { a.startActivity(Intent.createChooser(intent, "Пригласить в Aura Jam")) }
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = a.dp(10)
-                    },
-                )
+                bodyHost.addView(TextView(a).apply {
+                    text = "Реакции в комнату"
+                    textSize = 13f
+                    setTextColor(muted)
+                    setPadding(a.dp(2), a.dp(14), 0, a.dp(8))
+                })
+                bodyHost.addView(buildReactionRow())
 
-                contentBox.addView(
-                    secondaryBtn(if (hostMode) "Закрыть комнату" else "Выйти из комнаты", danger = true) {
-                        leave()
-                        snack("Комната Aura Jam закрыта")
-                        render()
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-                )
-            } else {
-                lateinit var createBtn: TextView
-                createBtn = primaryBtn("Создать комнату") {
-                    createBtn.isEnabled = false
-                    createBtn.alpha = 0.6f
-                    createBtn.text = "Создаю комнату…"
-                    val ctx = a.applicationContext
-                    appCtx = ctx
-                    snapshotPlayback(ctx) { initialState ->
-                        io.execute {
-                            val id = createBlob(initialState.toJson())
-                            main.post {
-                                if (a.isDestroyed || !dlg.isShowing) return@post
-                                if (id != null) {
-                                    leave()
-                                    appCtx = ctx
-                                    role = Role.HOST
-                                    currentCode = id
-                                    lastKnownState = initialState
-                                    lastPushedSignature = null
-                                    main.postDelayed(hostTick, HOST_PUSH_MS)
-                                    snack("Комната создана")
-                                    render()
-                                } else {
-                                    createBtn.isEnabled = true
-                                    createBtn.alpha = 1f
-                                    createBtn.text = "Создать комнату"
-                                    snack("Не удалось создать комнату — проверьте сеть")
-                                }
-                            }
+                if (!isHost()) {
+                    val suggestBtn = makeButton("Предложить мой текущий трек в очередь", primary = false) {
+                        val cur = Playback.currentItem()?.track
+                        if (cur == null) {
+                            snack("Сначала включите любой трек")
+                        } else {
+                            suggestTrack(cur)
+                            snack("Трек «${cur.title}» предложен ведущему")
                         }
                     }
+                    bodyHost.addView(suggestBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        topMargin = a.dp(12)
+                    })
                 }
-                contentBox.addView(
-                    createBtn,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = a.dp(18)
-                    },
-                )
 
-                contentBox.addView(TextView(a).apply {
-                    text = "Или присоединитесь по коду друга"
+                val leaveBtn = makeButton("Покинуть комнату", primary = false) {
+                    leave()
+                    snack("Вы покинули Aura Jam")
+                    render()
+                }.apply {
+                    background = pillBg(0x26EF4444, 0x66F87171, 16)
+                    setTextColor(0xFFFCA5A5.toInt())
+                }
+                bodyHost.addView(leaveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = a.dp(12)
+                })
+            } else {
+                val createBtn = makeButton("Создать комнату", primary = true) {
+                    startHostRoom(app, snack) { render() }
+                }
+                bodyHost.addView(createBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+                bodyHost.addView(TextView(a).apply {
+                    text = "Или присоединитесь по 6-значному коду"
                     textSize = 13f
-                    typeface = fontMed
                     setTextColor(muted)
-                    setPadding(a.dp(2), 0, 0, a.dp(8))
+                    setPadding(a.dp(2), a.dp(18), 0, a.dp(8))
                 })
 
                 val codeInput = EditText(a).apply {
-                    hint = "Вставьте код комнаты"
-                    setHintTextColor(0x88A8A4B8.toInt())
+                    hint = "Например: A7K9P2"
+                    setHintTextColor(0x70A8A4B8)
                     setTextColor(Color.WHITE)
-                    textSize = 15f
-                    typeface = fontMed
-                    isSingleLine = true
-                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                    setPadding(a.dp(16), a.dp(13), a.dp(16), a.dp(13))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(15).toFloat()
-                        setColor(0x1CFFFFFF)
-                        setStroke(a.dp(1), 0x36FFFFFF)
-                    }
+                    textSize = 16f
+                    typeface = fontSemi
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(48))
+                    setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+                    background = pillBg(0x14FFFFFF, 0x26FFFFFF, 14)
                 }
-                contentBox.addView(
-                    codeInput,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = a.dp(12)
-                    },
-                )
+                bodyHost.addView(codeInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-                lateinit var joinBtn: TextView
-                joinBtn = secondaryBtn("Присоединиться") {
-                    val id = extractBlobId(codeInput.text?.toString())
-                    if (id == null) {
-                        snack("Введите корректный код комнаты")
-                        return@secondaryBtn
+                val joinBtn = makeButton("Присоединиться", primary = false) {
+                    val normalized = normalizeRoomCode(codeInput.text?.toString().orEmpty())
+                    if (normalized.length < 4) {
+                        snack("Введите 6-значный код комнаты")
+                        return@makeButton
                     }
-                    joinBtn.isEnabled = false
-                    joinBtn.alpha = 0.6f
-                    joinBtn.text = "Подключаюсь…"
-                    val ctx = a.applicationContext
-                    io.execute {
-                        val raw = getBlob(id)
-                        val state = raw?.let { JamState.fromJson(it) }
-                        main.post {
-                            if (a.isDestroyed || !dlg.isShowing) return@post
-                            if (state != null) {
-                                leave()
-                                appCtx = ctx
-                                role = Role.GUEST
-                                currentCode = id
-                                lastKnownState = state
-                                applyGuestState(ctx, state)
-                                main.postDelayed(guestTick, GUEST_POLL_MS)
-                                snack("Подключено к комнате ${state.host}")
-                                render()
-                            } else {
-                                joinBtn.isEnabled = true
-                                joinBtn.alpha = 1f
-                                joinBtn.text = "Присоединиться"
-                                snack("Комната не найдена")
-                            }
-                        }
-                    }
+                    joinGuestRoom(app, normalized, snack) { render() }
                 }
-                contentBox.addView(
-                    joinBtn,
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-                )
+                bodyHost.addView(joinBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = a.dp(10)
+                })
             }
         }
 
         render()
+        dlg.setContentView(root)
         dlg.makeGlassSheet(root) {
-            dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-            dlg.behavior.skipCollapsed = true
+            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (sheet != null) BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
         }
         dlg.show()
+    }
+
+    private fun startHostRoom(app: Context, snack: (String) -> Unit, onStarted: () -> Unit) {
+        leave()
+        val code = generateRoomCode()
+        val gen = ++generation
+        appCtx = app
+        role = Role.HOST
+        currentCode = code
+        hasPolledOnce = false
+
+        snapshotPlayback(app) { initial ->
+            if (generation != gen || role != Role.HOST) return@snapshotPlayback
+            lastKnownState = initial
+            val body = JSONObject(initial.toJson()).apply { put("senderId", clientId) }.toString()
+            io.execute {
+                val ok = postNtfy(code, body)
+                main.post {
+                    if (generation != gen) return@post
+                    if (!ok) {
+                        leave()
+                        snack("Не удалось создать комнату — проверьте интернет")
+                        onStarted()
+                        return@post
+                    }
+                    main.postDelayed(hostTick, HOST_PUSH_MS)
+                    main.postDelayed(pollTick, POLL_INTERVAL_MS)
+                    snack("Комната $code создана!")
+                    onStarted()
+                }
+            }
+        }
+    }
+
+    private fun joinGuestRoom(app: Context, code: String, snack: (String) -> Unit, onJoined: () -> Unit) {
+        leave()
+        ++generation
+        appCtx = app
+        role = Role.GUEST
+        currentCode = code
+        hasPolledOnce = false
+
+        snack("Подключение к $code…")
+        main.post(pollTick)
+        onJoined()
     }
 }

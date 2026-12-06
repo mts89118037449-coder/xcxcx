@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.audiofx.DynamicsProcessing
+import android.media.audiofx.Equalizer
 import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import android.os.Build
@@ -31,6 +32,7 @@ import kotlin.math.sin
  * - Slowed + Reverb (0.85×, глубокий объём и реверберация)
  * - Nightcore (1.22×, высокий тон)
  * - 8D Audio (объёмное вращение вокруг головы с плавной L/R модуляцией)
+ * - Минус (Vocal Reducer): вырез середины вокального диапазона + расширение стереобазы.
  */
 object SoundModes {
 
@@ -57,9 +59,11 @@ object SoundModes {
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
     @Volatile private var activeMode: Mode = Mode.NORMAL
+    @Volatile private var vocalReduce = false
     @Volatile private var attachedSessionId: Int = 0
     private var reverbFx: PresetReverb? = null
     private var virtFx: Virtualizer? = null
+    private var vocalEq: Equalizer? = null
     private var panFx: Any? = null // DynamicsProcessing on API 28+
     private var panStartMs = 0L
     private var panRunning = false
@@ -87,6 +91,37 @@ object SoundModes {
     /** Текущий активный звуковой режим. */
     fun current(): Mode = activeMode
 
+    /** Включён ли режим караоке-минусовки (приглушение вокала). */
+    fun isVocalReduce(): Boolean = vocalReduce
+
+    /** Включает или выключает приглушение вокала (вырез середины EQ + расширение стерео Virtualizer). */
+    @Synchronized
+    fun setVocalReduce(ctx: Context, on: Boolean) {
+        vocalReduce = on
+        val sessionId = attachedSessionId
+        if (on) {
+            if (sessionId > 0) {
+                ensureEffects(sessionId)
+                applyVocalReduceEffects()
+            }
+        } else {
+            runCatching { vocalEq?.enabled = false }
+            if (activeMode.reverb || activeMode.pan8d) {
+                applyAudioEffects(activeMode)
+            } else {
+                disableEffects()
+            }
+            runCatching { AudioFx.apply(ctx.applicationContext) }
+        }
+    }
+
+    /** Переключает режим «Минус (без вокала)» и возвращает новое состояние. */
+    fun toggleVocalReduce(ctx: Context): Boolean {
+        val next = !vocalReduce
+        setVocalReduce(ctx, next)
+        return next
+    }
+
     /** Загружает последний сохранённый режим из SharedPreferences (без запуска эффектов). */
     fun savedMode(ctx: Context): Mode {
         val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_MODE, null)
@@ -99,9 +134,14 @@ object SoundModes {
         if (audioSessionId <= 0 || audioSessionId == attachedSessionId) return
         releaseEffects()
         attachedSessionId = audioSessionId
-        if (activeMode.reverb || activeMode.pan8d) {
+        if (activeMode.reverb || activeMode.pan8d || vocalReduce) {
             ensureEffects(audioSessionId)
-            applyAudioEffects(activeMode)
+            if (activeMode.reverb || activeMode.pan8d) {
+                applyAudioEffects(activeMode)
+            }
+            if (vocalReduce) {
+                applyVocalReduceEffects()
+            }
         }
     }
 
@@ -124,13 +164,19 @@ object SoundModes {
         // 2. Реверберация, объём и 8D-вращение
         val sessionId = attachedSessionId
         if (mode.reverb || mode.pan8d) {
-            ensureEffects(sessionId)
+            if (sessionId > 0) ensureEffects(sessionId)
             applyAudioEffects(mode)
+            if (vocalReduce && sessionId > 0) applyVocalReduceEffects()
         } else {
             stop8dLoop()
             disableEffects()
-            // Восстанавливаем пользовательские настройки AudioFx после выключения режима.
-            runCatching { AudioFx.apply(ctx.applicationContext) }
+            if (vocalReduce && sessionId > 0) {
+                ensureEffects(sessionId)
+                applyVocalReduceEffects()
+            } else {
+                // Восстанавливаем пользовательские настройки AudioFx после выключения режима.
+                runCatching { AudioFx.apply(ctx.applicationContext) }
+            }
         }
     }
 
@@ -149,8 +195,35 @@ object SoundModes {
         if (virtFx == null) {
             virtFx = runCatching { Virtualizer(0, sessionId) }.getOrNull()
         }
+        if (vocalEq == null && sessionId > 0) {
+            vocalEq = runCatching { Equalizer(1, sessionId) }.getOrNull()
+        }
         if (Build.VERSION.SDK_INT >= 28 && panFx == null && sessionId > 0) {
             panFx = runCatching { createStereoPanApi28(sessionId) }.getOrNull()
+        }
+    }
+
+    private fun applyVocalReduceEffects() {
+        runCatching {
+            vocalEq?.let { eq ->
+                val range = eq.bandLevelRange
+                val min = range[0].toInt()
+                val max = range[1].toInt()
+                for (i in 0 until eq.numberOfBands) {
+                    val hz = eq.getCenterFreq(i.toShort()) / 1000f
+                    val mb = (vocalReduceGainDb(hz) * 100f).toInt().coerceIn(min, max)
+                    eq.setBandLevel(i.toShort(), mb.toShort())
+                }
+                eq.enabled = true
+            }
+        }
+        runCatching {
+            virtFx?.let { v ->
+                if (!activeMode.pan8d) {
+                    if (v.strengthSupported) v.setStrength(950.toShort())
+                    v.enabled = true
+                }
+            }
         }
     }
 
@@ -163,7 +236,12 @@ object SoundModes {
         }
         runCatching {
             virtFx?.let { v ->
-                val strength = if (mode.pan8d) 880 else if (mode.reverb) 720 else 0
+                val strength = when {
+                    mode.pan8d -> 880
+                    vocalReduce -> 950
+                    mode.reverb -> 720
+                    else -> 0
+                }
                 if (v.strengthSupported) v.setStrength(strength.toShort())
                 v.enabled = strength > 0
             }
@@ -180,7 +258,9 @@ object SoundModes {
 
     private fun disableEffects() {
         runCatching { reverbFx?.enabled = false }
-        runCatching { virtFx?.enabled = false }
+        if (!vocalReduce) {
+            runCatching { virtFx?.enabled = false }
+        }
         if (Build.VERSION.SDK_INT >= 28) {
             disableStereoPanApi28()
         }
@@ -189,11 +269,13 @@ object SoundModes {
     private fun releaseEffects() {
         runCatching { reverbFx?.release() }
         runCatching { virtFx?.release() }
+        runCatching { vocalEq?.release() }
         if (Build.VERSION.SDK_INT >= 28) {
             runCatching { (panFx as? DynamicsProcessing)?.release() }
         }
         reverbFx = null
         virtFx = null
+        vocalEq = null
         panFx = null
     }
 
@@ -246,7 +328,7 @@ object SoundModes {
         }
     }
 
-    /** Тёмно-стеклянный bottom sheet с 4 карточками звуковых режимов. */
+    /** Тёмно-стеклянный bottom sheet с 4 карточками звуковых режимов + переключателем «Минус (без вокала)». */
     fun showSheet(a: Activity, player: Player?, snack: (String) -> Unit) {
         val dlg = BottomSheetDialog(a)
         val muted = 0xFFA8A4B8.toInt()
@@ -364,6 +446,73 @@ object SoundModes {
             })
         }
 
+        // Карточка Vocal Reducer («Минус (без вокала)»)
+        val vrActive = isVocalReduce()
+        val vrCard = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13))
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(18).toFloat()
+                if (vrActive) {
+                    setColor(0x38FF4F9A)
+                    setStroke(a.dp(1), 0xCCFF6AB0.toInt())
+                } else {
+                    setColor(0x14FFFFFF)
+                    setStroke(a.dp(1), 0x1EFFFFFF)
+                }
+            }
+        }
+        vrCard.addView(TextView(a).apply {
+            text = "Караоке"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            typeface = fontBold
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(13).toFloat()
+                setColor(if (vrActive) 0x88FF4F9A.toInt() else 0x22FFFFFF)
+            }
+        }, LinearLayout.LayoutParams(a.dp(56), a.dp(36)))
+        val vrCol = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(12), 0, a.dp(8), 0)
+        }
+        vrCol.addView(TextView(a).apply {
+            text = "Минус (без вокала)"
+            textSize = 15.5f
+            setTextColor(Color.WHITE)
+            typeface = fontBold
+        })
+        vrCol.addView(TextView(a).apply {
+            text = "Приглушение голоса для караоке"
+            textSize = 12.5f
+            setTextColor(muted)
+            typeface = fontReg
+            setPadding(0, a.dp(2), 0, 0)
+        })
+        vrCard.addView(vrCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        vrCard.addView(TextView(a).apply {
+            text = if (vrActive) "Вкл" else "Выкл"
+            textSize = 11.5f
+            setTextColor(Color.WHITE)
+            typeface = fontMedium
+            setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4))
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(10).toFloat()
+                setColor(if (vrActive) 0x44FF4F9A else 0x22FFFFFF)
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        vrCard.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val on = toggleVocalReduce(a)
+            dlg.dismiss()
+            snack(if (on) "Минус включён — вокал приглушён" else "Минус выключен")
+        }
+        root.addView(vrCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = a.dp(14)
+        })
+
         dlg.setContentView(root)
         dlg.makeGlassSheet(root) {
             val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
@@ -378,6 +527,15 @@ object SoundModes {
     /** Чистая функция поиска режима по id. */
     internal fun modeById(id: String?): Mode =
         Mode.values().firstOrNull { it.id == id } ?: Mode.NORMAL
+
+    /** Чистая функция кривой подавления вокала в дБ по частоте (Гц). */
+    internal fun vocalReduceGainDb(hz: Float): Float = when {
+        hz < 180f -> 2.5f
+        hz < 350f -> -3.0f
+        hz <= 3200f -> -12.0f
+        hz <= 5500f -> -5.0f
+        else -> 1.5f
+    }
 
     /** Чистая функция L/R панорамирования в дБ для 8D-эффекта (фаза в радианах). */
     internal fun pan8dGainsDb(phaseRad: Float): Pair<Float, Float> {
