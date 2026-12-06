@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Верхняя панель плеера SoundAura 16.0: свернуть слева, источник строго по центру, Cast справа -->
+<!-- Верхняя панель плеера: свернуть слева, источник по центру, Cast и Поделиться справа -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -48,24 +48,34 @@
         </LinearLayout>
     </FrameLayout>
 
-    <!-- Правый контейнер фиксированной ширины 44dp удерживает пилюлю источника точно по центру даже без Cast -->
     <FrameLayout
+        android:id="@+id/npCastSlot"
         android:layout_width="@dimen/player_control_size"
         android:layout_height="@dimen/player_control_size"
-        android:minWidth="44dp">
+        android:layout_marginEnd="4dp"
+        android:visibility="gone">
 
-        <FrameLayout
-            android:id="@+id/npCastSlot"
+        <androidx.mediarouter.app.MediaRouteButton
+            android:id="@+id/npCast"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:visibility="gone">
-
-            <androidx.mediarouter.app.MediaRouteButton
-                android:id="@+id/npCast"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="@drawable/bg_icon_ghost"
-                android:visibility="gone" />
-        </FrameLayout>
+            android:background="@drawable/bg_icon_ghost"
+            android:visibility="gone" />
     </FrameLayout>
+
+    <ImageButton
+        android:id="@+id/npShare"
+        style="@style/PlayerControl"
+        android:background="@drawable/bg_icon_ghost"
+        android:contentDescription="Поделиться"
+        android:src="@drawable/ic_share"
+        app:tint="#E6FFFFFF" />
+
+    <!-- Эквалайзер перенесён в меню ⋯ (PlayerMenuSheet); скрытая view оставлена для совместимости findViewById -->
+    <ImageButton
+        android:id="@+id/npEqualizer"
+        style="@style/PlayerControl"
+        android:contentDescription="Эквалайзер"
+        android:src="@drawable/ic_equalizer"
+        android:visibility="gone" />
 </LinearLayout>
