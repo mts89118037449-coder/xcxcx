@@ -16,6 +16,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <!-- Музыкальные приложения, которые мы ищем на телефоне, чтобы открывать ссылки прямо в них. -->
     <queries>
@@ -196,6 +199,15 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/aura_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".AuraAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.zagruzchik.app.ACTION_AURA_ALARM" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
         </receiver>
     </application>
 </manifest>

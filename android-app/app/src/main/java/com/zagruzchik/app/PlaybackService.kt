@@ -97,9 +97,12 @@ class PlaybackService : MediaSessionService() {
         )
         // Эквалайзер, бас и объём — к звуку проигрывателя (и заново, если сменился аудиопоток).
         AudioFx.attach(this, player.audioSessionId)
+        SoundModes.attachSession(player.audioSessionId)
+        PlayerGestures.installHeadsetAutoResume(this)
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
                 AudioFx.attach(this@PlaybackService, audioSessionId)
+                SoundModes.attachSession(audioSessionId)
             }
         })
         // Музыке нужен только звук: картинку (если источник отдал ролик — Rutube, Dailymotion) не качаем и не декодируем.
@@ -229,6 +232,7 @@ class PlaybackService : MediaSessionService() {
         cast?.release()
         AudioFx.onSkipSilence = null
         AudioFx.release()
+        SoundModes.release()
         local?.release()
         session?.release()
         session = null

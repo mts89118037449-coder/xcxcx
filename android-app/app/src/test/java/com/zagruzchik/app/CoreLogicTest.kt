@@ -884,4 +884,73 @@ class CoreLogicTest {
         assertTrue("Pro preset Концертный зал must exist", "Концертный зал" in names)
         assertTrue("Pro preset Машина must exist", "Машина" in names)
     }
+
+    @Test
+    fun soundAura11_pureModules_workOnJvm() {
+        // 1. SpectrumView & VisualMode
+        assertEquals(VisualMode.BOTH, VisualMode.fromKey("both"))
+        assertEquals(VisualMode.SMOKE, VisualMode.fromKey("unknown"))
+        val bars = SpectrumView.syntheticBars(1.5f, 48)
+        assertEquals(48, bars.size)
+        assertTrue(bars.all { it in 0f..1f })
+
+        // 2. SoundModes
+        val (slowSpeed, slowPitch) = SoundModes.paramsFor(SoundModes.Mode.SLOWED)
+        assertEquals(0.85f, slowSpeed, 0.001f)
+        assertEquals(0.88f, slowPitch, 0.001f)
+        assertEquals(SoundModes.Mode.NIGHTCORE, SoundModes.modeById("nightcore"))
+
+        // 3. SmartPlaylists
+        val now = 1_700_000_000_000L
+        val t1 = Track("Хит", "Артист", 200)
+        val t2 = Track("Забытый", "Артист2", 180)
+        val mixes = SmartPlaylists.buildFrom(
+            favorites = listOf(t1, t2),
+            historyTracks = listOf(t1 to (now - 3600_000L), t1 to (now - 7200_000L)),
+            offlineCheck = { it.title == "Хит" },
+            nowMs = now,
+        )
+        assertEquals(4, mixes.size)
+        assertTrue(mixes.first { it.id == "forgotten" }.tracks.any { it.title == "Забытый" })
+        assertTrue(mixes.first { it.id == "offline" }.tracks.any { it.title == "Хит" })
+
+        // 4. AuraAlarm
+        val next = AuraAlarm.nextTriggerMillis(now, 7, 30)
+        assertTrue("Next alarm trigger must be in the future", next > now)
+
+        // 5. PlayerGestures
+        assertEquals(PlayerGestures.TapZone.LEFT, PlayerGestures.tapZone(10f, 100))
+        assertEquals(PlayerGestures.TapZone.CENTER, PlayerGestures.tapZone(50f, 100))
+        assertEquals(PlayerGestures.TapZone.RIGHT, PlayerGestures.tapZone(90f, 100))
+        assertTrue(PlayerGestures.isSwipeDown(10f, 200f, 100f))
+
+        // 6. HistoryTimeline
+        val days = HistoryTimeline.groupByDay(listOf(t1 to now, t2 to (now - 86_400_000L)), now)
+        assertEquals(2, days.size)
+        assertEquals("Сегодня", days[0].label)
+        assertEquals("Вчера", days[1].label)
+
+        // 7. TagEditor
+        val ov = TagEditor.Override("Новое имя", "Новый артист", "https://example.com/c.jpg")
+        val patched = TagEditor.applyOverride(t1, ov)
+        assertEquals("Новое имя", patched.title)
+        assertEquals("Новый артист", patched.artist)
+
+        // 8. MusicRecognizer
+        val wav = MusicRecognizer.encodeWav(ByteArray(320), 16000)
+        assertEquals(364, wav.size)
+        val rec = MusicRecognizer.parseRecognitionJson("""{"status":"success","result":{"title":"Песня","artist":"Певец"}}""")
+        assertEquals("Песня", rec?.title)
+        assertEquals("Певец", rec?.artist)
+
+        // 9. QrSync
+        assertEquals("ABC123", QrSync.normalizeCode("https://dpaste.com/ABC123.txt"))
+
+        // 10. AuraJam
+        val st = AuraJam.JamState("Host", "Track", "Artist", null, null, 12_000L, true, now)
+        val parsed = AuraJam.JamState.fromJson(st.toJson())
+        assertEquals("Track", parsed?.title)
+        assertEquals(12_000L, parsed?.positionMs)
+        assertEquals("abc123", AuraJam.extractBlobId("https://jsonblob.com/api/jsonBlob/abc123"))
+    }
 }

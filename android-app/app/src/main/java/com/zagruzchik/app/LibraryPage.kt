@@ -474,6 +474,10 @@ class LibraryPage(
             r.addView(col)
             content.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })
         }
+        if (query.isBlank()) {
+            content.addView(TextView(a, null, 0, R.style.SectionTitle).apply { text = "Умные плейлисты" })
+            content.addView(SmartPlaylists.buildStrip(a, snack))
+        }
         if (query.isBlank() && Library.playlists.isNotEmpty()) content.addView(TextView(a, null, 0, R.style.SectionTitle).apply { text = "Собираются сами" })
         val fav = Library.favorites
         val history = History.all.filter { it.kind == Kind.MUSIC }
@@ -527,6 +531,24 @@ class LibraryPage(
     private fun historyTab() {
         val all = History.all.filter { matches(it.track.artist + " " + it.track.title) }.distinctBy { Library.looseKey(it.track) }
         if (all.isEmpty()) return empty("Здесь будет всё, что вы слушали и смотрели.\nПовторное включение — мгновенно.")
+        if (query.isBlank()) {
+            content.addView(TextView(a).apply {
+                text = "📅 Календарь прослушиваний по дням ›"
+                textSize = 13.5f
+                typeface = font(R.font.onest_semibold)
+                setTextColor(0xFFF5F0FF.toInt())
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(16).toFloat()
+                    setColor(0x229B5CF6)
+                    setStroke(a.dp(1), 0x55A855F7)
+                }
+                setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
+                isClickable = true; isFocusable = true
+                setOnClickListener { HistoryTimeline.showSheet(a, snack) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = a.dp(12)
+            })
+        }
         pagedChunked(all) { _, e ->
             val local = e.local ?: if (e.kind == Kind.MUSIC) Library.localFor(e.track) else null
             val video = e.kind == Kind.VIDEO

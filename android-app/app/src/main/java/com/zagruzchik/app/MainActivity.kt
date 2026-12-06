@@ -1498,6 +1498,12 @@ class MainActivity : AppCompatActivity() {
         val theme = Settings.theme(this)
         settingRow(appearance, R.drawable.ic_upload_file, "Перенести медиатеку", "Spotify, Яндекс, Apple…",
             "Плейлисты и любимое из других сервисов — по ссылке или файлом") { ImportActivity.open(this) }
+        settingRow(appearance, R.drawable.ic_send, "Перенос профиля по коду / QR", "Мгновенная синхронизация",
+            "Перенести лайки, плейлисты и настройки на другой телефон за 3 секунды по коду") {
+            QrSync.showSheet(this, snack = { snack(it) }, onRestored = {
+                libraryStamp = null; refreshLibrary(); refreshMusicSettings(); AudioFx.apply(this)
+            })
+        }
         settingRow(box, R.drawable.ic_equalizer, "Эквалайзер",
             if (AudioFx.enabled(this)) "${AudioFx.preset(this)} · ${AudioFx.currentOutputDevice(this)}" else "Выключен",
             "Pro-пресеты, кривая, автопрофили для Bluetooth-наушников и колонок") { startActivity(Intent(this, EqualizerActivity::class.java)) }
@@ -1507,6 +1513,32 @@ class MainActivity : AppCompatActivity() {
         settingRow(box, R.drawable.ic_download, "Запас в дорогу (Smart Offline)",
             if (TripCache.isRunning()) "Скачивается…" else "30 / 50 / 100 треков",
             "Заранее скачать свежие треки из «Моей волны» и любимых без сети") { TripCache.showSheet(this) { snack(it) } }
+        settingRow(box, R.drawable.ic_ringtone, "Музыкальный будильник",
+            if (AuraAlarm.isEnabled(this)) AuraAlarm.timeLabel(this) else "Выключен",
+            "Плавное пробуждение под «Мою волну» с нарастанием громкости") {
+            AuraAlarm.showSheet(this) { snack(it); refreshMusicSettings() }
+        }
+        settingRow(box, R.drawable.ic_headphones, "Что играет рядом?",
+            "Распознать музыку",
+            "Послушать 6 секунд вокруг и найти трек (как Shazam)") {
+            MusicRecognizer.showSheet(
+                this,
+                onFound = { t -> Playback.playQueue(this, listOf(Playback.QItem(t, Library.localFor(t), t.url)), 0) },
+                onFallbackVoice = { startVoiceSearch() },
+                snack = { snack(it) },
+            )
+        }
+        settingRow(box, R.drawable.ic_queue_music, "Совместный зал (Aura Jam)",
+            AuraJam.roomCode()?.let { "В комнате · $it" } ?: "Слушать вместе с другом",
+            "Синхронное прослушивание одной очереди по коду комнаты") {
+            AuraJam.showSheet(this) { snack(it); refreshMusicSettings() }
+        }
+        val autoBt = PlayerGestures.autoResumeEnabled(this)
+        settingRow(box, R.drawable.ic_headphones, "Авто-старт при наушниках",
+            if (autoBt) "Включён" else "Выключен",
+            "Автоматически продолжать музыку при подключении Bluetooth-наушников") {
+            PlayerGestures.setAutoResumeEnabled(this, !autoBt); refreshMusicSettings()
+        }
         val cf = Settings.crossfadeSec(this)
         settingRow(box, R.drawable.ic_queue_music, "Плавные переходы (Кроссфейд)",
             if (cf <= 0) "Выключен" else "$cf с",

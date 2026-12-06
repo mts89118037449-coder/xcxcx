@@ -147,25 +147,45 @@ class NowPlayingActivity : AppCompatActivity() {
         // Обложка — квадрат по меньшей стороне свободного места.
         val box = findViewById<View>(R.id.npCoverBox)
         val frame = findViewById<View>(R.id.npCoverFrame)
-        // Дым вокруг обложки: отдельный слой сразу над фоном, под обложкой и кнопками.
+        // Дым и живой аудио-спектр вокруг обложки: отдельный слой сразу над фоном, под обложкой и кнопками.
         if (!isTv && Settings.coverSmoke(this)) {
             val aura = findViewById<View>(R.id.npAura)
             val layer = aura.parent as ViewGroup
             // Своё свечение приложения (с фиолетовым оттенком) под дымом не нужно: оно подмешивало к цветам обложки чужой цвет.
             aura.visibility = View.INVISIBLE
             smoke = SmokeView(this).also { layer.addView(it, layer.indexOfChild(aura) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
-            // Положение дыма берём по неподвижному контейнеру frame (cover вращается, и его getLocationInWindow смещается).
+            spectrum = SpectrumView(this).also { layer.addView(it, layer.indexOfChild(smoke) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+            applyVisualMode()
+            // Положение дыма и спектра берём по неподвижному контейнеру frame (cover вращается, и его getLocationInWindow смещается).
             val placeSmoke = {
                 val sm = smoke
-                if (sm != null && frame.width > 0 && frame.height > 0) {
+                val sp = spectrum
+                if ((sm != null || sp != null) && frame.width > 0 && frame.height > 0) {
                     val a = IntArray(2); val b = IntArray(2)
-                    frame.getLocationInWindow(a); sm.getLocationInWindow(b)
+                    frame.getLocationInWindow(a); (sm ?: sp)!!.getLocationInWindow(b)
                     val r = minOf(cover.width, cover.height).takeIf { it > 0 }?.div(2f) ?: (minOf(frame.width, frame.height) / 2f)
-                    sm.place(a[0] - b[0] + frame.width / 2f, a[1] - b[1] + frame.height / 2f, r)
+                    val cx = a[0] - b[0] + frame.width / 2f
+                    val cy = a[1] - b[1] + frame.height / 2f
+                    sm?.place(cx, cy, r)
+                    sp?.place(cx, cy, r)
                 }
             }
             frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeSmoke() }
             cover.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeSmoke() }
+            if (layer is android.widget.FrameLayout) {
+                PlayerGestures.attach(
+                    overlayHost = layer,
+                    target = frame,
+                    onSeekDelta = { delta ->
+                        val c = controller ?: return@attach
+                        val d = Playback.duration(c)
+                        val targetMs = (Playback.position(c) + delta).coerceIn(0L, if (d > 0) d else Long.MAX_VALUE)
+                        Playback.seek(c, targetMs)
+                    },
+                    onDoubleLike = { toggleLike() },
+                    onSwipeDown = { finish() },
+                )
+            }
         }
         box.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val side = minOf(r - l, b - t).coerceAtLeast(0)
@@ -549,6 +569,7 @@ class NowPlayingActivity : AppCompatActivity() {
         play.setImageResource(if (playRequested) R.drawable.ic_pause else R.drawable.ic_play_arrow)
         glow.playing(playing && !isTv && smoke == null)
         smoke?.playing = playing
+        spectrum?.setPlaying(playing)
         discBack.playing = playing
         updateDiscSpin(playing && !discFlipped)
         play.contentDescription = if (playRequested) "Пауза" else "Играть"
@@ -623,6 +644,13 @@ class NowPlayingActivity : AppCompatActivity() {
     }
 
     private var smoke: SmokeView? = null
+    private var spectrum: SpectrumView? = null
+
+    private fun applyVisualMode() {
+        val m = VisualMode.currentMode(this)
+        smoke?.visibility = if (m == VisualMode.SMOKE || m == VisualMode.BOTH) View.VISIBLE else View.GONE
+        spectrum?.visibility = if (m == VisualMode.SPECTRUM || m == VisualMode.BOTH) View.VISIBLE else View.GONE
+    }
 
     // ---- Диск переворачивается по нажатию ----
     private val discBack = DiscBack()
@@ -670,6 +698,7 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         coverBitmap = b
         smoke?.setCover(b)
+        spectrum?.setPalette(Images.palette(b).toIntArray())
         // «Кольцо»: обложка — круглый диск (сама картинка обрезается по кругу, по центру квадрата).
         if (ring) setFront(disc(b)) else cover.setImageBitmap(b)
         paintBackground(b)
@@ -799,6 +828,21 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         action("Режим за рулём", c != null) {
             startActivity(Intent(this, CarModeActivity::class.java))
+        }
+        val smode = SoundModes.current()
+        action(if (smode == SoundModes.Mode.NORMAL) "Звуковые эффекты (Slowed / 8D)" else "Звук · ${smode.label}", c != null) {
+            SoundModes.showSheet(this, c) { msg -> auraSnack(msg) }
+        }
+        val vmode = VisualMode.currentMode(this)
+        action("Визуализация · ${vmode.label}") {
+            val all = VisualMode.values()
+            val next = all[(vmode.ordinal + 1) % all.size]
+            VisualMode.setMode(this, next)
+            applyVisualMode()
+            auraSnack("Визуализация: ${next.label}")
+        }
+        action(AuraJam.roomCode()?.let { "Совместный зал · $it" } ?: "Совместный зал (Aura Jam)") {
+            AuraJam.showSheet(this) { msg -> auraSnack(msg) }
         }
         action("Текст песни", track != null) { openLyrics() }
         action("Перемешать", c != null) { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }.apply {
