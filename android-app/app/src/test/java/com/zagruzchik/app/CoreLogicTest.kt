@@ -1061,5 +1061,10 @@ class CoreLogicTest {
         assertEquals(1, groups.size)
         assertEquals(2, groups[0].size)
         assertEquals("https://img/1.jpg", groups[0][0].cover)
+
+        // 6. LightAudio seekable proxy routing
+        assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://storage6.lightaudio.ru/dm/track.mp3"))
+        assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://web.ligaudio.ru/mp3/test.mp3"))
+        assertFalse(SeekableStreamDataSource.needsSeekableProxy("https://rus.hitmotop.com/get/music/1.mp3"))
     }
 }

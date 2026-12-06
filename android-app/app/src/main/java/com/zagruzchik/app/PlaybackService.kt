@@ -98,9 +98,10 @@ class PlaybackService : MediaSessionService() {
             "https://muzofond.fm/" to refererFactory("https://muzofond.fm/"),
             "https://web.ligaudio.ru/" to refererFactory("https://web.ligaudio.ru/"),
         )
+        val seekableFactory = DefaultMediaSourceFactory(SeekableStreamDataSource.Factory(this), extractors)
         val player = ExoPlayer.Builder(this, renderers.setEnableDecoderFallback(true))
             // «aura://head/…» — начало песни с телефона, продолжение из сети (мгновенный старт); остальное — как обычно.
-            .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this, extractors), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this), extractors), refererFactories))
+            .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this, extractors), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this), extractors), refererFactories, seekableFactory))
             // Начинаем играть, как только есть 1 с звука (по умолчанию ждёт 2,5 с), и держим запас на минуту вперёд.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(60_000, 60_000, 1_000, 2_200).build())
@@ -268,29 +269,34 @@ class PlaybackService : MediaSessionService() {
         private val directPlain: DefaultMediaSourceFactory,
         private val aura: DefaultMediaSourceFactory,
         private val refererFactories: Map<String, DefaultMediaSourceFactory>,
+        private val seekable: DefaultMediaSourceFactory,
     ) : MediaSource.Factory {
         override fun setDrmSessionManagerProvider(p: DrmSessionManagerProvider) = apply {
             plain.setDrmSessionManagerProvider(p)
             directPlain.setDrmSessionManagerProvider(p)
             aura.setDrmSessionManagerProvider(p)
             refererFactories.values.forEach { it.setDrmSessionManagerProvider(p) }
+            seekable.setDrmSessionManagerProvider(p)
         }
         override fun setLoadErrorHandlingPolicy(p: LoadErrorHandlingPolicy) = apply {
             plain.setLoadErrorHandlingPolicy(p)
             directPlain.setLoadErrorHandlingPolicy(p)
             aura.setLoadErrorHandlingPolicy(p)
             refererFactories.values.forEach { it.setLoadErrorHandlingPolicy(p) }
+            seekable.setLoadErrorHandlingPolicy(p)
         }
         override fun getSupportedTypes() = plain.supportedTypes
 
         override fun createMediaSource(mediaItem: MediaItem): MediaSource {
             // Свой источник данных — только для «начала с телефона» и для YouTube (чтение кусками).
-            // РФ-источники (Muzofond, LightAudio, ru.hitmos.site, Zaycev и т.п.) идут через Split-Routing мимо VPN.
+            // LightAudio ломает HTTP Range-перемотку — для него используем потоковый локальный SeekableStreamDataSource.
+            // Остальные РФ-источники идут через Split-Routing мимо VPN.
             val u = mediaItem.localConfiguration?.uri
             val urlStr = u?.toString()
             val refFactory = urlStr?.let { Http.refererFor(it) }?.let { refererFactories[it] }
             val base = when {
                 u?.scheme == "aura" || u?.host?.endsWith("googlevideo.com") == true -> aura
+                SeekableStreamDataSource.needsSeekableProxy(urlStr) -> seekable
                 refFactory != null -> refFactory
                 urlStr != null && Http.shouldBypassVpn(urlStr) -> directPlain
                 else -> plain
