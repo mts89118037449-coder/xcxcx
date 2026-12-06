@@ -1082,7 +1082,8 @@ class CoreLogicTest {
         // 2. CoverStyle enum
         assertEquals(CoverStyle.CASSETTE, CoverStyle.fromKey("cassette"))
         assertTrue(CoverStyle.VINYL.rotatesDisc)
-        assertFalse(CoverStyle.CLEAN.rotatesDisc)
+        assertTrue(CoverStyle.CLEAN.rotatesDisc)
+        assertFalse(CoverStyle.CASSETTE.rotatesDisc)
 
         // 3. A-B Loop
         assertTrue(AbLoopController.shouldLoopBack(45_000L, 15_000L, 45_000L))

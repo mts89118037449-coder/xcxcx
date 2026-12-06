@@ -1095,7 +1095,7 @@ object Streams {
             VpnSourceMemory.orderSources(vpnOn, namedFallback.keys.toList())
         }.getOrDefault(namedFallback.keys.toList())
         val fallback = orderedNames.mapNotNull { namedFallback[it] } + publicSources
-        val graceMs = if (preferSoundCloud) 1600L else 800L
+        val graceMs = if (preferSoundCloud) 650L else 350L
         awaitStream(
             started = started,
             graceMs = graceMs,
@@ -1189,7 +1189,7 @@ object Streams {
                     }
                 }
             }
-            if (fallbackStream != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs)) {
+            if (fallbackStream != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 72)) {
                 (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
                 return fallbackStream
             }
@@ -1198,7 +1198,7 @@ object Streams {
                 onTimeout()
                 break
             }
-            Thread.sleep(40)
+            Thread.sleep(20)
         }
         (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
         return fallbackStream

@@ -28,7 +28,7 @@ enum class CoverStyle(
     VINYL("vinyl", "Винил", true),
     CD("cd", "CD-диск", true),
     CASSETTE("cassette", "Кассета", false),
-    CLEAN("clean", "Чистая", false);
+    CLEAN("clean", "Чистая", true);
 
     companion object {
         private const val PREFS = "soundaura_cover_style"
