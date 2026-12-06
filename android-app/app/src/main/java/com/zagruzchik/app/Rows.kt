@@ -15,11 +15,9 @@ import com.google.android.material.shape.ShapeAppearanceModel
 /** Строки и карточки, общие для главной, поиска и страниц исполнителя/альбома. */
 object Rows {
 
-    /** Где песня сейчас: на телефоне, качается, в памяти — чтобы было видно, что включится мгновенно. */
+    /** Статус в строке песни: показываем только активную загрузку, без системного шума («в памяти · мгновенно»). */
     fun statusOf(t: Track, local: SavedFile?): String? = when {
-        local != null || Library.localFor(t) != null -> "на телефоне"
         Library.downloading(t) -> "качается…"
-        MediaCache.has(t) -> "в памяти · мгновенно"
         else -> null
     }
 

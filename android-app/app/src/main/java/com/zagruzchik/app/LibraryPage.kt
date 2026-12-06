@@ -288,29 +288,44 @@ class LibraryPage(
                 setOnClickListener { Rows.openArtist(a, name) }
             }
             val ring = FrameLayout(a).apply {
-                // Кольцо ауры — у исполнителей с новинками.
+                // Кольцо ауры — у исполнителей с новинками (строго квадрат и по центру).
                 background = if (Match.norm(name) in fresh) GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(AuraColors.c1(a), AuraColors.c2(a), AuraColors.c3(a))).apply { shape = GradientDrawable.OVAL } else null
                 setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3))
+            }
+            val fallbackCover = list.firstNotNullOfOrNull { t ->
+                t.cover?.takeIf { it.isNotBlank() } ?: Images.trackArtwork(Library.key(t))?.takeIf { it.isNotBlank() }
             }
             val img = com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(com.google.android.material.shape.ShapeAppearanceModel.PILL).build()
-                setImageResource(R.drawable.ph_artist)
+                if (fallbackCover != null) Images.into(this, fallbackCover, R.drawable.ph_artist)
+                else setImageResource(R.drawable.ph_artist)
             }
-            ring.addView(img, FrameLayout.LayoutParams(a.dp(92), a.dp(92)))
-            cell.addView(ring)
-            cell.addView(TextView(a).apply { text = name; textSize = 14f; typeface = font(R.font.onest_semibold); setTextColor(onSurface); gravity = Gravity.CENTER; maxLines = 1; setPadding(0, a.dp(8), 0, 0) })
-            cell.addView(TextView(a).apply { text = songsWord(list.size); textSize = 12f; setTextColor(muted) })
+            ring.addView(img, FrameLayout.LayoutParams(a.dp(88), a.dp(88), Gravity.CENTER))
+            cell.addView(ring, LinearLayout.LayoutParams(a.dp(94), a.dp(94)))
+            cell.addView(TextView(a).apply {
+                text = name; textSize = 14f; typeface = font(R.font.onest_semibold); setTextColor(onSurface)
+                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(a.dp(4), a.dp(8), a.dp(4), 0)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            cell.addView(TextView(a).apply {
+                text = songsWord(list.size); textSize = 12f; setTextColor(muted); gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
             artistPicture(name) { pic -> Images.into(img, pic, R.drawable.ph_artist) }
         }
     }
 
+    private fun isBlankDeezerAvatar(url: String): Boolean =
+        url.contains("/artist//") || url.contains("d41d8cd98f00b204e9800998ecf8427e")
+
     /** Фото исполнителя: из памяти сразу, иначе — в фоне, не больше 4 запросов одновременно. */
     private fun artistPicture(name: String, set: (String) -> Unit) {
-        pictures[name]?.let { if (it.isNotEmpty()) set(it); return }
+        pictures[name]?.let { if (it.isNotEmpty() && !isBlankDeezerAvatar(it)) set(it); return }
         photoPool.execute {
-            val pic = pictures[name] ?: runCatching { Catalog.artistByName(name)?.picture }.getOrNull().orEmpty().also { pictures[name] = it }
+            val raw = pictures[name] ?: runCatching { Catalog.artistByName(name)?.picture }.getOrNull().orEmpty()
+            val pic = if (isBlankDeezerAvatar(raw)) "" else raw
+            pictures[name] = pic
             if (pic.isNotEmpty()) a.runOnUiThread {
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                 set(pic)
@@ -322,28 +337,60 @@ class LibraryPage(
         n % 100 in 11..14 -> "песен"; n % 10 == 1 -> "песня"; n % 10 in 2..4 -> "песни"; else -> "песен"
     }
 
-    /** Альбомы: сохранённые (♥ на странице альбома) и скачанные целиком. */
+    /** Альбомы: сохранённые (♥), скачанные целиком и автоматически собранные из любимых песен (по обложке и артисту). */
     private fun albumsTab() {
         val saved = Library.albums.filter { matches(it.artist + " " + it.title) }
         val downloaded = Jobs.all.filter { it.status == Status.DONE && it.kind == Kind.MUSIC && it.files.size > 1 && matches(it.title) }
-        if (saved.isEmpty() && downloaded.isEmpty()) return empty("Откройте альбом и нажмите ♥ —\nон появится здесь. Скачанные альбомы — тоже.")
+
+        // Собираем альбомы/релизы из любимых треков: треки одного релиза делят общую обложку и артиста.
+        val savedCovers = saved.mapNotNull { it.cover }.toHashSet()
+        data class DerivedAlbum(val artist: String, val cover: String, val tracks: List<Track>)
+        val grouped = LinkedHashMap<String, MutableList<Track>>()
+        val coverByGroup = HashMap<String, String>()
+        val artistByGroup = HashMap<String, String>()
+        for (t in Library.favorites) {
+            if (t.artist.isBlank()) continue
+            val cov = t.cover?.takeIf { it.isNotBlank() } ?: Images.trackArtwork(Library.key(t))?.takeIf { it.isNotBlank() } ?: continue
+            if (cov in savedCovers) continue
+            val mainArt = Library.mainArtist(t.artist).ifBlank { t.artist }
+            if (!matches("$mainArt ${t.title}")) continue
+            val gk = Match.norm(mainArt) + "|" + cov
+            grouped.getOrPut(gk) { mutableListOf() }.add(t)
+            coverByGroup.putIfAbsent(gk, cov)
+            artistByGroup.putIfAbsent(gk, mainArt)
+        }
+        val derived = grouped.entries
+            .map { (gk, list) -> DerivedAlbum(artistByGroup[gk].orEmpty(), coverByGroup[gk].orEmpty(), list.distinctBy { Library.key(it) }) }
+            .sortedWith(compareByDescending<DerivedAlbum> { it.tracks.size > 1 }.thenByDescending { it.tracks.size })
+            .take(80)
+
+        if (saved.isEmpty() && downloaded.isEmpty() && derived.isEmpty()) {
+            return empty("Добавляйте песни в ♥ или сохраняйте альбомы —\nони появятся здесь.")
+        }
         val grid = GridLayout(a).apply { columnCount = 2 }
         fun add(title: String, sub: String, cover: String?, click: () -> Unit) {
-            val cell = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(4), 0, a.dp(4), a.dp(16)); isClickable = true; setOnClickListener { click() } }
+            val cell = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(5), 0, a.dp(5), a.dp(18)); isClickable = true; setOnClickListener { click() } }
             val img = com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(16).toFloat()).build()
                 Images.into(this, cover, R.drawable.ph_cover)
             }
-            cell.addView(img, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(156)))
+            cell.addView(img, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(162)))
             cell.addView(TextView(a).apply { text = title; textSize = 14f; typeface = font(R.font.onest_semibold); setTextColor(onSurface); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, a.dp(8), 0, 0) })
-            cell.addView(TextView(a).apply { text = sub; textSize = 12f; setTextColor(muted); maxLines = 1 })
+            cell.addView(TextView(a).apply { text = sub; textSize = 12f; setTextColor(muted); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
         }
         saved.forEach { al -> add(al.title + if (al.explicit) " 🅴" else "", listOfNotNull(al.artist, al.year).joinToString(" · "), al.cover) { Rows.openAlbum(a, al) } }
         downloaded.forEach { j ->
             add(j.title, "скачан · ${songsWord(j.files.size)}", j.coverUrl) {
                 Playback.play(a, j.files.filter { it.mime.startsWith("audio") }.map { it to j.title }, 0)
+            }
+        }
+        derived.forEach { d ->
+            val cardTitle = if (d.tracks.size == 1) d.tracks.first().title else d.artist
+            val cardSub = if (d.tracks.size == 1) "${d.artist} · сингл" else songsWord(d.tracks.size)
+            add(cardTitle, cardSub, d.cover) {
+                Playback.playQueue(a, d.tracks.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
             }
         }
         content.addView(grid)
