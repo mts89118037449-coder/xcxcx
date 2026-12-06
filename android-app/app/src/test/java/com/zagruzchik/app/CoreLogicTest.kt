@@ -951,7 +951,7 @@ class CoreLogicTest {
         val parsed = AuraJam.JamState.fromJson(st.toJson())
         assertEquals("Track", parsed?.title)
         assertEquals(12_000L, parsed?.positionMs)
-        assertEquals("A7K9P2", AuraJam.normalizeRoomCode(" sa-a7k9p2 "))
+        assertEquals("A7K9P2", AuraJam.normalizeRoomCode(" https://ntfy.sh/soundaura-jam-a7k9p2 "))
         val ndjson = """{"id":"1","event":"message","message":"{\"type\":\"react\",\"emoji\":\"🔥\"}"}"""
         assertEquals(1, AuraJam.parseNtfyNdjson(ndjson).size)
     }
