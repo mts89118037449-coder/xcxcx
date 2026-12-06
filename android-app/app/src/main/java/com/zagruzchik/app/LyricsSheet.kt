@@ -625,8 +625,9 @@ object LyricsSheet {
                         true
                     }
                 }
+                val hasTranslation = trText.isNotBlank() && !trText.equals(origText.trim(), ignoreCase = true)
                 val prim = TextView(act).apply {
-                    text = origText
+                    text = if (hasTranslation) trText else origText
                     textSize = 23f
                     typeface = fontBold
                     setTextColor(Color.WHITE)
@@ -636,9 +637,9 @@ object LyricsSheet {
                 }
                 container.addView(prim)
 
-                val subView = if (trText.isNotBlank() && !trText.equals(origText.trim(), ignoreCase = true)) {
+                val subView = if (hasTranslation) {
                     TextView(act).apply {
-                        text = trText
+                        text = origText
                         textSize = 14f
                         typeface = fontMedium
                         setTextColor(Color.WHITE)
