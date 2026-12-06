@@ -89,6 +89,10 @@ object TrackActions {
             onLikeChanged(now)
             snack(favoriteMessage(now))
         }
+        item(R.drawable.ic_queue_music, "Играть следующим") {
+            Playback.playNext(a, Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl))
+            snack("Следующей сыграет «${t.title}»")
+        }
         if (local == null) item(R.drawable.ic_download, "Скачать") {
             val u = directUrl ?: pageUrl ?: t.url ?: return@item snack("Эту песню можно только послушать")
             DownloadService.enqueue(a, u, Format.MP3, t.label)

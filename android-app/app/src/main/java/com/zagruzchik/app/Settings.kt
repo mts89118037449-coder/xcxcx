@@ -78,6 +78,11 @@ object Settings {
     fun radio(ctx: Context) = prefs(ctx).getBoolean("radio", true)
     fun setRadio(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("radio", on).apply()
 
+    /** Плавные DJ-переходы между треками (секунды, 0 — выключено). */
+    val CROSSFADE_OPTIONS = listOf(0, 2, 4, 6, 8)
+    fun crossfadeSec(ctx: Context) = prefs(ctx).getInt("crossfadeSec", 3)
+    fun setCrossfadeSec(ctx: Context, sec: Int) = prefs(ctx).edit().putInt("crossfadeSec", sec.coerceIn(0, 8)).apply()
+
     /** Скачивать песню на телефон, когда ставишь ♥. */
     fun saveLiked(ctx: Context) = prefs(ctx).getBoolean("saveLiked", true)
     fun setSaveLiked(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("saveLiked", on).apply()

@@ -195,6 +195,13 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         return (artistSkips[ak] ?: 0) >= 2 && (artistPlays[ak] ?: 0) == 0
     }
 
+    @Volatile var tuning: AuraTuner.Config = AuraTuner.current
+        private set
+
+    @Synchronized fun setTuning(cfg: AuraTuner.Config) {
+        tuning = cfg
+    }
+
     /** Итоговая оценка трека под ТЕКУЩЕЕ настроение сессии (lock-free по кэшу признаков). */
     @Synchronized fun score(t: Track): Double {
         if (isMuted(t)) return -100.0
@@ -225,6 +232,40 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         if (targetBass > 0.0 && f.bass > 0f) {
             val diff = abs(f.bass - targetBass)
             if (diff < 0.12) s += 0.4
+        }
+        // Живой пульт волны (AuraTuner): характер / новизна / язык
+        val cfg = tuning
+        when (cfg.mood) {
+            AuraTuner.Mood.CALM -> {
+                if (f.tags.any { it in setOf("медленная", "lo-fi", "акустика", "slowed", "джаз", "соул") }) s += 2.2
+                if (f.tags.any { it in setOf("быстрая", "hardstyle", "phonk", "jumpstyle", "метал") }) s -= 2.0
+                if (f.bpm in 1..105) s += 0.8 else if (f.bpm >= 135) s -= 0.8
+            }
+            AuraTuner.Mood.ENERGY -> {
+                if (f.tags.any { it in setOf("быстрая", "phonk", "басовая", "рок", "hardstyle", "танцевальная") }) s += 2.2
+                if (f.tags.any { it in setOf("медленная", "lo-fi", "slowed", "акустика") }) s -= 1.8
+                if (f.bpm >= 122) s += 0.8 else if (f.bpm in 1..95) s -= 0.8
+            }
+            AuraTuner.Mood.DARK -> {
+                if (f.tags.any { it in setOf("slowed", "phonk", "drill", "альтернатива", "инди", "медленная") }) s += 1.8
+                if (f.tags.any { it in setOf("танцевальная", "поп") }) s -= 1.0
+            }
+            AuraTuner.Mood.BRIGHT -> {
+                if (f.tags.any { it in setOf("танцевальная", "поп", "электроника", "быстрая", "хип-хоп") }) s += 1.8
+                if (f.tags.any { it in setOf("slowed", "метал") }) s -= 1.0
+            }
+            AuraTuner.Mood.ANY -> Unit
+        }
+        when (cfg.novelty) {
+            AuraTuner.Novelty.FAMILIAR -> s += if (Library.isSaved(t)) 2.4 else -0.8
+            AuraTuner.Novelty.DISCOVERY -> s += if (Library.isSaved(t)) -2.2 else 1.8
+            AuraTuner.Novelty.BALANCED -> Unit
+        }
+        when (cfg.lang) {
+            AuraTuner.Lang.RU -> s += if ("русский" in f.tags) 2.5 else -3.5
+            AuraTuner.Lang.FOREIGN -> s += if ("иностранный" in f.tags) 2.5 else -3.5
+            AuraTuner.Lang.INSTRUMENTAL -> s += if (f.tags.any { it in setOf("инструментал", "lo-fi", "классика", "саундтрек") }) 3.0 else -1.5
+            AuraTuner.Lang.ANY -> Unit
         }
         return s
     }

@@ -787,6 +787,16 @@ class NowPlayingActivity : AppCompatActivity() {
                 setOnMenuItemClickListener { run(); true }
             }
 
+        action("Очередь воспроизведения", c != null) {
+            QueueSheet.show(this) { msg -> auraSnack(msg) }
+        }
+        action("Настроить волну", track != null) {
+            AuraTuner.show(this, { msg -> auraSnack(msg) })
+        }
+        val sleepLeft = SleepTimer.remainingLabel()
+        action(if (sleepLeft != null) "Таймер сна · $sleepLeft" else "Таймер сна") {
+            SleepTimer.showSheet(this) { msg -> auraSnack(msg) }
+        }
         action("Текст песни", track != null) { openLyrics() }
         action("Перемешать", c != null) { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }.apply {
             isCheckable = true

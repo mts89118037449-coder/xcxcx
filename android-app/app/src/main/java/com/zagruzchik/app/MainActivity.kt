@@ -1480,6 +1480,21 @@ class MainActivity : AppCompatActivity() {
         settingRow(box, R.drawable.ic_equalizer, "Эквалайзер",
             if (AudioFx.enabled(this)) "Включён · ${AudioFx.preset(this)}" else "Выключен",
             "Пресеты, своя кривая, усиление баса и объём") { startActivity(Intent(this, EqualizerActivity::class.java)) }
+        val cf = Settings.crossfadeSec(this)
+        settingRow(box, R.drawable.ic_queue_music, "Плавные переходы (Кроссфейд)",
+            if (cf <= 0) "Выключен" else "$cf с",
+            "Мягкое сведение конца трека с началом следующего") {
+            val opts = Settings.CROSSFADE_OPTIONS
+            showChoiceSheet(
+                this,
+                "Плавные переходы",
+                opts.map { s -> (if (s == 0) "Выключен" else "$s с") to "" },
+                selected = opts.indexOf(cf),
+            ) { idx ->
+                Settings.setCrossfadeSec(this, opts[idx])
+                refreshMusicSettings()
+            }
+        }
         val smoke = Settings.coverSmoke(this)
         settingRow(appearance, R.drawable.ic_headphones, "Дым вокруг обложки", if (smoke) "Включён" else "Выключен",
             "В плеере вокруг обложки плывёт цветной дым её же цветов, пока играет музыка") { Settings.setCoverSmoke(this, !smoke); refreshMusicSettings() }

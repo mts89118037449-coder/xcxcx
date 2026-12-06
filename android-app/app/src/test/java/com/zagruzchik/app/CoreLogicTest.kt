@@ -842,4 +842,19 @@ class CoreLogicTest {
         assertFalse("Lida must never match unrelated artist LISA", Catalog.artistMatchesQuery("Lida", "LISA"))
         assertTrue("Cyrillic and Latin artist names must match", Catalog.artistMatchesQuery("Макс Корж", "Max Korzh"))
     }
+
+    @Test
+    fun auraTuner_moodAndLanguage_reordersSessionScores() {
+        val sess = AuraSession()
+        val calmRu = Track("Тихая ночь", "Артист1", 200)
+        val hardEn = Track("Rage Mode", "Artist2", 180)
+        sess.putFeatures(calmRu, listOf("русский", "медленная", "акустика"), baseTaste = 0.0, bpm = 85)
+        sess.putFeatures(hardEn, listOf("иностранный", "быстрая", "phonk"), baseTaste = 0.0, bpm = 148)
+
+        sess.setTuning(AuraTuner.Config(mood = AuraTuner.Mood.CALM, lang = AuraTuner.Lang.RU))
+        assertTrue("Calm+RU tuning must score calm Russian track higher", sess.score(calmRu) > sess.score(hardEn))
+
+        sess.setTuning(AuraTuner.Config(mood = AuraTuner.Mood.ENERGY, lang = AuraTuner.Lang.FOREIGN))
+        assertTrue("Energy+Foreign tuning must score energetic English track higher", sess.score(hardEn) > sess.score(calmRu))
+    }
 }

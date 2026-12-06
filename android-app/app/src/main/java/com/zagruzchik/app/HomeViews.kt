@@ -59,6 +59,10 @@ object HomeViews {
             maxWidth = a.dp(250); setPadding(0, a.dp(3), 0, 0); maxLines = 2
         })
         col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
+        val actionsRow = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         val cta = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -76,7 +80,26 @@ object HomeViews {
             addView(text(a, "Слушать", 14f, true, 0xFF111118.toInt()).apply { setPadding(a.dp(6), 0, 0, 0) })
             setOnClickListener { onPlay() }
         }
-        col.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val tuneBtn = text(a, AuraTuner.current.summary(), 13f, true, Color.WHITE).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(22).toFloat()
+                setColor(0x30FFFFFF)
+                setStroke(a.dp(1), 0x38FFFFFF)
+            }
+            setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener {
+                AuraTuner.show(a, { msg -> a.auraSnack(msg) }) {
+                    text = AuraTuner.current.summary()
+                }
+            }
+        }
+        actionsRow.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        actionsRow.addView(tuneBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginStart = a.dp(10)
+        })
+        col.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         card.setOnClickListener { onPlay() }
         return card

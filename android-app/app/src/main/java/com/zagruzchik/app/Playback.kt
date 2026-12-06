@@ -752,6 +752,11 @@ object Playback {
                     androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> "повтор"
                     else -> "$reason"
                 } + " · в очереди проигрывателя ${c.mediaItemCount}, позиция ${c.currentMediaItemIndex}")
+                if (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                    SleepTimer.onTrackTransition(c)
+                    if (!SleepTimer.isActive()) rampInIfCrossfade(app, c)
+                }
+                ensureCrossfadeMonitor(app, c)
                 // Заиграла другая песня — старая ошибка/«готовлю» больше не про неё: экран плеера
                 // показывает то, что звучит (раньше оставались старые обложка и название).
                 val p = Pending.track
@@ -1180,6 +1185,111 @@ object Playback {
             AppLog.add("АУРА АДАПТАЦИЯ${if (pivoted) " (смена волны!)" else ""}: ${sess.moodSummary()}")
         }
         maybeRefillAura(app, gen, force = pivoted)
+    }
+
+    /** Применяет живые настройки «Ауры дня» (AuraTuner) прямо к текущей волне. */
+    fun applyAuraTuning(app: Context, cfg: AuraTuner.Config) {
+        val sess = auraSession ?: return
+        sess.setTuning(cfg)
+        main.post { rebalanceAuraQueue(app.applicationContext, queueGen, pivoted = true) }
+    }
+
+    /** Вставить песню сразу после текущей («Играть следующим»). */
+    fun playNext(app: Context, item: QItem) {
+        val ctx = app.applicationContext
+        main.post {
+            if (queue.isEmpty()) {
+                playQueue(ctx, listOf(item), 0, openScreen = false)
+                return@post
+            }
+            val insertAt = nextToAdd.coerceIn(0, queue.size)
+            val m = queue.toMutableList()
+            m.add(insertAt, item)
+            queue = m
+            preparedNext?.second?.cancel(true)
+            preparedNext = null
+            prefetchAhead(insertAt)
+        }
+    }
+
+    /** Снимок текущей очереди для экрана «Очередь воспроизведения». */
+    fun queueSnapshot(): Pair<Int, List<QItem>> {
+        val cur = (nextToAdd - 1).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+        return cur to queue.toList()
+    }
+
+    fun jumpToQueueIndex(app: Context, idx: Int) {
+        if (idx !in queue.indices) return
+        val keepAura = auraGen == queueGen
+        playQueue(app.applicationContext, queue, idx, openScreen = false, auto = false, keepAura = keepAura)
+    }
+
+    fun moveInQueue(from: Int, to: Int) {
+        main.post {
+            if (from !in queue.indices || to !in queue.indices || from == to) return@post
+            val m = queue.toMutableList()
+            val it = m.removeAt(from)
+            m.add(to, it)
+            queue = m
+        }
+    }
+
+    fun removeFromQueue(idx: Int) {
+        main.post {
+            if (idx !in queue.indices) return@post
+            val m = queue.toMutableList()
+            m.removeAt(idx)
+            queue = m
+            if (idx < nextToAdd) nextToAdd = (nextToAdd - 1).coerceAtLeast(0)
+        }
+    }
+
+    // ---- Плавные DJ-переходы (AutoMix / Crossfade) ----
+    private var crossfadeTickPosted = false
+    private var crossfadeRampStartMs = 0L
+
+    private fun rampInIfCrossfade(app: Context, c: MediaController) {
+        val cfSec = Settings.crossfadeSec(app)
+        if (cfSec <= 0) return
+        crossfadeRampStartMs = android.os.SystemClock.elapsedRealtime()
+        c.volume = 0.2f
+    }
+
+    private fun ensureCrossfadeMonitor(app: Context, c: MediaController) {
+        if (crossfadeTickPosted) return
+        crossfadeTickPosted = true
+        val task = object : Runnable {
+            override fun run() {
+                val cfSec = Settings.crossfadeSec(app)
+                if (cfSec <= 0 || !c.isPlaying || SleepTimer.isActive()) {
+                    if (!SleepTimer.isActive() && c.volume < 0.99f) c.volume = 1f
+                    crossfadeTickPosted = false
+                    return
+                }
+                val now = android.os.SystemClock.elapsedRealtime()
+                val dur = duration(c)
+                val pos = position(c)
+                val rem = if (dur > 0) dur - pos else Long.MAX_VALUE
+                val cfMs = cfSec * 1000L
+                val vol = when {
+                    crossfadeRampStartMs > 0L && now - crossfadeRampStartMs < 1200L -> {
+                        val f = (now - crossfadeRampStartMs) / 1200f
+                        (0.2f + 0.8f * f).coerceIn(0.2f, 1f)
+                    }
+                    hasNext(c) && dur > cfMs * 2 && rem in 1L..cfMs -> {
+                        crossfadeRampStartMs = 0L
+                        (rem.toFloat() / cfMs.toFloat()).coerceIn(0.18f, 1f)
+                    }
+                    else -> {
+                        crossfadeRampStartMs = 0L
+                        1f
+                    }
+                }
+                if (kotlin.math.abs(c.volume - vol) > 0.02f) c.volume = vol
+                main.postDelayed(this, 180L)
+            }
+        }
+        main.postDelayed(task, 250L)
     }
 
     /**
