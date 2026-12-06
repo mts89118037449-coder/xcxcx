@@ -81,7 +81,7 @@ object Playback {
 
     // Своя нить на каждое «Слушать»: новая песня не ждёт, пока доищется предыдущая.
     private val worker = java.util.concurrent.Executors.newCachedThreadPool()
-    private val prefetcher = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val prefetcher = java.util.concurrent.Executors.newFixedThreadPool(4)
     /** Ссылка → какая это песня (чтобы не узнавать дважды). */
     private val linkTracks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<Track>>()
 
@@ -398,7 +398,7 @@ object Playback {
                 }
             }
         } else {
-            main.postDelayed({ if (aheadGen == gen) { aheadGen = -1; prefetchAhead(nextToAdd) } }, 8000)
+            main.postDelayed({ if (aheadGen == gen) { aheadGen = -1; prefetchAhead(nextToAdd) } }, 1500)
         }
         if (openScreen) {
             val intent = Intent(ctx, NowPlayingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -1149,7 +1149,7 @@ object Playback {
     }
 
     private const val READY_TRACKS = 6
-    private const val AHEAD = 2
+    private const val AHEAD = 5
 
     private var aheadGen = -1
     private fun prefetchAhead(from: Int) {
@@ -1381,7 +1381,7 @@ object Playback {
         if (waitingFull != null && c.mediaMetadata.extras?.getBoolean(X_PREVIEW) == true && requestedIndex == null) return
         val isAura = gen == auraGen
         if (isAura && queue.size - nextToAdd <= 8) maybeRefillAura(app, gen)
-        val readyLimit = if (isAura) 2 else READY_TRACKS
+        val readyLimit = if (isAura) 5 else READY_TRACKS
         if (requestedIndex == null && c.mediaItemCount - 1 - c.currentMediaItemIndex >= readyLimit) return
         if (nextToAdd >= queue.size) {
             if (isAura) { maybeRefillAura(app, gen, force = true); return }

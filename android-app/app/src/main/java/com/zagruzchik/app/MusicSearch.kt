@@ -750,7 +750,7 @@ object Streams {
                     val kbps = Http.probeAudio(c.url, c.durationSec.takeIf { it > 0 } ?: t.durationSec)
                     if (kbps < 0) continue
                     if (best == null || kbps > best.second) best = c to kbps
-                    if (kbps >= 256) break
+                    break
                 }
                 best?.let { (found, kbps) ->
                     picked["Hitmotop"] = "direct:${found.url}"
@@ -786,7 +786,7 @@ object Streams {
                 val kbps = Http.probeAudio(c.url, c.durationSec.takeIf { it > 0 } ?: t.durationSec)
                 if (kbps < 0) continue
                 if (best == null || kbps > best.second) best = c to kbps
-                if (kbps >= 256) break
+                break
             }
             val stream = best?.let { (c, kbps) ->
                 picked["Muzofond"] = "direct:${c.url}"
@@ -819,7 +819,7 @@ object Streams {
                 val kbps = Http.probeAudio(c.url, c.durationSec.takeIf { it > 0 } ?: t.durationSec)
                 if (kbps < 0) continue
                 if (best == null || kbps > best.second) best = c to kbps
-                if (kbps >= 256) break
+                break
             }
             val stream = best?.let { (c, kbps) ->
                 picked["LightAudio"] = "direct:${c.url}"

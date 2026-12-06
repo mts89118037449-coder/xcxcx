@@ -12,8 +12,8 @@ object VpnSourceMemory {
     private const val PREFS_NAME = "vpn_source_memory"
     private const val KEY_STATS = "stats_v1"
 
-    internal const val COOLDOWN_2_FAILS_MS = 5L * 60_000L
-    internal const val COOLDOWN_3_PLUS_FAILS_MS = 15L * 60_000L
+    internal const val COOLDOWN_2_FAILS_MS = 90_000L
+    internal const val COOLDOWN_3_PLUS_FAILS_MS = 3L * 60_000L
 
     data class SourceHealth(
         val okCount: Int = 0,

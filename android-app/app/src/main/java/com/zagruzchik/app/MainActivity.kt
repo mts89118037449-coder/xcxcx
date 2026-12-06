@@ -1834,29 +1834,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshSites() {
-        if (!::sites.isInitialized) return
-        pool {
-            val logged = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
-            runOnUiThread {
-                if (isDestroyed || !::sites.isInitialized) return@runOnUiThread
-                sites.removeAllViews()
-                Cookies.SITES.forEachIndexed { i, site ->
-                    val row = layoutInflater.inflate(R.layout.item_site, sites, false)
-                    row.findViewById<TextView>(R.id.badge).showBadge(siteBadge(site.name))
-                    row.findViewById<TextView>(R.id.name).text = site.name
-                    val ok = site.name in logged
-                    row.findViewById<TextView>(R.id.state).text = if (ok) "Вход выполнен" else "Нажмите, чтобы войти"
-                    row.findViewById<ImageView>(R.id.stateIcon).apply {
-                        setImageResource(if (ok) R.drawable.ic_check_circle else R.drawable.ic_person_outline)
-                        imageTintList = ColorStateList.valueOf(MaterialColors.getColor(this, if (ok) M.attr.colorPrimary else M.attr.colorOnSurfaceVariant))
-                    }
-                    row.setOnClickListener {
-                        startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_SITE, i))
-                    }
-                    sites.addView(row)
-                }
-            }
-        }
+        // Аккаунты соцсетей перенесены в категорию SettingsHub.openAccountsCategory; не тратим UI-поток на скрытый список.
+        if (shownPage == R.id.nav_settings) refreshMusicSettings()
     }
 
     private fun cookiesHelp() {
