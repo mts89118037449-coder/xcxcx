@@ -18,10 +18,11 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 
 /**
- * SoundAura 16.0 — Категоризированный центр настроек (Settings Hub).
+ * SoundAura 18.0 — Категоризированный центр настроек (Settings Hub).
  *
- * Заменяет длинную стену из 20+ разрозненных строк на 6 аккуратных категорий
- * со стеклянными BottomSheet-листами и единой типографикой Onest.
+ * Заменяет длинную стену из 20+ разрозненных строк и громоздких карточек
+ * на аккуратные категории со стеклянными BottomSheet-листами и единой типографикой Onest,
+ * включая «Аккаунты и соцсети» и «О приложении и файлы».
  */
 object SettingsHub {
 
@@ -34,6 +35,8 @@ object SettingsHub {
     )
 
     internal fun categoryCount(): Int = 6
+
+    internal fun extendedCategoryCount(): Int = 8
 
     internal fun summarizeStatus(vararg parts: String?): String =
         parts.asSequence()
@@ -48,6 +51,10 @@ object SettingsHub {
             v == "да" ||
             v == "показывать" ||
             v == "на русском" ||
+            v == "вошли" ||
+            v == "подключён" ||
+            v == "вход выполнен" ||
+            v.startsWith("активен") ||
             v.startsWith("в комнате") ||
             v.startsWith("скачивается")
     }
@@ -752,6 +759,117 @@ object SettingsHub {
                 ) {
                     dismiss()
                     onImportFile()
+                },
+            )
+        }
+    }
+
+    /**
+     * Категория #7: Аккаунты и соцсети (YouTube, Instagram, TikTok, X, ВКонтакте, Facebook + cookies.txt).
+     */
+    fun openAccountsCategory(
+        a: Activity,
+        accounts: List<RowItem>,
+        onLoadCookies: () -> Unit,
+        onLogoutAll: () -> Unit,
+    ) {
+        showDynamicCategorySheet(
+            a = a,
+            title = "Аккаунты и соцсети",
+            subtitle = "YouTube, Instagram, TikTok, X, ВКонтакте, Facebook и cookies.txt",
+        ) { _, dismiss ->
+            buildList {
+                accounts.forEach { acc ->
+                    add(
+                        acc.copy(
+                            onClick = {
+                                dismiss()
+                                acc.onClick()
+                            }
+                        )
+                    )
+                }
+                add(
+                    RowItem(
+                        icon = R.drawable.ic_upload_file,
+                        title = "Загрузить файл cookies.txt",
+                        value = "Файл",
+                        hint = "Импортировать cookies вручную для закрытых видео и возрастных ограничений",
+                    ) {
+                        dismiss()
+                        onLoadCookies()
+                    }
+                )
+                add(
+                    RowItem(
+                        icon = R.drawable.ic_logout,
+                        title = "Выйти из всех аккаунтов",
+                        value = "Сбросить",
+                        hint = "Удалить все сохранённые входы и cookies с этого устройства",
+                    ) {
+                        dismiss()
+                        onLogoutAll()
+                    }
+                )
+            }
+        }
+    }
+
+    /**
+     * Категория #8: О приложении и файлы (папка загрузок, обновления, движок yt-dlp, диагностический лог).
+     */
+    fun openAboutCategory(
+        a: Activity,
+        versionSummary: String,
+        engineSummary: String,
+        onOpenFolder: () -> Unit,
+        onCheckUpdates: () -> Unit,
+        onUpdateEngine: () -> Unit,
+        onCopyLog: () -> Unit,
+    ) {
+        showDynamicCategorySheet(
+            a = a,
+            title = "О приложении и файлы",
+            subtitle = summarizeStatus(versionSummary, engineSummary).ifBlank {
+                "Папка загрузок, версия SoundAura, движок yt-dlp и диагностика"
+            },
+        ) { _, dismiss ->
+            listOf(
+                RowItem(
+                    icon = R.drawable.ic_folder_open,
+                    title = "Папка загрузок",
+                    value = "Открыть",
+                    hint = "Загрузки / ${Storage.FOLDER} — альбомы сохраняются в отдельных папках",
+                ) {
+                    dismiss()
+                    onOpenFolder()
+                },
+                RowItem(
+                    icon = R.drawable.ic_search,
+                    title = "Проверить обновления и источники",
+                    value = versionSummary.ifBlank { "Версия" },
+                    hint = "Проверить доступность обновлений SoundAura и состояние музыкальных источников",
+                ) {
+                    dismiss()
+                    onCheckUpdates()
+                },
+                RowItem(
+                    icon = R.drawable.ic_refresh,
+                    title = "Обновить движок yt-dlp",
+                    value = engineSummary.ifBlank { "Движок" },
+                    hint = "Ручное обновление встроенного движка стриминга и загрузки",
+                ) {
+                    dismiss()
+                    onUpdateEngine()
+                },
+                RowItem(
+                    icon = R.drawable.ic_share,
+                    title = "Скопировать диагностический лог",
+                    value = "Лог",
+                    hint = "Скопировать технический отчёт в буфер обмена для отладки и поддержки",
+                ) {
+                    dismiss()
+                    onCopyLog()
                 },
             )
         }

@@ -620,10 +620,10 @@ class MainActivity : AppCompatActivity() {
         renderHome(findViewById(R.id.homeSection), d[0] as List<Track>, d[1] as List<Track>, d[2] as List<Album>, d[3] as List<Artist>, last = false)
     }
 
-    /** Полка карточек с заголовком раздела. */
+    /** Полка карточек с заголовком раздела (с мягким правым fading edge). */
     private fun shelf(home: LinearLayout, title: String, action: String? = null, onAction: (() -> Unit)? = null, fill: (LinearLayout) -> Unit) {
         home.addView(sectionHeader(title, action, onAction))
-        val (scroll, inner) = Rows.shelf(this)
+        val (scroll, inner) = HomeViews.shelf(this)
         fill(inner)
         home.addView(scroll)
     }
@@ -675,14 +675,18 @@ class MainActivity : AppCompatActivity() {
         )
         home.addView(HomeViews.quickAccessGrid(this, quickTiles))
         val fav = Taste.favoriteArtistsFast(3) { if (!isDestroyed && homeData.size == 4) renderHomeAgain() }
-        home.addView(HomeViews.hero(this,
+        home.addView(HomeViews.hero(
+            this,
             if (fav.isEmpty()) "Лучшее из чарта — в порядке под ваш вкус"
             else fav.joinToString(", ") + " и новое по вашим тегам" + Tags.topCached.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "\n")
                 .orEmpty(),
+            onCreateStation = { CustomStations.showBuilderSheet(this, ::snack) { renderHomeAgain() } },
         ) { HomeViews.playAura(this) })
 
-        home.addView(sectionHeader("Свои волны"))
-        home.addView(CustomStations.buildHomeStrip(this, ::snack) { renderHomeAgain() })
+        if (CustomStations.all(this).isNotEmpty()) {
+            home.addView(sectionHeader("Свои волны"))
+            home.addView(CustomStations.buildHomeStrip(this, ::snack) { renderHomeAgain() })
+        }
 
         home.addView(sectionHeader("Подборки для вас"))
         fun mix(mode: PersonalMixes.Mode) = HomeViews.mixCover(this, mode) {
@@ -691,7 +695,7 @@ class MainActivity : AppCompatActivity() {
         home.addView(HomeViews.grid(this, listOf(
             mix(PersonalMixes.Mode.MOOD) to mix(PersonalMixes.Mode.REDISCOVER),
             mix(PersonalMixes.Mode.DISCOVER) to mix(PersonalMixes.Mode.LIKES),
-        ), listOf(102, 102)))
+        ), listOf(132, 132)))
 
         val releases = News.releases
         val fresh = releases.count { it.isNew }
@@ -1682,6 +1686,50 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val loggedSites = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
+        val accountsSummary = if (loggedSites.isEmpty()) "Не подключены"
+        else loggedSites.take(2).joinToString(" · ") + if (loggedSites.size > 2) " +${loggedSites.size - 2}" else ""
+        settingRow(
+            box, R.drawable.ic_person_outline, "Аккаунты и соцсети", accountsSummary,
+            "YouTube, Instagram, TikTok, X, ВКонтакте, Facebook и cookies.txt",
+        ) {
+            val freshLogged = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
+            val accountRows = Cookies.SITES.mapIndexed { idx, site ->
+                val ok = site.name in freshLogged
+                SettingsHub.RowItem(
+                    icon = if (ok) R.drawable.ic_check_circle else R.drawable.ic_person_outline,
+                    title = site.name,
+                    value = if (ok) "Вход выполнен" else "Нажмите, чтобы войти",
+                    hint = if (ok) "Аккаунт подключён для загрузок и доступа к закрытым видео" else "Войти во встроенном браузере",
+                ) {
+                    startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_SITE, idx))
+                }
+            }
+            SettingsHub.openAccountsCategory(
+                this,
+                accounts = accountRows,
+                onLoadCookies = { cookiesHelp() },
+                onLogoutAll = { findViewById<View>(R.id.logoutAll).performClick() },
+            )
+        }
+
+        val appVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+        settingRow(
+            box, R.drawable.ic_settings, "О приложении и файлы",
+            SettingsHub.summarizeStatus(appVer.takeIf { it.isNotBlank() }?.let { "v$it" }, "Загрузки · Движок · Журнал"),
+            "Папка загрузок, диагностика источников, обновление yt-dlp и журнал",
+        ) {
+            SettingsHub.openAboutCategory(
+                this,
+                versionSummary = "SoundAura ${appVer.ifBlank { "18.0" }}",
+                engineSummary = engineVersion(),
+                onOpenFolder = { snack("Папка: Загрузки / ${Storage.FOLDER}") },
+                onCheckUpdates = { runDiagnostics() },
+                onUpdateEngine = { findViewById<View>(R.id.updateEngine).performClick() },
+                onCopyLog = { AppLog.copy(this) },
+            )
+        }
+
         // --- Источники, аккаунты и сеть ---
         settingRow(sources, R.drawable.ic_send, "Музыка из Telegram", when {
             !Telegram.hasKeys(this) -> "Не подключён"
@@ -1713,8 +1761,6 @@ class MainActivity : AppCompatActivity() {
                 Settings.setSourceOrder(this, Settings.SourceOrder.entries[it]); refreshMusicSettings()
             }
         }
-        settingRow(sources, R.drawable.ic_upload_file, "Скопировать журнал", "Что искали и почему не включилось",
-            "Ответы площадок и ошибки плеера — в буфер обмена; вставьте в чат, если песня не заиграла") { AppLog.copy(this) }
     }
 
     private fun settingRow(box: LinearLayout, icon: Int, title: String, value: String, hint: String, onClick: () -> Unit) {

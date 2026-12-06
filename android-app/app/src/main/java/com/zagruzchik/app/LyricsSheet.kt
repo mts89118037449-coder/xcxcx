@@ -1,212 +1,759 @@
 package com.zagruzchik.app
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Outline
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.os.SystemClock
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
+import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isVisible
+import androidx.media3.session.MediaController
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * Текст песни снизу. Если у песни есть строки с временем — режим «Караоке»:
- * текущая строка подсвечивается и сама прокручивается, нажатие на строку — перемотка к ней.
+ * SoundAura 18.0 — Полноэкранный экран текста песни в эстетике Apple Music.
  *
- * SoundAura 12.0:
- * - Синхронное караоке с переводом на русский (активная русская строка + оригинал снизу).
- * - Переключатель «В плеере: РУС / ОРИГ» для отображения перевода прямо в NowPlayingActivity.
- * - Быстрая кнопка «Минус (без вокала)» для режима караоке через [SoundModes.toggleVocalReduce].
- *
- * SoundAura 14.0:
- * - Авто-синхронизация обычных текстов песен через [LyricsSyncEngine.estimateSyncedLines],
- *   чтобы караоке и синхронный перевод работали на любой песне с текстом.
- * - Подстройка тайминга «−0.5 с» / «+0.5 с» с сохранением на трек через [LyricsSyncEngine].
+ * Возможности:
+ * - Полноэкранный атмосферный вертикальный градиент на основе обложки и палитры Aura.
+ * - Верхняя шапка: скруглённая обложка, трек/артист, избранное и закрытие.
+ * - Крупные выровненные по левому краю строки караоке с плавным автоскроллом и переводом снизу.
+ * - Тап по строке — перемотка; долгое нажатие — создание карточки-цитаты.
+ * - Плавающие кнопки «文A» (синхронный перевод на русский) и «Минус» (приглушение вокала).
+ * - Нижний мини-транспорт: прогресс-бар, время, бейдж синхронизации, ⏮ ▶/⏸ ⏭ и быстрые утилиты
+ *   («−0.5с», «+0.5с», «Цитата», «Копировать»).
+ * - Авто-синхронизация обычных текстов через [LyricsSyncEngine.estimateSyncedLines].
  */
 object LyricsSheet {
-    fun show(act: Activity, t: Track, position: () -> Long, seek: (Long) -> Unit, onVisibilityChanged: () -> Unit) {
-        val dlg = BottomSheetDialog(act)
-        val pad = act.dp(20)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFFA8A4B8.toInt()
-        val root = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, 0, pad, 0) }
-        root.addView(glassDragHandle(act))
-        val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val titles = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(TextView(act).apply {
-            text = t.title; setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
-            setTextColor(onSurface)
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        val sub = TextView(act).apply {
-            text = t.artist; setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
-            setTextColor(muted)
-        }
-        titles.addView(sub)
-        head.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        val karaoke = MaterialButton(act, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Караоке"; isCheckable = true; isVisible = false
-            setTextColor(onSurface)
-        }
-        head.addView(karaoke)
-        root.addView(head)
 
-        // Панель действий в горизонтальном скролле: Перевод + Сдвиг тайминга + В плеере РУС/ОРИГ + Минус + Цитата + Показ в плеере
-        val actionScroll = HorizontalScrollView(act).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(0, act.dp(8), 0, act.dp(4))
+    private const val DEEP_BASE_COLOR = 0xFF100E18.toInt()
+    private const val DEEP_BOTTOM_COLOR = 0xFF0A0912.toInt()
+    private const val USER_SCROLL_PAUSE_MS = 3800L
+    private const val TICK_INTERVAL_MS = 220L
+
+    fun show(
+        act: Activity,
+        t: Track,
+        position: () -> Long,
+        seek: (Long) -> Unit,
+        onVisibilityChanged: () -> Unit,
+    ) {
+        val dlg = BottomSheetDialog(act)
+        val screenH = act.resources.displayMetrics.heightPixels
+        val sheetHeight = (screenH * 0.94f).toInt().coerceAtLeast(act.dp(480))
+
+        val fontBold = ResourcesCompat.getFont(act, R.font.onest_bold) ?: Typeface.DEFAULT_BOLD
+        val fontMedium = ResourcesCompat.getFont(act, R.font.onest_medium) ?: Typeface.DEFAULT
+        val fontRegular = ResourcesCompat.getFont(act, R.font.onest_regular) ?: Typeface.DEFAULT
+
+        val topCornerRadius = act.dp(26).toFloat()
+        fun makeAtmosphericBg(topAccent: Int, bottomAccent: Int): GradientDrawable {
+            val colors = buildAtmosphericColors(topAccent, bottomAccent)
+            return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
+                cornerRadii = floatArrayOf(
+                    topCornerRadius, topCornerRadius,
+                    topCornerRadius, topCornerRadius,
+                    0f, 0f,
+                    0f, 0f,
+                )
+            }
         }
-        val actionBar = LinearLayout(act).apply {
+
+        val initialC1 = AuraColors.c1(act)
+        val initialC2 = AuraColors.c2(act)
+
+        val root = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            background = makeAtmosphericBg(initialC1, initialC2)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)
+        }
+
+        // 1. Subtle centered drag pill (36dp × 4dp, #44FFFFFF)
+        root.addView(View(act).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = act.dp(2).toFloat()
+                setColor(0x44FFFFFF)
+            }
+            layoutParams = LinearLayout.LayoutParams(act.dp(36), act.dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = act.dp(10)
+                bottomMargin = act.dp(10)
+            }
+        })
+
+        // 2. Apple Music Top Header
+        val header = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(20), act.dp(2), act.dp(20), act.dp(10))
         }
-        fun stylePill(tv: TextView, active: Boolean) {
+
+        val coverRadiusPx = act.dp(10).toFloat()
+        val coverIv = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, coverRadiusPx)
+                }
+            }
+            clipToOutline = true
+        }
+        Images.intoTrack(coverIv, t, R.drawable.ph_cover) { bmp ->
+            if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@intoTrack
+            val dom = Images.dominant(bmp)
+            root.background = makeAtmosphericBg(dom, initialC2)
+        }
+        header.addView(coverIv, LinearLayout.LayoutParams(act.dp(46), act.dp(46)))
+
+        val titleCol = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val titleTv = TextView(act).apply {
+            text = t.title
+            textSize = 15f
+            typeface = fontBold
+            setTextColor(Color.WHITE)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val artistTv = TextView(act).apply {
+            text = t.artist
+            textSize = 13f
+            typeface = fontRegular
+            setTextColor(0xB8FFFFFF.toInt())
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        titleCol.addView(titleTv)
+        titleCol.addView(artistTv)
+        header.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginStart = act.dp(12)
+            marginEnd = act.dp(10)
+        })
+
+        fun circleGlassBg(color: Int): GradientDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+        }
+
+        val favBtn = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
+            background = circleGlassBg(0x24FFFFFF)
+            contentDescription = "Избранное"
+        }
+        fun paintFavorite(saved: Boolean) {
+            favBtn.setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            favBtn.imageTintList = ColorStateList.valueOf(if (saved) Aura.PINK else 0xEEFFFFFF.toInt())
+        }
+        paintFavorite(Library.isSaved(t))
+        favBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val saved = Library.like(act, t)
+            paintFavorite(saved)
+            favBtn.animate().scaleX(1.16f).scaleY(1.16f).setDuration(110L).withEndAction {
+                favBtn.animate().scaleX(1f).scaleY(1f).setDuration(110L).start()
+            }.start()
+            onVisibilityChanged()
+        }
+        header.addView(favBtn, LinearLayout.LayoutParams(act.dp(36), act.dp(36)))
+
+        val closeBtn = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(0xEEFFFFFF.toInt())
+            background = circleGlassBg(0x24FFFFFF)
+            contentDescription = "Закрыть"
+            setOnClickListener { dlg.dismiss() }
+        }
+        header.addView(closeBtn, LinearLayout.LayoutParams(act.dp(36), act.dp(36)).apply {
+            marginStart = act.dp(8)
+        })
+
+        root.addView(header)
+
+        // 3. Bold Left-Aligned Apple Music Lyrics Body (weight = 1)
+        val bodyContainer = FrameLayout(act)
+        val progressIndicator = CircularProgressIndicator(act).apply {
+            isIndeterminate = true
+            setIndicatorColor(Color.WHITE)
+            trackColor = 0x26FFFFFF
+        }
+        val scroll = ScrollView(act).apply {
+            isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(act.dp(40))
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val lyricsList = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.START
+            setPadding(act.dp(24), act.dp(28), act.dp(24), act.dp(120))
+        }
+        scroll.addView(lyricsList, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bodyContainer.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        bodyContainer.addView(progressIndicator, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.CENTER
+        })
+        root.addView(bodyContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        // 4. Floating Action Pills above Progress Bar (文A on left · Karaoke Vocal Reducer on right)
+        val floatingRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(24), act.dp(6), act.dp(24), act.dp(10))
+        }
+
+        val translateBtn = TextView(act).apply {
+            text = "文A"
+            textSize = 14f
+            typeface = fontBold
+            gravity = Gravity.CENTER
+            contentDescription = "Перевод текста"
+        }
+        fun styleTranslateBtn(active: Boolean, loading: Boolean = false) {
+            translateBtn.text = if (loading) "…" else "文A"
+            translateBtn.alpha = if (loading) 0.7f else 1f
+            translateBtn.background = circleGlassBg(if (active) 0xEEFFFFFF.toInt() else 0x24FFFFFF)
+            translateBtn.setTextColor(if (active) 0xFF14141C.toInt() else 0xE6FFFFFF.toInt())
+        }
+        styleTranslateBtn(active = false)
+        floatingRow.addView(translateBtn, LinearLayout.LayoutParams(act.dp(42), act.dp(42)))
+
+        floatingRow.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
+
+        val vocalBtn = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
+            setImageResource(R.drawable.ic_equalizer)
+            contentDescription = "Минус (приглушение вокала)"
+        }
+        fun styleVocalBtn(active: Boolean) {
+            vocalBtn.background = circleGlassBg(if (active) 0xEEFFFFFF.toInt() else 0x24FFFFFF)
+            vocalBtn.imageTintList = ColorStateList.valueOf(if (active) 0xFF14141C.toInt() else 0xE6FFFFFF.toInt())
+        }
+        styleVocalBtn(SoundModes.isVocalReduce())
+        vocalBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val next = !SoundModes.isVocalReduce()
+            SoundModes.setVocalReduce(act, next)
+            styleVocalBtn(next)
+            act.auraSnack(if (next) "Минус включён — вокал приглушён" else "Оригинальный звук")
+        }
+        floatingRow.addView(vocalBtn, LinearLayout.LayoutParams(act.dp(42), act.dp(42)))
+
+        root.addView(floatingRow)
+
+        // 5. Bottom Mini-Transport (Apple Music layout)
+        val seekBar = SeekBar(act).apply {
+            max = 1000
+            splitTrack = false
+            val trackH = act.dp(4)
+            val trackBg = GradientDrawable().apply {
+                setColor(0x38FFFFFF)
+                cornerRadius = trackH / 2f
+                setSize(-1, trackH)
+            }
+            val trackFill = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = trackH / 2f
+                setSize(-1, trackH)
+            }
+            progressDrawable = LayerDrawable(arrayOf(
+                trackBg,
+                ClipDrawable(trackFill, Gravity.START, ClipDrawable.HORIZONTAL),
+            )).apply {
+                setId(0, android.R.id.background)
+                setId(1, android.R.id.progress)
+            }
+            thumb = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+                setSize(act.dp(12), act.dp(12))
+            }
+            setPadding(act.dp(24), act.dp(6), act.dp(24), act.dp(4))
+        }
+        root.addView(seekBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Time row: elapsed left · quality/sync pill center · remaining right
+        val timeRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dp(24), 0, act.dp(24), act.dp(4))
+        }
+        val elapsedTv = TextView(act).apply {
+            text = "0:00"
+            textSize = 11.5f
+            typeface = fontMedium
+            setTextColor(0x99FFFFFF.toInt())
+        }
+        val syncBadgeTv = TextView(act).apply {
+            text = "HQ · Sync"
+            textSize = 10.5f
+            typeface = fontMedium
+            setTextColor(0xB8FFFFFF.toInt())
+            gravity = Gravity.CENTER
+            setPadding(act.dp(8), act.dp(2), act.dp(8), act.dp(2))
+            background = GradientDrawable().apply {
+                cornerRadius = act.dp(8).toFloat()
+                setColor(0x1AFFFFFF)
+            }
+        }
+        val remainingTv = TextView(act).apply {
+            text = formatRemaining(0L, t.durationSec * 1000L)
+            textSize = 11.5f
+            typeface = fontMedium
+            setTextColor(0x99FFFFFF.toInt())
+            gravity = Gravity.END
+        }
+        timeRow.addView(elapsedTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        timeRow.addView(syncBadgeTv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        timeRow.addView(remainingTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(timeRow)
+
+        // Transport row: ⏮ (44dp) · ▶/⏸ (56dp) · ⏭ (44dp)
+        val transportRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(act.dp(24), act.dp(6), act.dp(24), act.dp(6))
+        }
+        val prevBtn = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
+            setImageResource(R.drawable.ic_skip_previous)
+            imageTintList = ColorStateList.valueOf(0xEEFFFFFF.toInt())
+            contentDescription = "Предыдущий трек"
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                Playback.previous(act)
+            }
+        }
+        val playPauseBtn = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
+            setImageResource(R.drawable.ic_pause)
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            contentDescription = "Воспроизведение / Пауза"
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                Playback.controller(act) { c ->
+                    if (c.isPlaying) c.pause() else c.play()
+                }
+            }
+        }
+        val nextBtn = ImageView(act).apply {
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
+            setImageResource(R.drawable.ic_skip_next)
+            imageTintList = ColorStateList.valueOf(0xEEFFFFFF.toInt())
+            contentDescription = "Следующий трек"
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                Playback.next(act)
+            }
+        }
+        transportRow.addView(prevBtn, LinearLayout.LayoutParams(act.dp(44), act.dp(44)))
+        transportRow.addView(playPauseBtn, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply {
+            marginStart = act.dp(28)
+            marginEnd = act.dp(28)
+        })
+        transportRow.addView(nextBtn, LinearLayout.LayoutParams(act.dp(44), act.dp(44)))
+        root.addView(transportRow)
+
+        // Bottom utility row: −0.5с · +0.5с · Цитата · Копировать
+        val utilRow = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(act.dp(16), act.dp(4), act.dp(16), act.dp(14))
+        }
+        fun styleUtilPill(tv: TextView, active: Boolean) {
             tv.background = GradientDrawable().apply {
                 cornerRadius = act.dp(14).toFloat()
                 if (active) {
-                    setColor(0x428B5CF6)
-                    setStroke(act.dp(1), 0xCC9D7AFF.toInt())
+                    setColor(0x3DFFFFFF)
+                    setStroke(act.dp(1), 0x80FFFFFF.toInt())
                 } else {
                     setColor(0x1CFFFFFF)
                     setStroke(act.dp(1), 0x22FFFFFF)
                 }
             }
         }
-        fun pillAction(label: String, active: Boolean = false): TextView = TextView(act).apply {
+        fun utilPill(label: String, active: Boolean = false): TextView = TextView(act).apply {
             text = label
-            textSize = 12.5f
-            setTextColor(Color.WHITE)
-            typeface = ResourcesCompat.getFont(act, R.font.onest_medium)
+            textSize = 12f
+            typeface = fontMedium
+            setTextColor(0xEBFFFFFF.toInt())
             gravity = Gravity.CENTER
-            setPadding(act.dp(12), act.dp(7), act.dp(12), act.dp(7))
-            stylePill(this, active)
+            setPadding(act.dp(12), act.dp(6), act.dp(12), act.dp(6))
+            styleUtilPill(this, active)
         }
 
         val initialOffset = LyricsSyncEngine.offsetMs(act, t)
-        val translateBtn = pillAction("Перевести")
-        val offsetMinusBtn = pillAction("−0.5 с", active = initialOffset < 0L)
-        val offsetPlusBtn = pillAction("+0.5 с", active = initialOffset > 0L)
-        val playerLangBtn = pillAction(
-            if (LyricsTranslator.isEnabledInPlayer(act)) "В плеере: РУС" else "В плеере: ОРИГ",
-            active = LyricsTranslator.isEnabledInPlayer(act),
-        )
-        val vocalBtn = pillAction("Минус (без вокала)", active = SoundModes.isVocalReduce())
-        val quoteBtn = pillAction("Цитата")
-        val toggleInPlayerBtn = pillAction(if (Settings.lyricsInPlayer(act)) "Скрыть в плеере" else "В плеере")
+        val offsetMinusBtn = utilPill("−0.5с", active = initialOffset < 0L)
+        val offsetPlusBtn = utilPill("+0.5с", active = initialOffset > 0L)
+        val quoteBtn = utilPill("Цитата")
+        val copyBtn = utilPill("Копировать")
 
-        toggleInPlayerBtn.setOnClickListener {
-            val visible = Settings.lyricsInPlayer(act)
-            Settings.setLyricsInPlayer(act, !visible)
-            onVisibilityChanged()
-            dlg.dismiss()
+        fun utilLp(first: Boolean) = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            if (!first) marginStart = act.dp(8)
         }
+        utilRow.addView(offsetMinusBtn, utilLp(true))
+        utilRow.addView(offsetPlusBtn, utilLp(false))
+        utilRow.addView(quoteBtn, utilLp(false))
+        utilRow.addView(copyBtn, utilLp(false))
+        root.addView(utilRow)
 
-        vocalBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            val on = SoundModes.toggleVocalReduce(act)
-            stylePill(vocalBtn, on)
-            act.auraSnack(if (on) "Минус включён — вокал приглушён" else "Оригинальный звук")
-        }
-
-        val pillParams = { isFirst: Boolean ->
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (!isFirst) marginStart = act.dp(8)
-            }
-        }
-        actionBar.addView(translateBtn, pillParams(true))
-        actionBar.addView(offsetMinusBtn, pillParams(false))
-        actionBar.addView(offsetPlusBtn, pillParams(false))
-        actionBar.addView(playerLangBtn, pillParams(false))
-        actionBar.addView(vocalBtn, pillParams(false))
-        actionBar.addView(quoteBtn, pillParams(false))
-        actionBar.addView(toggleInPlayerBtn, pillParams(false))
-        actionScroll.addView(actionBar)
-        root.addView(actionScroll)
-        root.addView(glassDivider(act))
-
-        val progress = CircularProgressIndicator(act).apply { isIndeterminate = true }
-        root.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            gravity = Gravity.CENTER_HORIZONTAL; topMargin = act.dp(40); bottomMargin = act.dp(40)
-        })
-        val scroll = ScrollView(act).apply { isVerticalScrollBarEnabled = false }
-        val body = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(0, act.dp(14), 0, act.dp(40)) }
-        scroll.addView(body)
-        root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, act.resources.displayMetrics.heightPixels * 2 / 3))
-        dlg.setContentView(root)
-        dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        dlg.behavior.skipCollapsed = true
-
-        val normal = 0x6EFFFFFF
-        val active = Color.WHITE
-        val subNormal = 0x4EFFFFFF
-        val subActive = 0x99FFFFFF.toInt()
-
+        // State
         var lineRows: List<View> = emptyList()
         var linePrimary: List<TextView> = emptyList()
         var lineSub: List<TextView?> = emptyList()
-        var activeSynced: List<Lyrics.Line> = emptyList()
         var synced: List<Lyrics.Line> = emptyList()
         var translatedSynced: List<Lyrics.Line>? = null
-        var plainText: String = ""
+        var plainText = ""
         var translatedText: String? = null
         var showingTranslated = false
         var isAutoSynced = false
         var lastActive = -1
+        var userScrollUntilMs = 0L
+        var isScrubbing = false
+        var controller: MediaController? = null
 
-        fun updateSubtitle(offsetMs: Long = LyricsSyncEngine.offsetMs(act, t)) {
-            val parts = ArrayList<String>(3)
-            if (t.artist.isNotBlank()) parts += t.artist
-            if (isAutoSynced) parts += "Авто-синхронизация"
-            if (offsetMs != 0L) parts += LyricsSyncEngine.formatOffset(offsetMs)
-            sub.text = parts.joinToString(" · ")
+        fun durationMs(): Long {
+            val ctrlDur = controller?.duration?.takeIf { it > 0L }
+            return ctrlDur ?: (t.durationSec * 1000L).takeIf { it > 0L } ?: 0L
+        }
+
+        fun updateSyncBadge(offsetMs: Long = LyricsSyncEngine.offsetMs(act, t)) {
+            val base = when {
+                synced.isEmpty() -> "Текст"
+                isAutoSynced -> "Авто-синхр"
+                else -> "HQ · Sync"
+            }
+            syncBadgeTv.text = if (offsetMs != 0L) "$base · ${LyricsSyncEngine.formatOffset(offsetMs)}" else base
+        }
+
+        fun shareQuote(snippet: String) {
+            if (snippet.isBlank()) return
+            runCatching {
+                val file = renderQuoteCard(act, t, snippet)
+                val uri = FileProvider.getUriForFile(act, act.packageName + ".files", file)
+                val intent = Intent(Intent.ACTION_SEND)
+                    .setType("image/png")
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                act.startActivity(Intent.createChooser(intent, "Поделиться цитатой"))
+            }.onFailure { act.auraSnack("Не удалось создать карточку") }
+        }
+
+        scroll.setOnTouchListener { _, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                    userScrollUntilMs = SystemClock.elapsedRealtime() + USER_SCROLL_PAUSE_MS
+                }
+            }
+            false
+        }
+
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (!fromUser) return
+                val dur = durationMs()
+                if (dur > 0L) {
+                    val target = (dur * progress / 1000L).coerceIn(0L, dur)
+                    elapsedTv.text = formatTime(target)
+                    remainingTv.text = formatRemaining(target, dur)
+                }
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {
+                isScrubbing = true
+            }
+
+            override fun onStopTrackingTouch(sb: SeekBar?) {
+                isScrubbing = false
+                val dur = durationMs()
+                if (dur > 0L && sb != null) {
+                    val target = (dur * sb.progress / 1000L).coerceIn(0L, dur)
+                    userScrollUntilMs = 0L
+                    seek(target)
+                }
+            }
+        })
+
+        fun applyLineStyle(index: Int, active: Boolean, animate: Boolean) {
+            val prim = linePrimary.getOrNull(index) ?: return
+            val sub = lineSub.getOrNull(index)
+            val targetAlpha = if (active) 1f else 0.28f
+            val targetSize = if (active) 27f else 23f
+            prim.setTextSize(TypedValue.COMPLEX_UNIT_SP, targetSize)
+            if (animate) {
+                prim.animate().alpha(targetAlpha).setDuration(220L).start()
+            } else {
+                prim.animate().cancel()
+                prim.alpha = targetAlpha
+            }
+            if (sub != null) {
+                val subAlpha = if (active) 1f else 0.24f
+                val subSize = if (active) 16f else 14f
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, subSize)
+                sub.setTextColor(if (active) 0xCCFFFFFF.toInt() else Color.WHITE)
+                if (animate) {
+                    sub.animate().alpha(subAlpha).setDuration(220L).start()
+                } else {
+                    sub.animate().cancel()
+                    sub.alpha = subAlpha
+                }
+            }
         }
 
         val ticker = object : Runnable {
             override fun run() {
                 if (!dlg.isShowing) return
-                if (karaoke.isChecked && activeSynced.isNotEmpty()) {
-                    val pos = position() + 300L + LyricsSyncEngine.offsetMs(act, t)
-                    val i = activeSynced.indexOfLast { it.timeMs <= pos }
-                    if (i != lastActive) {
-                        linePrimary.getOrNull(lastActive)?.apply {
-                            setTextColor(normal)
-                            setTypeface(null, Typeface.NORMAL)
-                            animate().scaleX(1f).scaleY(1f).setDuration(180L).start()
-                        }
-                        lineSub.getOrNull(lastActive)?.setTextColor(subNormal)
+                val posMs = position().coerceAtLeast(0L)
+                val durMs = durationMs()
 
-                        val row = lineRows.getOrNull(i)
-                        val prim = linePrimary.getOrNull(i)
-                        if (row != null && prim != null) {
-                            prim.setTextColor(active)
-                            prim.setTypeface(null, Typeface.BOLD)
-                            prim.pivotX = 0f
-                            prim.animate().scaleX(1.04f).scaleY(1.04f).setDuration(180L).start()
-                            lineSub.getOrNull(i)?.setTextColor(subActive)
-                            scroll.smoothScrollTo(0, (row.top - scroll.height / 3).coerceAtLeast(0))
-                        }
-                        lastActive = i
+                controller?.let { c ->
+                    playPauseBtn.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
+                }
+
+                if (!isScrubbing) {
+                    elapsedTv.text = formatTime(posMs)
+                    remainingTv.text = formatRemaining(posMs, durMs)
+                    if (durMs > 0L) {
+                        seekBar.progress = ((posMs * 1000L) / durMs).toInt().coerceIn(0, 1000)
                     }
                 }
-                scroll.postDelayed(this, 220)
+
+                if (synced.isNotEmpty() && lineRows.isNotEmpty()) {
+                    val effectivePos = posMs + 300L + LyricsSyncEngine.offsetMs(act, t)
+                    val idx = synced.indexOfLast { it.timeMs <= effectivePos }
+                    if (idx != lastActive) {
+                        if (lastActive >= 0) applyLineStyle(lastActive, active = false, animate = true)
+                        if (idx >= 0) {
+                            applyLineStyle(idx, active = true, animate = true)
+                            val row = lineRows.getOrNull(idx)
+                            if (row != null && SystemClock.elapsedRealtime() >= userScrollUntilMs) {
+                                val targetY = (row.top - (scroll.height - row.height) / 2).coerceAtLeast(0)
+                                scroll.smoothScrollTo(0, targetY)
+                            }
+                        }
+                        lastActive = idx
+                    }
+                }
+                scroll.postDelayed(this, TICK_INTERVAL_MS)
             }
         }
 
+        fun showPlain(text: String) {
+            lyricsList.removeAllViews()
+            lineRows = emptyList()
+            linePrimary = emptyList()
+            lineSub = emptyList()
+            lastActive = -1
+            lyricsList.addView(TextView(act).apply {
+                this.text = text
+                setTextIsSelectable(true)
+                typeface = fontBold
+                textSize = 21f
+                setTextColor(0xE6FFFFFF.toInt())
+                setLineSpacing(act.dp(4).toFloat(), 1.28f)
+                gravity = Gravity.START
+            })
+        }
+
+        fun renderSyncedLines() {
+            lyricsList.removeAllViews()
+            lastActive = -1
+            val rows = ArrayList<View>(synced.size)
+            val prims = ArrayList<TextView>(synced.size)
+            val subs = ArrayList<TextView?>(synced.size)
+            val trList = if (showingTranslated) translatedSynced else null
+
+            synced.forEachIndexed { idx, line ->
+                val origText = line.text.ifEmpty { "♪" }
+                val trText = trList?.getOrNull(idx)?.text?.trim().orEmpty()
+                val container = LinearLayout(act).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.START
+                    setPadding(0, act.dp(10), 0, act.dp(10))
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        userScrollUntilMs = 0L
+                        seek((line.timeMs - LyricsSyncEngine.offsetMs(act, t)).coerceAtLeast(0L))
+                    }
+                    setOnLongClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        val quoteText = if (showingTranslated && trText.isNotBlank()) trText else origText
+                        shareQuote(quoteText)
+                        true
+                    }
+                }
+                val prim = TextView(act).apply {
+                    text = origText
+                    textSize = 23f
+                    typeface = fontBold
+                    setTextColor(Color.WHITE)
+                    alpha = 0.28f
+                    gravity = Gravity.START
+                    setLineSpacing(0f, 1.14f)
+                }
+                container.addView(prim)
+
+                val subView = if (trText.isNotBlank() && !trText.equals(origText.trim(), ignoreCase = true)) {
+                    TextView(act).apply {
+                        text = trText
+                        textSize = 14f
+                        typeface = fontMedium
+                        setTextColor(Color.WHITE)
+                        alpha = 0.24f
+                        gravity = Gravity.START
+                        setPadding(0, act.dp(4), 0, 0)
+                        setLineSpacing(0f, 1.18f)
+                    }.also { container.addView(it) }
+                } else {
+                    null
+                }
+
+                lyricsList.addView(container, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ))
+                rows += container
+                prims += prim
+                subs += subView
+            }
+
+            lineRows = rows
+            linePrimary = prims
+            lineSub = subs
+        }
+
+        fun renderCurrentView() {
+            if (synced.isNotEmpty()) {
+                renderSyncedLines()
+                scroll.removeCallbacks(ticker)
+                scroll.post(ticker)
+            } else {
+                val text = if (showingTranslated && !translatedText.isNullOrBlank()) translatedText!! else plainText
+                showPlain(text.ifBlank { "Текст не нашёлся." })
+            }
+        }
+
+        // Translation button (文A): tap toggles Russian translation; long-press toggles in-player translation
+        translateBtn.setOnClickListener {
+            if (plainText.isBlank() && synced.isEmpty()) return@setOnClickListener
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (showingTranslated) {
+                showingTranslated = false
+                styleTranslateBtn(active = false)
+                renderCurrentView()
+                return@setOnClickListener
+            }
+
+            if (synced.isNotEmpty()) {
+                val cached = translatedSynced ?: LyricsTranslator.cached(t)?.takeIf { it.size == synced.size }
+                if (cached != null) {
+                    translatedSynced = cached
+                    showingTranslated = true
+                    styleTranslateBtn(active = true)
+                    renderCurrentView()
+                    return@setOnClickListener
+                }
+                styleTranslateBtn(active = false, loading = true)
+                thread {
+                    val tr = LyricsTranslator.translateSynced(t, synced)
+                    act.runOnUiThread {
+                        if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
+                        if (!tr.isNullOrEmpty()) {
+                            translatedSynced = tr
+                            showingTranslated = true
+                            styleTranslateBtn(active = true)
+                            renderCurrentView()
+                            if (LyricsTranslator.isEnabledInPlayer(act)) onVisibilityChanged()
+                        } else {
+                            styleTranslateBtn(active = false)
+                            act.auraSnack("Не удалось перевести текст")
+                        }
+                    }
+                }
+                return@setOnClickListener
+            }
+
+            translatedText?.let {
+                showingTranslated = true
+                styleTranslateBtn(active = true)
+                renderCurrentView()
+                return@setOnClickListener
+            }
+            styleTranslateBtn(active = false, loading = true)
+            thread {
+                val tr = LyricsTranslator.translatePlain(plainText)
+                act.runOnUiThread {
+                    if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
+                    if (!tr.isNullOrBlank()) {
+                        translatedText = tr
+                        showingTranslated = true
+                        styleTranslateBtn(active = true)
+                        renderCurrentView()
+                    } else {
+                        styleTranslateBtn(active = false)
+                        act.auraSnack("Не удалось перевести текст")
+                    }
+                }
+            }
+        }
+
+        translateBtn.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val next = !LyricsTranslator.isEnabledInPlayer(act)
+            LyricsTranslator.setEnabledInPlayer(act, next)
+            act.auraSnack(if (next) "Перевод в плеере: вкл" else "Перевод в плеере: выкл")
+            onVisibilityChanged()
+            true
+        }
+
+        // Timing offset controls
         fun applyOffsetChange(nextOffset: Long) {
-            stylePill(offsetMinusBtn, nextOffset < 0L)
-            stylePill(offsetPlusBtn, nextOffset > 0L)
-            updateSubtitle(nextOffset)
+            styleUtilPill(offsetMinusBtn, nextOffset < 0L)
+            styleUtilPill(offsetPlusBtn, nextOffset > 0L)
+            updateSyncBadge(nextOffset)
             act.auraSnack("Синхронизация: ${LyricsSyncEngine.formatOffset(nextOffset)}")
             onVisibilityChanged()
             scroll.removeCallbacks(ticker)
@@ -215,13 +762,11 @@ object LyricsSheet {
 
         offsetMinusBtn.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            val next = LyricsSyncEngine.shiftOffsetMs(act, t, -500L)
-            applyOffsetChange(next)
+            applyOffsetChange(LyricsSyncEngine.shiftOffsetMs(act, t, -500L))
         }
         offsetPlusBtn.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            val next = LyricsSyncEngine.shiftOffsetMs(act, t, 500L)
-            applyOffsetChange(next)
+            applyOffsetChange(LyricsSyncEngine.shiftOffsetMs(act, t, 500L))
         }
         val resetOffsetListener = View.OnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -232,198 +777,9 @@ object LyricsSheet {
         offsetMinusBtn.setOnLongClickListener(resetOffsetListener)
         offsetPlusBtn.setOnLongClickListener(resetOffsetListener)
 
-        fun showPlain(text: String) {
-            body.removeAllViews()
-            lineRows = emptyList()
-            linePrimary = emptyList()
-            lineSub = emptyList()
-            activeSynced = emptyList()
-            lastActive = -1
-            body.addView(TextView(act).apply {
-                this.text = text; setTextIsSelectable(true)
-                setTextColor(onSurface)
-                textSize = 17f
-                setLineSpacing(0f, 1.32f)
-            })
-        }
-
-        fun showSyncedOriginal() {
-            body.removeAllViews()
-            lastActive = -1
-            activeSynced = synced
-            val rows = ArrayList<View>(synced.size)
-            val prims = ArrayList<TextView>(synced.size)
-            val subs = ArrayList<TextView?>(synced.size)
-            for (l in synced) {
-                val tv = TextView(act).apply {
-                    text = l.text.ifEmpty { "♪" }
-                    textSize = 20f
-                    setTextColor(normal)
-                    setPadding(0, act.dp(8), 0, act.dp(8))
-                    setOnClickListener {
-                        seek((l.timeMs - LyricsSyncEngine.offsetMs(act, t)).coerceAtLeast(0L))
-                    }
-                }
-                body.addView(tv)
-                rows += tv
-                prims += tv
-                subs += null
-            }
-            lineRows = rows
-            linePrimary = prims
-            lineSub = subs
-        }
-
-        fun showSyncedTranslated(trLines: List<Lyrics.Line>) {
-            body.removeAllViews()
-            lastActive = -1
-            activeSynced = trLines
-            val rows = ArrayList<View>(trLines.size)
-            val prims = ArrayList<TextView>(trLines.size)
-            val subs = ArrayList<TextView?>(trLines.size)
-            trLines.forEachIndexed { idx, l ->
-                val origText = synced.getOrNull(idx)?.text.orEmpty().trim()
-                val trText = l.text.ifEmpty { "♪" }
-                val container = LinearLayout(act).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(0, act.dp(8), 0, act.dp(8))
-                    setOnClickListener {
-                        seek((l.timeMs - LyricsSyncEngine.offsetMs(act, t)).coerceAtLeast(0L))
-                    }
-                }
-                val prim = TextView(act).apply {
-                    text = trText
-                    textSize = 20f
-                    setTextColor(normal)
-                }
-                container.addView(prim)
-                val subView = if (origText.isNotBlank() && !origText.equals(trText.trim(), ignoreCase = true)) {
-                    TextView(act).apply {
-                        text = origText
-                        textSize = 13f
-                        setTextColor(subNormal)
-                        setPadding(0, act.dp(2), 0, 0)
-                    }.also { container.addView(it) }
-                } else {
-                    null
-                }
-                body.addView(container)
-                rows += container
-                prims += prim
-                subs += subView
-            }
-            lineRows = rows
-            linePrimary = prims
-            lineSub = subs
-        }
-
-        fun renderCurrentView() {
-            if (showingTranslated) {
-                val trSync = translatedSynced
-                if (karaoke.isChecked && trSync != null && trSync.isNotEmpty()) {
-                    showSyncedTranslated(trSync)
-                } else {
-                    val plain = translatedText
-                        ?: trSync?.joinToString("\n") { it.text }
-                        ?: plainText
-                    showPlain(plain)
-                }
-            } else {
-                if (karaoke.isChecked && synced.isNotEmpty()) showSyncedOriginal() else showPlain(plainText)
-            }
-        }
-
-        playerLangBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            val next = !LyricsTranslator.isEnabledInPlayer(act)
-            LyricsTranslator.setEnabledInPlayer(act, next)
-            playerLangBtn.text = if (next) "В плеере: РУС" else "В плеере: ОРИГ"
-            stylePill(playerLangBtn, next)
-            onVisibilityChanged()
-            if (next && synced.isNotEmpty() && LyricsTranslator.cached(t) == null) {
-                thread {
-                    val tr = LyricsTranslator.translateSynced(t, synced)
-                    act.runOnUiThread {
-                        if (act.isFinishing || act.isDestroyed) return@runOnUiThread
-                        if (tr != null) {
-                            translatedSynced = tr
-                            onVisibilityChanged()
-                        }
-                    }
-                }
-            }
-        }
-
-        translateBtn.setOnClickListener {
-            if (plainText.isBlank() && synced.isEmpty()) return@setOnClickListener
-            if (showingTranslated) {
-                showingTranslated = false
-                translateBtn.text = "Перевести"
-                stylePill(translateBtn, false)
-                renderCurrentView()
-                return@setOnClickListener
-            }
-
-            if (synced.isNotEmpty()) {
-                val cached = translatedSynced ?: LyricsTranslator.cached(t)?.takeIf { it.size == synced.size }
-                if (cached != null) {
-                    translatedSynced = cached
-                    showingTranslated = true
-                    translateBtn.text = "Оригинал"
-                    stylePill(translateBtn, true)
-                    renderCurrentView()
-                    return@setOnClickListener
-                }
-                translateBtn.text = "Перевожу…"
-                thread {
-                    val tr = LyricsTranslator.translateSynced(t, synced)
-                    act.runOnUiThread {
-                        if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
-                        if (!tr.isNullOrEmpty()) {
-                            translatedSynced = tr
-                            showingTranslated = true
-                            translateBtn.text = "Оригинал"
-                            stylePill(translateBtn, true)
-                            renderCurrentView()
-                            if (LyricsTranslator.isEnabledInPlayer(act)) onVisibilityChanged()
-                        } else {
-                            translateBtn.text = "Перевести"
-                            stylePill(translateBtn, false)
-                            act.auraSnack("Не удалось перевести текст")
-                        }
-                    }
-                }
-                return@setOnClickListener
-            }
-
-            translatedText?.let {
-                showingTranslated = true
-                translateBtn.text = "Оригинал"
-                stylePill(translateBtn, true)
-                renderCurrentView()
-                return@setOnClickListener
-            }
-            translateBtn.text = "Перевожу…"
-            thread {
-                val tr = LyricsTranslator.translatePlain(plainText)
-                act.runOnUiThread {
-                    if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
-                    if (!tr.isNullOrBlank()) {
-                        translatedText = tr
-                        showingTranslated = true
-                        translateBtn.text = "Оригинал"
-                        stylePill(translateBtn, true)
-                        renderCurrentView()
-                    } else {
-                        translateBtn.text = "Перевести"
-                        stylePill(translateBtn, false)
-                        act.auraSnack("Не удалось перевести текст")
-                    }
-                }
-            }
-        }
-
+        // Quote card button
         quoteBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             val sourceLines = if (showingTranslated && !translatedSynced.isNullOrEmpty()) translatedSynced!! else synced
             val snippet = if (sourceLines.isNotEmpty()) {
                 val start = lastActive.coerceAtLeast(0)
@@ -432,28 +788,61 @@ object LyricsSheet {
                 val srcPlain = if (showingTranslated && !translatedText.isNullOrBlank()) translatedText!! else plainText
                 srcPlain.lines().filter { it.isNotBlank() }.take(4).joinToString("\n")
             }
-            if (snippet.isBlank()) return@setOnClickListener
-            runCatching {
-                val file = renderQuoteCard(act, t, snippet)
-                val uri = androidx.core.content.FileProvider.getUriForFile(act, act.packageName + ".files", file)
-                val intent = android.content.Intent(android.content.Intent.ACTION_SEND)
-                    .setType("image/png")
-                    .putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                act.startActivity(android.content.Intent.createChooser(intent, "Поделиться цитатой"))
-            }.onFailure { act.auraSnack("Не удалось создать карточку") }
+            if (snippet.isNotBlank()) shareQuote(snippet)
         }
 
-        dlg.makeGlassSheet(root) { scroll.post(ticker) }
-        dlg.setOnDismissListener { scroll.removeCallbacks(ticker) }
+        // Copy lyrics button
+        copyBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val textToCopy = when {
+                showingTranslated && !translatedSynced.isNullOrEmpty() ->
+                    translatedSynced!!.joinToString("\n") { it.text }
+                showingTranslated && !translatedText.isNullOrBlank() ->
+                    translatedText!!
+                plainText.isNotBlank() ->
+                    plainText
+                synced.isNotEmpty() ->
+                    synced.joinToString("\n") { it.text }
+                else -> ""
+            }
+            if (textToCopy.isBlank()) return@setOnClickListener
+            val cm = act.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("${t.artist} — ${t.title}", textToCopy))
+            act.auraSnack("Текст скопирован")
+        }
+
+        dlg.setContentView(root)
+        dlg.setOnShowListener {
+            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (sheet != null) {
+                sheet.setBackgroundColor(Color.TRANSPARENT)
+                sheet.layoutParams = sheet.layoutParams.apply { height = sheetHeight }
+            }
+            dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            dlg.behavior.skipCollapsed = true
+            dlg.behavior.peekHeight = sheetHeight
+            Playback.controller(act) { c ->
+                if (dlg.isShowing) {
+                    controller = c
+                    playPauseBtn.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
+                }
+            }
+            scroll.post(ticker)
+        }
+        dlg.setOnDismissListener {
+            scroll.removeCallbacks(ticker)
+            controller = null
+        }
         dlg.show()
 
+        // Async lyrics fetch + auto-sync fallback
         thread {
             val r = runCatching { Lyrics.find(t) }.getOrNull()
             act.runOnUiThread {
                 if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
-                progress.isVisible = false
+                progressIndicator.isVisible = false
                 if (r == null) {
+                    updateSyncBadge()
                     showPlain("Текст не нашёлся.")
                     return@runOnUiThread
                 }
@@ -462,63 +851,91 @@ object LyricsSheet {
                     synced = r.synced
                     isAutoSynced = false
                 } else if (plainText.isNotBlank()) {
-                    val durationMs = (t.durationSec * 1000L).takeIf { it > 0L } ?: 180_000L
-                    synced = LyricsSyncEngine.estimateSyncedLines(plainText, durationMs)
+                    val durMs = durationMs().takeIf { it > 0L } ?: 180_000L
+                    synced = LyricsSyncEngine.estimateSyncedLines(plainText, durMs)
                     isAutoSynced = synced.isNotEmpty()
                 } else {
                     synced = emptyList()
                     isAutoSynced = false
                 }
-                updateSubtitle()
+                updateSyncBadge()
                 translatedSynced = LyricsTranslator.cached(t)?.takeIf { it.size == synced.size }
-                karaoke.isVisible = synced.isNotEmpty()
-                karaoke.addOnCheckedChangeListener { _, _ ->
-                    renderCurrentView()
-                }
-                if (synced.isNotEmpty()) karaoke.isChecked = true else showPlain(plainText)
+                renderCurrentView()
             }
         }
     }
 
-    private fun renderQuoteCard(act: Activity, t: Track, quote: String): java.io.File {
+    /**
+     * Pure helper: blends two accent colors with deep dark tones so white lyrics always retain
+     * high contrast while preserving an Apple Music-like atmospheric tint.
+     */
+    internal fun buildAtmosphericColors(topAccent: Int, bottomAccent: Int): IntArray {
+        val top = blendArgb(topAccent, DEEP_BASE_COLOR, 0.58f)
+        val mid = blendArgb(bottomAccent, DEEP_BASE_COLOR, 0.72f)
+        val bottom = blendArgb(bottomAccent, DEEP_BOTTOM_COLOR, 0.86f)
+        return intArrayOf(top, mid, bottom)
+    }
+
+    internal fun blendArgb(from: Int, to: Int, ratio: Float): Int {
+        val t = ratio.coerceIn(0f, 1f)
+        val inv = 1f - t
+        val a = (((from ushr 24) and 0xFF) * inv + ((to ushr 24) and 0xFF) * t).toInt().coerceIn(0, 255)
+        val r = (((from ushr 16) and 0xFF) * inv + ((to ushr 16) and 0xFF) * t).toInt().coerceIn(0, 255)
+        val g = (((from ushr 8) and 0xFF) * inv + ((to ushr 8) and 0xFF) * t).toInt().coerceIn(0, 255)
+        val b = ((from and 0xFF) * inv + (to and 0xFF) * t).toInt().coerceIn(0, 255)
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    internal fun formatTime(ms: Long): String {
+        val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+        val min = totalSec / 60L
+        val sec = totalSec % 60L
+        return "$min:${sec.toString().padStart(2, '0')}"
+    }
+
+    internal fun formatRemaining(posMs: Long, durMs: Long): String {
+        if (durMs <= 0L) return "-0:00"
+        val rem = (durMs - posMs).coerceAtLeast(0L)
+        return "-${formatTime(rem)}"
+    }
+
+    private fun renderQuoteCard(act: Activity, t: Track, quote: String): File {
         val w = 1080
         val h = 1350
-        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
-        val c = android.graphics.Canvas(bmp)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
         val coverBmp = Images.cached(t.cover)
         val dom = coverBmp?.let { Images.dominant(it) } ?: 0xFF281845.toInt()
-        val bg = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            shader = android.graphics.LinearGradient(
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
                 0f, 0f, w.toFloat(), h.toFloat(),
-                intArrayOf(dom, 0xFF100E1B.toInt(), 0xFF0A0912.toInt()), null, android.graphics.Shader.TileMode.CLAMP,
+                intArrayOf(dom, 0xFF100E1B.toInt(), DEEP_BOTTOM_COLOR), null, Shader.TileMode.CLAMP,
             )
         }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
 
-        val cardPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0x26000000 }
-        c.drawRoundRect(android.graphics.RectF(64f, 160f, w - 64f, 1180f), 44f, 44f, cardPaint)
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x26000000 }
+        c.drawRoundRect(RectF(64f, 160f, w - 64f, 1180f), 44f, 44f, cardPaint)
 
-        // Обложка и название трека
         if (coverBmp != null) {
-            val dst = android.graphics.RectF(112f, 215f, 252f, 355f)
-            val path = android.graphics.Path().apply { addRoundRect(dst, 24f, 24f, android.graphics.Path.Direction.CW) }
+            val dst = RectF(112f, 215f, 252f, 355f)
+            val path = Path().apply { addRoundRect(dst, 24f, 24f, Path.Direction.CW) }
             c.save(); c.clipPath(path)
-            c.drawBitmap(coverBmp, null, dst, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+            c.drawBitmap(coverBmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
             c.restore()
         }
         val titleX = if (coverBmp != null) 284f else 112f
-        val pTitle = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE; textSize = 44f; typeface = Typeface.DEFAULT_BOLD
+        val pTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 44f; typeface = Typeface.DEFAULT_BOLD
         }
-        val pArtist = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        val pArtist = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xB8FFFFFF.toInt(); textSize = 34f
         }
         c.drawText(t.title.take(28), titleX, 276f, pTitle)
         c.drawText(t.artist.take(32), titleX, 330f, pArtist)
 
-        // Цитата (перенос строк)
-        val pQuote = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = android.graphics.Color.WHITE; textSize = 54f; typeface = Typeface.DEFAULT_BOLD
+        val pQuote = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 54f; typeface = Typeface.DEFAULT_BOLD
         }
         var y = 480f
         for (rawLine in quote.lines().take(5)) {
@@ -538,13 +955,13 @@ object LyricsSheet {
             "SoundAura",
             112f,
             1130f,
-            android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0x88FFFFFF.toInt(); textSize = 30f; typeface = Typeface.DEFAULT_BOLD
             },
         )
-        val dir = java.io.File(act.cacheDir, "share/cards").apply { mkdirs() }
-        val out = java.io.File(dir, "quote.png")
-        out.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 95, it) }
+        val dir = File(act.cacheDir, "share/cards").apply { mkdirs() }
+        val out = File(dir, "quote.png")
+        out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
         return out
     }
 }

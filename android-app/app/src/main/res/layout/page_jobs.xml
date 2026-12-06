@@ -5,41 +5,76 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <TextView
+    <!-- Header with title and subtle right action pill -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="10dp"
-        android:text="Загрузки"
-        android:textAppearance="@style/TA.Headline"
-        android:textSize="26sp" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="18dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:fontFamily="@font/onest_bold"
+            android:letterSpacing="-0.02"
+            android:text="Загрузки"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="26sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/playAll"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:fontFamily="@font/onest_medium"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="0dp"
+            android:paddingHorizontal="14dp"
+            android:text="Слушать всё"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="13sp"
+            android:visibility="gone"
+            app:backgroundTint="#1AFFFFFF"
+            app:cornerRadius="18dp"
+            app:icon="@drawable/ic_play_arrow"
+            app:iconPadding="4dp"
+            app:iconSize="16dp"
+            app:iconTint="@color/aura3"
+            app:strokeColor="#26FFFFFF"
+            app:strokeWidth="1dp" />
+    </LinearLayout>
 
     <EditText
         android:id="@+id/jobsQuery"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginHorizontal="16dp"
+        android:layout_height="46dp"
+        android:layout_marginHorizontal="18dp"
         android:layout_marginTop="10dp"
-        android:layout_marginBottom="10dp"
         android:background="@drawable/bg_glass_pill"
         android:drawableStart="@drawable/ic_search"
         android:drawablePadding="10dp"
-        android:drawableTint="?attr/colorOnSurfaceVariant"
+        android:drawableTint="#88FFFFFF"
         android:fontFamily="@font/onest_regular"
         android:hint="Поиск в загрузках"
         android:imeOptions="actionSearch"
         android:inputType="text"
-        android:paddingHorizontal="14dp"
+        android:paddingHorizontal="16dp"
         android:singleLine="true"
         android:textColor="?attr/colorOnSurface"
-        android:textColorHint="?attr/colorOnSurfaceVariant"
+        android:textColorHint="#77FFFFFF"
         android:textSize="14sp" />
 
     <com.google.android.material.button.MaterialButtonToggleGroup
         android:id="@+id/kinds"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
+        android:layout_marginHorizontal="18dp"
+        android:layout_marginTop="10dp"
         app:selectionRequired="true"
         app:singleSelection="true">
 
@@ -47,57 +82,67 @@
             android:id="@+id/kindAll"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:text="Все" />
+            android:fontFamily="@font/onest_medium"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Все"
+            android:textSize="13sp"
+            app:cornerRadius="12dp"
+            app:strokeColor="#22FFFFFF" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/kindMusic"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:text="Музыка" />
+            android:fontFamily="@font/onest_medium"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Музыка"
+            android:textSize="13sp"
+            app:cornerRadius="12dp"
+            app:strokeColor="#22FFFFFF" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/kindVideo"
             style="?attr/materialButtonOutlinedStyle"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_weight="1"
-            android:text="Видео" />
+            android:fontFamily="@font/onest_medium"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="Видео"
+            android:textSize="13sp"
+            app:cornerRadius="12dp"
+            app:strokeColor="#22FFFFFF" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
         android:clipToPadding="false"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="18dp"
         android:scrollbars="none">
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/siteChips"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            app:chipSpacingHorizontal="6dp"
             app:selectionRequired="true"
             app:singleLine="true"
             app:singleSelection="true" />
     </HorizontalScrollView>
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/playAll"
-        style="@style/Widget.Material3.Button.TonalButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:text="Слушать всё"
-        android:visibility="gone"
-        app:cornerRadius="16dp"
-        app:icon="@drawable/ic_play_arrow" />
-
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
+        android:layout_marginTop="6dp"
         android:layout_weight="1">
 
         <androidx.recyclerview.widget.RecyclerView
@@ -105,8 +150,10 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingHorizontal="16dp"
-            android:paddingBottom="16dp" />
+            android:overScrollMode="never"
+            android:paddingHorizontal="18dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="28dp" />
 
         <LinearLayout
             android:id="@+id/jobsEmpty"
@@ -114,11 +161,12 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:orientation="vertical"
-            android:padding="32dp">
+            android:paddingHorizontal="36dp"
+            android:paddingBottom="48dp">
 
             <FrameLayout
-                android:layout_width="68dp"
-                android:layout_height="68dp"
+                android:layout_width="76dp"
+                android:layout_height="76dp"
                 android:background="@drawable/bg_glass_circle">
 
                 <ImageView
@@ -126,28 +174,32 @@
                     android:layout_width="32dp"
                     android:layout_height="32dp"
                     android:layout_gravity="center"
-                    android:alpha="0.8"
+                    android:alpha="0.9"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_download"
-                    app:tint="?attr/colorOnSurface" />
+                    app:tint="@color/aura3" />
             </FrameLayout>
 
             <TextView
                 android:id="@+id/emptyTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
+                android:layout_marginTop="18dp"
+                android:fontFamily="@font/onest_semibold"
                 android:text="Пока нет загрузок"
-                android:textAppearance="?attr/textAppearanceTitleMedium" />
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="17sp" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="6dp"
+                android:fontFamily="@font/onest_regular"
                 android:gravity="center"
+                android:lineSpacingExtra="2dp"
                 android:text="Скачанные треки и видео появятся здесь"
-                android:textAppearance="?attr/textAppearanceBodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:textColor="#88FFFFFF"
+                android:textSize="13sp" />
         </LinearLayout>
     </FrameLayout>
 </LinearLayout>

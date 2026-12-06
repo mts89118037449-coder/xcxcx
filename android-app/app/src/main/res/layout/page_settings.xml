@@ -2,42 +2,27 @@
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipToPadding="false">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingBottom="24dp">
-
-        <!-- Скрытые совместимые контейнеры для MainActivity (профиль и оформление перенесены в категории SettingsHub) -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <View
-                android:id="@+id/exportProfile"
-                android:layout_width="0dp"
-                android:layout_height="0dp" />
-
-            <View
-                android:id="@+id/importProfile"
-                android:layout_width="0dp"
-                android:layout_height="0dp" />
-
-            <LinearLayout
-                android:id="@+id/appearanceSettings"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical" />
-        </LinearLayout>
+        android:paddingTop="14dp"
+        android:paddingBottom="28dp">
 
         <TextView
-            style="@style/SectionTitle"
-            android:text="Настройки" />
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="@font/onest_bold"
+            android:letterSpacing="-0.02"
+            android:paddingHorizontal="4dp"
+            android:paddingBottom="14dp"
+            android:text="Настройки"
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="26sp" />
 
         <com.google.android.material.card.MaterialCardView
             style="@style/AuraGlassCard"
@@ -71,156 +56,79 @@
                 android:paddingVertical="4dp" />
         </com.google.android.material.card.MaterialCardView>
 
-        <TextView
-            style="@style/SectionTitle"
-            android:text="Аккаунты" />
-
-        <com.google.android.material.card.MaterialCardView
-            style="@style/AuraGlassCard"
+        <!-- Скрытые совместимые контейнеры для MainActivity:
+             профиль, оформление, аккаунты, cookies.txt, файлы и «О приложении»
+             перенесены в чистые стеклянные категории SettingsHub -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:cardCornerRadius="22dp">
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <View
+                android:id="@+id/exportProfile"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+
+            <View
+                android:id="@+id/importProfile"
+                android:layout_width="0dp"
+                android:layout_height="0dp" />
+
+            <LinearLayout
+                android:id="@+id/appearanceSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
 
             <LinearLayout
                 android:id="@+id/sites"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingVertical="6dp" />
-        </com.google.android.material.card.MaterialCardView>
+                android:orientation="vertical" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/importCookies"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:layout_marginTop="10dp"
-            android:ellipsize="end"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:maxLines="1"
-            android:minHeight="48dp"
-            android:text="Загрузить файл cookies.txt"
-            app:cornerRadius="16dp"
-            app:icon="@drawable/ic_upload_file" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/logoutAll"
-            style="@style/Widget.Material3.Button.TextButton.Icon"
-            android:layout_width="wrap_content"
-            android:layout_height="44dp"
-            android:ellipsize="end"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:maxLines="1"
-            android:minHeight="44dp"
-            android:text="Выйти из всех аккаунтов"
-            android:textColor="?attr/colorError"
-            app:cornerRadius="16dp"
-            app:icon="@drawable/ic_logout"
-            app:iconTint="?attr/colorError" />
-
-        <TextView
-            style="@style/SectionTitle"
-            android:text="Файлы" />
-
-        <com.google.android.material.card.MaterialCardView
-            style="@style/AuraGlassCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardCornerRadius="20dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/importCookies"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:padding="14dp">
+                android:text="Загрузить файл cookies.txt" />
 
-                <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/ic_folder_open" />
-
-                <TextView
-                    android:id="@+id/folderText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="14dp"
-                    android:layout_weight="1"
-                    android:textAppearance="?attr/textAppearanceBodyMedium" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <TextView
-            style="@style/SectionTitle"
-            android:text="О приложении" />
-
-        <com.google.android.material.card.MaterialCardView
-            style="@style/AuraGlassCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            app:cardCornerRadius="20dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/logoutAll"
+                style="@style/Widget.Material3.Button.TextButton.Icon"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
+                android:text="Выйти из всех аккаунтов" />
 
-                <TextView
-                    android:id="@+id/versionText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBodyLarge" />
+            <TextView
+                android:id="@+id/folderText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
 
-                <TextView
-                    android:id="@+id/engineText"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+            <TextView
+                android:id="@+id/versionText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+            <TextView
+                android:id="@+id/engineText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/checkSources"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:maxLines="1"
-                        android:minHeight="44dp"
-                        android:text="Источники"
-                        app:cornerRadius="14dp"
-                        app:icon="@drawable/ic_search" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/checkSources"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Источники" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/updateEngine"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="0dp"
-                        android:layout_height="44dp"
-                        android:layout_marginStart="8dp"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:maxLines="1"
-                        android:minHeight="44dp"
-                        android:text="Обновить движок"
-                        app:cornerRadius="14dp"
-                        app:icon="@drawable/ic_refresh" />
-                </LinearLayout>
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/updateEngine"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Обновить движок" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

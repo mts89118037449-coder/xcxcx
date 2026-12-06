@@ -2,57 +2,71 @@
 <androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:overScrollMode="never">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingTop="10dp"
-        android:paddingBottom="24dp">
+        android:paddingHorizontal="18dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="28dp">
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Ссылки"
-            android:textAppearance="@style/TA.Headline"
+            android:fontFamily="@font/onest_bold"
+            android:letterSpacing="-0.02"
+            android:text="По ссылке"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="26sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:layout_marginBottom="14dp"
-            android:text="Скачивание музыки и видео по ссылке"
-            android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="16dp"
+            android:ellipsize="end"
+            android:fontFamily="@font/onest_regular"
+            android:maxLines="1"
+            android:text="YouTube, SoundCloud, VK, TikTok, Instagram…"
+            android:textColor="#99FFFFFF"
+            android:textSize="13sp" />
 
+        <!-- Sleek glass URL input container -->
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/inputLayout"
             style="?attr/textInputOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Ссылка или название песни"
-            app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:boxBackgroundColor="#14FFFFFF"
+            app:boxCornerRadiusBottomEnd="16dp"
+            app:boxCornerRadiusBottomStart="16dp"
+            app:boxCornerRadiusTopEnd="16dp"
+            app:boxCornerRadiusTopStart="16dp"
             app:boxStrokeColor="@color/aura2"
             app:boxStrokeWidth="0dp"
-            app:boxStrokeWidthFocused="1.5dp"
-            app:boxCornerRadiusBottomEnd="18dp"
-            app:boxCornerRadiusBottomStart="18dp"
-            app:boxCornerRadiusTopEnd="18dp"
-            app:boxCornerRadiusTopStart="18dp"
+            app:boxStrokeWidthFocused="1dp"
             app:endIconMode="clear_text"
-            app:startIconDrawable="@drawable/ic_search">
+            app:endIconTint="#99FFFFFF"
+            app:hintEnabled="false"
+            app:startIconDrawable="@drawable/ic_search"
+            app:startIconTint="#99FFFFFF">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/input"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/onest_regular"
+                android:hint="Ссылка или название песни"
                 android:imeOptions="actionGo"
                 android:inputType="text"
                 android:maxLines="1"
+                android:minHeight="52dp"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="#77FFFFFF"
                 android:textSize="15sp" />
         </com.google.android.material.textfield.TextInputLayout>
 
@@ -60,18 +74,31 @@
             android:id="@+id/paste"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="40dp"
             android:layout_marginTop="10dp"
+            android:fontFamily="@font/onest_medium"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="0dp"
+            android:paddingHorizontal="16dp"
             android:text="Вставить из буфера"
-            app:cornerRadius="16dp"
-            app:icon="@drawable/ic_content_paste" />
+            android:textColor="?attr/colorOnSurface"
+            android:textSize="13sp"
+            app:backgroundTint="#18FFFFFF"
+            app:cornerRadius="14dp"
+            app:icon="@drawable/ic_content_paste"
+            app:iconPadding="8dp"
+            app:iconSize="16dp"
+            app:iconTint="@color/aura3"
+            app:strokeColor="#22FFFFFF"
+            app:strokeWidth="1dp" />
 
         <!-- Результаты поиска по названию -->
         <LinearLayout
             android:id="@+id/searchBox"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="14dp"
             android:orientation="vertical"
             android:visibility="gone">
 
@@ -80,21 +107,26 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:indeterminate="true"
-                app:trackCornerRadius="4dp" />
+                app:indicatorColor="@color/aura2"
+                app:trackColor="#1AFFFFFF"
+                app:trackCornerRadius="4dp"
+                app:trackThickness="4dp" />
 
             <TextView
                 android:id="@+id/searchEmpty"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOnSurfaceVariant"
+                android:fontFamily="@font/onest_regular"
+                android:textColor="#99FFFFFF"
+                android:textSize="14sp"
                 android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/searchResults"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
                 android:orientation="vertical" />
         </LinearLayout>
 
@@ -105,161 +137,250 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:text="Формат"
-            android:textAppearance="?attr/textAppearanceTitleSmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
-
-        <com.google.android.material.button.MaterialButtonToggleGroup
-            android:id="@+id/formats"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            app:selectionRequired="true"
-            app:singleSelection="true">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/fmtVideo"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Видео"
-                app:icon="@drawable/ic_movie" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/fmt720"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="720p" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/fmtMp3"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="MP3"
-                app:icon="@drawable/ic_music_note" />
-        </com.google.android.material.button.MaterialButtonToggleGroup>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/download"
-            android:layout_width="match_parent"
-            android:layout_height="64dp"
-            android:layout_marginTop="20dp"
-            android:text="Скачать"
-            android:textAppearance="?attr/textAppearanceTitleMedium"
-            app:cornerRadius="20dp"
-            app:icon="@drawable/ic_download"
-            app:iconGravity="textStart" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/listen"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_marginTop="8dp"
-            android:text="Слушать сразу"
-            android:visibility="gone"
-            app:cornerRadius="20dp"
-            app:icon="@drawable/ic_play_arrow"
-            app:iconGravity="textStart" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/transfer"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:layout_marginTop="8dp"
-            android:text="Где послушать"
-            android:visibility="gone"
-            app:cornerRadius="20dp"
-            app:icon="@drawable/ic_link"
-            app:iconGravity="textStart" />
-
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/activeCard"
-            style="@style/AuraGlassCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp"
-            android:visibility="gone"
-            app:cardBackgroundColor="#CC241848"
-            app:strokeColor="#556A3DF0">
-
-            <LinearLayout
+            <!-- Компактная glass-карточка выбора формата и качества -->
+            <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
+                android:layout_marginTop="16dp"
+                app:cardBackgroundColor="#14FFFFFF"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeColor="#1AFFFFFF"
+                app:strokeWidth="1dp">
 
-                <TextView
-                    android:id="@+id/activeTitle"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    android:textColor="@android:color/white" />
+                    android:orientation="vertical"
+                    android:padding="14dp">
 
-                <com.google.android.material.progressindicator.LinearProgressIndicator
-                    android:id="@+id/activeProgress"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:max="1000"
-                    app:trackCornerRadius="4dp"
-                    app:trackThickness="6dp" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/onest_semibold"
+                        android:letterSpacing="0.03"
+                        android:text="Формат и качество"
+                        android:textColor="#99FFFFFF"
+                        android:textSize="12sp" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Открыть загрузки →"
-                    android:textAppearance="?attr/textAppearanceLabelLarge"
-                    android:textColor="@color/aura3" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/formats"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
 
-        <com.google.android.material.card.MaterialCardView
-            style="@style/AuraGlassCard"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="20dp">
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/fmtVideo"
+                            style="?attr/materialButtonOutlinedStyle"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/onest_medium"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:text="Видео"
+                            android:textSize="13sp"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_movie"
+                            app:iconPadding="6dp"
+                            app:iconSize="16dp"
+                            app:strokeColor="#24FFFFFF" />
 
-            <LinearLayout
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/fmt720"
+                            style="?attr/materialButtonOutlinedStyle"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/onest_medium"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:text="720p"
+                            android:textSize="13sp"
+                            app:cornerRadius="12dp"
+                            app:strokeColor="#24FFFFFF" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/fmtMp3"
+                            style="?attr/materialButtonOutlinedStyle"
+                            android:layout_width="0dp"
+                            android:layout_height="42dp"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/onest_medium"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:text="MP3"
+                            android:textSize="13sp"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_music_note"
+                            app:iconPadding="6dp"
+                            app:iconSize="16dp"
+                            app:strokeColor="#24FFFFFF" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/download"
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:layout_marginTop="14dp"
+                android:fontFamily="@font/onest_semibold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Скачать"
+                android:textColor="@android:color/white"
+                android:textSize="15sp"
+                app:backgroundTint="@color/aura2"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/ic_download"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconSize="20dp"
+                app:iconTint="@android:color/white" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/listen"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:fontFamily="@font/onest_medium"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Слушать сразу"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="14sp"
+                android:visibility="gone"
+                app:backgroundTint="#18FFFFFF"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/ic_play_arrow"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconTint="@color/aura3"
+                app:strokeColor="#22FFFFFF"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/transfer"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:fontFamily="@font/onest_medium"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Где послушать"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="14sp"
+                android:visibility="gone"
+                app:backgroundTint="#18FFFFFF"
+                app:cornerRadius="16dp"
+                app:icon="@drawable/ic_link"
+                app:iconGravity="textStart"
+                app:iconPadding="8dp"
+                app:iconTint="@color/aura3"
+                app:strokeColor="#22FFFFFF"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/activeCard"
+                style="@style/AuraGlassCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
+                android:layout_marginTop="14dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="#CC241848"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeColor="#556A3DF0"
+                app:strokeWidth="1dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Быстрее — через «Поделиться»"
-                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+                    android:orientation="vertical"
+                    android:padding="14dp">
 
-                <TextView
-                    android:layout_width="wrap_content"
+                    <TextView
+                        android:id="@+id/activeTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:fontFamily="@font/onest_semibold"
+                        android:maxLines="2"
+                        android:textColor="@android:color/white"
+                        android:textSize="14sp" />
+
+                    <com.google.android.material.progressindicator.LinearProgressIndicator
+                        android:id="@+id/activeProgress"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:max="1000"
+                        app:indicatorColor="@color/aura3"
+                        app:trackColor="#26FFFFFF"
+                        app:trackCornerRadius="4dp"
+                        app:trackThickness="5dp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:fontFamily="@font/onest_medium"
+                        android:text="Открыть загрузки →"
+                        android:textColor="@color/aura3"
+                        android:textSize="13sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                app:cardBackgroundColor="#10FFFFFF"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="0dp"
+                app:strokeColor="#16FFFFFF"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="В YouTube, TikTok, VK, Spotify, Яндекс Музыке и других приложениях нажмите «Поделиться» → «SoundAura»."
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+                    android:orientation="vertical"
+                    android:padding="14dp">
 
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
-            android:text="Видео: YouTube, TikTok, VK, X, Instagram, Snapchat, Яндекс, Дзен, Rutube, файлы Discord.\nМузыка: Spotify, Яндекс Музыка, Apple Music, Deezer, VK, SoundCloud.\nИ ещё ~1800 сайтов."
-            android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/onest_semibold"
+                        android:text="Быстрее — через «Поделиться»"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="@font/onest_regular"
+                        android:lineSpacingExtra="2dp"
+                        android:text="В YouTube, TikTok, VK, Spotify, Яндекс Музыке и других приложениях нажмите «Поделиться» → «SoundAura»."
+                        android:textColor="#99FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:fontFamily="@font/onest_regular"
+                android:lineSpacingExtra="3dp"
+                android:text="Видео: YouTube, TikTok, VK, X, Instagram, Snapchat, Яндекс, Дзен, Rutube, файлы Discord.\nМузыка: Spotify, Яндекс Музыка, Apple Music, Deezer, VK, SoundCloud.\nИ ещё ~1800 сайтов."
+                android:textColor="#73FFFFFF"
+                android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

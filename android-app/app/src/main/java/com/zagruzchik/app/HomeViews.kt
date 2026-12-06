@@ -9,6 +9,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -80,9 +81,25 @@ object HomeViews {
         return "$count $word"
     }
 
+    /** Горизонтальная полка с мягким затуханием краёв (сигнализирует о прокрутке). */
+    fun shelf(a: Activity): Pair<HorizontalScrollView, LinearLayout> {
+        val scroll = HorizontalScrollView(a).apply {
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(a.dp(32))
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
+        val inner = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        scroll.addView(inner)
+        return scroll to inner
+    }
+
     /**
-     * Компактная сетка 2×2 быстрого доступа (Spotify / Apple Music style):
-     * равномерные smoked-glass карточки высотой 58dp с зазором 8dp.
+     * Компактная сетка 2×2 быстрого доступа (Spotify style):
+     * мягкие smoked-glass карточки высотой 54dp без резкой рамки и с обложкой в край слева.
      */
     fun quickAccessGrid(a: Activity, items: List<QuickTile>): View {
         val visible = items.take(4)
@@ -99,6 +116,7 @@ object HomeViews {
             }
         }
         val gapHalf = a.dp(4)
+        val cardHeight = a.dp(54)
         val rows = visible.chunked(2)
         rows.forEachIndexed { rowIndex, pair ->
             val row = LinearLayout(a).apply {
@@ -106,7 +124,7 @@ object HomeViews {
             }
             pair.forEachIndexed { colIndex, item ->
                 val card = buildQuickCard(a, item)
-                val lp = LinearLayout.LayoutParams(0, a.dp(58), 1f).apply {
+                val lp = LinearLayout.LayoutParams(0, cardHeight, 1f).apply {
                     if (colIndex == 0) marginEnd = gapHalf else marginStart = gapHalf
                 }
                 row.addView(card, lp)
@@ -114,7 +132,7 @@ object HomeViews {
             if (pair.size == 1) {
                 row.addView(
                     View(a),
-                    LinearLayout.LayoutParams(0, a.dp(58), 1f).apply { marginStart = gapHalf },
+                    LinearLayout.LayoutParams(0, cardHeight, 1f).apply { marginStart = gapHalf },
                 )
             }
             col.addView(
@@ -137,22 +155,16 @@ object HomeViews {
         val muted = com.google.android.material.color.MaterialColors.getColor(
             a, com.google.android.material.R.attr.colorOnSurfaceVariant, 0x9EFFFFFF.toInt(),
         )
+        val cardRadius = a.dp(12).toFloat()
         val card = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    withAlpha(item.accentColor, 0x26),
-                    0xE614141F.toInt(),
-                    0xF00E0E17.toInt(),
-                ),
-            ).apply {
-                cornerRadius = a.dp(14).toFloat()
-                setStroke(a.dp(1), 0x1FFFFFFF)
+            background = GradientDrawable().apply {
+                cornerRadius = cardRadius
+                setColor(0x14FFFFFF)
             }
             clipToOutline = true
-            setPadding(a.dp(6), a.dp(6), a.dp(10), a.dp(6))
+            setPadding(0, 0, a.dp(10), 0)
             isClickable = true
             isFocusable = true
             contentDescription = if (item.subtitle.isNotBlank()) "${item.title}, ${item.subtitle}" else item.title
@@ -160,14 +172,13 @@ object HomeViews {
             setOnClickListener { item.onClick() }
         }
 
-        val badgeSize = a.dp(46)
-        val badgeRadius = a.dp(10).toFloat()
+        val coverSize = a.dp(54)
         val opaqueAccent = withAlpha(item.accentColor, 0xFF)
         val badgeBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(opaqueAccent, darken(opaqueAccent, 0.52f)),
         ).apply {
-            cornerRadius = badgeRadius
+            cornerRadii = floatArrayOf(cardRadius, cardRadius, 0f, 0f, 0f, 0f, cardRadius, cardRadius)
         }
 
         if (!item.coverUrl.isNullOrBlank()) {
@@ -175,12 +186,15 @@ object HomeViews {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = badgeBg
                 shapeAppearanceModel = ShapeAppearanceModel.builder()
-                    .setAllCornerSizes(badgeRadius)
+                    .setTopLeftCornerSize(cardRadius)
+                    .setBottomLeftCornerSize(cardRadius)
+                    .setTopRightCornerSize(0f)
+                    .setBottomRightCornerSize(0f)
                     .build()
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             Images.into(img, item.coverUrl, R.drawable.ph_cover)
-            card.addView(img, LinearLayout.LayoutParams(badgeSize, badgeSize))
+            card.addView(img, LinearLayout.LayoutParams(coverSize, coverSize))
         } else {
             val badge = FrameLayout(a).apply {
                 background = badgeBg
@@ -194,7 +208,7 @@ object HomeViews {
                 },
                 FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.CENTER),
             )
-            card.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
+            card.addView(badge, LinearLayout.LayoutParams(coverSize, coverSize))
         }
 
         val labels = LinearLayout(a).apply {
@@ -212,7 +226,7 @@ object HomeViews {
                 text(a, item.subtitle, 11f, false, muted).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, a.dp(3), 0, 0)
+                    setPadding(0, a.dp(2), 0, 0)
                 },
             )
         }
@@ -226,14 +240,23 @@ object HomeViews {
     }
 
     /** Компактная карточка «Моя волна»: бесконечный адаптивный поток по вашему вкусу. */
-    fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View {
+    fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View =
+        hero(a, subtitle, null, onPlay)
+
+    /** Карточка «Моя волна» с опциональным обработчиком создания своей волны («+ Волна»). */
+    fun hero(
+        a: Activity,
+        subtitle: String,
+        onCreateStation: (() -> Unit)?,
+        onPlay: () -> Unit,
+    ): View {
         val card = FrameLayout(a).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF171326.toInt(), 0xFF1F1636.toInt(), 0xFF28142C.toInt()),
             ).apply {
                 cornerRadius = a.dp(20).toFloat()
-                setStroke(a.dp(1), 0x22FFFFFF)
+                setStroke(a.dp(1), 0x18FFFFFF)
             }
             clipToOutline = true
             elevation = a.dp(6).toFloat()
@@ -284,6 +307,12 @@ object HomeViews {
         )
         col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
 
+        val actionsScroll = HorizontalScrollView(a).apply {
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(a.dp(32))
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
         val actionsRow = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -330,6 +359,23 @@ object HomeViews {
                 }
             }
         }
+        val addWaveBtn = text(a, "+ Волна", 12f, true, 0xF0FFFFFF.toInt()).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(18).toFloat()
+                setColor(0x22FFFFFF)
+                setStroke(a.dp(1), 0x2EFFFFFF)
+            }
+            setPadding(a.dp(10), a.dp(6), a.dp(11), a.dp(6))
+            maxLines = 1
+            contentDescription = "Создать свою волну"
+            setOnClickListener {
+                if (onCreateStation != null) {
+                    onCreateStation.invoke()
+                } else {
+                    CustomStations.showBuilderSheet(a, { msg -> a.auraSnack(msg) })
+                }
+            }
+        }
         actionsRow.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         actionsRow.addView(
             tuneBtn,
@@ -337,7 +383,14 @@ object HomeViews {
                 marginStart = a.dp(8)
             },
         )
-        col.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        actionsRow.addView(
+            addWaveBtn,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = a.dp(6)
+            },
+        )
+        actionsScroll.addView(actionsRow)
+        col.addView(actionsScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         card.setOnClickListener { onPlay() }
         return card
@@ -449,6 +502,7 @@ object HomeViews {
     fun mixCover(a: Activity, mode: PersonalMixes.Mode, onClick: () -> Unit): View {
         val radius = a.dp(18).toFloat()
         val card = FrameLayout(a).apply {
+            minimumHeight = a.dp(132)
             background = GradientDrawable().apply {
                 cornerRadius = radius
                 setColor(0xFF1E192D.toInt())
@@ -472,10 +526,10 @@ object HomeViews {
             View(a).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(0x18080710, 0x7A080710, 0xF0080710.toInt()),
+                    intArrayOf(0x14080710, 0x6E080710, 0xEB080710.toInt()),
                 ).apply {
                     cornerRadius = radius
-                    setStroke(a.dp(1), 0x1EFFFFFF)
+                    setStroke(a.dp(1), 0x16FFFFFF)
                 }
             },
             FrameLayout.LayoutParams(-1, -1),
@@ -484,17 +538,18 @@ object HomeViews {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(12))
             addView(
-                boldText(a, mode.title, 16.5f, Color.WHITE).apply {
+                boldText(a, mode.title, 15f, Color.WHITE).apply {
                     letterSpacing = -0.015f
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
+                    setLineSpacing(0f, 1.05f)
                 },
             )
             addView(
-                text(a, mode.description, 12f, false, 0xDCFFFFFF.toInt()).apply {
-                    maxLines = 2
+                text(a, mode.description, 11.5f, false, 0xD0FFFFFF.toInt()).apply {
+                    maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, a.dp(3), 0, 0)
+                    setPadding(0, a.dp(4), 0, 0)
                 },
             )
         }
@@ -507,8 +562,9 @@ object HomeViews {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         rows.forEachIndexed { i, (l, r) ->
             val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(l, LinearLayout.LayoutParams(0, a.dp(heightsDp[i]), 1f).apply { rightMargin = a.dp(6) })
-            row.addView(r, LinearLayout.LayoutParams(0, a.dp(heightsDp[i]), 1f).apply { leftMargin = a.dp(6) })
+            val h = maxOf(a.dp(heightsDp[i]), l.minimumHeight, r.minimumHeight)
+            row.addView(l, LinearLayout.LayoutParams(0, h, 1f).apply { rightMargin = a.dp(6) })
+            row.addView(r, LinearLayout.LayoutParams(0, h, 1f).apply { leftMargin = a.dp(6) })
             col.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(12) })
         }
         return col

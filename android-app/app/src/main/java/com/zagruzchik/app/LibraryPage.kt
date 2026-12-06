@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -105,6 +106,10 @@ class LibraryPage(
             val items = songs().shuffled()
             if (items.isEmpty()) snack("Медиатека пока пуста — ставьте ♥ песням") else Playback.playQueue(a, items, 0)
         }
+        (bar.parent as? HorizontalScrollView)?.apply {
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(a.dp(28))
+        }
         buildTabs()
         scroll.setOnScrollChangeListener { _: androidx.core.widget.NestedScrollView, _: Int, _: Int, _: Int, _: Int ->
             loadMoreIfNear()
@@ -139,11 +144,13 @@ class LibraryPage(
             val on = t == tab
             val chip = TextView(a).apply {
                 text = t.label
-                textSize = 13.5f
+                textSize = 13f
+                includeFontPadding = false
+                maxLines = 1
                 typeface = font(R.font.onest_semibold)
                 setTextColor(if (on) 0xFFF5F0FF.toInt() else muted)
                 background = chipBg(on)
-                setPadding(a.dp(14), a.dp(7), a.dp(14), a.dp(7))
+                setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
                 isClickable = true; isFocusable = true
                 isSelected = on
                 setOnClickListener {
@@ -157,7 +164,7 @@ class LibraryPage(
                 }
             }
             bar.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (idx > 0) marginStart = a.dp(8)
+                if (idx > 0) marginStart = a.dp(6)
             })
         }
     }
@@ -199,7 +206,7 @@ class LibraryPage(
         scroll.removeCallbacks(prefetchVisible); scroll.postDelayed(prefetchVisible, 600)
     }
 
-    /** «Умный микс» — карточка ауры с кнопкой. */
+    /** «Умный микс» — компактная карточка ауры с кнопкой воспроизведения. */
     private fun mixCard(title: String, sub: String, onPlay: () -> Unit): View {
         val card = FrameLayout(a).apply {
             background = a.getDrawable(R.drawable.bg_card); clipToOutline = true
@@ -208,25 +215,41 @@ class LibraryPage(
         fun blob(color: Int, size: Int, x: Int, y: Int) = View(a).apply {
             background = GradientDrawable().apply {
                 gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = a.dp(size / 2).toFloat()
-                colors = intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0xD0), Color.TRANSPARENT)
+                colors = intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0xCC), Color.TRANSPARENT)
             }
             layoutParams = FrameLayout.LayoutParams(a.dp(size), a.dp(size)).apply { leftMargin = a.dp(x); topMargin = a.dp(y) }
         }
-        card.addView(blob(AuraColors.c1(a), 240, -70, -90))
-        card.addView(blob(AuraColors.c3(a), 220, 70, -40))
-        val rowV = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(a.dp(16), 0, a.dp(16), 0) }
+        card.addView(blob(AuraColors.c1(a), 200, -60, -75))
+        card.addView(blob(AuraColors.c3(a), 180, 90, -35))
+        val rowV = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(14), 0, a.dp(14), 0)
+        }
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(TextView(a).apply { text = title; textSize = 17f; typeface = font(R.font.onest_semibold); setTextColor(Color.WHITE) })
-        col.addView(TextView(a).apply { text = sub; textSize = 13f; setTextColor(0xCCFFFFFF.toInt()); setPadding(0, a.dp(4), 0, 0) })
+        col.addView(TextView(a).apply {
+            text = title
+            textSize = 15.5f
+            includeFontPadding = false
+            typeface = font(R.font.onest_semibold)
+            setTextColor(Color.WHITE)
+        })
+        col.addView(TextView(a).apply {
+            text = sub
+            textSize = 12f
+            includeFontPadding = false
+            setTextColor(0xCCFFFFFF.toInt())
+            setPadding(0, a.dp(2), 0, 0)
+        })
         rowV.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rowV.addView(ImageView(a).apply {
             setImageResource(R.drawable.ic_play_arrow); setColorFilter(0xFF0B0A0F.toInt())
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
-            setPadding(a.dp(13), a.dp(13), a.dp(13), a.dp(13)); contentDescription = "Слушать"
+            setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10)); contentDescription = "Слушать"
             setOnClickListener { onPlay() }
-        }, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
+        }, LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
         card.addView(rowV, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        card.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(92)).apply { bottomMargin = a.dp(14) }
+        card.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(64)).apply { bottomMargin = a.dp(10) }
         return card
     }
 
@@ -239,76 +262,21 @@ class LibraryPage(
         content.addView(mixCard("Умный микс", "${items.size} треков") {
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
-        // Панель: «Карта вкуса» + «Офлайн-медиатека»
-        val quickRow = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, a.dp(12))
-        }
-        quickRow.addView(TextView(a).apply {
-            text = "✦ Карта вкуса"
-            textSize = 12.5f
-            typeface = font(R.font.onest_semibold)
-            setTextColor(0xFFF5F0FF.toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(16).toFloat()
-                setColor(0x289B5CF6)
-                setStroke(a.dp(1), 0x66A855F7)
-            }
-            setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
-            isClickable = true; isFocusable = true
-            setOnClickListener { TasteMapSheet.show(a, snack) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = a.dp(10)
-        })
-        quickRow.addView(TextView(a).apply {
-            text = "✈ В дорогу"
-            textSize = 12.5f
-            typeface = font(R.font.onest_semibold)
-            setTextColor(0xFFE0F2FE.toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(16).toFloat()
-                setColor(0x2438BDF8)
-                setStroke(a.dp(1), 0x5538BDF8)
-            }
-            setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
-            isClickable = true; isFocusable = true
-            setOnClickListener { TripCache.showSheet(a, snack) }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = a.dp(8)
-        })
-        quickRow.addView(TextView(a).apply {
-            text = "Дубли"
-            textSize = 12f
-            typeface = font(R.font.onest_semibold)
-            setTextColor(0xFFFDE68A.toInt())
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(16).toFloat()
-                setColor(0x1FF59E0B)
-                setStroke(a.dp(1), 0x44F59E0B)
-            }
-            setPadding(a.dp(10), a.dp(6), a.dp(10), a.dp(6))
-            isClickable = true; isFocusable = true
-            setOnClickListener { DuplicateCleaner.showSheet(a, snack) { refresh(reset = true) } }
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = a.dp(8)
-        })
-        quickRow.addView(TextView(a).apply {
-            LibrarySync.countAsync()
-            text = LibrarySync.status(a) + " ›"
-            textSize = 12f; setTextColor(muted)
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            setOnClickListener { (a as? MainActivity)?.syncDialog() }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        content.addView(quickRow)
         // Порядок: недавние, по алфавиту, часто слушаемые.
+        val sortScroll = HorizontalScrollView(a).apply {
+            isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(a.dp(24))
+            overScrollMode = View.OVER_SCROLL_NEVER
+        }
         val chips = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         Sort.entries.forEach { s ->
             val on = s == sort
             chips.addView(TextView(a).apply {
                 text = s.label; textSize = 13f; typeface = font(if (on) R.font.onest_semibold else R.font.onest_regular)
+                includeFontPadding = false
                 setTextColor(if (on) onSurface else muted)
-                setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7))
+                setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(16).toFloat()
                     if (on) setColor(MaterialColors.getColor(a, com.google.android.material.R.attr.colorSurfaceContainerHighest, Color.DKGRAY))
@@ -317,7 +285,8 @@ class LibraryPage(
                 setOnClickListener { sort = s; refresh(reset = true) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = a.dp(6) })
         }
-        content.addView(chips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(6) })
+        sortScroll.addView(chips)
+        content.addView(sortScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })
         pagedChunked(items) { i, q ->
             row(content, q.track, q.local, Rows.statusOf(q.track, q.local), false) { Playback.playQueue(a, items, i) }
                 .also { v -> if (q.local == null) v.setTag(R.id.libContent, q.track) }
@@ -492,7 +461,13 @@ class LibraryPage(
         }
         if (query.isBlank()) {
             content.addView(TextView(a, null, 0, R.style.SectionTitle).apply { text = "Умные плейлисты" })
-            content.addView(SmartPlaylists.buildStrip(a, snack))
+            val smartStrip = SmartPlaylists.buildStrip(a, snack).also { v ->
+                (v as? HorizontalScrollView)?.apply {
+                    isHorizontalFadingEdgeEnabled = true
+                    setFadingEdgeLength(a.dp(24))
+                }
+            }
+            content.addView(smartStrip)
         }
         if (query.isBlank() && Library.playlists.isNotEmpty()) content.addView(TextView(a, null, 0, R.style.SectionTitle).apply { text = "Собираются сами" })
         val fav = Library.favorites
