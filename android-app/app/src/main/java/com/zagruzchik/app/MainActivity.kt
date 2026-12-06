@@ -707,9 +707,9 @@ class MainActivity : AppCompatActivity() {
             home.addView(sectionHeader("Недавно слушали", "Вся история") { showPage(R.id.nav_library) })
             val recQueue = recent.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }
             val recViews = recent.mapIndexed { idx, e ->
-                trackRow(home, e.track, local = e.local ?: Library.localFor(e.track)) {
+                trackRow(home, e.track, local = e.local ?: Library.localFor(e.track), onPlay = {
                     Playback.playQueue(this, recQueue, idx)
-                }
+                })
             }
             home.addView(HomeViews.expandableList(this, 4, recViews, "Показать ещё"))
         }
@@ -719,9 +719,9 @@ class MainActivity : AppCompatActivity() {
             home.addView(sectionHeader("Чарт России", "Открыть") { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) })
             val chartQueue = c.map { Playback.QItem(it, Library.localFor(it), it.url) }
             val chartViews = c.take(20).mapIndexed { idx, tr ->
-                trackRow(home, tr, local = Library.localFor(tr)) {
+                trackRow(home, tr, local = Library.localFor(tr), onPlay = {
                     Playback.playQueue(this, chartQueue, idx)
-                }
+                })
             }
             home.addView(HomeViews.expandableList(this, 5, chartViews, "Показать ещё"))
         }
@@ -748,9 +748,9 @@ class MainActivity : AppCompatActivity() {
             home.addView(sectionHeader("Мировой чарт", "Открыть") { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) })
             val worldQueue = w.map { Playback.QItem(it, Library.localFor(it), it.url) }
             val worldViews = w.take(15).mapIndexed { idx, tr ->
-                trackRow(home, tr, local = Library.localFor(tr)) {
+                trackRow(home, tr, local = Library.localFor(tr), onPlay = {
                     Playback.playQueue(this, worldQueue, idx)
-                }
+                })
             }
             home.addView(HomeViews.expandableList(this, 4, worldViews, "Показать ещё"))
         }
