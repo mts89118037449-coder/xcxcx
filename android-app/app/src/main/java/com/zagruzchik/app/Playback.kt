@@ -868,6 +868,8 @@ object Playback {
                     tapAt = 0
                 }
                 if (isPlaying && aheadGen == queueGen) { aheadGen = -1; prefetchAhead(nextToAdd) }
+                val m = c.mediaMetadata
+                AuraWidgetProvider.updateAll(app, m.title?.toString(), m.artist?.toString(), isPlaying, m.artworkUri?.toString())
             }
 
             private var focusLostAt = 0L
@@ -1209,6 +1211,17 @@ object Playback {
             preparedNext?.second?.cancel(true)
             preparedNext = null
             prefetchAhead(insertAt)
+        }
+    }
+
+    /** Текущий элемент очереди (или null, если очередь пуста). */
+    fun currentItem(): QItem? =
+        if (queue.isEmpty()) null else queue.getOrNull((nextToAdd - 1).coerceIn(0, queue.lastIndex))
+
+    /** Переключить воспроизведение / паузу (для виджета рабочего стола). */
+    fun togglePlayPause(ctx: Context) {
+        controller(ctx.applicationContext) { c ->
+            if (c.isPlaying) c.pause() else c.play()
         }
     }
 

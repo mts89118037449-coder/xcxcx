@@ -857,4 +857,31 @@ class CoreLogicTest {
         sess.setTuning(AuraTuner.Config(mood = AuraTuner.Mood.ENERGY, lang = AuraTuner.Lang.FOREIGN))
         assertTrue("Energy+Foreign tuning must score energetic English track higher", sess.score(hardEn) > sess.score(calmRu))
     }
+
+    @Test
+    fun musicSearch_parseLrclibSearch_dedupsAndParsesTracks() {
+        val raw = """
+            [
+              {"trackName":"Города","artistName":"Артист","albumName":"Альбом 1","duration":215.4},
+              {"trackName":"Города","artistName":"Артист","albumName":"Альбом 1","duration":215.4},
+              {"trackName":"","artistName":"Broken"},
+              {"trackName":"Ночной рейс","artistName":"Группа","duration":184}
+            ]
+        """.trimIndent()
+        val tracks = MusicSearch.parseLrclibSearch(raw, limit = 5)
+        assertEquals(2, tracks.size)
+        assertEquals("Города", tracks[0].title)
+        assertEquals("Артист", tracks[0].artist)
+        assertEquals(215, tracks[0].durationSec)
+        assertEquals("Ночной рейс", tracks[1].title)
+    }
+
+    @Test
+    fun audioFx_containsProPresets() {
+        val names = AudioFx.PRESETS.map { it.name }
+        assertTrue("Pro preset Bass Punch must exist", "Bass Punch" in names)
+        assertTrue("Pro preset Ночной режим must exist", "Ночной режим" in names)
+        assertTrue("Pro preset Концертный зал must exist", "Концертный зал" in names)
+        assertTrue("Pro preset Машина must exist", "Машина" in names)
+    }
 }

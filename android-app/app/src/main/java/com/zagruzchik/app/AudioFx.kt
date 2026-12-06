@@ -32,6 +32,10 @@ object AudioFx {
         Preset("Акустика", floatArrayOf(3f, 1f, 1f, 2f, 3f), 100, 150),
         Preset("Классика", floatArrayOf(3f, 2f, -1f, 1f, 4f), 0, 250),
         Preset("Наушники", floatArrayOf(2f, 1f, 0f, 1f, 2f), 200, 500),
+        Preset("Bass Punch", floatArrayOf(8f, 5f, -1f, 1f, 3f), 750, 150),
+        Preset("Ночной режим", floatArrayOf(-3f, 2f, 3f, 1f, -3f), 0, 100),
+        Preset("Концертный зал", floatArrayOf(4f, 2f, -1f, 3f, 5f), 300, 800),
+        Preset("Машина", floatArrayOf(5f, 3f, 1f, 3f, 2f), 450, 200),
     )
     const val CUSTOM = "Свой"
 
@@ -42,8 +46,44 @@ object AudioFx {
     private var dyn: android.media.audiofx.AudioEffect? = null
     private var session = 0
     private var app: Context? = null
+    private var deviceCallbackRegistered = false
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
+
+    /** Текущее устройство вывода звука (имя Bluetooth-гарнитуры/колонки или «Динамик» / «Наушники»). */
+    fun currentOutputDevice(ctx: Context): String {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java) ?: return "Динамик"
+        val outs = am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)
+        val bt = outs.firstOrNull {
+            it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                it.type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                it.type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER
+        }
+        if (bt != null) return bt.productName?.toString()?.trim()?.ifEmpty { "Bluetooth" } ?: "Bluetooth"
+        val wired = outs.firstOrNull {
+            it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+        if (wired != null) return "Проводные"
+        return "Динамик"
+    }
+
+    private fun saveDeviceProfile(ctx: Context, presetName: String) {
+        val dev = currentOutputDevice(ctx)
+        prefs(ctx).edit().putString("fx_dev_$dev", presetName).apply()
+    }
+
+    private fun restoreDeviceProfile(ctx: Context) {
+        val dev = currentOutputDevice(ctx)
+        val saved = prefs(ctx).getString("fx_dev_$dev", null) ?: return
+        val p = PRESETS.firstOrNull { it.name == saved } ?: return
+        if (preset(ctx) != p.name) {
+            prefs(ctx).edit().putString("fx_gains", p.gains.joinToString(",")).putInt("fx_bass", p.bass)
+                .putInt("fx_virt", p.virt).putString("fx_preset", p.name).putBoolean("fx_on", true).apply()
+            AppLog.add("ЭКВАЛАЙЗЕР: автопрофиль «${p.name}» для $dev")
+        }
+    }
 
     // ---------------- Настройки ----------------
 
@@ -89,6 +129,7 @@ object AudioFx {
     fun applyPreset(ctx: Context, p: Preset) {
         prefs(ctx).edit().putString("fx_gains", p.gains.joinToString(",")).putInt("fx_bass", p.bass).putInt("fx_virt", p.virt)
             .putString("fx_preset", p.name).putBoolean("fx_on", true).apply()
+        saveDeviceProfile(ctx, p.name)
     }
 
     /** Есть ли на телефоне эффекты вообще (на некоторых прошивках их вырезают). */
@@ -108,6 +149,20 @@ object AudioFx {
         if (app == null) {
             app = ctx.applicationContext
             prefs(ctx).registerOnSharedPreferenceChangeListener(listener)
+        }
+        if (!deviceCallbackRegistered) {
+            deviceCallbackRegistered = true
+            runCatching {
+                val am = ctx.getSystemService(android.media.AudioManager::class.java)
+                am?.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
+                    override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) {
+                        app?.let { restoreDeviceProfile(it) }
+                    }
+                    override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) {
+                        app?.let { restoreDeviceProfile(it) }
+                    }
+                }, null)
+            }
         }
         eq = runCatching { Equalizer(0, audioSession) }.onFailure { Log.w(TAG, "no equalizer", it); available = false }.getOrNull()
         bass = runCatching { BassBoost(0, audioSession) }.getOrNull()

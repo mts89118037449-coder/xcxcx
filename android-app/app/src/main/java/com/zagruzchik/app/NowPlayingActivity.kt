@@ -797,6 +797,9 @@ class NowPlayingActivity : AppCompatActivity() {
         action(if (sleepLeft != null) "Таймер сна · $sleepLeft" else "Таймер сна") {
             SleepTimer.showSheet(this) { msg -> auraSnack(msg) }
         }
+        action("Режим за рулём", c != null) {
+            startActivity(Intent(this, CarModeActivity::class.java))
+        }
         action("Текст песни", track != null) { openLyrics() }
         action("Перемешать", c != null) { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }.apply {
             isCheckable = true

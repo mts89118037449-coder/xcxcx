@@ -239,13 +239,52 @@ class LibraryPage(
         content.addView(mixCard("Умный микс", "${items.size} треков") {
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
-        // «Медиатека на телефоне»: сколько песен уже играют без сети; нажатие — включить и настроить.
-        content.addView(TextView(a).apply {
-            LibrarySync.countAsync()
-            text = "Офлайн-медиатека: " + LibrarySync.status(a) + "  ›"
-            textSize = 13f; setTextColor(muted); setPadding(a.dp(4), 0, 0, a.dp(12))
-            setOnClickListener { (a as? MainActivity)?.syncDialog() }
+        // Панель: «Карта вкуса» + «Офлайн-медиатека»
+        val quickRow = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, a.dp(12))
+        }
+        quickRow.addView(TextView(a).apply {
+            text = "✦ Карта вкуса"
+            textSize = 12.5f
+            typeface = font(R.font.onest_semibold)
+            setTextColor(0xFFF5F0FF.toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(16).toFloat()
+                setColor(0x289B5CF6)
+                setStroke(a.dp(1), 0x66A855F7)
+            }
+            setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
+            isClickable = true; isFocusable = true
+            setOnClickListener { TasteMapSheet.show(a, snack) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = a.dp(10)
         })
+        quickRow.addView(TextView(a).apply {
+            text = "✈ В дорогу"
+            textSize = 12.5f
+            typeface = font(R.font.onest_semibold)
+            setTextColor(0xFFE0F2FE.toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(16).toFloat()
+                setColor(0x2438BDF8)
+                setStroke(a.dp(1), 0x5538BDF8)
+            }
+            setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
+            isClickable = true; isFocusable = true
+            setOnClickListener { TripCache.showSheet(a, snack) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = a.dp(10)
+        })
+        quickRow.addView(TextView(a).apply {
+            LibrarySync.countAsync()
+            text = LibrarySync.status(a) + " ›"
+            textSize = 12f; setTextColor(muted)
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { (a as? MainActivity)?.syncDialog() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        content.addView(quickRow)
         // Порядок: недавние, по алфавиту, часто слушаемые.
         val chips = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         Sort.entries.forEach { s ->

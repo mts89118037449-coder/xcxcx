@@ -103,6 +103,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val voiceSearch = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        val spoken = res.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (!spoken.isNullOrEmpty() && ::musicSearch.isInitialized) {
+            setMusicSearchOpen(true)
+            musicSearch.setText(spoken)
+            musicSearch.setSelection(spoken.length)
+        }
+    }
+
+    private fun startVoiceSearch() {
+        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Назовите песню или строчку из текста")
+        }
+        runCatching { voiceSearch.launch(intent) }.onFailure { snack("Голосовой ввод недоступен на этом устройстве") }
+    }
+
     private val restoreProfile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         thread {
@@ -469,9 +486,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupMusicPage() {
         musicSearch = findViewById(R.id.musicSearch)
+        musicSearch.hint = "Песня, артист или строчка из текста…"
         findViewById<TextView>(R.id.brandGreeting).text = Aura.greeting()
         val searchBox = findViewById<View>(R.id.musicSearchLayout)
-        findViewById<View>(R.id.searchOpen).setOnClickListener { setMusicSearchOpen(!searchBox.isVisible) }
+        findViewById<View>(R.id.searchOpen).apply {
+            setOnClickListener { setMusicSearchOpen(!searchBox.isVisible) }
+            setOnLongClickListener { startVoiceSearch(); true }
+        }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (nav.selectedItemId == R.id.nav_music && searchBox.isVisible) returnToMusicHome()
@@ -1478,8 +1499,14 @@ class MainActivity : AppCompatActivity() {
         settingRow(appearance, R.drawable.ic_upload_file, "Перенести медиатеку", "Spotify, Яндекс, Apple…",
             "Плейлисты и любимое из других сервисов — по ссылке или файлом") { ImportActivity.open(this) }
         settingRow(box, R.drawable.ic_equalizer, "Эквалайзер",
-            if (AudioFx.enabled(this)) "Включён · ${AudioFx.preset(this)}" else "Выключен",
-            "Пресеты, своя кривая, усиление баса и объём") { startActivity(Intent(this, EqualizerActivity::class.java)) }
+            if (AudioFx.enabled(this)) "${AudioFx.preset(this)} · ${AudioFx.currentOutputDevice(this)}" else "Выключен",
+            "Pro-пресеты, кривая, автопрофили для Bluetooth-наушников и колонок") { startActivity(Intent(this, EqualizerActivity::class.java)) }
+        settingRow(box, R.drawable.ic_favorite, "Карта вкуса (Wrapped)",
+            "${Library.favorites.size} любимых · ${History.all.size} в истории",
+            "Топ-5 артистов, музыкальная ДНК и карточка для соцсетей") { TasteMapSheet.show(this) { snack(it) } }
+        settingRow(box, R.drawable.ic_download, "Запас в дорогу (Smart Offline)",
+            if (TripCache.isRunning()) "Скачивается…" else "30 / 50 / 100 треков",
+            "Заранее скачать свежие треки из «Моей волны» и любимых без сети") { TripCache.showSheet(this) { snack(it) } }
         val cf = Settings.crossfadeSec(this)
         settingRow(box, R.drawable.ic_queue_music, "Плавные переходы (Кроссфейд)",
             if (cf <= 0) "Выключен" else "$cf с",

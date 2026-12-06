@@ -1,0 +1,97 @@
+package com.zagruzchik.app
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+import kotlin.concurrent.thread
+
+/**
+ * Стеклянный виджет на рабочий стол SoundAura:
+ * обложка, название, артист, ▶/⏸ (запускает «Мою волну», если плеер ещё не играл) и «Следующий».
+ */
+class AuraWidgetProvider : AppWidgetProvider() {
+
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        updateAll(ctx, lastTitle, lastArtist, lastPlaying, lastCover)
+    }
+
+    override fun onReceive(ctx: Context, intent: Intent) {
+        super.onReceive(ctx, intent)
+        when (intent.action) {
+            ACTION_PLAY_PAUSE -> {
+                if (Playback.currentItem() != null) {
+                    Playback.togglePlayPause(ctx)
+                } else {
+                    // Запускаем «Мою волну» в 1 тап прямо с рабочего стола
+                    thread {
+                        val quick = runCatching { AuraDay.build(ctx.applicationContext) }.getOrDefault(emptyList())
+                        if (quick.isNotEmpty()) {
+                            val session = AuraSession(Taste.favoriteArtists(4))
+                            session.registerFeatures(quick)
+                            Playback.playAura(ctx, quick.map { Playback.QItem(it, Library.localFor(it), it.url) }, session)
+                        } else {
+                            val favs = Taste.smart(Library.favorites) { it }.take(40)
+                            if (favs.isNotEmpty()) {
+                                Playback.playQueue(ctx, favs.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
+                            } else {
+                                ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
+                    }
+                }
+            }
+            ACTION_NEXT -> {
+                if (Playback.currentItem() != null) Playback.next(ctx)
+            }
+        }
+    }
+
+    companion object {
+        private const val ACTION_PLAY_PAUSE = "com.zagruzchik.app.WIDGET_PLAY_PAUSE"
+        private const val ACTION_NEXT = "com.zagruzchik.app.WIDGET_NEXT"
+
+        @Volatile private var lastTitle: String? = null
+        @Volatile private var lastArtist: String? = null
+        @Volatile private var lastPlaying: Boolean = false
+        @Volatile private var lastCover: String? = null
+
+        fun updateAll(ctx: Context, title: String?, artist: String?, playing: Boolean, coverUrl: String? = null) {
+            lastTitle = title
+            lastArtist = artist
+            lastPlaying = playing
+            lastCover = coverUrl
+            runCatching {
+                val mgr = AppWidgetManager.getInstance(ctx)
+                val ids = mgr.getAppWidgetIds(ComponentName(ctx, AuraWidgetProvider::class.java))
+                if (ids.isEmpty()) return
+                val views = RemoteViews(ctx.packageName, R.layout.widget_aura)
+                views.setTextViewText(R.id.widgetTitle, title?.takeIf { it.isNotBlank() } ?: "Моя волна")
+                views.setTextViewText(R.id.widgetArtist, artist?.takeIf { it.isNotBlank() } ?: "Нажмите ▶ чтобы включить")
+                views.setImageViewResource(R.id.widgetPlayPause, if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow)
+                val bmp = coverUrl?.let { Images.cached(it) }
+                if (bmp != null) {
+                    views.setImageViewBitmap(R.id.widgetCover, bmp)
+                } else {
+                    views.setImageViewResource(R.id.widgetCover, R.drawable.ic_headphones)
+                }
+
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                val openIntent = Intent(ctx, if (title != null) NowPlayingActivity::class.java else MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                views.setOnClickPendingIntent(R.id.widgetRoot, PendingIntent.getActivity(ctx, 1, openIntent, flags))
+
+                val playIntent = Intent(ctx, AuraWidgetProvider::class.java).setAction(ACTION_PLAY_PAUSE)
+                views.setOnClickPendingIntent(R.id.widgetPlayPause, PendingIntent.getBroadcast(ctx, 2, playIntent, flags))
+
+                val nextIntent = Intent(ctx, AuraWidgetProvider::class.java).setAction(ACTION_NEXT)
+                views.setOnClickPendingIntent(R.id.widgetNext, PendingIntent.getBroadcast(ctx, 3, nextIntent, flags))
+
+                mgr.updateAppWidget(ids, views)
+            }
+        }
+    }
+}

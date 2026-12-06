@@ -229,7 +229,9 @@ class EqualizerActivity : AppCompatActivity() {
         bass.value = AudioFx.bass(this).coerceIn(0, 1000).toFloat()
         virt.value = AudioFx.virt(this).coerceIn(0, 1000).toFloat()
         val current = AudioFx.preset(this)
-        presetName.text = if (on) "Пресет: $current" else "Выключен — включите переключателем или выберите пресет"
+        val dev = AudioFx.currentOutputDevice(this)
+        presetName.text = if (on) "Пресет: $current · $dev (профиль сохраняется автоматически)"
+            else "Выключен · $dev"
         presets.removeAllViews()
         (AudioFx.PRESETS.map { it.name } + AudioFx.CUSTOM).forEach { name ->
             val sel = on && name == current

@@ -22,10 +22,12 @@ object MusicSearch {
         }
         val deezer = runCatching { deezer(q, limit) }.getOrDefault(emptyList())
         val apple = if (deezer.size < 8) runCatching { apple(q, limit) }.getOrDefault(emptyList()) else emptyList()
+        val qw = Match.norm(q).split(' ').filter { it.length > 1 }
+        // Поиск по строчке из текста песни (LRCLIB): если в запросе 3+ слов или обычные каталоги нашли мало.
+        val byLyrics = if (qw.size >= 3 || deezer.size < 4) runCatching { lrclib(q, 8) }.getOrDefault(emptyList()) else emptyList()
         // Без повторов: одна и та же песня из двух каталогов показывается один раз.
         // Каталоги сами ставят переделки (Piano, Remix…) выше оригинала — пересортировываем:
         // оригинал выше переделок, версия без цензуры выше «чистой», порядок каталога — при равенстве.
-        val qw = Match.norm(q).split(' ').filter { it.length > 1 }
         fun coverage(t: Track): Double {
             if (qw.isEmpty()) return 1.0
             val hay = Match.norm(t.title + " " + t.artist)
@@ -38,7 +40,8 @@ object MusicSearch {
         }.map { it.value }
         // Без повторов, но версия без цензуры не теряется за «чистой» с тем же названием.
         val seen = HashSet<String>()
-        val result = ranked.filter { seen.add(Match.streamKey(it) + "|" + it.explicit) }.take(limit)
+        val merged = if (ranked.isEmpty() || (qw.size >= 4 && coverage(ranked.first()) < 0.5)) byLyrics + ranked else ranked + byLyrics
+        val result = merged.filter { seen.add(Match.streamKey(it) + "|" + it.explicit) }.take(limit)
         if (result.isNotEmpty()) synchronized(searchCache) { searchCache[cacheKey] = System.currentTimeMillis() to result }
         return result
     }
@@ -51,6 +54,32 @@ object MusicSearch {
     private fun apple(q: String, limit: Int): List<Track> {
         val r = Http.json("https://itunes.apple.com/search?entity=song&country=us&limit=$limit&term=" + Http.enc(q)).getJSONArray("results")
         return (0 until r.length()).map { AppleSource.track(r.getJSONObject(it)) }
+    }
+
+    private fun lrclib(q: String, limit: Int): List<Track> {
+        val raw = Http.get("https://lrclib.net/api/search?q=" + Http.enc(q), timeoutMs = 6000)
+        return parseLrclibSearch(raw, limit)
+    }
+
+    /** Чистый парсер ответа LRCLIB /api/search (покрыт unit-тестами). */
+    internal fun parseLrclibSearch(raw: String, limit: Int = 8): List<Track> {
+        val arr = runCatching { org.json.JSONArray(raw) }.getOrNull() ?: return emptyList()
+        val out = ArrayList<Track>(minOf(arr.length(), limit))
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = o.optString("trackName").trim()
+            val artist = o.optString("artistName").trim()
+            if (title.isEmpty() || artist.isEmpty()) continue
+            val album = o.optString("albumName").trim().ifEmpty { null }
+            val dur = o.optDouble("duration", 0.0).toInt().coerceAtLeast(0)
+            val key = "${title.lowercase()}|${artist.lowercase()}"
+            if (seen.add(key)) {
+                out += Track(title = title, artist = artist, album = album, durationSec = dur)
+                if (out.size >= limit) break
+            }
+        }
+        return out
     }
 }
 
