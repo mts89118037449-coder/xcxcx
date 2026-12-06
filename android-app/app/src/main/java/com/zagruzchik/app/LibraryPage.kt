@@ -109,7 +109,7 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf,
             0f,
-            intArrayOf(0x00A855F7, 0xCCC084FC, 0xFFF472B6.toInt(), 0x88E879F9.toInt()),
+            intArrayOf(0x00A855F7, 0xCCC084FC.toInt(), 0xFFF472B6.toInt(), 0x88E879F9.toInt()),
             floatArrayOf(0f, 0.24f, 0.66f, 1f),
             Shader.TileMode.CLAMP,
         )
