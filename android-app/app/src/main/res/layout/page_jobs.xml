@@ -5,19 +5,35 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="10dp"
+        android:text="Загрузки"
+        android:textAppearance="@style/TA.Headline"
+        android:textSize="26sp" />
+
     <EditText
         android:id="@+id/jobsQuery"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="44dp"
         android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
         android:background="@drawable/bg_glass_pill"
+        android:drawableStart="@drawable/ic_search"
+        android:drawablePadding="10dp"
+        android:drawableTint="?attr/colorOnSurfaceVariant"
+        android:fontFamily="@font/onest_regular"
         android:hint="Поиск в загрузках"
         android:imeOptions="actionSearch"
         android:inputType="text"
-        android:paddingHorizontal="16dp"
-        android:singleLine="true" />
+        android:paddingHorizontal="14dp"
+        android:singleLine="true"
+        android:textColor="?attr/colorOnSurface"
+        android:textColorHint="?attr/colorOnSurfaceVariant"
+        android:textSize="14sp" />
 
     <com.google.android.material.button.MaterialButtonToggleGroup
         android:id="@+id/kinds"
@@ -76,6 +92,7 @@
         android:layout_marginStart="16dp"
         android:text="Слушать всё"
         android:visibility="gone"
+        app:cornerRadius="16dp"
         app:icon="@drawable/ic_play_arrow" />
 
     <FrameLayout
@@ -99,20 +116,28 @@
             android:orientation="vertical"
             android:padding="32dp">
 
-            <ImageView
-                android:id="@+id/emptyIcon"
-                android:layout_width="72dp"
-                android:layout_height="72dp"
-                android:alpha="0.5"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_download" />
+            <FrameLayout
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:background="@drawable/bg_glass_circle">
+
+                <ImageView
+                    android:id="@+id/emptyIcon"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:layout_gravity="center"
+                    android:alpha="0.8"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_download"
+                    app:tint="?attr/colorOnSurface" />
+            </FrameLayout>
 
             <TextView
                 android:id="@+id/emptyTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
-                android:text="Пока ничего не скачано"
+                android:layout_marginTop="16dp"
+                android:text="Пока нет загрузок"
                 android:textAppearance="?attr/textAppearanceTitleMedium" />
 
             <TextView
@@ -120,8 +145,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:gravity="center"
-                android:text="Здесь будет ход загрузок и готовые файлы.\nГотовое можно смахнуть в сторону, чтобы убрать из списка."
-                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:text="Скачанные треки и видео появятся здесь"
+                android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </FrameLayout>

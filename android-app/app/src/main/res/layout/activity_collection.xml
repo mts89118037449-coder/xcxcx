@@ -133,18 +133,18 @@
                     android:id="@+id/colPlay"
                     android:layout_width="58dp"
                     android:layout_height="58dp"
-                    android:background="@drawable/bg_aura_circle"
+                    android:background="@drawable/bg_play_hero"
                     android:contentDescription="Слушать"
                     android:elevation="6dp"
                     android:src="@drawable/ic_play_arrow"
-                    app:tint="@android:color/white" />
+                    app:tint="#FF111118" />
 
                 <ImageButton
                     android:id="@+id/colShuffle"
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:layout_marginStart="12dp"
-                    android:background="@drawable/bg_glass_soft"
+                    android:background="@drawable/bg_glass_circle"
                     android:contentDescription="Перемешать"
                     android:src="@drawable/ic_shuffle"
                     app:tint="?attr/colorOnSurface" />
@@ -154,7 +154,7 @@
                     android:layout_width="48dp"
                     android:layout_height="48dp"
                     android:layout_marginStart="10dp"
-                    android:background="@drawable/bg_glass_soft"
+                    android:background="@drawable/bg_glass_circle"
                     android:contentDescription="В медиатеку"
                     android:src="@drawable/ic_favorite_border"
                     android:visibility="gone"
@@ -171,11 +171,11 @@
                     android:text="Радио"
                     android:textColor="?attr/colorOnSurface"
                     android:visibility="gone"
-                    app:backgroundTint="@color/glass"
+                    app:backgroundTint="#380A0A14"
                     app:cornerRadius="24dp"
                     app:icon="@drawable/ic_queue_music"
                     app:iconTint="?attr/colorOnSurface"
-                    app:strokeColor="@color/line"
+                    app:strokeColor="#1EFFFFFF"
                     app:strokeWidth="1dp" />
             </LinearLayout>
 
