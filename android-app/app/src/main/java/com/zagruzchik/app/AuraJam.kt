@@ -409,7 +409,7 @@ object AuraJam {
             val title = track?.title ?: c.mediaMetadata.title?.toString().orEmpty()
             val artist = track?.artist ?: c.mediaMetadata.artist?.toString().orEmpty()
             val cover = track?.cover ?: c.mediaMetadata.artworkUri?.toString()
-            val url = item?.streamUrl ?: track?.url
+            val url = item?.sourceUrl ?: track?.url
             onReady(
                 JamState(
                     host = hostName,
