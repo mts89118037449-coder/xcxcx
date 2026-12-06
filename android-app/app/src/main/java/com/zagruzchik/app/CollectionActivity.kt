@@ -30,7 +30,17 @@ class CollectionActivity : AppCompatActivity() {
         VisiblePrefetch.install(this)
         setContentView(R.layout.activity_collection)
         content = findViewById(R.id.colContent)
-        findViewById<View>(R.id.colBack).setOnClickListener { finish() }
+        val backBtn = findViewById<View>(R.id.colBack)
+        val baseTop = (backBtn.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(backBtn) { v, insets ->
+            val topInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
+            (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                lp.topMargin = baseTop + topInset
+                v.layoutParams = lp
+            }
+            insets
+        }
+        backBtn.setOnClickListener { finish() }
         findViewById<View>(R.id.colPlay).setOnClickListener { playAll(shuffle = false) }
         findViewById<View>(R.id.colShuffle).setOnClickListener { playAll(shuffle = true) }
 

@@ -4,13 +4,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginVertical="3dp"
-    android:background="@drawable/bg_track_row"
+    android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
-    android:minHeight="60dp"
+    android:minHeight="62dp"
     android:orientation="horizontal"
-    android:paddingHorizontal="10dp"
-    android:paddingVertical="6dp">
+    android:paddingHorizontal="4dp"
+    android:paddingVertical="7dp">
 
     <TextView
         android:id="@+id/srNumber"
@@ -24,8 +23,8 @@
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/srCover"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop"
         app:shapeAppearanceOverlay="@style/MiniCoverShape" />
@@ -42,6 +41,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:ellipsize="end"
+            android:fontFamily="@font/onest_medium"
             android:maxLines="1"
             android:textAppearance="?attr/textAppearanceTitleSmall"
             android:textColor="?attr/colorOnSurface"
@@ -53,6 +53,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
             android:ellipsize="end"
+            android:fontFamily="@font/onest_regular"
             android:maxLines="1"
             android:textAppearance="?attr/textAppearanceBodySmall"
             android:textColor="?attr/colorOnSurfaceVariant"
@@ -80,9 +81,15 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/srMore"
         style="?attr/materialIconButtonStyle"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
         android:contentDescription="Действия"
+        android:insetLeft="0dp"
+        android:insetTop="0dp"
+        android:insetRight="0dp"
+        android:insetBottom="0dp"
         app:icon="@drawable/ic_more_horiz"
+        app:iconGravity="textStart"
+        app:iconPadding="0dp"
         app:iconTint="?attr/colorOnSurfaceVariant" />
 </LinearLayout>

@@ -466,6 +466,7 @@ class MainActivity : AppCompatActivity() {
     private fun setMusicSearchOpen(open: Boolean) {
         findViewById<View>(R.id.musicSearchLayout).isVisible = open
         findViewById<View>(R.id.musicLinkActions).isVisible = open
+        findViewById<View?>(R.id.searchOpen)?.isVisible = !open
         if (open) {
             musicSearch.requestFocus()
             getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(musicSearch, 0)
@@ -492,6 +493,17 @@ class MainActivity : AppCompatActivity() {
         val searchBox = findViewById<View>(R.id.musicSearchLayout)
         findViewById<View>(R.id.searchOpen).apply {
             setOnClickListener { setMusicSearchOpen(!searchBox.isVisible) }
+            setOnLongClickListener { startVoiceSearch(); true }
+        }
+        findViewById<View?>(R.id.searchVoiceBtn)?.apply {
+            setOnClickListener {
+                MusicRecognizer.showSheet(
+                    this@MainActivity,
+                    onFound = { t -> Playback.playQueue(this@MainActivity, listOf(Playback.QItem(t, Library.localFor(t), t.url)), 0) },
+                    onFallbackVoice = { startVoiceSearch() },
+                    snack = { snack(it) },
+                )
+            }
             setOnLongClickListener { startVoiceSearch(); true }
         }
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
@@ -531,6 +543,27 @@ class MainActivity : AppCompatActivity() {
     private fun setupLibraryPage() {
         library = LibraryPage(this, ::snack) { parent, t, local, status, video, onPlay ->
             trackRow(parent, t, local = local, status = status, video = video, onPlay = onPlay)
+        }
+        findViewById<View?>(R.id.libNewPlaylist)?.setOnClickListener {
+            val input = android.widget.EditText(this).apply {
+                hint = "Название плейлиста"
+                setSingleLine(true)
+                setPadding(dp(20), dp(14), dp(20), dp(14))
+            }
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+                .setTitle("Новый плейлист")
+                .setView(input)
+                .setPositiveButton("Создать") { _, _ ->
+                    val name = input.text?.toString()?.trim().orEmpty()
+                    if (name.isNotEmpty()) {
+                        Library.addPlaylist(name, "SoundAura", emptyList())
+                        libraryStamp = null
+                        refreshLibrary()
+                        snack("Плейлист «$name» создан")
+                    }
+                }
+                .setNegativeButton("Отмена", null)
+                .show()
         }
     }
 
@@ -1358,6 +1391,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.miniPlay).setOnClickListener {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
+        findViewById<View?>(R.id.miniLike)?.setOnClickListener { v ->
+            val m = controller?.mediaMetadata ?: return@setOnClickListener
+            val title = m.title?.toString()?.trim().orEmpty()
+            if (title.isEmpty()) return@setOnClickListener
+            val x = m.extras
+            val track = Track(title, m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
+            val saved = Library.like(this, track, x?.getString(Playback.X_PAGE_URL), x?.getString(Playback.X_SOURCE_URL))
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            snack(TrackActions.favoriteMessage(saved))
+            updateMini()
+        }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }
         // Перемотка пальцем прямо по мини-плееру: вся заливка окрашивается до пальца, куда отвёл — с того места и играет.
         MiniBar.attachScrub(
@@ -1381,6 +1425,15 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.miniTitle).text = m.title ?: "Без названия"
         if (!MiniBar.isScrubbing(mini)) {
             findViewById<TextView>(R.id.miniArtist).text = listOfNotNull(m.artist, m.albumTitle).joinToString(" · ")
+        }
+        findViewById<ImageView?>(R.id.miniLike)?.apply {
+            val t = Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
+            val saved = t.title.isNotBlank() && Library.isSaved(t)
+            setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            val idle = com.google.android.material.color.MaterialColors.getColor(
+                this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF9B97AC.toInt(),
+            )
+            imageTintList = android.content.res.ColorStateList.valueOf(if (saved) Aura.PINK else idle)
         }
         findViewById<MaterialButton>(R.id.miniPlay).apply {
             setIconResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)

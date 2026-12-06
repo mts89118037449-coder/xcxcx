@@ -87,7 +87,7 @@
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
                     android:paddingHorizontal="20dp"
-                    android:paddingTop="68dp">
+                    android:paddingTop="84dp">
 
                     <com.google.android.material.imageview.ShapeableImageView
                         android:id="@+id/colImage"
@@ -131,8 +131,8 @@
 
                 <ImageButton
                     android:id="@+id/colPlay"
-                    android:layout_width="58dp"
-                    android:layout_height="58dp"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
                     android:background="@drawable/bg_play_hero"
                     android:contentDescription="Слушать"
                     android:elevation="6dp"
@@ -141,8 +141,8 @@
 
                 <ImageButton
                     android:id="@+id/colShuffle"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="12dp"
                     android:background="@drawable/bg_glass_circle"
                     android:contentDescription="Перемешать"
@@ -151,8 +151,8 @@
 
                 <ImageButton
                     android:id="@+id/colLike"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="10dp"
                     android:background="@drawable/bg_glass_circle"
                     android:contentDescription="В медиатеку"
@@ -164,18 +164,20 @@
                     android:id="@+id/colRadio"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="48dp"
+                    android:layout_height="44dp"
                     android:layout_marginStart="10dp"
+                    android:fontFamily="@font/onest_medium"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="Радио"
                     android:textColor="?attr/colorOnSurface"
+                    android:textSize="13sp"
                     android:visibility="gone"
-                    app:backgroundTint="#380A0A14"
-                    app:cornerRadius="24dp"
+                    app:backgroundTint="#22FFFFFF"
+                    app:cornerRadius="22dp"
                     app:icon="@drawable/ic_queue_music"
                     app:iconTint="?attr/colorOnSurface"
-                    app:strokeColor="#1EFFFFFF"
+                    app:strokeColor="#1AFFFFFF"
                     app:strokeWidth="1dp" />
             </LinearLayout>
 

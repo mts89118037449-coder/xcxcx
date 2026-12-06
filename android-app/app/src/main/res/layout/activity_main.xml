@@ -52,7 +52,7 @@
         </FrameLayout>
 
         <!-- Мини-проигрыватель: тёмная карточка, слева — свечение в цвет обложки,
-             вокруг кнопки «пауза» — кольцо прогресса ауры -->
+             снизу — тонкая полоса прогресса ауры -->
         <FrameLayout
             android:id="@+id/miniPlayer"
             android:layout_width="match_parent"
@@ -119,6 +119,15 @@
                         android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
+                <ImageButton
+                    android:id="@+id/miniLike"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="В любимое"
+                    android:src="@drawable/ic_favorite_border"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
                 <FrameLayout
                     android:layout_width="48dp"
                     android:layout_height="48dp">
@@ -126,7 +135,8 @@
                     <com.zagruzchik.app.RingProgressView
                         android:id="@+id/miniRing"
                         android:layout_width="match_parent"
-                        android:layout_height="match_parent" />
+                        android:layout_height="match_parent"
+                        android:visibility="gone" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/miniPlay"

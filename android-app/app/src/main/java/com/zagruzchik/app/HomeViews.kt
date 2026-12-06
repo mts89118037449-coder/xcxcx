@@ -95,7 +95,7 @@ object HomeViews {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                bottomMargin = a.dp(14)
+                bottomMargin = a.dp(12)
             }
         }
         val gapHalf = a.dp(4)
@@ -225,20 +225,20 @@ object HomeViews {
         return card
     }
 
-    /** Большая карточка «Моя волна»: бесконечный адаптивный поток по вашему вкусу. */
+    /** Компактная карточка «Моя волна»: бесконечный адаптивный поток по вашему вкусу. */
     fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View {
         val card = FrameLayout(a).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF171326.toInt(), 0xFF1F1636.toInt(), 0xFF28142C.toInt()),
             ).apply {
-                cornerRadius = a.dp(22).toFloat()
+                cornerRadius = a.dp(20).toFloat()
                 setStroke(a.dp(1), 0x22FFFFFF)
             }
             clipToOutline = true
             elevation = a.dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(172)).apply {
-                bottomMargin = a.dp(14)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(124)).apply {
+                bottomMargin = a.dp(12)
             }
         }
         card.addView(
@@ -260,27 +260,26 @@ object HomeViews {
         )
         val col = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(20), a.dp(16), a.dp(20), a.dp(16))
+            setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
         }
         col.addView(
-            text(a, "SOUNDAURA · ВОЛНА", 10.5f, true, 0xFFD8C4FF.toInt()).apply {
-                letterSpacing = 0.16f
+            text(a, "SOUNDAURA · ВОЛНА", 9.5f, true, 0xFFD8C4FF.toInt()).apply {
+                letterSpacing = 0.14f
             },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
         col.addView(
-            boldText(a, "Моя волна", 26f, Color.WHITE).apply {
+            boldText(a, "Моя волна", 21f, Color.WHITE).apply {
                 letterSpacing = -0.025f
-                setPadding(0, a.dp(5), 0, 0)
+                setPadding(0, a.dp(2), 0, 0)
             },
         )
         col.addView(
-            text(a, subtitle, 13f, false, 0xCCFFFFFF.toInt()).apply {
-                maxWidth = a.dp(256)
-                setPadding(0, a.dp(4), 0, 0)
-                maxLines = 2
+            text(a, subtitle, 12f, false, 0xCCFFFFFF.toInt()).apply {
+                maxWidth = a.dp(260)
+                setPadding(0, a.dp(2), 0, 0)
+                maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setLineSpacing(a.dp(1).toFloat(), 1f)
             },
         )
         col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
@@ -293,22 +292,22 @@ object HomeViews {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(22).toFloat()
+                cornerRadius = a.dp(18).toFloat()
                 setColor(Color.WHITE)
             }
             elevation = a.dp(4).toFloat()
-            setPadding(a.dp(14), a.dp(9), a.dp(18), a.dp(9))
+            setPadding(a.dp(12), a.dp(6), a.dp(14), a.dp(6))
             contentDescription = "Слушать «Мою волну»"
             addView(
                 ImageView(a).apply {
                     setImageResource(R.drawable.ic_play_arrow)
                     setColorFilter(0xFF111118.toInt())
                 },
-                LinearLayout.LayoutParams(a.dp(18), a.dp(18)),
+                LinearLayout.LayoutParams(a.dp(16), a.dp(16)),
             )
             addView(
-                boldText(a, "Слушать", 13.5f, 0xFF111118.toInt()).apply {
-                    setPadding(a.dp(6), 0, 0, 0)
+                boldText(a, "Слушать", 13f, 0xFF111118.toInt()).apply {
+                    setPadding(a.dp(5), 0, 0, 0)
                 },
             )
             setOnClickListener { onPlay() }
@@ -316,13 +315,13 @@ object HomeViews {
         fun tunerLabel(): String =
             if (AuraTuner.current.isDefault()) "Настроить" else AuraTuner.current.summary()
 
-        val tuneBtn = text(a, tunerLabel(), 13f, true, Color.WHITE).apply {
+        val tuneBtn = text(a, tunerLabel(), 12.5f, true, Color.WHITE).apply {
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(22).toFloat()
+                cornerRadius = a.dp(18).toFloat()
                 setColor(0x2EFFFFFF)
                 setStroke(a.dp(1), 0x36FFFFFF)
             }
-            setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
+            setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setOnClickListener {

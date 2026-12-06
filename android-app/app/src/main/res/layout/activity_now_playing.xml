@@ -106,29 +106,66 @@
                         android:textColor="#88FFFFFF" />
                 </LinearLayout>
 
-                <TextView
-                    android:id="@+id/npTitle"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:maxLines="1"
-                    android:textAppearance="@style/TA.Headline"
-                    android:textColor="#FFFFFFFF"
-                    android:textSize="24sp" />
+                    android:layout_marginTop="10dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/npArtist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:background="?attr/selectableItemBackground"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:maxLines="1"
-                    android:textAppearance="?attr/textAppearanceBodyLarge"
-                    android:textColor="#B8FFFFFF" />
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/npTitle"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:gravity="start"
+                            android:maxLines="1"
+                            android:textAppearance="@style/TA.Headline"
+                            android:textColor="#FFFFFFFF"
+                            android:textSize="22sp" />
+
+                        <TextView
+                            android:id="@+id/npArtist"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:background="?attr/selectableItemBackground"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textAppearance="?attr/textAppearanceBodyLarge"
+                            android:textColor="#B8FFFFFF" />
+                    </LinearLayout>
+
+                    <ImageButton
+                        android:id="@+id/npLike"
+                        style="@style/PlayerControl"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:background="@drawable/bg_icon_ghost"
+                        android:contentDescription="В любимое"
+                        android:nextFocusRight="@+id/npMore"
+                        android:src="@drawable/ic_favorite_border"
+                        app:tint="#E6FFFFFF" />
+
+                    <ImageButton
+                        android:id="@+id/npMore"
+                        style="@style/PlayerControl"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="6dp"
+                        android:background="@drawable/bg_icon_ghost"
+                        android:contentDescription="Ещё"
+                        android:nextFocusLeft="@id/npLike"
+                        android:src="@drawable/ic_more_horiz"
+                        app:tint="#E6FFFFFF" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/npSource"
@@ -139,7 +176,8 @@
                     android:gravity="center"
                     android:maxLines="1"
                     android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
             </LinearLayout>
         </ScrollView>
 
