@@ -134,6 +134,11 @@ object LyricsSheet {
             }
             clipToOutline = true
         }
+        val waveSeek = WaveSeekView(act).apply {
+            seed = (t.title + t.artist).hashCode()
+            accent = initialC1
+            contentDescription = "Перемотка"
+        }
         Images.intoTrack(coverIv, t, R.drawable.ph_cover) { bmp ->
             if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@intoTrack
             val dom = Images.dominant(bmp)
@@ -283,11 +288,6 @@ object LyricsSheet {
         root.addView(floatingRow)
 
         // 5. Bottom Mini-Transport — фирменная волна WaveSeekView + кнопки основного плеера SoundAura
-        val waveSeek = WaveSeekView(act).apply {
-            seed = (t.title + t.artist).hashCode()
-            accent = initialC1
-            contentDescription = "Перемотка"
-        }
         root.addView(waveSeek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, act.dp(40)).apply {
             marginStart = act.dp(20)
             marginEnd = act.dp(20)
