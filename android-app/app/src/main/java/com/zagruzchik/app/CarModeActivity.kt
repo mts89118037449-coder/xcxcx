@@ -184,27 +184,24 @@ class CarModeActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        val f = Playback.connect(this)
-        future = f
-        f.addListener({
-            val c = runCatching { f.get() }.getOrNull() ?: return@addListener
+        Playback.controller(this) { c ->
+            if (isFinishing || isDestroyed) return@controller
+            controller?.removeListener(listener)
             controller = c
             c.addListener(listener)
             render()
-        }, androidx.core.content.ContextCompat.getMainExecutor(this))
+        }
     }
 
     override fun onStop() {
         controller?.removeListener(listener)
-        future?.let { MediaController.releaseFuture(it) }
-        future = null; controller = null
+        controller = null
         super.onStop()
     }
 
     private fun toggleLike() {
         val t = Playback.currentItem()?.track ?: return
         val added = Library.toggle(t)
-        if (added) Taste.like(t)
         auraSnack(if (added) "В любимом ♥" else "Убрано из любимого")
         render()
     }

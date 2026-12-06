@@ -71,11 +71,10 @@ object MusicSearch {
             val title = o.optString("trackName").trim()
             val artist = o.optString("artistName").trim()
             if (title.isEmpty() || artist.isEmpty()) continue
-            val album = o.optString("albumName").trim().ifEmpty { null }
             val dur = o.optDouble("duration", 0.0).toInt().coerceAtLeast(0)
             val key = "${title.lowercase()}|${artist.lowercase()}"
             if (seen.add(key)) {
-                out += Track(title = title, artist = artist, album = album, durationSec = dur)
+                out += Track(title = title, artist = artist, durationSec = dur)
                 if (out.size >= limit) break
             }
         }
