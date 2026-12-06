@@ -66,11 +66,14 @@ object LyricsSheet {
 
     fun show(
         act: Activity,
-        t: Track,
+        initialTrack: Track,
         position: () -> Long,
         seek: (Long) -> Unit,
         onVisibilityChanged: () -> Unit,
     ) {
+        var t = initialTrack
+        var trackKey = Library.key(t)
+        var loadGen = 0
         val dlg = BottomSheetDialog(act)
         val screenH = act.resources.displayMetrics.heightPixels
         val sheetHeight = (screenH * 0.94f).toInt().coerceAtLeast(act.dp(480))
@@ -836,34 +839,107 @@ object LyricsSheet {
         }
         dlg.show()
 
-        // Async lyrics fetch + auto-sync fallback
-        thread {
-            val r = runCatching { Lyrics.find(t) }.getOrNull()
-            act.runOnUiThread {
-                if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
-                progressIndicator.isVisible = false
-                if (r == null) {
+        fun loadForCurrentTrack(isSwitch: Boolean) {
+            val gen = ++loadGen
+            val target = t
+            if (isSwitch) {
+                titleTv.text = target.title
+                artistTv.text = target.artist
+                paintFavorite(Library.isSaved(target))
+                coverIv.tag = null
+                Images.intoTrack(coverIv, target, R.drawable.ph_cover) { bmp ->
+                    if (act.isFinishing || act.isDestroyed || !dlg.isShowing || gen != loadGen) return@intoTrack
+                    val dom = Images.dominant(bmp)
+                    root.background = makeAtmosphericBg(dom, initialC2)
+                }
+                lyricsList.removeAllViews()
+                lineRows = emptyList()
+                linePrimary = emptyList()
+                lineSub = emptyList()
+                synced = emptyList()
+                translatedSynced = null
+                plainText = ""
+                translatedText = null
+                isAutoSynced = false
+                lastActive = -1
+                userScrollUntilMs = 0L
+                scroll.scrollTo(0, 0)
+                progressIndicator.isVisible = true
+                val off = LyricsSyncEngine.offsetMs(act, target)
+                styleUtilPill(offsetMinusBtn, off < 0L)
+                styleUtilPill(offsetPlusBtn, off > 0L)
+                updateSyncBadge(off)
+                if (!showingTranslated) styleTranslateBtn(active = false)
+            }
+            thread {
+                val r = runCatching { Lyrics.find(target) }.getOrNull()
+                act.runOnUiThread {
+                    if (act.isFinishing || act.isDestroyed || !dlg.isShowing || gen != loadGen) return@runOnUiThread
+                    progressIndicator.isVisible = false
+                    if (r == null) {
+                        updateSyncBadge()
+                        showPlain("Текст не нашёлся.")
+                        return@runOnUiThread
+                    }
+                    plainText = r.text.ifBlank { r.synced.joinToString("\n") { it.text } }
+                    if (r.synced.isNotEmpty()) {
+                        synced = r.synced
+                        isAutoSynced = false
+                    } else if (plainText.isNotBlank()) {
+                        val durMs = durationMs().takeIf { it > 0L } ?: 180_000L
+                        synced = LyricsSyncEngine.estimateSyncedLines(plainText, durMs)
+                        isAutoSynced = synced.isNotEmpty()
+                    } else {
+                        synced = emptyList()
+                        isAutoSynced = false
+                    }
                     updateSyncBadge()
-                    showPlain("Текст не нашёлся.")
-                    return@runOnUiThread
+                    translatedSynced = LyricsTranslator.cached(target)?.takeIf { it.size == synced.size }
+                    if (showingTranslated && translatedSynced == null && (synced.isNotEmpty() || plainText.isNotBlank())) {
+                        // Автоматически переводим новый трек, если перевод был включён
+                        showingTranslated = false
+                        renderCurrentView()
+                        translateBtn.performClick()
+                    } else {
+                        renderCurrentView()
+                    }
                 }
-                plainText = r.text.ifBlank { r.synced.joinToString("\n") { it.text } }
-                if (r.synced.isNotEmpty()) {
-                    synced = r.synced
-                    isAutoSynced = false
-                } else if (plainText.isNotBlank()) {
-                    val durMs = durationMs().takeIf { it > 0L } ?: 180_000L
-                    synced = LyricsSyncEngine.estimateSyncedLines(plainText, durMs)
-                    isAutoSynced = synced.isNotEmpty()
-                } else {
-                    synced = emptyList()
-                    isAutoSynced = false
-                }
-                updateSyncBadge()
-                translatedSynced = LyricsTranslator.cached(t)?.takeIf { it.size == synced.size }
-                renderCurrentView()
             }
         }
+
+        // Отслеживаем смену трека, пока открыт экран текста (кнопки ⏮/⏭ или автопереход)
+        val trackWatcher = object : Runnable {
+            override fun run() {
+                if (!dlg.isShowing) return
+                controller?.let { c ->
+                    val m = c.mediaMetadata
+                    val mt = m.title?.toString()?.trim().orEmpty()
+                    val ma = m.artist?.toString()?.trim().orEmpty()
+                    if (mt.isNotBlank()) {
+                        val next = Track(
+                            mt,
+                            ma,
+                            durationSec = (c.duration.takeIf { it > 0L }?.div(1000L)?.toInt()) ?: 0,
+                            cover = m.artworkUri?.toString(),
+                        )
+                        val nextKey = Library.key(next)
+                        if (nextKey != trackKey) {
+                            t = next
+                            trackKey = nextKey
+                            loadForCurrentTrack(isSwitch = true)
+                        }
+                    }
+                }
+                scroll.postDelayed(this, 300L)
+            }
+        }
+        scroll.postDelayed(trackWatcher, 350L)
+        dlg.setOnDismissListener {
+            scroll.removeCallbacks(ticker)
+            scroll.removeCallbacks(trackWatcher)
+            controller = null
+        }
+        loadForCurrentTrack(isSwitch = false)
     }
 
     /**
