@@ -1,0 +1,759 @@
+package com.zagruzchik.app
+
+import android.app.Activity
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+
+/**
+ * SoundAura 16.0 — Категоризированный центр настроек (Settings Hub).
+ *
+ * Заменяет длинную стену из 20+ разрозненных строк на 6 аккуратных категорий
+ * со стеклянными BottomSheet-листами и единой типографикой Onest.
+ */
+object SettingsHub {
+
+    data class RowItem(
+        val icon: Int,
+        val title: String,
+        val value: String,
+        val hint: String,
+        val onClick: () -> Unit,
+    )
+
+    internal fun categoryCount(): Int = 6
+
+    internal fun summarizeStatus(vararg parts: String?): String =
+        parts.asSequence()
+            .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+            .joinToString(" · ")
+
+    internal fun isActiveValue(value: String): Boolean {
+        val v = value.trim().lowercase()
+        if (v.isEmpty()) return false
+        return v == "включён" ||
+            v == "включено" ||
+            v == "да" ||
+            v == "показывать" ||
+            v == "на русском" ||
+            v.startsWith("в комнате") ||
+            v.startsWith("скачивается")
+    }
+
+    /**
+     * Показывает стеклянный BottomSheet категории настроек со списком [items].
+     */
+    fun showCategorySheet(
+        a: Activity,
+        title: String,
+        subtitle: String,
+        items: List<RowItem>,
+    ) {
+        showDynamicCategorySheet(a, title, subtitle) { _, _ -> items }
+    }
+
+    private fun showDynamicCategorySheet(
+        a: Activity,
+        title: String,
+        subtitle: String,
+        buildItems: (refreshSheet: () -> Unit, dismiss: () -> Unit) -> List<RowItem>,
+    ) {
+        if (a.isFinishing || a.isDestroyed) return
+
+        val dlg = BottomSheetDialog(a)
+        val onSurface = 0xFFF4F4F5.toInt()
+        val muted = 0xFF9B97AC.toInt()
+        val accent = runCatching { AuraColors.c1(a) }.getOrDefault(Aura.VIOLET)
+        val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
+        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
+
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(16), 0, a.dp(16), a.dp(20))
+        }
+        root.addView(glassDragHandle(a))
+
+        val header = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(12))
+        }
+        header.addView(TextView(a).apply {
+            text = title
+            textSize = 20f
+            setTextColor(onSurface)
+            if (fontBold != null) typeface = fontBold
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        if (subtitle.isNotBlank()) {
+            header.addView(TextView(a).apply {
+                text = subtitle
+                textSize = 13f
+                setTextColor(muted)
+                if (fontReg != null) typeface = fontReg
+                setPadding(0, a.dp(3), 0, 0)
+            })
+        }
+        root.addView(header)
+
+        val listBox = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val selectableBg = runCatching {
+            val ta = a.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
+            try {
+                ta.getResourceId(0, 0)
+            } finally {
+                ta.recycle()
+            }
+        }.getOrDefault(0)
+
+        fun renderRows() {
+            listBox.removeAllViews()
+            val rows = buildItems({ renderRows() }, { if (dlg.isShowing) dlg.dismiss() })
+            rows.forEachIndexed { idx, item ->
+                if (idx > 0) {
+                    listBox.addView(View(a).apply {
+                        setBackgroundColor(0x14FFFFFF)
+                    }, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        a.dp(1).coerceAtLeast(1),
+                    ).apply {
+                        leftMargin = a.dp(54)
+                        rightMargin = a.dp(6)
+                    })
+                }
+
+                val row = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = a.dp(62)
+                    setPadding(a.dp(6), a.dp(11), a.dp(6), a.dp(11))
+                    isClickable = true
+                    isFocusable = true
+                    if (selectableBg != 0) setBackgroundResource(selectableBg)
+                    setOnClickListener { item.onClick() }
+                }
+
+                val active = isActiveValue(item.value)
+                val badgeBg = GradientDrawable().apply {
+                    cornerRadius = a.dp(11).toFloat()
+                    setColor(
+                        if (active) ColorUtils.setAlphaComponent(accent, 52)
+                        else ColorUtils.setAlphaComponent(accent, 28)
+                    )
+                    setStroke(
+                        a.dp(1).coerceAtLeast(1),
+                        if (active) ColorUtils.setAlphaComponent(accent, 110)
+                        else 0x1AFFFFFF
+                    )
+                }
+                val badge = LinearLayout(a).apply {
+                    gravity = Gravity.CENTER
+                    background = badgeBg
+                    addView(ImageView(a).apply {
+                        setImageResource(item.icon)
+                        imageTintList = ColorStateList.valueOf(
+                            if (active) ColorUtils.blendARGB(accent, Color.WHITE, 0.45f)
+                            else ColorUtils.blendARGB(accent, Color.WHITE, 0.65f)
+                        )
+                    }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
+                }
+                row.addView(badge, LinearLayout.LayoutParams(a.dp(36), a.dp(36)))
+
+                val textCol = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(a.dp(12), 0, 0, 0)
+                }
+
+                val topLine = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                topLine.addView(TextView(a).apply {
+                    text = item.title
+                    textSize = 15.5f
+                    setTextColor(onSurface)
+                    if (fontSemi != null) typeface = fontSemi
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                if (item.value.isNotBlank()) {
+                    val pillBg = GradientDrawable().apply {
+                        cornerRadius = a.dp(10).toFloat()
+                        setColor(
+                            if (active) ColorUtils.setAlphaComponent(accent, 54)
+                            else 0x14FFFFFF
+                        )
+                    }
+                    topLine.addView(TextView(a).apply {
+                        text = item.value
+                        textSize = 12f
+                        setTextColor(
+                            if (active) ColorUtils.blendARGB(accent, Color.WHITE, 0.6f)
+                            else 0xFFD4D0E2.toInt()
+                        )
+                        if (fontMed != null) typeface = fontMed
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        background = pillBg
+                        setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3))
+                    }, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        leftMargin = a.dp(8)
+                    })
+                }
+
+                textCol.addView(topLine)
+
+                if (item.hint.isNotBlank()) {
+                    textCol.addView(TextView(a).apply {
+                        text = item.hint
+                        textSize = 12.5f
+                        setTextColor(muted)
+                        if (fontReg != null) typeface = fontReg
+                        setPadding(0, a.dp(3), 0, 0)
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                }
+
+                row.addView(
+                    textCol,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                listBox.addView(row)
+            }
+        }
+
+        renderRows()
+
+        val scroll = ScrollView(a).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(listBox)
+        }
+        root.addView(
+            scroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        dlg.setContentView(root)
+        dlg.makeGlassSheet(root) {
+            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (sheet != null) {
+                BottomSheetBehavior.from(sheet).apply {
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
+        dlg.show()
+    }
+
+    /**
+     * Категория #2: Воспроизведение и жесты.
+     */
+    fun openPlaybackCategory(
+        a: Activity,
+        snack: (String) -> Unit,
+        onRefresh: () -> Unit,
+    ) {
+        showDynamicCategorySheet(
+            a = a,
+            title = "Воспроизведение",
+            subtitle = "Авто-старт, жесты, будильник, скорость старта и качество звука",
+        ) { refreshSheet, dismiss ->
+            val autoBt = PlayerGestures.autoResumeEnabled(a)
+            val shakeOn = ShakeToSkip.isEnabled(a)
+            val ecoOn = BatteryEcoMode.isAutoEnabled(a)
+            val alarmOn = AuraAlarm.isEnabled(a)
+            val sm = Settings.startMode(a)
+            val wm = Settings.warm(a)
+            val radio = Settings.radio(a)
+            val q = Settings.quality(a)
+
+            listOf(
+                RowItem(
+                    icon = R.drawable.ic_headphones,
+                    title = "Авто-старт при наушниках",
+                    value = if (autoBt) "Включён" else "Выключен",
+                    hint = "Автоматически продолжать музыку при подключении Bluetooth-наушников",
+                ) {
+                    PlayerGestures.setAutoResumeEnabled(a, !autoBt)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_skip_next,
+                    title = "Встряхнуть — следующий трек",
+                    value = if (shakeOn) "Включено" else "Выключено",
+                    hint = "Двойное встряхивание телефона переключает трек (с защитой от кармана)",
+                ) {
+                    ShakeToSkip.setEnabled(a, !shakeOn)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_schedule,
+                    title = "Эко-режим при заряде < 15%",
+                    value = if (ecoOn) "Включён" else "Выключен",
+                    hint = "При низком заряде отключает дым, спектр и подсветку, оставляя чистый звук",
+                ) {
+                    BatteryEcoMode.setAutoEnabled(a, !ecoOn)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_ringtone,
+                    title = "Музыкальный будильник",
+                    value = if (alarmOn) AuraAlarm.timeLabel(a) else "Выключен",
+                    hint = "Плавное пробуждение под «Мою волну» с нарастанием громкости",
+                ) {
+                    dismiss()
+                    AuraAlarm.showSheet(a) { snack(it); onRefresh() }
+                },
+                RowItem(
+                    icon = R.drawable.ic_play_arrow,
+                    title = "Начало песни",
+                    value = sm.label,
+                    hint = sm.hint,
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Начало песни",
+                        Settings.StartMode.entries.map { it.label to it.hint },
+                        sm.ordinal,
+                    ) { i ->
+                        Settings.setStartMode(a, Settings.StartMode.entries[i])
+                        refreshSheet(); onRefresh()
+                    }
+                },
+                RowItem(
+                    icon = R.drawable.ic_download,
+                    title = "Мгновенный старт",
+                    value = summarizeStatus(
+                        wm.label,
+                        "готово ${HeadCache.count}" + (Warm.left.takeIf { it > 0 }?.let { ", ост. $it" } ?: ""),
+                    ),
+                    hint = wm.hint,
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Мгновенный старт",
+                        Settings.Warm.entries.map { it.label to it.hint },
+                        wm.ordinal,
+                    ) { i ->
+                        Settings.setWarm(a, Settings.Warm.entries[i])
+                        Warm.start(a)
+                        refreshSheet(); onRefresh()
+                    }
+                },
+                RowItem(
+                    icon = R.drawable.ic_queue_music,
+                    title = "Радио после очереди",
+                    value = if (radio) "Да" else "Нет",
+                    hint = "Когда песни закончились — дальше играет похожая музыка",
+                ) {
+                    Settings.setRadio(a, !radio)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_equalizer,
+                    title = "Качество музыки",
+                    value = q.label,
+                    hint = q.hint,
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Качество музыки",
+                        Settings.Quality.entries.map { it.label to it.hint },
+                        q.ordinal,
+                    ) { i ->
+                        Settings.setQuality(a, Settings.Quality.entries[i])
+                        refreshSheet(); onRefresh()
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * Категория #3: Оформление и плеер.
+     */
+    fun openAppearanceCategory(
+        a: Activity,
+        snack: (String) -> Unit,
+        onRefresh: () -> Unit,
+    ) {
+        showDynamicCategorySheet(
+            a = a,
+            title = "Оформление",
+            subtitle = "AMOLED-тема, стиль обложки, визуализация и текст в плеере",
+        ) { refreshSheet, dismiss ->
+            val amoled = AmoledTheme.isEnabled(a)
+            val theme = Settings.theme(a)
+            val coverStyle = CoverStyle.current(a)
+            val visualMode = VisualMode.currentMode(a)
+            val smoke = Settings.coverSmoke(a)
+            val ly = Settings.lyricsInPlayer(a)
+            val lyRu = LyricsTranslator.isEnabledInPlayer(a)
+            val ps = Settings.playerStyle(a)
+
+            listOf(
+                RowItem(
+                    icon = R.drawable.ic_settings,
+                    title = "AMOLED-чёрный (Ночной режим)",
+                    value = if (amoled) "Включён" else "Выключен",
+                    hint = "Глубокий чёрный #000000 фон вкладок — экономит батарею на OLED-экранах",
+                ) {
+                    dismiss()
+                    AmoledTheme.setEnabled(a, !amoled)
+                    a.recreate()
+                },
+                RowItem(
+                    icon = R.drawable.ic_settings,
+                    title = "Тема приложения",
+                    value = theme.label,
+                    hint = "Тёмная бережёт глаза и батарею на AMOLED-экранах",
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Тема",
+                        Settings.Theme.entries.map { it.label to "" },
+                        theme.ordinal,
+                    ) { i ->
+                        dismiss()
+                        Settings.setTheme(a, Settings.Theme.entries[i])
+                        onRefresh()
+                    }
+                },
+                RowItem(
+                    icon = R.drawable.ic_headphones,
+                    title = "Стиль обложки",
+                    value = coverStyle.label,
+                    hint = "Винил, CD-диск, ретро-кассета или чистая обложка в плеере",
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Стиль обложки",
+                        CoverStyle.entries.map { st ->
+                            st.label to when (st) {
+                                CoverStyle.VINYL -> "Вращающийся виниловый диск с дорожками"
+                                CoverStyle.CD -> "Переливающийся компакт-диск с бликами"
+                                CoverStyle.CASSETTE -> "Ретро-кассета с вращающимися катушками"
+                                CoverStyle.CLEAN -> "Чистая обложка без наложений"
+                            }
+                        },
+                        coverStyle.ordinal,
+                    ) { i ->
+                        val picked = CoverStyle.entries[i]
+                        CoverStyle.set(a, picked)
+                        snack("Стиль обложки: ${picked.label}")
+                        refreshSheet(); onRefresh()
+                    }
+                },
+                RowItem(
+                    icon = R.drawable.ic_equalizer,
+                    title = "Визуализация в плеере",
+                    value = visualMode.label,
+                    hint = "Дым, аудио-спектр или неоновая подсветка краёв экрана",
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Визуализация в плеере",
+                        VisualMode.entries.map { vm ->
+                            vm.label to when (vm) {
+                                VisualMode.SMOKE -> "Плавный цветной дым из палитры обложки"
+                                VisualMode.SPECTRUM -> "Круговой аудио-спектр вокруг обложки"
+                                VisualMode.BOTH -> "Дым и круговой аудио-спектр вместе"
+                                VisualMode.EDGE_GLOW -> "Неоновая подсветка по краям экрана"
+                                VisualMode.SMOKE_EDGE -> "Дым вокруг обложки и подсветка краёв"
+                            }
+                        },
+                        visualMode.ordinal,
+                    ) { i ->
+                        val picked = VisualMode.entries[i]
+                        VisualMode.setMode(a, picked)
+                        snack("Визуализация: ${picked.label}")
+                        refreshSheet(); onRefresh()
+                    }
+                },
+                RowItem(
+                    icon = R.drawable.ic_headphones,
+                    title = "Дым вокруг обложки",
+                    value = if (smoke) "Включён" else "Выключен",
+                    hint = "В плеере вокруг обложки плывёт цветной дым её же цветов, пока играет музыка",
+                ) {
+                    Settings.setCoverSmoke(a, !smoke)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_lyrics,
+                    title = "Текст песни в плеере",
+                    value = if (ly) "Показывать" else "Скрыт",
+                    hint = "Строки идут вместе с музыкой; нажмите — весь текст",
+                ) {
+                    Settings.setLyricsInPlayer(a, !ly)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_lyrics,
+                    title = "Перевод строк в плеере",
+                    value = if (lyRu) "На русском" else "Оригинал",
+                    hint = "Подставлять переведённые на русский синхронные строки прямо на экране плеера",
+                ) {
+                    LyricsTranslator.setEnabledInPlayer(a, !lyRu)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_music_note,
+                    title = "Вид плеера",
+                    value = ps.label,
+                    hint = ps.hint,
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Вид плеера",
+                        Settings.PlayerStyle.entries.map { it.label to it.hint },
+                        ps.ordinal,
+                    ) { i ->
+                        Settings.setPlayerStyle(a, Settings.PlayerStyle.entries[i])
+                        refreshSheet(); onRefresh()
+                    }
+                },
+            )
+        }
+    }
+
+    /**
+     * Категория #4: Умные функции и социализация.
+     */
+    fun openSmartCategory(
+        a: Activity,
+        snack: (String) -> Unit,
+        onRefresh: () -> Unit,
+        onFallbackVoice: () -> Unit = {},
+    ) {
+        showDynamicCategorySheet(
+            a = a,
+            title = "Умные функции",
+            subtitle = "Карта вкуса, Aura Blend, совместный зал, Shazam и радар новинок",
+        ) { _, dismiss ->
+            listOf(
+                RowItem(
+                    icon = R.drawable.ic_favorite,
+                    title = "Карта вкуса (Wrapped)",
+                    value = "${Library.favorites.size} ♥ · ${History.all.size} ист.",
+                    hint = "Топ-5 артистов, музыкальная ДНК и карточка для соцсетей",
+                ) {
+                    dismiss()
+                    TasteMapSheet.show(a) { snack(it) }
+                },
+                RowItem(
+                    icon = R.drawable.ic_favorite_border,
+                    title = "Совместимость с другом (Aura Blend)",
+                    value = "Микс 50/50",
+                    hint = "Сравни музыкальные вкусы по коду и собери общий плейлист с другом",
+                ) {
+                    dismiss()
+                    AuraBlend.showSheet(a) { snack(it) }
+                },
+                RowItem(
+                    icon = R.drawable.ic_queue_music,
+                    title = "Совместный зал (Aura Jam)",
+                    value = AuraJam.roomCode()?.let { "В комнате · $it" } ?: "Создать зал",
+                    hint = "Синхронное прослушивание, реакции и общая очередь по коду комнаты",
+                ) {
+                    dismiss()
+                    AuraJam.showSheet(a) { snack(it); onRefresh() }
+                },
+                RowItem(
+                    icon = R.drawable.ic_search,
+                    title = "Что играет рядом?",
+                    value = "Распознать",
+                    hint = "Послушать 6 секунд вокруг и найти трек (как Shazam)",
+                ) {
+                    dismiss()
+                    MusicRecognizer.showSheet(
+                        a,
+                        onFound = { t ->
+                            Playback.playQueue(a, listOf(Playback.QItem(t, Library.localFor(t), t.url)), 0)
+                        },
+                        onFallbackVoice = onFallbackVoice,
+                        snack = snack,
+                    )
+                },
+                RowItem(
+                    icon = R.drawable.ic_ringtone,
+                    title = "Радар новинок",
+                    value = "Релизы",
+                    hint = "Свежие альбомы и синглы ваших любимых исполнителей за последний месяц",
+                ) {
+                    dismiss()
+                    ReleaseRadar.showSheet(a) { snack(it) }
+                },
+            )
+        }
+    }
+
+    /**
+     * Категория #5: Офлайн и память.
+     */
+    fun openOfflineCategory(
+        a: Activity,
+        snack: (String) -> Unit,
+        onRefresh: () -> Unit,
+        onSyncDialog: () -> Unit,
+        onCacheDialog: () -> Unit,
+    ) {
+        LibrarySync.countAsync()
+        showDynamicCategorySheet(
+            a = a,
+            title = "Офлайн и память",
+            subtitle = "Запас в дорогу, очистка кэша, офлайн-синхронизация и экспорт",
+        ) { refreshSheet, dismiss ->
+            val saveLiked = Settings.saveLiked(a)
+            val cacheMb = Settings.cacheLimitMb(a)
+            val usedMb = MediaCache.sizeBytes / 1024 / 1024
+            val cacheLabel = if (cacheMb == 0) {
+                "Выключена"
+            } else {
+                val lim = if (cacheMb >= 1024) "${cacheMb / 1024} ГБ" else "$cacheMb МБ"
+                "$usedMb МБ / $lim"
+            }
+
+            listOf(
+                RowItem(
+                    icon = R.drawable.ic_download,
+                    title = "Запас в дорогу (Smart Offline)",
+                    value = if (TripCache.isRunning()) "Скачивается…" else "30 / 50 / 100",
+                    hint = "Заранее скачать свежие треки из «Моей волны» и любимых без сети",
+                ) {
+                    dismiss()
+                    TripCache.showSheet(a) { snack(it) }
+                },
+                RowItem(
+                    icon = R.drawable.ic_schedule,
+                    title = "Центр памяти (Очистка)",
+                    value = StorageCleaner.formatBytes(MediaCache.sizeBytes),
+                    hint = "Аналитика кэша, обложек и удаление старого кэша (>30 дн) без потери любимых",
+                ) {
+                    dismiss()
+                    StorageCleaner.showSheet(a) { snack(it); onRefresh() }
+                },
+                RowItem(
+                    icon = R.drawable.ic_favorite,
+                    title = "Сохранять любимое на телефон",
+                    value = if (saveLiked) "Да" else "Нет",
+                    hint = "♥ — песня скачивается и играет без интернета",
+                ) {
+                    Settings.setSaveLiked(a, !saveLiked)
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_download,
+                    title = "Медиатека на телефоне",
+                    value = LibrarySync.status(a),
+                    hint = "Любимые песни скачиваются целиком и играют с телефона без сети и пауз",
+                ) {
+                    dismiss()
+                    onSyncDialog()
+                },
+                RowItem(
+                    icon = R.drawable.ic_schedule,
+                    title = "Лимит памяти прослушанного",
+                    value = cacheLabel,
+                    hint = "Прослушанное включается снова мгновенно и без интернета",
+                ) {
+                    dismiss()
+                    onCacheDialog()
+                },
+                RowItem(
+                    icon = R.drawable.ic_share,
+                    title = "Экспорт медиатеки (Telegram / M3U)",
+                    value = "${Library.favorites.size} треков",
+                    hint = "Поделиться списком текстом, файлом .m3u или графической карточкой-постером",
+                ) {
+                    dismiss()
+                    PlaylistExporter.showSheet(a, "Любимые треки", Library.favorites) { snack(it) }
+                },
+            )
+        }
+    }
+
+    /**
+     * Категория #6: Профиль, перенос и резервные копии.
+     */
+    fun openProfileCategory(
+        a: Activity,
+        snack: (String) -> Unit,
+        onQrRestored: () -> Unit,
+        onImportServices: () -> Unit,
+        onExportFile: () -> Unit,
+        onImportFile: () -> Unit,
+    ) {
+        showDynamicCategorySheet(
+            a = a,
+            title = "Профиль и перенос",
+            subtitle = "Синхронизация по QR/коду, импорт из сервисов и резервная копия JSON",
+        ) { _, dismiss ->
+            listOf(
+                RowItem(
+                    icon = R.drawable.ic_send,
+                    title = "Перенос по коду / QR",
+                    value = "Мгновенно",
+                    hint = "Перенести лайки, плейлисты и настройки на другой телефон за 3 секунды",
+                ) {
+                    dismiss()
+                    QrSync.showSheet(a, snack = snack, onRestored = onQrRestored)
+                },
+                RowItem(
+                    icon = R.drawable.ic_upload_file,
+                    title = "Импорт из сервисов",
+                    value = "Spotify / Яндекс / Apple",
+                    hint = "Плейлисты и любимое из других сервисов — по ссылке или файлом",
+                ) {
+                    dismiss()
+                    onImportServices()
+                },
+                RowItem(
+                    icon = R.drawable.ic_download,
+                    title = "Сохранить резервную копию",
+                    value = "JSON-файл",
+                    hint = "Песни, плейлисты и настройки в одном локальном файле",
+                ) {
+                    dismiss()
+                    onExportFile()
+                },
+                RowItem(
+                    icon = R.drawable.ic_refresh,
+                    title = "Восстановить из копии",
+                    value = "JSON-файл",
+                    hint = "Загрузить ранее сохранённый профиль SoundAura с устройства",
+                ) {
+                    dismiss()
+                    onImportFile()
+                },
+            )
+        }
+    }
+}

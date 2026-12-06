@@ -1123,4 +1123,15 @@ class CoreLogicTest {
         val m3u = PlaylistExporter.toM3u("Мой микс", listOf(t1))
         assertTrue(m3u.startsWith("#EXTM3U"))
     }
+
+    @Test
+    fun soundAura16_uxArchitecture_workOnJvm() {
+        assertEquals(6, SettingsHub.categoryCount())
+        assertEquals("Вкл · 3с", SettingsHub.summarizeStatus("Вкл", null, "", "3с"))
+        assertEquals("Ваши треки", HomeViews.formatQuickSubtitle(0, "Ваши треки"))
+        assertEquals("21 трек", HomeViews.formatQuickSubtitle(21, "Ваши треки"))
+        assertEquals("5 треков", HomeViews.formatQuickSubtitle(5, "Ваши треки"))
+        assertTrue(PlayerMenuSheet.visualModeSubtitle(VisualMode.SPECTRUM).isNotBlank())
+        assertTrue(PlayerMenuSheet.coverStyleSubtitle(CoverStyle.CASSETTE).isNotBlank())
+    }
 }

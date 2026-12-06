@@ -21,9 +21,9 @@ import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearanceModel
 
 /**
- * Компактное стеклянное меню плеера SoundAura 14.0.
- * Заменяет длинный системный PopupMenu: шапка трека + сетка 2×4 быстрых действий + нижний ряд пилюль.
- * Помещается на одном экране без вертикальной прокрутки.
+ * Компактное стеклянное меню плеера SoundAura 16.0.
+ * Заменяет длинный системный PopupMenu: шапка трека + сетка 2×4 быстрых действий + нижний ряд пилюль,
+ * а также визуальные листы выбора режима визуализации и стиля обложки вместо слепого перебора.
  */
 object PlayerMenuSheet {
 
@@ -35,7 +35,7 @@ object PlayerMenuSheet {
         val onSleep: () -> Unit,
         val onJam: () -> Unit,
         val onCarMode: () -> Unit,
-        val onVisual: () -> Unit,
+        val onVisual: () -> Unit = {},
         val onShuffle: () -> Unit,
         val onRepeat: () -> Unit,
         val onRingtone: () -> Unit,
@@ -47,6 +47,8 @@ object PlayerMenuSheet {
         val onBookmarks: (() -> Unit)? = null,
         val onAbLoop: (() -> Unit)? = null,
         val onCoverStyle: (() -> Unit)? = null,
+        val onVisualSelected: ((VisualMode) -> Unit)? = null,
+        val onCoverStyleSelected: ((CoverStyle) -> Unit)? = null,
     )
 
     internal fun repeatPillLabel(repeatMode: Int?): String = when (repeatMode) {
@@ -57,6 +59,186 @@ object PlayerMenuSheet {
 
     internal fun isRepeatActive(repeatMode: Int?): Boolean =
         repeatMode == Player.REPEAT_MODE_ALL || repeatMode == Player.REPEAT_MODE_ONE
+
+    internal fun visualModeSubtitle(mode: VisualMode): String = when (mode) {
+        VisualMode.SMOKE -> "Мягкое свечение ауры трека"
+        VisualMode.SPECTRUM -> "Живой круговой спектр вокруг обложки"
+        VisualMode.BOTH -> "Аура трека и круговой спектр"
+        VisualMode.EDGE_GLOW -> "Пульсирующее свечение по краям экрана"
+        VisualMode.SMOKE_EDGE -> "Аура трека и свечение по краям"
+    }
+
+    internal fun coverStyleSubtitle(style: CoverStyle): String = when (style) {
+        CoverStyle.VINYL -> "Вращающаяся виниловая пластинка"
+        CoverStyle.CD -> "Вращающийся компакт-диск с бликом"
+        CoverStyle.CASSETTE -> "Ретро-кассета с анимацией катушек"
+        CoverStyle.CLEAN -> "Минималистичная чистая обложка"
+    }
+
+    /**
+     * Стеклянный выбор режима визуализации (все 5 режимов [VisualMode.entries] с подсветкой и галочкой ✓).
+     */
+    fun showVisualPicker(a: Activity, onChosen: (VisualMode) -> Unit) {
+        if (a.isFinishing || a.isDestroyed) return
+        val current = VisualMode.currentMode(a)
+        showOptionSheet(
+            a = a,
+            title = "Визуализация",
+            subtitle = "Эффект вокруг обложки в плеере",
+            items = VisualMode.entries,
+            current = current,
+            labelOf = { it.label },
+            subtitleOf = { visualModeSubtitle(it) },
+            onSelect = { chosen ->
+                VisualMode.setMode(a, chosen)
+                onChosen(chosen)
+            },
+        )
+    }
+
+    /**
+     * Стеклянный выбор стиля обложки (все 4 стиля [CoverStyle.entries] с подсветкой и галочкой ✓).
+     */
+    fun showCoverStylePicker(a: Activity, onChosen: (CoverStyle) -> Unit) {
+        if (a.isFinishing || a.isDestroyed) return
+        val current = CoverStyle.current(a)
+        showOptionSheet(
+            a = a,
+            title = "Стиль обложки",
+            subtitle = "Оформление обложки на экране трека",
+            items = CoverStyle.entries,
+            current = current,
+            labelOf = { it.label },
+            subtitleOf = { coverStyleSubtitle(it) },
+            onSelect = { chosen ->
+                CoverStyle.set(a, chosen)
+                onChosen(chosen)
+            },
+        )
+    }
+
+    private fun <T> showOptionSheet(
+        a: Activity,
+        title: String,
+        subtitle: String,
+        items: List<T>,
+        current: T,
+        labelOf: (T) -> String,
+        subtitleOf: (T) -> String,
+        onSelect: (T) -> Unit,
+    ) {
+        val dlg = BottomSheetDialog(a)
+        val onSurface = 0xFFF4F4F5.toInt()
+        val muted = 0xFFA8A4B8.toInt()
+        val accent = runCatching { AuraColors.c1(a) }.getOrDefault(Aura.VIOLET)
+        val accentPink = runCatching { AuraColors.c2(a) }.getOrDefault(Aura.PINK)
+        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
+
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(16), 0, a.dp(16), a.dp(20))
+        }
+        root.addView(glassDragHandle(a))
+
+        root.addView(TextView(a).apply {
+            text = title
+            textSize = 17f
+            setTextColor(onSurface)
+            if (fontSemi != null) typeface = fontSemi
+            setPadding(a.dp(4), 0, a.dp(4), a.dp(2))
+        })
+        root.addView(TextView(a).apply {
+            text = subtitle
+            textSize = 12.5f
+            setTextColor(muted)
+            if (fontReg != null) typeface = fontReg
+            setPadding(a.dp(4), 0, a.dp(4), a.dp(12))
+        })
+
+        items.forEachIndexed { idx, item ->
+            val selected = item == current
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+                isClickable = true
+                isFocusable = true
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(15).toFloat()
+                    setColor(
+                        if (selected) ColorUtils.setAlphaComponent(accent, 0x3A)
+                        else 0x14FFFFFF,
+                    )
+                    setStroke(
+                        a.dp(1),
+                        if (selected) ColorUtils.setAlphaComponent(accent, 0xD8)
+                        else 0x1EFFFFFF,
+                    )
+                }
+                setOnClickListener {
+                    dlg.dismiss()
+                    onSelect(item)
+                }
+            }
+
+            val textCol = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            textCol.addView(TextView(a).apply {
+                text = labelOf(item)
+                textSize = 14.5f
+                setTextColor(if (selected) Color.WHITE else onSurface)
+                if (selected && fontSemi != null) typeface = fontSemi
+                else if (fontMed != null) typeface = fontMed
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            textCol.addView(TextView(a).apply {
+                text = subtitleOf(item)
+                textSize = 12f
+                setTextColor(if (selected) ColorUtils.blendARGB(muted, Color.WHITE, 0.35f) else muted)
+                if (fontReg != null) typeface = fontReg
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, a.dp(2), 0, 0)
+            })
+            row.addView(textCol)
+
+            if (selected) {
+                row.addView(TextView(a).apply {
+                    text = "✓"
+                    textSize = 16f
+                    setTextColor(ColorUtils.blendARGB(accentPink, Color.WHITE, 0.55f))
+                    if (fontSemi != null) typeface = fontSemi
+                    gravity = Gravity.CENTER
+                    setPadding(a.dp(12), 0, a.dp(2), 0)
+                })
+            }
+
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                if (idx > 0) topMargin = a.dp(8)
+            }
+            root.addView(row, lp)
+        }
+
+        dlg.setContentView(root)
+        dlg.makeGlassSheet(root) {
+            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (sheet != null) {
+                BottomSheetBehavior.from(sheet).apply {
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
+        dlg.show()
+    }
 
     fun show(
         a: Activity,
@@ -179,7 +361,13 @@ object PlayerMenuSheet {
                 "Визуал",
                 badge = visualLabel.takeIf { it.isNotBlank() },
                 active = false,
-                onClick = cb.onVisual,
+                onClick = {
+                    if (cb.onVisualSelected != null) {
+                        showVisualPicker(a, cb.onVisualSelected)
+                    } else {
+                        showVisualPicker(a) { cb.onVisual() }
+                    }
+                },
             ),
         )
 
@@ -345,14 +533,20 @@ object PlayerMenuSheet {
                 onClick = abAction,
             )
         }
-        cb.onCoverStyle?.let { styleAction ->
+        if (cb.onCoverStyleSelected != null || cb.onCoverStyle != null) {
             val st = CoverStyle.current(a)
             addPill(
                 icon = R.drawable.ic_headphones,
                 label = "Стиль: ${st.label}",
-                active = st != CoverStyle.VINYL,
+                active = st != CoverStyle.CLEAN,
                 enabled = true,
-                onClick = styleAction,
+                onClick = {
+                    if (cb.onCoverStyleSelected != null) {
+                        showCoverStylePicker(a, cb.onCoverStyleSelected)
+                    } else {
+                        showCoverStylePicker(a) { cb.onCoverStyle?.invoke() }
+                    }
+                },
             )
         }
 

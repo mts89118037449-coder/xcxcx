@@ -3,6 +3,8 @@ package com.zagruzchik.app
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -14,51 +16,275 @@ import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearanceModel
 import kotlin.concurrent.thread
 
-/** Главная SoundAura: «Аура дня» и плитки разделов (вместо длинных списков). */
+/** Элемент быстрой сетки 2×2 на главном экране (Spotify / Apple Music style). */
+data class QuickTile(
+    val title: String,
+    val subtitle: String,
+    val coverUrl: String?,
+    val accentColor: Int,
+    val onClick: () -> Unit,
+)
+
+/** Главная SoundAura: 2×2 быстрый доступ, «Моя волна», персональные миксы и плитки разделов. */
 object HomeViews {
 
+    private fun font(a: Activity, resId: Int) =
+        androidx.core.content.res.ResourcesCompat.getFont(a, resId)
+
     private fun text(a: Activity, s: String, sizeSp: Float, bold: Boolean, color: Int) = TextView(a).apply {
-        text = s; textSize = sizeSp; setTextColor(color)
-        typeface = androidx.core.content.res.ResourcesCompat.getFont(a, if (bold) R.font.onest_semibold else R.font.onest_medium)
+        text = s
+        textSize = sizeSp
+        setTextColor(color)
+        includeFontPadding = false
+        typeface = font(a, if (bold) R.font.onest_semibold else R.font.onest_medium)
     }
 
-    /** Большая карточка «Аура дня»: бесконечный адаптивный поток по вашему вкусу. */
+    private fun boldText(a: Activity, s: String, sizeSp: Float, color: Int) = TextView(a).apply {
+        text = s
+        textSize = sizeSp
+        setTextColor(color)
+        includeFontPadding = false
+        typeface = font(a, R.font.onest_bold)
+    }
+
+    private fun applyRippleForeground(a: Activity, view: View) {
+        runCatching {
+            val tv = TypedValue()
+            if (a.theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true) && tv.resourceId != 0) {
+                view.foreground = a.getDrawable(tv.resourceId)
+            }
+        }
+    }
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        (alpha.coerceIn(0, 255) shl 24) or (color and 0x00FFFFFF)
+
+    private fun darken(color: Int, factor: Float): Int {
+        val r = (Color.red(color) * factor).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) * factor).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) * factor).toInt().coerceIn(0, 255)
+        return Color.argb(255, r, g, b)
+    }
+
+    /** Чистая JVM-тестируемая подпись для плитки быстрого доступа («12 треков» или [fallback]). */
+    internal fun formatQuickSubtitle(count: Int, fallback: String): String {
+        if (count <= 0) return fallback
+        val mod100 = count % 100
+        val mod10 = count % 10
+        val word = when {
+            mod100 in 11..14 -> "треков"
+            mod10 == 1 -> "трек"
+            mod10 in 2..4 -> "трека"
+            else -> "треков"
+        }
+        return "$count $word"
+    }
+
+    /**
+     * Компактная сетка 2×2 быстрого доступа (Spotify / Apple Music style):
+     * равномерные smoked-glass карточки высотой 58dp с зазором 8dp.
+     */
+    fun quickAccessGrid(a: Activity, items: List<QuickTile>): View {
+        val visible = items.take(4)
+        if (visible.isEmpty()) {
+            return LinearLayout(a).apply { visibility = View.GONE }
+        }
+        val col = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = a.dp(14)
+            }
+        }
+        val gapHalf = a.dp(4)
+        val rows = visible.chunked(2)
+        rows.forEachIndexed { rowIndex, pair ->
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            pair.forEachIndexed { colIndex, item ->
+                val card = buildQuickCard(a, item)
+                val lp = LinearLayout.LayoutParams(0, a.dp(58), 1f).apply {
+                    if (colIndex == 0) marginEnd = gapHalf else marginStart = gapHalf
+                }
+                row.addView(card, lp)
+            }
+            if (pair.size == 1) {
+                row.addView(
+                    View(a),
+                    LinearLayout.LayoutParams(0, a.dp(58), 1f).apply { marginStart = gapHalf },
+                )
+            }
+            col.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (rowIndex < rows.lastIndex) bottomMargin = a.dp(8)
+                },
+            )
+        }
+        return col
+    }
+
+    private fun buildQuickCard(a: Activity, item: QuickTile): View {
+        val onSurface = com.google.android.material.color.MaterialColors.getColor(
+            a, com.google.android.material.R.attr.colorOnSurface, Color.WHITE,
+        )
+        val muted = com.google.android.material.color.MaterialColors.getColor(
+            a, com.google.android.material.R.attr.colorOnSurfaceVariant, 0x9EFFFFFF.toInt(),
+        )
+        val card = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    withAlpha(item.accentColor, 0x26),
+                    0xE614141F.toInt(),
+                    0xF00E0E17.toInt(),
+                ),
+            ).apply {
+                cornerRadius = a.dp(14).toFloat()
+                setStroke(a.dp(1), 0x1FFFFFFF)
+            }
+            clipToOutline = true
+            setPadding(a.dp(6), a.dp(6), a.dp(10), a.dp(6))
+            isClickable = true
+            isFocusable = true
+            contentDescription = if (item.subtitle.isNotBlank()) "${item.title}, ${item.subtitle}" else item.title
+            applyRippleForeground(a, this)
+            setOnClickListener { item.onClick() }
+        }
+
+        val badgeSize = a.dp(46)
+        val badgeRadius = a.dp(10).toFloat()
+        val opaqueAccent = withAlpha(item.accentColor, 0xFF)
+        val badgeBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(opaqueAccent, darken(opaqueAccent, 0.52f)),
+        ).apply {
+            cornerRadius = badgeRadius
+        }
+
+        if (!item.coverUrl.isNullOrBlank()) {
+            val img = ShapeableImageView(a).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = badgeBg
+                shapeAppearanceModel = ShapeAppearanceModel.builder()
+                    .setAllCornerSizes(badgeRadius)
+                    .build()
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            Images.into(img, item.coverUrl, R.drawable.ph_cover)
+            card.addView(img, LinearLayout.LayoutParams(badgeSize, badgeSize))
+        } else {
+            val badge = FrameLayout(a).apply {
+                background = badgeBg
+                clipToOutline = true
+            }
+            badge.addView(
+                ImageView(a).apply {
+                    setImageResource(R.drawable.ic_play_arrow)
+                    setColorFilter(0xF0FFFFFF.toInt())
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.CENTER),
+            )
+            card.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
+        }
+
+        val labels = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        labels.addView(
+            text(a, item.title, 13.5f, true, onSurface).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+        )
+        if (item.subtitle.isNotBlank()) {
+            labels.addView(
+                text(a, item.subtitle, 11f, false, muted).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, a.dp(3), 0, 0)
+                },
+            )
+        }
+        card.addView(
+            labels,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = a.dp(10)
+            },
+        )
+        return card
+    }
+
+    /** Большая карточка «Моя волна»: бесконечный адаптивный поток по вашему вкусу. */
     fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View {
         val card = FrameLayout(a).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF171326.toInt(), 0xFF1F1636.toInt(), 0xFF28142C.toInt())
+                intArrayOf(0xFF171326.toInt(), 0xFF1F1636.toInt(), 0xFF28142C.toInt()),
             ).apply {
-                cornerRadius = a.dp(24).toFloat()
-                setStroke(a.dp(1), 0x24FFFFFF)
+                cornerRadius = a.dp(22).toFloat()
+                setStroke(a.dp(1), 0x22FFFFFF)
             }
             clipToOutline = true
             elevation = a.dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(182)).apply { bottomMargin = a.dp(14) }
-        }
-        card.addView(ImageView(a).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(R.drawable.aura_daily)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(-1, -1))
-        card.addView(View(a).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xEB0A0714.toInt(), 0x880A0714.toInt(), 0x180A0714))
-        }, FrameLayout.LayoutParams(-1, -1))
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(18), a.dp(20), a.dp(18)) }
-        col.addView(text(a, "БЕСКОНЕЧНЫЙ ПОТОК", 10f, true, 0xFFD9C4FF.toInt()).apply {
-            letterSpacing = 0.08f
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(10).toFloat()
-                setColor(0x28FFFFFF)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(172)).apply {
+                bottomMargin = a.dp(14)
             }
-            setPadding(a.dp(9), a.dp(4), a.dp(9), a.dp(4))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        col.addView(text(a, "Аура дня", 27f, true, Color.WHITE).apply { letterSpacing = -0.025f; setPadding(0, a.dp(8), 0, 0) })
-        col.addView(text(a, subtitle, 13f, false, 0xC8FFFFFF.toInt()).apply {
-            maxWidth = a.dp(250); setPadding(0, a.dp(3), 0, 0); maxLines = 2
-        })
+        }
+        card.addView(
+            ImageView(a).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setImageResource(R.drawable.aura_daily)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },
+            FrameLayout.LayoutParams(-1, -1),
+        )
+        card.addView(
+            View(a).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0xEE0B0816.toInt(), 0x9C0D091A.toInt(), 0x220B0816),
+                )
+            },
+            FrameLayout.LayoutParams(-1, -1),
+        )
+        val col = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(20), a.dp(16), a.dp(20), a.dp(16))
+        }
+        col.addView(
+            text(a, "SOUNDAURA · ВОЛНА", 10.5f, true, 0xFFD8C4FF.toInt()).apply {
+                letterSpacing = 0.16f
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        col.addView(
+            boldText(a, "Моя волна", 26f, Color.WHITE).apply {
+                letterSpacing = -0.025f
+                setPadding(0, a.dp(5), 0, 0)
+            },
+        )
+        col.addView(
+            text(a, subtitle, 13f, false, 0xCCFFFFFF.toInt()).apply {
+                maxWidth = a.dp(256)
+                setPadding(0, a.dp(4), 0, 0)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setLineSpacing(a.dp(1).toFloat(), 1f)
+            },
+        )
         col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
+
         val actionsRow = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -72,33 +298,46 @@ object HomeViews {
             }
             elevation = a.dp(4).toFloat()
             setPadding(a.dp(14), a.dp(9), a.dp(18), a.dp(9))
-            contentDescription = "Слушать «Ауру дня»"
-            addView(ImageView(a).apply {
-                setImageResource(R.drawable.ic_play_arrow)
-                setColorFilter(0xFF111118.toInt())
-            }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
-            addView(text(a, "Слушать", 14f, true, 0xFF111118.toInt()).apply { setPadding(a.dp(6), 0, 0, 0) })
+            contentDescription = "Слушать «Мою волну»"
+            addView(
+                ImageView(a).apply {
+                    setImageResource(R.drawable.ic_play_arrow)
+                    setColorFilter(0xFF111118.toInt())
+                },
+                LinearLayout.LayoutParams(a.dp(18), a.dp(18)),
+            )
+            addView(
+                boldText(a, "Слушать", 13.5f, 0xFF111118.toInt()).apply {
+                    setPadding(a.dp(6), 0, 0, 0)
+                },
+            )
             setOnClickListener { onPlay() }
         }
-        val tuneBtn = text(a, AuraTuner.current.summary(), 13f, true, Color.WHITE).apply {
+        fun tunerLabel(): String =
+            if (AuraTuner.current.isDefault()) "Настроить" else AuraTuner.current.summary()
+
+        val tuneBtn = text(a, tunerLabel(), 13f, true, Color.WHITE).apply {
             background = GradientDrawable().apply {
                 cornerRadius = a.dp(22).toFloat()
-                setColor(0x30FFFFFF)
-                setStroke(a.dp(1), 0x38FFFFFF)
+                setColor(0x2EFFFFFF)
+                setStroke(a.dp(1), 0x36FFFFFF)
             }
             setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
             maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            ellipsize = TextUtils.TruncateAt.END
             setOnClickListener {
                 AuraTuner.show(a, { msg -> a.auraSnack(msg) }) {
-                    text = AuraTuner.current.summary()
+                    text = tunerLabel()
                 }
             }
         }
         actionsRow.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        actionsRow.addView(tuneBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = a.dp(10)
-        })
+        actionsRow.addView(
+            tuneBtn,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = a.dp(8)
+            },
+        )
         col.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         card.setOnClickListener { onPlay() }
@@ -117,47 +356,91 @@ object HomeViews {
         accentColor: Int = 0x246A3DF0,
         onClick: () -> Unit,
     ): View {
-        val onSurface = com.google.android.material.color.MaterialColors.getColor(a, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
-        val muted = com.google.android.material.color.MaterialColors.getColor(a, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
+        val onSurface = com.google.android.material.color.MaterialColors.getColor(
+            a, com.google.android.material.R.attr.colorOnSurface, Color.WHITE,
+        )
+        val muted = com.google.android.material.color.MaterialColors.getColor(
+            a, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY,
+        )
         val v = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(accentColor, 0xDC131320.toInt(), 0xEA0E0E17.toInt())
+                intArrayOf(accentColor, 0xE0131320.toInt(), 0xEE0E0E17.toInt()),
             ).apply {
-                cornerRadius = a.dp(20).toFloat()
-                setStroke(a.dp(1), 0x1AFFFFFF)
+                cornerRadius = a.dp(18).toFloat()
+                setStroke(a.dp(1), 0x1DFFFFFF)
             }
+            clipToOutline = true
             setPadding(a.dp(15), a.dp(13), a.dp(15), a.dp(13))
-            isClickable = true; isFocusable = true
+            isClickable = true
+            isFocusable = true
+            applyRippleForeground(a, this)
             setOnClickListener { onClick() }
         }
-        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP }
-        head.addView(text(a, title, if (tall) 16f else 15f, true, onSurface).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        if (badge != null) head.addView(text(a, badge, 11f, true, Color.WHITE).apply {
-            background = AuraColors.drawable(a, a.dp(11).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
-            setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3))
-        })
+        val head = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(
+            boldText(a, title, if (tall) 16f else 15f, onSurface).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                letterSpacing = -0.015f
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        if (badge != null) {
+            head.addView(
+                text(a, badge, 10.5f, true, Color.WHITE).apply {
+                    background = AuraColors.drawable(a, a.dp(10).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
+                    setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3))
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = a.dp(6)
+                },
+            )
+        }
         v.addView(head)
-        v.addView(text(a, sub, 13f, false, muted).apply { setPadding(0, a.dp(3), 0, 0); maxLines = if (tall) 1 else 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+        v.addView(
+            text(a, sub, 12.5f, false, muted).apply {
+                setPadding(0, a.dp(4), 0, 0)
+                maxLines = if (tall) 1 else 2
+                ellipsize = TextUtils.TruncateAt.END
+            },
+        )
         if (tall) {
             v.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
             val strip = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
             covers.take(3).forEachIndexed { i, url ->
                 val img = ShapeableImageView(a).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(12).toFloat()).build()
-                    strokeColor = android.content.res.ColorStateList.valueOf(0xFF141420.toInt())
+                    shapeAppearanceModel = ShapeAppearanceModel.builder()
+                        .setAllCornerSizes(a.dp(10).toFloat())
+                        .build()
+                    strokeColor = android.content.res.ColorStateList.valueOf(0xFF12121C.toInt())
                     strokeWidth = a.dp(2).toFloat()
                     setPadding(a.dp(1), a.dp(1), a.dp(1), a.dp(1))
                     elevation = (3 - i).toFloat()
                 }
                 Images.into(img, url, R.drawable.ph_cover)
-                strip.addView(img, LinearLayout.LayoutParams(a.dp(52), a.dp(52)).apply { if (i > 0) leftMargin = -a.dp(16) })
+                strip.addView(
+                    img,
+                    LinearLayout.LayoutParams(a.dp(50), a.dp(50)).apply {
+                        if (i > 0) leftMargin = -a.dp(14)
+                    },
+                )
             }
             v.addView(strip)
-            if (foot != null) v.addView(text(a, foot, 13f, true, onSurface).apply { setPadding(0, a.dp(8), 0, 0); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            if (foot != null) {
+                v.addView(
+                    text(a, foot, 12.5f, true, onSurface).apply {
+                        setPadding(0, a.dp(8), 0, 0)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    },
+                )
+            }
         } else {
             v.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
         }
@@ -165,37 +448,56 @@ object HomeViews {
     }
 
     fun mixCover(a: Activity, mode: PersonalMixes.Mode, onClick: () -> Unit): View {
+        val radius = a.dp(18).toFloat()
         val card = FrameLayout(a).apply {
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
-                setColor(0xFF201A2F.toInt())
+                cornerRadius = radius
+                setColor(0xFF1E192D.toInt())
             }
             clipToOutline = true
             foreground = a.getDrawable(R.drawable.bg_mix_focus)
+            isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
         }
-        card.addView(ImageView(a).apply {
-            setImageResource(mode.artwork)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(-1, -1))
-        card.addView(View(a).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0x30000000, 0x80000000.toInt(), 0xF0000000.toInt()))
-        }, FrameLayout.LayoutParams(-1, -1))
+        card.addView(
+            ImageView(a).apply {
+                setImageResource(mode.artwork)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },
+            FrameLayout.LayoutParams(-1, -1),
+        )
+        // Smooth bottom-heavy editorial contrast scrim so typography is always legible over any artwork.
+        card.addView(
+            View(a).apply {
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(0x18080710, 0x7A080710, 0xF0080710.toInt()),
+                ).apply {
+                    cornerRadius = radius
+                    setStroke(a.dp(1), 0x1EFFFFFF)
+                }
+            },
+            FrameLayout.LayoutParams(-1, -1),
+        )
         val labels = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(12))
-            addView(text(a, mode.title, 17f, true, Color.WHITE).apply {
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            addView(text(a, mode.description, 12f, false, 0xF5FFFFFF.toInt()).apply {
-                maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(0, a.dp(4), 0, 0)
-            })
+            addView(
+                boldText(a, mode.title, 16.5f, Color.WHITE).apply {
+                    letterSpacing = -0.015f
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                },
+            )
+            addView(
+                text(a, mode.description, 12f, false, 0xDCFFFFFF.toInt()).apply {
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, a.dp(3), 0, 0)
+                },
+            )
         }
         card.addView(labels, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         return card

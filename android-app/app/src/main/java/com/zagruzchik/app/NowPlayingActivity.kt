@@ -955,12 +955,9 @@ class NowPlayingActivity : AppCompatActivity() {
                 onSleep = { SleepTimer.showSheet(this) { msg -> auraSnack(msg) } },
                 onJam = { AuraJam.showSheet(this) { msg -> auraSnack(msg) } },
                 onCarMode = { startActivity(Intent(this, CarModeActivity::class.java)) },
-                onVisual = {
-                    val all = VisualMode.values()
-                    val next = all[(vmode.ordinal + 1) % all.size]
-                    VisualMode.setMode(this, next)
+                onVisualSelected = { mode ->
                     applyVisualMode()
-                    auraSnack("Визуализация: ${next.label}")
+                    auraSnack("Визуализация: ${mode.label}")
                 },
                 onShuffle = { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
                 onRepeat = {
@@ -1032,13 +1029,11 @@ class NowPlayingActivity : AppCompatActivity() {
                         AbLoopController.showSheet(this, t, posMs) { msg -> auraSnack(msg) }
                     }
                 },
-                onCoverStyle = {
-                    val next = CoverStyle.next(CoverStyle.current(this))
-                    CoverStyle.set(this, next)
-                    coverStyleOverlay?.setStyle(next)
-                    if (!next.rotatesDisc) cover.rotation = 0f
+                onCoverStyleSelected = { style ->
+                    coverStyleOverlay?.setStyle(style)
+                    if (!style.rotatesDisc) cover.rotation = 0f
                     render()
-                    auraSnack("Стиль обложки: ${next.label}")
+                    auraSnack("Стиль обложки: ${style.label}")
                 },
             ),
         )

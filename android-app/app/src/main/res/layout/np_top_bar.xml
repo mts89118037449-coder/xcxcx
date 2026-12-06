@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Действия и текущий источник -->
+<!-- Верхняя панель плеера SoundAura 16.0: свернуть слева, источник строго по центру, Cast справа -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -48,38 +48,24 @@
         </LinearLayout>
     </FrameLayout>
 
+    <!-- Правый контейнер фиксированной ширины 44dp удерживает пилюлю источника точно по центру даже без Cast -->
     <FrameLayout
-        android:id="@+id/npCastSlot"
         android:layout_width="@dimen/player_control_size"
         android:layout_height="@dimen/player_control_size"
-        android:visibility="gone">
+        android:minWidth="44dp">
 
-        <androidx.mediarouter.app.MediaRouteButton
-            android:id="@+id/npCast"
+        <FrameLayout
+            android:id="@+id/npCastSlot"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@drawable/bg_icon_ghost"
-            android:visibility="gone" />
+            android:visibility="gone">
+
+            <androidx.mediarouter.app.MediaRouteButton
+                android:id="@+id/npCast"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_icon_ghost"
+                android:visibility="gone" />
+        </FrameLayout>
     </FrameLayout>
-
-    <ImageButton
-        android:id="@+id/npEqualizer"
-        style="@style/PlayerControl"
-        android:layout_marginStart="2dp"
-        android:background="@drawable/bg_icon_ghost"
-        android:contentDescription="Эквалайзер"
-        android:focusable="true"
-        android:nextFocusRight="@+id/npMore"
-        android:src="@drawable/ic_equalizer"
-        app:tint="#E6FFFFFF" />
-
-    <ImageButton
-        android:id="@+id/npMore"
-        style="@style/PlayerControl"
-        android:layout_marginStart="2dp"
-        android:background="@drawable/bg_icon_ghost"
-        android:contentDescription="Ещё"
-        android:nextFocusLeft="@id/npEqualizer"
-        android:src="@drawable/ic_more_horiz"
-        app:tint="#E6FFFFFF" />
 </LinearLayout>

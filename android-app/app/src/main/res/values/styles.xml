@@ -35,9 +35,9 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">?attr/colorSurfaceContainer</item>
         <item name="android:windowBackground">@color/m3_background</item>
-        <!-- Базовый шрифт Android для элементов вне типографики приложения. -->
-        <item name="android:fontFamily">sans-serif</item>
-        <item name="fontFamily">sans-serif</item>
+        <!-- Единая типографика Onest для всех TextView, кнопок, диалогов и нижних панелей приложения. -->
+        <item name="android:fontFamily">@font/onest_regular</item>
+        <item name="fontFamily">@font/onest_regular</item>
         <item name="textAppearanceDisplaySmall">@style/TA.Display</item>
         <item name="textAppearanceHeadlineLarge">@style/TA.Headline</item>
         <item name="textAppearanceHeadlineMedium">@style/TA.Headline</item>
@@ -88,11 +88,12 @@
     <style name="SectionTitle">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">20dp</item>
-        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:layout_marginTop">22dp</item>
+        <item name="android:layout_marginBottom">10dp</item>
         <item name="android:layout_marginStart">4dp</item>
         <item name="android:textAppearance">@style/TA.TitleLarge</item>
-        <item name="android:textSize">19sp</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:letterSpacing">-0.015</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
     </style>
 
