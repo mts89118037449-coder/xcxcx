@@ -138,6 +138,7 @@ object LyricsSheet {
             if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@intoTrack
             val dom = Images.dominant(bmp)
             root.background = makeAtmosphericBg(dom, initialC2)
+            waveSeek.accent = Images.accent(bmp)
         }
         header.addView(coverIv, LinearLayout.LayoutParams(act.dp(46), act.dp(46)))
 
@@ -281,36 +282,18 @@ object LyricsSheet {
 
         root.addView(floatingRow)
 
-        // 5. Bottom Mini-Transport (Apple Music layout)
-        val seekBar = SeekBar(act).apply {
-            max = 1000
-            splitTrack = false
-            val trackH = act.dp(4)
-            val trackBg = GradientDrawable().apply {
-                setColor(0x38FFFFFF)
-                cornerRadius = trackH / 2f
-                setSize(-1, trackH)
-            }
-            val trackFill = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = trackH / 2f
-                setSize(-1, trackH)
-            }
-            progressDrawable = LayerDrawable(arrayOf(
-                trackBg,
-                ClipDrawable(trackFill, Gravity.START, ClipDrawable.HORIZONTAL),
-            )).apply {
-                setId(0, android.R.id.background)
-                setId(1, android.R.id.progress)
-            }
-            thumb = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.WHITE)
-                setSize(act.dp(12), act.dp(12))
-            }
-            setPadding(act.dp(24), act.dp(6), act.dp(24), act.dp(4))
+        // 5. Bottom Mini-Transport — фирменная волна WaveSeekView + кнопки основного плеера SoundAura
+        val waveSeek = WaveSeekView(act).apply {
+            seed = (t.title + t.artist).hashCode()
+            accent = initialC1
+            contentDescription = "Перемотка"
         }
-        root.addView(seekBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(waveSeek, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, act.dp(40)).apply {
+            marginStart = act.dp(20)
+            marginEnd = act.dp(20)
+            topMargin = act.dp(2)
+            bottomMargin = act.dp(4)
+        })
 
         // Time row: elapsed left · quality/sync pill center · remaining right
         val timeRow = LinearLayout(act).apply {
@@ -348,7 +331,13 @@ object LyricsSheet {
         timeRow.addView(remainingTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(timeRow)
 
-        // Transport row: ⏮ (44dp) · ▶/⏸ (56dp) · ⏭ (44dp)
+        // Фирменная строка управления — 1-в-1 стиль основного плеера (bg_icon_ghost + bg_play_hero)
+        fun springTap(v: View) {
+            v.animate().cancel()
+            v.scaleX = 0.88f; v.scaleY = 0.88f
+            v.animate().scaleX(1f).scaleY(1f).setDuration(180L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2.0f)).start()
+        }
         val transportRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -356,23 +345,28 @@ object LyricsSheet {
         }
         val prevBtn = ImageView(act).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
+            setBackgroundResource(R.drawable.bg_icon_ghost)
+            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
             setImageResource(R.drawable.ic_skip_previous)
-            imageTintList = ColorStateList.valueOf(0xEEFFFFFF.toInt())
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
             contentDescription = "Предыдущий трек"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                springTap(it)
                 Playback.previous(act)
             }
         }
         val playPauseBtn = ImageView(act).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
+            setBackgroundResource(R.drawable.bg_play_hero)
+            elevation = act.dp(6).toFloat()
+            setPadding(act.dp(14), act.dp(14), act.dp(14), act.dp(14))
             setImageResource(R.drawable.ic_pause)
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            imageTintList = ColorStateList.valueOf(0xFF111118.toInt())
             contentDescription = "Воспроизведение / Пауза"
             setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                springTap(it)
                 Playback.controller(act) { c ->
                     if (c.isPlaying) c.pause() else c.play()
                 }
@@ -380,21 +374,26 @@ object LyricsSheet {
         }
         val nextBtn = ImageView(act).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
+            setBackgroundResource(R.drawable.bg_icon_ghost)
+            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
             setImageResource(R.drawable.ic_skip_next)
-            imageTintList = ColorStateList.valueOf(0xEEFFFFFF.toInt())
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
             contentDescription = "Следующий трек"
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                springTap(it)
                 Playback.next(act)
             }
         }
-        transportRow.addView(prevBtn, LinearLayout.LayoutParams(act.dp(44), act.dp(44)))
-        transportRow.addView(playPauseBtn, LinearLayout.LayoutParams(act.dp(56), act.dp(56)).apply {
-            marginStart = act.dp(28)
-            marginEnd = act.dp(28)
+        val stepPx = act.resources.getDimensionPixelSize(R.dimen.transport_step)
+        val primaryPx = act.resources.getDimensionPixelSize(R.dimen.transport_primary)
+        val gapPx = act.resources.getDimensionPixelSize(R.dimen.player_control_gap)
+        transportRow.addView(prevBtn, LinearLayout.LayoutParams(stepPx, stepPx))
+        transportRow.addView(playPauseBtn, LinearLayout.LayoutParams(primaryPx, primaryPx).apply {
+            marginStart = gapPx
+            marginEnd = gapPx
         })
-        transportRow.addView(nextBtn, LinearLayout.LayoutParams(act.dp(44), act.dp(44)))
+        transportRow.addView(nextBtn, LinearLayout.LayoutParams(stepPx, stepPx))
         root.addView(transportRow)
 
         // Bottom utility row: −0.5с · +0.5с · Цитата · Копировать
@@ -494,31 +493,23 @@ object LyricsSheet {
             false
         }
 
-        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val dur = durationMs()
-                if (dur > 0L) {
-                    val target = (dur * progress / 1000L).coerceIn(0L, dur)
-                    elapsedTv.text = formatTime(target)
-                    remainingTv.text = formatRemaining(target, dur)
-                }
+        waveSeek.onScrub = { f ->
+            isScrubbing = true
+            val dur = durationMs()
+            if (dur > 0L) {
+                val target = (dur * f).toLong().coerceIn(0L, dur)
+                elapsedTv.text = formatTime(target)
+                remainingTv.text = formatRemaining(target, dur)
             }
-
-            override fun onStartTrackingTouch(sb: SeekBar?) {
-                isScrubbing = true
+        }
+        waveSeek.onSeek = { f ->
+            isScrubbing = false
+            val dur = durationMs()
+            if (dur > 0L) {
+                userScrollUntilMs = 0L
+                seek((dur * f).toLong().coerceIn(0L, dur))
             }
-
-            override fun onStopTrackingTouch(sb: SeekBar?) {
-                isScrubbing = false
-                val dur = durationMs()
-                if (dur > 0L && sb != null) {
-                    val target = (dur * sb.progress / 1000L).coerceIn(0L, dur)
-                    userScrollUntilMs = 0L
-                    seek(target)
-                }
-            }
-        })
+        }
 
         fun applyLineStyle(index: Int, active: Boolean, animate: Boolean) {
             val prim = linePrimary.getOrNull(index) ?: return
@@ -556,11 +547,11 @@ object LyricsSheet {
                     playPauseBtn.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
                 }
 
-                if (!isScrubbing) {
+                if (!waveSeek.isScrubbing && !isScrubbing) {
                     elapsedTv.text = formatTime(posMs)
                     remainingTv.text = formatRemaining(posMs, durMs)
                     if (durMs > 0L) {
-                        seekBar.progress = ((posMs * 1000L) / durMs).toInt().coerceIn(0, 1000)
+                        waveSeek.progress = (posMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
                     }
                 }
 
@@ -845,12 +836,15 @@ object LyricsSheet {
             if (isSwitch) {
                 titleTv.text = target.title
                 artistTv.text = target.artist
+                waveSeek.seed = (target.title + target.artist).hashCode()
+                waveSeek.progress = 0f
                 paintFavorite(Library.isSaved(target))
                 coverIv.tag = null
                 Images.intoTrack(coverIv, target, R.drawable.ph_cover) { bmp ->
                     if (act.isFinishing || act.isDestroyed || !dlg.isShowing || gen != loadGen) return@intoTrack
                     val dom = Images.dominant(bmp)
                     root.background = makeAtmosphericBg(dom, initialC2)
+                    waveSeek.accent = Images.accent(bmp)
                 }
                 lyricsList.removeAllViews()
                 lineRows = emptyList()
