@@ -13,10 +13,11 @@
         style="@style/PlayerControl"
         android:layout_width="@dimen/transport_side"
         android:layout_height="@dimen/transport_side"
+        android:background="@drawable/bg_icon_ghost"
         android:contentDescription="В любимое"
         android:nextFocusRight="@+id/npPrev"
         android:src="@drawable/ic_favorite_border"
-        app:tint="?attr/colorOnSurface" />
+        app:tint="#E6FFFFFF" />
 
     <ImageButton
         android:id="@+id/npPrev"
@@ -24,11 +25,12 @@
         android:layout_width="@dimen/transport_step"
         android:layout_height="@dimen/transport_step"
         android:layout_marginStart="@dimen/player_control_gap"
+        android:background="@drawable/bg_icon_ghost"
         android:contentDescription="Предыдущая"
         android:nextFocusLeft="@id/npLike"
         android:nextFocusRight="@+id/npPlay"
         android:src="@drawable/ic_skip_previous"
-        app:tint="?attr/colorOnSurface" />
+        app:tint="#FFFFFFFF" />
 
     <ImageButton
         android:id="@+id/npPlay"
@@ -36,11 +38,13 @@
         android:layout_width="@dimen/transport_primary"
         android:layout_height="@dimen/transport_primary"
         android:layout_marginStart="@dimen/player_control_gap"
+        android:background="@drawable/bg_play_hero"
         android:contentDescription="Играть"
+        android:elevation="6dp"
         android:nextFocusLeft="@id/npPrev"
         android:nextFocusRight="@+id/npNext"
         android:src="@drawable/ic_play_arrow"
-        app:tint="?attr/colorOnSurface" />
+        app:tint="#FF111118" />
 
     <ImageButton
         android:id="@+id/npNext"
@@ -48,11 +52,12 @@
         android:layout_width="@dimen/transport_step"
         android:layout_height="@dimen/transport_step"
         android:layout_marginStart="@dimen/player_control_gap"
+        android:background="@drawable/bg_icon_ghost"
         android:contentDescription="Следующая"
         android:nextFocusLeft="@id/npPlay"
         android:nextFocusRight="@+id/npShare"
         android:src="@drawable/ic_skip_next"
-        app:tint="?attr/colorOnSurface" />
+        app:tint="#FFFFFFFF" />
 
     <ImageButton
         android:id="@+id/npShare"
@@ -60,8 +65,9 @@
         android:layout_width="@dimen/transport_side"
         android:layout_height="@dimen/transport_side"
         android:layout_marginStart="@dimen/player_control_gap"
+        android:background="@drawable/bg_icon_ghost"
         android:contentDescription="Поделиться"
         android:nextFocusLeft="@id/npNext"
         android:src="@drawable/ic_share"
-        app:tint="?attr/colorOnSurface" />
+        app:tint="#E6FFFFFF" />
 </LinearLayout>

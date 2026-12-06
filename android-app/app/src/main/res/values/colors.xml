@@ -9,8 +9,8 @@
     <color name="line">#FFE2DEEA</color>
     <color name="card">#FFFFFFFF</color>
     <color name="glass">#16FFFFFF</color>
-    <color name="nav_bg">#E614141F</color>
-    <color name="nav_line">#26FFFFFF</color>
+    <color name="nav_bg">#EE12121E</color>
+    <color name="nav_line">#1CFFFFFF</color>
     <color name="nav_idle">#FF9691A8</color>
     <!-- Аура: фирменный градиент (#6A3DF0 → #FF4F9A) -->
     <color name="aura1">#FF6A3DF0</color>

@@ -86,15 +86,16 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="0:00"
-                        android:textAppearance="?attr/textAppearanceLabelLarge" />
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="#D6FFFFFF" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:paddingHorizontal="8dp"
+                        android:paddingHorizontal="6dp"
                         android:text="/"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="#66FFFFFF" />
 
                     <TextView
                         android:id="@+id/npDur"
@@ -102,31 +103,32 @@
                         android:layout_height="wrap_content"
                         android:text="0:00"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="#88FFFFFF" />
                 </LinearLayout>
 
                 <TextView
                     android:id="@+id/npTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
+                    android:layout_marginTop="8dp"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="1"
-                    android:textAppearance="@style/TA.HeadlineSmall"
+                    android:textAppearance="@style/TA.Headline"
+                    android:textColor="#FFFFFFFF"
                     android:textSize="24sp" />
 
                 <TextView
                     android:id="@+id/npArtist"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="3dp"
                     android:background="?attr/selectableItemBackground"
                     android:ellipsize="end"
                     android:gravity="center"
                     android:maxLines="1"
                     android:textAppearance="?attr/textAppearanceBodyLarge"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    android:textColor="#B8FFFFFF" />
 
                 <TextView
                     android:id="@+id/npSource"

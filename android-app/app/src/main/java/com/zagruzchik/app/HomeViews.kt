@@ -22,18 +22,19 @@ object HomeViews {
         typeface = androidx.core.content.res.ResourcesCompat.getFont(a, if (bold) R.font.onest_semibold else R.font.onest_medium)
     }
 
-    /** Большая карточка «Аура дня»: радио по вашему вкусу. */
+    /** Большая карточка «Аура дня»: бесконечный адаптивный поток по вашему вкусу. */
     fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View {
         val card = FrameLayout(a).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xCC161622.toInt(), 0xCC1D1530.toInt(), 0xCC241428.toInt())
+                intArrayOf(0xFF171326.toInt(), 0xFF1F1636.toInt(), 0xFF28142C.toInt())
             ).apply {
-                cornerRadius = a.dp(22).toFloat()
-                setStroke(a.dp(1), 0x33FFFFFF)
+                cornerRadius = a.dp(24).toFloat()
+                setStroke(a.dp(1), 0x24FFFFFF)
             }
             clipToOutline = true
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(168)).apply { bottomMargin = a.dp(12) }
+            elevation = a.dp(6).toFloat()
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(182)).apply { bottomMargin = a.dp(14) }
         }
         card.addView(ImageView(a).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -41,27 +42,41 @@ object HomeViews {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, FrameLayout.LayoutParams(-1, -1))
         card.addView(View(a).apply {
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xE00A0713.toInt(), 0x150A0713))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xEB0A0714.toInt(), 0x880A0714.toInt(), 0x180A0714))
         }, FrameLayout.LayoutParams(-1, -1))
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16)) }
-        col.addView(text(a, "Аура дня", 26f, true, Color.WHITE).apply { letterSpacing = -0.02f; setPadding(0, a.dp(2), 0, 0) })
-        col.addView(text(a, subtitle, 13f, false, 0xE0FFFFFF.toInt()).apply {
-            maxWidth = a.dp(240); setPadding(0, a.dp(4), 0, 0); maxLines = 2
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), a.dp(18), a.dp(20), a.dp(18)) }
+        col.addView(text(a, "БЕСКОНЕЧНЫЙ ПОТОК", 10f, true, 0xFFD9C4FF.toInt()).apply {
+            letterSpacing = 0.08f
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(10).toFloat()
+                setColor(0x28FFFFFF)
+            }
+            setPadding(a.dp(9), a.dp(4), a.dp(9), a.dp(4))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(text(a, "Аура дня", 27f, true, Color.WHITE).apply { letterSpacing = -0.025f; setPadding(0, a.dp(8), 0, 0) })
+        col.addView(text(a, subtitle, 13f, false, 0xC8FFFFFF.toInt()).apply {
+            maxWidth = a.dp(250); setPadding(0, a.dp(3), 0, 0); maxLines = 2
         })
         col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
-        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        row.addView(ImageView(a).apply {
-            setImageResource(R.drawable.ic_play_arrow); setColorFilter(Color.WHITE)
-            background = AuraColors.drawable(a, a.dp(24).toFloat(), GradientDrawable.Orientation.TL_BR).apply {
-                setStroke(a.dp(1), 0x4DFFFFFF)
+        val cta = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(22).toFloat()
+                setColor(Color.WHITE)
             }
             elevation = a.dp(4).toFloat()
-            setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
+            setPadding(a.dp(14), a.dp(9), a.dp(18), a.dp(9))
             contentDescription = "Слушать «Ауру дня»"
+            addView(ImageView(a).apply {
+                setImageResource(R.drawable.ic_play_arrow)
+                setColorFilter(0xFF111118.toInt())
+            }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
+            addView(text(a, "Слушать", 14f, true, 0xFF111118.toInt()).apply { setPadding(a.dp(6), 0, 0, 0) })
             setOnClickListener { onPlay() }
-        }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
-        col.addView(row)
+        }
+        col.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         card.setOnClickListener { onPlay() }
         return card
@@ -85,12 +100,12 @@ object HomeViews {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(accentColor, 0xD4141422.toInt(), 0xE010101A.toInt())
+                intArrayOf(accentColor, 0xDC131320.toInt(), 0xEA0E0E17.toInt())
             ).apply {
-                cornerRadius = a.dp(18).toFloat()
-                setStroke(a.dp(1), 0x22FFFFFF)
+                cornerRadius = a.dp(20).toFloat()
+                setStroke(a.dp(1), 0x1AFFFFFF)
             }
-            setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+            setPadding(a.dp(15), a.dp(13), a.dp(15), a.dp(13))
             isClickable = true; isFocusable = true
             setOnClickListener { onClick() }
         }
@@ -110,7 +125,7 @@ object HomeViews {
                 val img = ShapeableImageView(a).apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(12).toFloat()).build()
-                    strokeColor = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(a, R.color.card))
+                    strokeColor = android.content.res.ColorStateList.valueOf(0xFF141420.toInt())
                     strokeWidth = a.dp(2).toFloat()
                     setPadding(a.dp(1), a.dp(1), a.dp(1), a.dp(1))
                     elevation = (3 - i).toFloat()

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Главная кнопка Play/Pause: контрастный светящийся белый круг с тёмной иконкой -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <solid android:color="#FFFFFFFF" />
+            <stroke android:width="2.5dp" android:color="@color/aura2" />
+        </shape>
+    </item>
+    <item>
+        <ripple android:color="#30000000">
+            <item>
+                <shape android:shape="oval">
+                    <solid android:color="#FFFFFFFF" />
+                </shape>
+            </item>
+        </ripple>
+    </item>
+</selector>

@@ -11,7 +11,7 @@
     android:focusable="true"
     android:orientation="vertical"
     android:paddingHorizontal="18dp"
-    android:paddingVertical="6dp"
+    android:paddingVertical="10dp"
     android:visibility="gone">
 
     <androidx.appcompat.widget.AppCompatTextView
@@ -20,40 +20,40 @@
         android:layout_height="22sp"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textSize="15sp"
+        android:textSize="14sp"
         app:autoSizeTextType="uniform"
-        app:autoSizeMinTextSize="13sp"
-        app:autoSizeMaxTextSize="15sp"
+        app:autoSizeMinTextSize="12sp"
+        app:autoSizeMaxTextSize="14sp"
         app:autoSizeStepGranularity="1sp"
-        android:textColor="#B8B4C8" />
+        android:textColor="#78FFFFFF" />
 
     <androidx.appcompat.widget.AppCompatTextView
         android:id="@+id/npLyrNow"
         android:layout_width="match_parent"
-        android:layout_height="48sp"
-        android:layout_marginVertical="2dp"
+        android:layout_height="46sp"
+        android:layout_marginVertical="3dp"
         android:ellipsize="end"
         android:fontFamily="@font/onest"
         android:gravity="center_vertical"
         android:maxLines="2"
         android:textColor="@android:color/white"
         android:textFontWeight="700"
-        android:textSize="20sp"
+        android:textSize="19sp"
         app:autoSizeTextType="uniform"
         app:autoSizeMinTextSize="15sp"
-        app:autoSizeMaxTextSize="20sp"
+        app:autoSizeMaxTextSize="19sp"
         app:autoSizeStepGranularity="1sp" />
 
     <androidx.appcompat.widget.AppCompatTextView
         android:id="@+id/npLyrNext"
         android:layout_width="match_parent"
-        android:layout_height="37sp"
+        android:layout_height="34sp"
         android:ellipsize="end"
         android:maxLines="2"
-        android:textSize="15sp"
+        android:textSize="14sp"
         app:autoSizeTextType="uniform"
-        app:autoSizeMinTextSize="13sp"
-        app:autoSizeMaxTextSize="15sp"
+        app:autoSizeMinTextSize="12sp"
+        app:autoSizeMaxTextSize="14sp"
         app:autoSizeStepGranularity="1sp"
-        android:textColor="#B8B4C8" />
+        android:textColor="#78FFFFFF" />
 </LinearLayout>

@@ -177,16 +177,25 @@ class NowPlayingActivity : AppCompatActivity() {
         }
 
         findViewById<View>(R.id.npClose).setOnClickListener { finish() }
+        fun springTap(v: View) {
+            v.animate().cancel()
+            v.scaleX = 0.88f; v.scaleY = 0.88f
+            v.animate().scaleX(1f).scaleY(1f).setDuration(180L)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2.0f)).start()
+        }
         play.setOnClickListener { v ->
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            springTap(v)
             controller?.let { setPlaying(it, !wantsToPlay(it)) }
         }
         findViewById<View>(R.id.npPrev).setOnClickListener { v ->
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            springTap(v)
             Playback.previous(this)
         }
         findViewById<View>(R.id.npNext).setOnClickListener { v ->
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            springTap(v)
             Playback.next(this)
         }
         // Свайп по обложке: вправо — следующая песня из текущего списка, влево — предыдущая.
@@ -437,6 +446,10 @@ class NowPlayingActivity : AppCompatActivity() {
         prev.text = r.synced.getOrNull(i - 1)?.text.orEmpty()
         now.text = r.synced.getOrNull(i)?.text?.ifEmpty { "♪" } ?: "♪"
         next.text = r.synced.getOrNull(i + 1)?.text.orEmpty()
+        now.animate().cancel()
+        now.alpha = 0.35f; now.translationY = dp(5).toFloat()
+        now.animate().alpha(1f).translationY(0f).setDuration(180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         peek.isVisible = true
     }
 
