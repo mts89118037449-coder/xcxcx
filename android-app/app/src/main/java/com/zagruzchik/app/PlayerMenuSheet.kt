@@ -21,7 +21,7 @@ import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearanceModel
 
 /**
- * Компактное стеклянное меню плеера SoundAura 13.0.
+ * Компактное стеклянное меню плеера SoundAura 14.0.
  * Заменяет длинный системный PopupMenu: шапка трека + сетка 2×4 быстрых действий + нижний ряд пилюль.
  * Помещается на одном экране без вертикальной прокрутки.
  */
@@ -43,6 +43,8 @@ object PlayerMenuSheet {
         val onDownload: () -> Unit,
         val onSource: () -> Unit,
         val onNotFound: (() -> Unit)? = null,
+        val onTrackRadio: (() -> Unit)? = null,
+        val onBookmarks: (() -> Unit)? = null,
     )
 
     internal fun repeatPillLabel(repeatMode: Int?): String = when (repeatMode) {
@@ -313,6 +315,23 @@ object PlayerMenuSheet {
                 if (pillsRow.childCount > 0) leftMargin = a.dp(8)
             }
             pillsRow.addView(pill, lp)
+        }
+
+        cb.onTrackRadio?.let { trackRadioAction ->
+            addPill(
+                icon = R.drawable.ic_play_arrow,
+                label = "Радио трека",
+                enabled = track != null,
+                onClick = trackRadioAction,
+            )
+        }
+        cb.onBookmarks?.let { bookmarksAction ->
+            addPill(
+                icon = R.drawable.ic_favorite_border,
+                label = "Закладки",
+                enabled = track != null,
+                onClick = bookmarksAction,
+            )
         }
 
         val shuffleOn = c?.shuffleModeEnabled == true

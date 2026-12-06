@@ -28,6 +28,11 @@ import kotlin.concurrent.thread
  * - Синхронное караоке с переводом на русский (активная русская строка + оригинал снизу).
  * - Переключатель «В плеере: РУС / ОРИГ» для отображения перевода прямо в NowPlayingActivity.
  * - Быстрая кнопка «Минус (без вокала)» для режима караоке через [SoundModes.toggleVocalReduce].
+ *
+ * SoundAura 14.0:
+ * - Авто-синхронизация обычных текстов песен через [LyricsSyncEngine.estimateSyncedLines],
+ *   чтобы караоке и синхронный перевод работали на любой песне с текстом.
+ * - Подстройка тайминга «−0.5 с» / «+0.5 с» с сохранением на трек через [LyricsSyncEngine].
  */
 object LyricsSheet {
     fun show(act: Activity, t: Track, position: () -> Long, seek: (Long) -> Unit, onVisibilityChanged: () -> Unit) {
@@ -57,7 +62,7 @@ object LyricsSheet {
         head.addView(karaoke)
         root.addView(head)
 
-        // Панель действий в горизонтальном скролле: Перевод + В плеере РУС/ОРИГ + Минус + Цитата + Показ в плеере
+        // Панель действий в горизонтальном скролле: Перевод + Сдвиг тайминга + В плеере РУС/ОРИГ + Минус + Цитата + Показ в плеере
         val actionScroll = HorizontalScrollView(act).apply {
             isHorizontalScrollBarEnabled = false
             setPadding(0, act.dp(8), 0, act.dp(4))
@@ -88,7 +93,10 @@ object LyricsSheet {
             stylePill(this, active)
         }
 
+        val initialOffset = LyricsSyncEngine.offsetMs(act, t)
         val translateBtn = pillAction("Перевести")
+        val offsetMinusBtn = pillAction("−0.5 с", active = initialOffset < 0L)
+        val offsetPlusBtn = pillAction("+0.5 с", active = initialOffset > 0L)
         val playerLangBtn = pillAction(
             if (LyricsTranslator.isEnabledInPlayer(act)) "В плеере: РУС" else "В плеере: ОРИГ",
             active = LyricsTranslator.isEnabledInPlayer(act),
@@ -117,6 +125,8 @@ object LyricsSheet {
             }
         }
         actionBar.addView(translateBtn, pillParams(true))
+        actionBar.addView(offsetMinusBtn, pillParams(false))
+        actionBar.addView(offsetPlusBtn, pillParams(false))
         actionBar.addView(playerLangBtn, pillParams(false))
         actionBar.addView(vocalBtn, pillParams(false))
         actionBar.addView(quoteBtn, pillParams(false))
@@ -151,13 +161,22 @@ object LyricsSheet {
         var plainText: String = ""
         var translatedText: String? = null
         var showingTranslated = false
+        var isAutoSynced = false
         var lastActive = -1
+
+        fun updateSubtitle(offsetMs: Long = LyricsSyncEngine.offsetMs(act, t)) {
+            val parts = ArrayList<String>(3)
+            if (t.artist.isNotBlank()) parts += t.artist
+            if (isAutoSynced) parts += "Авто-синхронизация"
+            if (offsetMs != 0L) parts += LyricsSyncEngine.formatOffset(offsetMs)
+            sub.text = parts.joinToString(" · ")
+        }
 
         val ticker = object : Runnable {
             override fun run() {
                 if (!dlg.isShowing) return
                 if (karaoke.isChecked && activeSynced.isNotEmpty()) {
-                    val pos = position() + 300
+                    val pos = position() + 300L + LyricsSyncEngine.offsetMs(act, t)
                     val i = activeSynced.indexOfLast { it.timeMs <= pos }
                     if (i != lastActive) {
                         linePrimary.getOrNull(lastActive)?.apply {
@@ -183,6 +202,35 @@ object LyricsSheet {
                 scroll.postDelayed(this, 220)
             }
         }
+
+        fun applyOffsetChange(nextOffset: Long) {
+            stylePill(offsetMinusBtn, nextOffset < 0L)
+            stylePill(offsetPlusBtn, nextOffset > 0L)
+            updateSubtitle(nextOffset)
+            act.auraSnack("Синхронизация: ${LyricsSyncEngine.formatOffset(nextOffset)}")
+            onVisibilityChanged()
+            scroll.removeCallbacks(ticker)
+            scroll.post(ticker)
+        }
+
+        offsetMinusBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val next = LyricsSyncEngine.shiftOffsetMs(act, t, -500L)
+            applyOffsetChange(next)
+        }
+        offsetPlusBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            val next = LyricsSyncEngine.shiftOffsetMs(act, t, 500L)
+            applyOffsetChange(next)
+        }
+        val resetOffsetListener = View.OnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            LyricsSyncEngine.resetOffset(act, t)
+            applyOffsetChange(0L)
+            true
+        }
+        offsetMinusBtn.setOnLongClickListener(resetOffsetListener)
+        offsetPlusBtn.setOnLongClickListener(resetOffsetListener)
 
         fun showPlain(text: String) {
             body.removeAllViews()
@@ -212,7 +260,9 @@ object LyricsSheet {
                     textSize = 20f
                     setTextColor(normal)
                     setPadding(0, act.dp(8), 0, act.dp(8))
-                    setOnClickListener { seek(l.timeMs) }
+                    setOnClickListener {
+                        seek((l.timeMs - LyricsSyncEngine.offsetMs(act, t)).coerceAtLeast(0L))
+                    }
                 }
                 body.addView(tv)
                 rows += tv
@@ -237,7 +287,9 @@ object LyricsSheet {
                 val container = LinearLayout(act).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, act.dp(8), 0, act.dp(8))
-                    setOnClickListener { seek(l.timeMs) }
+                    setOnClickListener {
+                        seek((l.timeMs - LyricsSyncEngine.offsetMs(act, t)).coerceAtLeast(0L))
+                    }
                 }
                 val prim = TextView(act).apply {
                     text = trText
@@ -405,9 +457,19 @@ object LyricsSheet {
                     showPlain("Текст не нашёлся.")
                     return@runOnUiThread
                 }
-                sub.text = t.artist
-                synced = r.synced
-                plainText = r.text.ifBlank { synced.joinToString("\n") { it.text } }
+                plainText = r.text.ifBlank { r.synced.joinToString("\n") { it.text } }
+                if (r.synced.isNotEmpty()) {
+                    synced = r.synced
+                    isAutoSynced = false
+                } else if (plainText.isNotBlank()) {
+                    val durationMs = (t.durationSec * 1000L).takeIf { it > 0L } ?: 180_000L
+                    synced = LyricsSyncEngine.estimateSyncedLines(plainText, durationMs)
+                    isAutoSynced = synced.isNotEmpty()
+                } else {
+                    synced = emptyList()
+                    isAutoSynced = false
+                }
+                updateSubtitle()
                 translatedSynced = LyricsTranslator.cached(t)?.takeIf { it.size == synced.size }
                 karaoke.isVisible = synced.isNotEmpty()
                 karaoke.addOnCheckedChangeListener { _, _ ->

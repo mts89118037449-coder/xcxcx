@@ -26,7 +26,9 @@ import kotlin.math.sin
 enum class VisualMode(val key: String, val label: String) {
     SMOKE("smoke", "Дым"),
     SPECTRUM("spectrum", "Спектр"),
-    BOTH("both", "Дым + Спектр");
+    BOTH("both", "Дым + Спектр"),
+    EDGE_GLOW("edge", "Края"),
+    SMOKE_EDGE("smoke_edge", "Дым + Края");
 
     companion object {
         private const val PREFS = "soundaura_visual"

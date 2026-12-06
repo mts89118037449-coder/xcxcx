@@ -1026,4 +1026,40 @@ class CoreLogicTest {
         assertTrue(Streams.qualityScore("https://cdn/track_320.mp3", "VK") > Streams.qualityScore("https://cdn/track_128.mp3", "Hitmotop"))
         assertEquals("Повтор", PlayerMenuSheet.repeatPillLabel(0))
     }
+
+    @Test
+    fun soundAura14_lyricsSyncBookmarksStorageDuplicates_workOnJvm() {
+        // 1. LyricsSyncEngine auto-sync & offset formatting
+        val plain = "[Куплет 1]\nПервая строка песни\n\nВторая очень длинная строка песни для проверки веса\n[Припев]\nТретья строка"
+        val est = LyricsSyncEngine.estimateSyncedLines(plain, 180_000L)
+        assertEquals(3, est.size)
+        assertTrue("Timestamps must strictly increase", est[0].timeMs < est[1].timeMs && est[1].timeMs < est[2].timeMs)
+        assertEquals("+0.5 с", LyricsSyncEngine.formatOffset(500L))
+        assertEquals("-1.0 с", LyricsSyncEngine.formatOffset(-1000L))
+
+        // 2. EdgeGlowView pulse & VisualMode new entries
+        val p = EdgeGlowView.edgePulse(1.2f, 0f)
+        assertTrue(p in 0f..1f)
+        assertEquals(VisualMode.EDGE_GLOW, VisualMode.fromKey("edge"))
+
+        // 3. TrackBookmarks JSON round-trip & time format
+        val bMap = mapOf("k1" to listOf(TrackBookmarks.Bookmark(84_000L, "Дроп")))
+        val bBack = TrackBookmarks.parseJson(TrackBookmarks.toJson(bMap))
+        assertEquals(1, bBack["k1"]?.size)
+        assertEquals("Дроп", bBack["k1"]?.first()?.label)
+        assertEquals("1:24", TrackBookmarks.formatPos(84_000L))
+
+        // 4. StorageCleaner formatBytes
+        assertEquals("0 Б", StorageCleaner.formatBytes(0L))
+        assertTrue(StorageCleaner.formatBytes(1_500_000L).contains("МБ"))
+
+        // 5. DuplicateCleaner canonicalKey & grouping
+        val a = Track("Песня (feat. Друг)", "Артист", 200, cover = "https://img/1.jpg")
+        val b = Track("Песня", "Артист", 0, cover = null)
+        val c = Track("Другой трек", "Артист", 180)
+        val groups = DuplicateCleaner.findDuplicateGroups(listOf(b, a, c))
+        assertEquals(1, groups.size)
+        assertEquals(2, groups[0].size)
+        assertEquals("https://img/1.jpg", groups[0][0].cover)
+    }
 }

@@ -275,7 +275,23 @@ class LibraryPage(
             isClickable = true; isFocusable = true
             setOnClickListener { TripCache.showSheet(a, snack) }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            marginEnd = a.dp(10)
+            marginEnd = a.dp(8)
+        })
+        quickRow.addView(TextView(a).apply {
+            text = "Дубли"
+            textSize = 12f
+            typeface = font(R.font.onest_semibold)
+            setTextColor(0xFFFDE68A.toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(16).toFloat()
+                setColor(0x1FF59E0B)
+                setStroke(a.dp(1), 0x44F59E0B)
+            }
+            setPadding(a.dp(10), a.dp(6), a.dp(10), a.dp(6))
+            isClickable = true; isFocusable = true
+            setOnClickListener { DuplicateCleaner.showSheet(a, snack) { refresh(reset = true) } }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = a.dp(8)
         })
         quickRow.addView(TextView(a).apply {
             LibrarySync.countAsync()

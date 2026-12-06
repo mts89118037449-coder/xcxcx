@@ -218,6 +218,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AmoledTheme.applyToActivity(this)
         resumeMusicWork()
     }
 
@@ -1538,6 +1539,18 @@ class MainActivity : AppCompatActivity() {
         settingRow(appearance, R.drawable.ic_download, "Запас в дорогу (Smart Offline)",
             if (TripCache.isRunning()) "Скачивается…" else "30 / 50 / 100 треков",
             "Заранее скачать свежие треки из «Моей волны» и любимых без сети") { TripCache.showSheet(this) { snack(it) } }
+        settingRow(appearance, R.drawable.ic_schedule, "Центр памяти (Очистка)",
+            StorageCleaner.formatBytes(MediaCache.sizeBytes),
+            "Аналитика кэша, обложек и удаление старого кэша (>30 дн) без потери любимых") {
+            StorageCleaner.showSheet(this) { snack(it); refreshMusicSettings() }
+        }
+        val amoled = AmoledTheme.isEnabled(this)
+        settingRow(appearance, R.drawable.ic_headphones, "AMOLED-чёрный (Ночной режим)",
+            if (amoled) "Включён" else "Выключен",
+            "Глубокий чёрный #000000 фон вкладок — экономит батарею на OLED-экранах") {
+            AmoledTheme.setEnabled(this, !amoled)
+            recreate()
+        }
         settingRow(appearance, R.drawable.ic_headphones, "Что играет рядом?",
             "Распознать музыку",
             "Послушать 6 секунд вокруг и найти трек (как Shazam)") {

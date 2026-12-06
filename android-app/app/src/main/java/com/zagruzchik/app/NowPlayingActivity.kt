@@ -155,6 +155,7 @@ class NowPlayingActivity : AppCompatActivity() {
             aura.visibility = View.INVISIBLE
             smoke = SmokeView(this).also { layer.addView(it, layer.indexOfChild(aura) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
             spectrum = SpectrumView(this).also { layer.addView(it, layer.indexOfChild(smoke) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+            edgeGlow = EdgeGlowView(this).also { layer.addView(it, layer.indexOfChild(spectrum) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
             applyVisualMode()
             // Положение дыма и спектра берём по неподвижному контейнеру frame (cover вращается, и его getLocationInWindow смещается).
             val placeSmoke = {
@@ -246,21 +247,22 @@ class NowPlayingActivity : AppCompatActivity() {
         findViewById<View>(R.id.npMore).setOnClickListener(::showActions)
         val lyricsPeek = findViewById<ViewGroup>(R.id.npLyricsPeek)
         lyricsPeek.setOnClickListener { openLyrics() }
-        // Компактная кнопка-пилюля RU / ORIG прямо в блоке бегущих строк под обложкой:
-        // нажатие мгновенно переключает бегущий текст между оригиналом и русским переводом.
+        // Компактный общепринятый значок перевода «文A» в правом верхнем углу области текста
+        // (не занимает отдельную строку под текстом).
         val langPill = TextView(this).apply {
+            text = "文A"
             textSize = 10.5f
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@NowPlayingActivity, R.font.onest_semibold)
-            setPadding(dp(9), dp(3), dp(9), dp(3))
+            gravity = android.view.Gravity.CENTER
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@NowPlayingActivity, R.font.onest_bold)
+            contentDescription = "Перевести бегущий текст"
             isClickable = true; isFocusable = true
             fun paintPill() {
                 val ru = LyricsTranslator.isEnabledInPlayer(this@NowPlayingActivity)
-                text = if (ru) "RU · перевод" else "ORIG · перевести"
                 setTextColor(if (ru) 0xFFFFFFFF.toInt() else 0xB8FFFFFF.toInt())
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(10).toFloat()
-                    setColor(if (ru) 0x559B5CF6 else 0x1FFFFFFF)
-                    setStroke(dp(1), if (ru) 0xAA8B5CF6.toInt() else 0x26FFFFFF)
+                    cornerRadius = dp(9).toFloat()
+                    setColor(if (ru) 0x779B5CF6 else 0x26FFFFFF)
+                    setStroke(dp(1), if (ru) 0xCC9B5CF6.toInt() else 0x2EFFFFFF)
                 }
             }
             paintPill()
@@ -270,14 +272,28 @@ class NowPlayingActivity : AppCompatActivity() {
                 paintPill()
                 lyricLine = -2
                 updateLyrics()
-                auraSnack(if (nextRu) "Строки под обложкой: на русском" else "Строки под обложкой: оригинал")
+                auraSnack(if (nextRu) "Перевод строк: включён" else "Перевод строк: оригинал")
             }
         }
         lyricsLangPill = langPill
-        lyricsPeek.addView(langPill, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            gravity = android.view.Gravity.CENTER_HORIZONTAL
-            topMargin = dp(4)
-        })
+        val peekParent = lyricsPeek.parent as? ViewGroup
+        if (peekParent != null) {
+            val idx = peekParent.indexOfChild(lyricsPeek)
+            val origLp = lyricsPeek.layoutParams
+            peekParent.removeViewAt(idx)
+            val wrap = android.widget.FrameLayout(this).apply {
+                clipChildren = false; clipToPadding = false
+            }
+            wrap.addView(lyricsPeek, android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+            wrap.addView(langPill, android.widget.FrameLayout.LayoutParams(dp(30), dp(22)).apply {
+                gravity = android.view.Gravity.TOP or android.view.Gravity.END
+                topMargin = dp(4); marginEnd = dp(6)
+            })
+            langPill.isVisible = false
+            peekParent.addView(wrap, idx, origLp)
+        }
         // Исполнитель — ссылкой на его страницу; если на треке фит — выбор нужного исполнителя.
         artist.setOnClickListener {
             val raw = currentTrack()?.artist?.takeIf { it.isNotBlank() && it != "Скачано" } ?: return@setOnClickListener
@@ -443,6 +459,7 @@ class NowPlayingActivity : AppCompatActivity() {
         glow.stop()
         smoke?.playing = false
         spectrum?.setPlaying(false)
+        edgeGlow?.setPlaying(false)
         discBack.playing = false
         findViewById<EqBarsView>(R.id.npEq).playing(false)
         super.onStop()
@@ -494,18 +511,23 @@ class NowPlayingActivity : AppCompatActivity() {
         val r = lyrics
         val c = controller
         val preview = extras()?.getBoolean(Playback.X_PREVIEW) == true
-        if (r == null || c == null || preview || showingPending()) { peek.isVisible = false; lyricLine = -2; return }
+        if (r == null || c == null || preview || showingPending()) {
+            peek.isVisible = false
+            lyricsLangPill?.isVisible = false
+            lyricLine = -2
+            return
+        }
         val prev = findViewById<TextView>(R.id.npLyrPrev)
         val now = findViewById<TextView>(R.id.npLyrNow)
         val next = findViewById<TextView>(R.id.npLyrNext)
-        if (r.synced.isEmpty()) {
-            // Только обычный текст — первые строки; весь — по нажатию.
-            if (lyricLine == -1) return
-            lyricLine = -1
-            val lines = r.text.lines().filter { it.isNotBlank() && !it.startsWith("[") }
-            prev.text = ""
-            now.text = lines.getOrNull(0).orEmpty(); next.text = lines.getOrNull(1).orEmpty()
-            peek.isVisible = lines.isNotEmpty()
+        // Если у песни нет LRC-таймкодов — автоматически раскладываем обычный текст по длительности трека!
+        val baseLines = if (r.synced.isNotEmpty()) r.synced else {
+            val durMs = Playback.duration(c).takeIf { it > 10_000L } ?: 180_000L
+            LyricsSyncEngine.estimateSyncedLines(r.text, durMs)
+        }
+        if (baseLines.isEmpty()) {
+            peek.isVisible = false
+            lyricsLangPill?.isVisible = false
             return
         }
         val wantRu = LyricsTranslator.isEnabledInPlayer(this)
@@ -523,7 +545,7 @@ class NowPlayingActivity : AppCompatActivity() {
                 val key = lyricsKey
                 translatingKey = key
                 Thread {
-                    val tr = runCatching { LyricsTranslator.translateSynced(curTrack, r.synced) }.getOrNull()
+                    val tr = runCatching { LyricsTranslator.translateSynced(curTrack, baseLines) }.getOrNull()
                     runOnUiThread {
                         if (lyricsKey == key && !isDestroyed && tr != null) {
                             translatedLyrics = tr
@@ -534,9 +556,10 @@ class NowPlayingActivity : AppCompatActivity() {
                 }.start()
             }
         }
-        val activeLines = if (wantRu && !translatedLyrics.isNullOrEmpty()) translatedLyrics!! else r.synced
-        val pos = Playback.position(c) + 300
-        val i = activeLines.indexOfLast { it.timeMs <= pos }
+        val activeLines = if (wantRu && !translatedLyrics.isNullOrEmpty()) translatedLyrics!! else baseLines
+        val offset = curTrack?.let { LyricsSyncEngine.offsetMs(this, it) } ?: 0L
+        val pos = Playback.position(c) + 300L + offset
+        val i = activeLines.indexOfLast { it.timeMs <= pos }.coerceAtLeast(0)
         if (i == lyricLine && peek.isVisible) return
         lyricLine = i
         prev.text = activeLines.getOrNull(i - 1)?.text.orEmpty()
@@ -547,6 +570,7 @@ class NowPlayingActivity : AppCompatActivity() {
         now.animate().alpha(1f).translationY(0f).setDuration(180L)
             .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         peek.isVisible = true
+        lyricsLangPill?.isVisible = true
     }
 
     private fun extras(): Bundle? = controller?.currentMediaItem?.mediaMetadata?.extras
@@ -648,6 +672,7 @@ class NowPlayingActivity : AppCompatActivity() {
         glow.playing(playing && !isTv && smoke == null)
         smoke?.playing = playing
         spectrum?.setPlaying(playing)
+        edgeGlow?.setPlaying(playing)
         discBack.playing = playing
         updateDiscSpin(playing && !discFlipped)
         play.contentDescription = if (playRequested) "Пауза" else "Играть"
@@ -723,11 +748,13 @@ class NowPlayingActivity : AppCompatActivity() {
 
     private var smoke: SmokeView? = null
     private var spectrum: SpectrumView? = null
+    private var edgeGlow: EdgeGlowView? = null
 
     private fun applyVisualMode() {
         val m = VisualMode.currentMode(this)
-        smoke?.visibility = if (m == VisualMode.SMOKE || m == VisualMode.BOTH) View.VISIBLE else View.GONE
+        smoke?.visibility = if (m == VisualMode.SMOKE || m == VisualMode.BOTH || m == VisualMode.SMOKE_EDGE) View.VISIBLE else View.GONE
         spectrum?.visibility = if (m == VisualMode.SPECTRUM || m == VisualMode.BOTH) View.VISIBLE else View.GONE
+        edgeGlow?.visibility = if (m == VisualMode.EDGE_GLOW || m == VisualMode.SMOKE_EDGE) View.VISIBLE else View.GONE
     }
 
     // ---- Диск переворачивается по нажатию ----
@@ -776,7 +803,9 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         coverBitmap = b
         smoke?.setCover(b)
-        spectrum?.setPalette(Images.palette(b).map { it.first }.toIntArray())
+        val pal = Images.palette(b).map { it.first }.toIntArray()
+        spectrum?.setPalette(pal)
+        edgeGlow?.setPalette(pal)
         // «Кольцо»: обложка — круглый диск (сама картинка обрезается по кругу, по центру квадрата).
         if (ring) setFront(disc(b)) else cover.setImageBitmap(b)
         paintBackground(b)
@@ -953,6 +982,34 @@ class NowPlayingActivity : AppCompatActivity() {
                 onSource = { track?.let { SourcePicker.show(this, it) } },
                 onNotFound = {
                     track?.let { TransferActivity.openTrack(this, it, x?.getString(Playback.X_SOURCE_URL)) }
+                },
+                onTrackRadio = {
+                    track?.let { t ->
+                        auraSnack("Радио по треку «${t.title}»…")
+                        Thread {
+                            val radio = runCatching { Catalog.radio(t, listOf(t)) }.getOrDefault(emptyList())
+                            runOnUiThread {
+                                if (isDestroyed || isFinishing) return@runOnUiThread
+                                if (radio.isNotEmpty()) {
+                                    Playback.playAura(this, radio.map { Playback.QItem(it, Library.localFor(it), it.url) })
+                                } else {
+                                    auraSnack("Не удалось собрать радио по этому треку")
+                                }
+                            }
+                        }.start()
+                    }
+                },
+                onBookmarks = {
+                    track?.let { t ->
+                        val posMs = c?.let { Playback.position(it) } ?: 0L
+                        TrackBookmarks.showSheet(
+                            a = this,
+                            track = t,
+                            currentPosMs = posMs,
+                            onSeek = { ms -> c?.let { Playback.seek(it, ms) } },
+                            snack = { msg -> auraSnack(msg) },
+                        )
+                    }
                 },
             ),
         )
