@@ -912,7 +912,7 @@ class CoreLogicTest {
         )
         assertEquals(4, mixes.size)
         assertTrue(mixes.first { it.id == "forgotten" }.tracks.any { it.title == "Забытый" })
-        assertTrue(mixes.first { it.id == "offline" }.tracks.any { it.title == "Хит" })
+        assertTrue(mixes.first { it.id == "offline_ready" }.tracks.any { it.title == "Хит" })
 
         // 4. AuraAlarm
         val next = AuraAlarm.nextTriggerMillis(now, 7, 30)
