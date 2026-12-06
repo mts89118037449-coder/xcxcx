@@ -1,44 +1,72 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Одноручный 1-рядный транспорт SoundAura 17.0: 5 кнопок в зоне большого пальца -->
+<!-- Единая нижняя строка управления плеером: EQ · ♥ · ⏮ · ▶ · ⏭ · Share · ⋯ -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/npTransport"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:gravity="center"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingVertical="6dp">
 
     <ImageButton
         android:id="@+id/npEqualizer"
         style="@style/PlayerControl"
-        android:layout_width="@dimen/transport_side"
-        android:layout_height="@dimen/transport_side"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:background="@drawable/bg_icon_ghost"
         android:contentDescription="Эквалайзер"
-        android:nextFocusRight="@+id/npPrev"
+        android:nextFocusRight="@+id/npLike"
+        android:padding="9dp"
         android:src="@drawable/ic_equalizer"
         app:tint="#E6FFFFFF" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
+
+    <ImageButton
+        android:id="@+id/npLike"
+        style="@style/PlayerControl"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@drawable/bg_icon_ghost"
+        android:contentDescription="В любимое"
+        android:nextFocusLeft="@id/npEqualizer"
+        android:nextFocusRight="@+id/npPrev"
+        android:padding="9dp"
+        android:src="@drawable/ic_favorite_border"
+        app:tint="#E6FFFFFF" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
 
     <ImageButton
         android:id="@+id/npPrev"
         style="@style/PlayerControl"
-        android:layout_width="@dimen/transport_step"
-        android:layout_height="@dimen/transport_step"
-        android:layout_marginStart="@dimen/player_control_gap"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
         android:background="@drawable/bg_icon_ghost"
         android:contentDescription="Предыдущая"
-        android:nextFocusLeft="@id/npEqualizer"
+        android:nextFocusLeft="@id/npLike"
         android:nextFocusRight="@+id/npPlay"
+        android:padding="9dp"
         android:src="@drawable/ic_skip_previous"
         app:tint="#FFFFFFFF" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
 
     <ImageButton
         android:id="@+id/npPlay"
         style="@style/PlayerControl"
-        android:layout_width="@dimen/transport_primary"
-        android:layout_height="@dimen/transport_primary"
-        android:layout_marginStart="@dimen/player_control_gap"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
         android:background="@drawable/bg_play_hero"
         android:contentDescription="Играть"
         android:elevation="6dp"
@@ -47,28 +75,56 @@
         android:src="@drawable/ic_play_arrow"
         app:tint="#FF111118" />
 
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
+
     <ImageButton
         android:id="@+id/npNext"
         style="@style/PlayerControl"
-        android:layout_width="@dimen/transport_step"
-        android:layout_height="@dimen/transport_step"
-        android:layout_marginStart="@dimen/player_control_gap"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
         android:background="@drawable/bg_icon_ghost"
         android:contentDescription="Следующая"
         android:nextFocusLeft="@id/npPlay"
         android:nextFocusRight="@+id/npShare"
+        android:padding="9dp"
         android:src="@drawable/ic_skip_next"
         app:tint="#FFFFFFFF" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
 
     <ImageButton
         android:id="@+id/npShare"
         style="@style/PlayerControl"
-        android:layout_width="@dimen/transport_side"
-        android:layout_height="@dimen/transport_side"
-        android:layout_marginStart="@dimen/player_control_gap"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
         android:background="@drawable/bg_icon_ghost"
         android:contentDescription="Поделиться"
         android:nextFocusLeft="@id/npNext"
+        android:nextFocusRight="@+id/npMore"
+        android:padding="9dp"
         android:src="@drawable/ic_share"
+        app:tint="#E6FFFFFF" />
+
+    <Space
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
+
+    <ImageButton
+        android:id="@+id/npMore"
+        style="@style/PlayerControl"
+        android:layout_width="38dp"
+        android:layout_height="38dp"
+        android:background="@drawable/bg_icon_ghost"
+        android:contentDescription="Ещё"
+        android:nextFocusLeft="@id/npShare"
+        android:padding="9dp"
+        android:src="@drawable/ic_more_horiz"
         app:tint="#E6FFFFFF" />
 </LinearLayout>
