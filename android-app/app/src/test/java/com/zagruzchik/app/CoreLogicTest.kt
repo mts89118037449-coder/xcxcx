@@ -1066,5 +1066,10 @@ class CoreLogicTest {
         assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://storage6.lightaudio.ru/dm/track.mp3"))
         assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://web.ligaudio.ru/mp3/test.mp3"))
         assertFalse(SeekableStreamDataSource.needsSeekableProxy("https://rus.hitmotop.com/get/music/1.mp3"))
+
+        // 7. Clicking a track must never auto-skip to the next track during fill()
+        assertFalse("STATE_IDLE must never skip clicked track", Playback.shouldAutoAdvanceOnFill(1, 0, 2, 10_000L))
+        assertFalse("Fresh tap (<2s) must never skip clicked track on stale STATE_ENDED", Playback.shouldAutoAdvanceOnFill(4, 0, 2, 300L))
+        assertTrue("Real end of last track (>=2s) should advance to newly added track", Playback.shouldAutoAdvanceOnFill(4, 0, 2, 10_000L))
     }
 }

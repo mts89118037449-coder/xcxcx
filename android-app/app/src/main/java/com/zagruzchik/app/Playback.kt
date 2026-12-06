@@ -782,7 +782,7 @@ object Playback {
                 currentGen = if (current != null) queueGen else -1
                 currentSince = System.currentTimeMillis()
                 mediaItem?.let { remember(it) }
-                if (c.playbackState == androidx.media3.common.Player.STATE_READY || !Cast.isPlayingRemotely) fill(app, queueGen)
+                if (c.playbackState == androidx.media3.common.Player.STATE_READY) fill(app, queueGen)
             }
             // Фрагмент не открылся — показываем «готовлю», полная версия включится сама, как только найдётся.
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -1394,9 +1394,11 @@ object Playback {
                 nextToAdd++
                 prefetchAhead(nextToAdd) // окно подготовки сдвигается вместе с очередью
                 if (item != null) {
-                    // Проигрыватель уже доиграл (фрагмент кончился, а полной версии нет) — сам он не продолжит: включаем добавленную.
-                    val stalled = c.playbackState == androidx.media3.common.Player.STATE_ENDED || c.playbackState == androidx.media3.common.Player.STATE_IDLE
                     c.addMediaItem(item)
+                    val elapsedTap = if (tapAt > 0L) System.currentTimeMillis() - tapAt else Long.MAX_VALUE
+                    // Автопереход на добавленный трек — ТОЛЬКО если прошлый реально доиграл (STATE_ENDED),
+                    // но никогда на STATE_IDLE и не в первые 2 с после нажатия на новую песню!
+                    val stalled = shouldAutoAdvanceOnFill(c.playbackState, c.currentMediaItemIndex, c.mediaItemCount, elapsedTap)
                     val selected = requestedIndex?.let { index >= it } == true
                     if (selected) requestedIndex = null
                     if (selected || stalled) c.seekToDefaultPosition(c.mediaItemCount - 1)
@@ -1407,6 +1409,17 @@ object Playback {
             }
         }
     }
+
+    internal fun shouldAutoAdvanceOnFill(
+        playbackState: Int,
+        currentIndex: Int,
+        newMediaItemCount: Int,
+        elapsedSinceTapMs: Long,
+    ): Boolean =
+        playbackState == androidx.media3.common.Player.STATE_ENDED &&
+            newMediaItemCount >= 2 &&
+            currentIndex == newMediaItemCount - 2 &&
+            elapsedSinceTapMs >= 2_000L
 
     /**
      * Очередь заканчивается — продолжаем похожей музыкой (радио исполнителя последней песни),
