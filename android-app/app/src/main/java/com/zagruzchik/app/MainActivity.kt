@@ -1824,14 +1824,12 @@ class MainActivity : AppCompatActivity() {
         }
         val v = layoutInflater.inflate(R.layout.item_setting, box, false)
         v.findViewById<View?>(R.id.iconBadge)?.background = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = dp(10).toFloat()
-            setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(badgeColor, 0x38))
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(0x288B5CF6)
         }
         v.findViewById<ImageView>(R.id.icon).apply {
             setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(
-                androidx.core.graphics.ColorUtils.blendARGB(badgeColor, android.graphics.Color.WHITE, 0.45f),
-            )
+            imageTintList = ColorStateList.valueOf(0xFFC4B5FD.toInt())
         }
         v.findViewById<TextView>(R.id.title).text = title
         v.findViewById<TextView>(R.id.value).text = value

@@ -69,7 +69,7 @@
         android:contentDescription="В любимом"
         android:src="@drawable/ic_favorite"
         android:visibility="gone"
-        app:tint="@color/aura3" />
+        app:tint="#A78BFA" />
 
     <com.zagruzchik.app.EqBarsView
         android:id="@+id/srEq"

@@ -16,9 +16,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.graphics.drawable.ClipDrawable
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
@@ -31,12 +29,11 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import androidx.media3.session.MediaController
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -45,23 +42,25 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * SoundAura 18.0 — Полноэкранный экран текста песни в эстетике Apple Music.
+ * SoundAura 20.0 — Полноэкранный экран текста песни в эстетике Apple Music.
  *
  * Возможности:
  * - Полноэкранный атмосферный вертикальный градиент на основе обложки и палитры Aura.
- * - Верхняя шапка: скруглённая обложка, трек/артист, избранное и закрытие.
- * - Крупные выровненные по левому краю строки караоке с плавным автоскроллом и переводом снизу.
+ * - Верхняя шапка: скруглённая обложка, трек/артист (тап — к началу текста), избранное и закрытие.
+ * - Изолированные зоны жестов: свайп вниз по тексту всегда скроллит текст, закрытие — за пилюлю/шапку.
+ * - Умная пауза автоскролла (10с) и плавающая капсула «↑/↓ К текущей строке».
+ * - Крупные выровненные по левому краю строки караоке с переводом сверху и оригиналом снизу.
  * - Тап по строке — перемотка; долгое нажатие — создание карточки-цитаты.
  * - Плавающие кнопки «文A» (синхронный перевод на русский) и «Минус» (приглушение вокала).
- * - Нижний мини-транспорт: прогресс-бар, время, бейдж синхронизации, ⏮ ▶/⏸ ⏭ и быстрые утилиты
- *   («−0.5с», «+0.5с», «Цитата», «Копировать»).
+ * - Нижний мини-транспорт: WaveSeekView, время, раскрывающийся бейдж синхронизации («−0.5с» / «+0.5с»),
+ *   ⏮ ▶/⏸ ⏭, «Цитата», «Копировать».
  * - Авто-синхронизация обычных текстов через [LyricsSyncEngine.estimateSyncedLines].
  */
 object LyricsSheet {
 
     private const val DEEP_BASE_COLOR = 0xFF100E18.toInt()
     private const val DEEP_BOTTOM_COLOR = 0xFF0A0912.toInt()
-    private const val USER_SCROLL_PAUSE_MS = 3800L
+    private const val USER_SCROLL_PAUSE_MS = 10_000L
     private const val TICK_INTERVAL_MS = 220L
 
     fun show(
@@ -104,24 +103,33 @@ object LyricsSheet {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)
         }
 
-        // 1. Subtle centered drag pill (36dp × 4dp, #44FFFFFF)
-        root.addView(View(act).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = act.dp(2).toFloat()
-                setColor(0x44FFFFFF)
+        // Only top drag pill and header enable BottomSheet dragging
+        val enableDragOnTouch = View.OnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                dlg.behavior.isDraggable = true
             }
-            layoutParams = LinearLayout.LayoutParams(act.dp(36), act.dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = act.dp(10)
-                bottomMargin = act.dp(10)
-            }
-        })
+            false
+        }
+
+        // 1. Subtle centered drag pill (36dp × 4dp, #44FFFFFF) in generous touch zone
+        val dragPillZone = FrameLayout(act).apply {
+            setPadding(0, act.dp(10), 0, act.dp(10))
+            setOnTouchListener(enableDragOnTouch)
+            addView(View(act).apply {
+                background = GradientDrawable().apply {
+                    cornerRadius = act.dp(2).toFloat()
+                    setColor(0x44FFFFFF)
+                }
+            }, FrameLayout.LayoutParams(act.dp(36), act.dp(4), Gravity.CENTER))
+        }
+        root.addView(dragPillZone, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // 2. Apple Music Top Header
         val header = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(act.dp(20), act.dp(2), act.dp(20), act.dp(10))
+            setOnTouchListener(enableDragOnTouch)
         }
 
         val coverRadiusPx = act.dp(10).toFloat()
@@ -133,6 +141,7 @@ object LyricsSheet {
                 }
             }
             clipToOutline = true
+            setOnTouchListener(enableDragOnTouch)
         }
         val waveSeek = WaveSeekView(act).apply {
             seed = (t.title + t.artist).hashCode()
@@ -149,6 +158,9 @@ object LyricsSheet {
 
         val titleCol = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnTouchListener(enableDragOnTouch)
         }
         val titleTv = TextView(act).apply {
             text = t.title
@@ -215,6 +227,22 @@ object LyricsSheet {
 
         root.addView(header)
 
+        // State declared early so scroll gesture & jump capsule can access it cleanly
+        var lineRows: List<View> = emptyList()
+        var linePrimary: List<TextView> = emptyList()
+        var lineSub: List<TextView?> = emptyList()
+        var synced: List<Lyrics.Line> = emptyList()
+        var translatedSynced: List<Lyrics.Line>? = null
+        var plainText = ""
+        var translatedText: String? = null
+        var showingTranslated = false
+        var isAutoSynced = false
+        var lastActive = -1
+        var userScrollUntilMs = 0L
+        var isScrubbing = false
+        var controller: MediaController? = null
+        var offsetControlsVisible = false
+
         // 3. Bold Left-Aligned Apple Music Lyrics Body (weight = 1)
         val bodyContainer = FrameLayout(act)
         val progressIndicator = CircularProgressIndicator(act).apply {
@@ -222,23 +250,110 @@ object LyricsSheet {
             setIndicatorColor(Color.WHITE)
             trackColor = 0x26FFFFFF
         }
-        val scroll = ScrollView(act).apply {
+        val scroll = object : NestedScrollView(act) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        dlg.behavior.isDraggable = false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                        dlg.behavior.isDraggable = false
+                        userScrollUntilMs = SystemClock.elapsedRealtime() + USER_SCROLL_PAUSE_MS
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        val handled = super.dispatchTouchEvent(ev)
+                        dlg.behavior.isDraggable = true
+                        return handled
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             isVerticalScrollBarEnabled = false
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(act.dp(40))
             overScrollMode = View.OVER_SCROLL_NEVER
+            isNestedScrollingEnabled = false
         }
         val lyricsList = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
-            setPadding(act.dp(24), act.dp(28), act.dp(24), act.dp(120))
+            setPadding(act.dp(24), act.dp(48), act.dp(24), act.dp(160))
         }
         scroll.addView(lyricsList, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         bodyContainer.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // Floating «К текущей строке» capsule overlaid at bottom of lyrics area
+        val jumpToCurrentBtn = TextView(act).apply {
+            visibility = View.GONE
+            text = "↓ К текущей строке"
+            textSize = 12.5f
+            typeface = fontMedium
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(act.dp(14), act.dp(7), act.dp(14), act.dp(7))
+            elevation = act.dp(4).toFloat()
+            background = GradientDrawable().apply {
+                cornerRadius = act.dp(18).toFloat()
+                setColor(0xCC1A172B.toInt())
+                setStroke(act.dp(1), 0x55A78BFA)
+            }
+        }
+        bodyContainer.addView(
+            jumpToCurrentBtn,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                bottomMargin = act.dp(10)
+            },
+        )
         bodyContainer.addView(progressIndicator, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.CENTER
         })
         root.addView(bodyContainer, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        fun updateJumpToCurrentBtn() {
+            val now = SystemClock.elapsedRealtime()
+            val row = if (now < userScrollUntilMs && lastActive >= 0) lineRows.getOrNull(lastActive) else null
+            if (row == null || scroll.height <= 0) {
+                jumpToCurrentBtn.isVisible = false
+                return
+            }
+            val dir = jumpDirectionForActiveRow(scroll.scrollY, scroll.height, row.top, row.bottom)
+            when {
+                dir < 0 -> {
+                    jumpToCurrentBtn.text = "↑ К текущей строке"
+                    jumpToCurrentBtn.isVisible = true
+                }
+                dir > 0 -> {
+                    jumpToCurrentBtn.text = "↓ К текущей строке"
+                    jumpToCurrentBtn.isVisible = true
+                }
+                else -> {
+                    jumpToCurrentBtn.isVisible = false
+                }
+            }
+        }
+
+        jumpToCurrentBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            userScrollUntilMs = 0L
+            jumpToCurrentBtn.isVisible = false
+            val row = lineRows.getOrNull(lastActive)
+            if (row != null) {
+                val targetY = (row.top - (scroll.height - row.height) / 2).coerceAtLeast(0)
+                scroll.smoothScrollTo(0, targetY)
+            }
+        }
+
+        // Tap title/artist in header to jump to top of lyrics
+        titleCol.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            userScrollUntilMs = SystemClock.elapsedRealtime() + USER_SCROLL_PAUSE_MS
+            scroll.smoothScrollTo(0, 0)
+            updateJumpToCurrentBtn()
+        }
 
         // 4. Floating Action Pills above Progress Bar (文A on left · Karaoke Vocal Reducer on right)
         val floatingRow = LinearLayout(act).apply {
@@ -308,7 +423,7 @@ object LyricsSheet {
             setTextColor(0x99FFFFFF.toInt())
         }
         val syncBadgeTv = TextView(act).apply {
-            text = "HQ · Sync"
+            text = "HQ · Sync ▾"
             textSize = 10.5f
             typeface = fontMedium
             setTextColor(0xB8FFFFFF.toInt())
@@ -396,7 +511,7 @@ object LyricsSheet {
         transportRow.addView(nextBtn, LinearLayout.LayoutParams(stepPx, stepPx))
         root.addView(transportRow)
 
-        // Bottom utility row: −0.5с · +0.5с · Цитата · Копировать
+        // Bottom utility row: [−0.5с · +0.5с (hidden by default)] · Цитата · Копировать
         val utilRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -425,37 +540,22 @@ object LyricsSheet {
         }
 
         val initialOffset = LyricsSyncEngine.offsetMs(act, t)
-        val offsetMinusBtn = utilPill("−0.5с", active = initialOffset < 0L)
-        val offsetPlusBtn = utilPill("+0.5с", active = initialOffset > 0L)
+        val offsetMinusBtn = utilPill("−0.5с", active = initialOffset < 0L).apply { isVisible = false }
+        val offsetPlusBtn = utilPill("+0.5с", active = initialOffset > 0L).apply { isVisible = false }
         val quoteBtn = utilPill("Цитата")
         val copyBtn = utilPill("Копировать")
 
-        fun utilLp(first: Boolean) = LinearLayout.LayoutParams(
+        fun utilLp(hasEndGap: Boolean) = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
         ).apply {
-            if (!first) marginStart = act.dp(8)
+            if (hasEndGap) marginEnd = act.dp(8)
         }
         utilRow.addView(offsetMinusBtn, utilLp(true))
-        utilRow.addView(offsetPlusBtn, utilLp(false))
-        utilRow.addView(quoteBtn, utilLp(false))
+        utilRow.addView(offsetPlusBtn, utilLp(true))
+        utilRow.addView(quoteBtn, utilLp(true))
         utilRow.addView(copyBtn, utilLp(false))
         root.addView(utilRow)
-
-        // State
-        var lineRows: List<View> = emptyList()
-        var linePrimary: List<TextView> = emptyList()
-        var lineSub: List<TextView?> = emptyList()
-        var synced: List<Lyrics.Line> = emptyList()
-        var translatedSynced: List<Lyrics.Line>? = null
-        var plainText = ""
-        var translatedText: String? = null
-        var showingTranslated = false
-        var isAutoSynced = false
-        var lastActive = -1
-        var userScrollUntilMs = 0L
-        var isScrubbing = false
-        var controller: MediaController? = null
 
         fun durationMs(): Long {
             val ctrlDur = controller?.duration?.takeIf { it > 0L }
@@ -468,7 +568,17 @@ object LyricsSheet {
                 isAutoSynced -> "Авто-синхр"
                 else -> "HQ · Sync"
             }
-            syncBadgeTv.text = if (offsetMs != 0L) "$base · ${LyricsSyncEngine.formatOffset(offsetMs)}" else base
+            val cue = if (offsetControlsVisible) " ▴" else " ▾"
+            val label = if (offsetMs != 0L) "$base · ${LyricsSyncEngine.formatOffset(offsetMs)}" else base
+            syncBadgeTv.text = label + cue
+        }
+
+        syncBadgeTv.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            offsetControlsVisible = !offsetControlsVisible
+            offsetMinusBtn.isVisible = offsetControlsVisible
+            offsetPlusBtn.isVisible = offsetControlsVisible
+            updateSyncBadge()
         }
 
         fun shareQuote(snippet: String) {
@@ -484,14 +594,22 @@ object LyricsSheet {
             }.onFailure { act.auraSnack("Не удалось создать карточку") }
         }
 
-        scroll.setOnTouchListener { _, ev ->
+        scroll.setOnTouchListener { v, ev ->
             when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                    v.parent?.requestDisallowInterceptTouchEvent(true)
+                    dlg.behavior.isDraggable = false
+                    userScrollUntilMs = SystemClock.elapsedRealtime() + USER_SCROLL_PAUSE_MS
+                }
+                MotionEvent.ACTION_UP -> {
                     userScrollUntilMs = SystemClock.elapsedRealtime() + USER_SCROLL_PAUSE_MS
                 }
             }
             false
         }
+        scroll.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { _, _, _, _, _ ->
+            updateJumpToCurrentBtn()
+        })
 
         waveSeek.onScrub = { f ->
             isScrubbing = true
@@ -507,6 +625,7 @@ object LyricsSheet {
             val dur = durationMs()
             if (dur > 0L) {
                 userScrollUntilMs = 0L
+                jumpToCurrentBtn.isVisible = false
                 seek((dur * f).toLong().coerceIn(0L, dur))
             }
         }
@@ -570,6 +689,7 @@ object LyricsSheet {
                         }
                         lastActive = idx
                     }
+                    updateJumpToCurrentBtn()
                 }
                 scroll.postDelayed(this, TICK_INTERVAL_MS)
             }
@@ -581,6 +701,7 @@ object LyricsSheet {
             linePrimary = emptyList()
             lineSub = emptyList()
             lastActive = -1
+            jumpToCurrentBtn.isVisible = false
             lyricsList.addView(TextView(act).apply {
                 this.text = text
                 setTextIsSelectable(true)
@@ -610,6 +731,7 @@ object LyricsSheet {
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         userScrollUntilMs = 0L
+                        jumpToCurrentBtn.isVisible = false
                         seek((line.timeMs - LyricsSyncEngine.offsetMs(act, t)).coerceAtLeast(0L))
                     }
                     setOnLongClickListener {
@@ -824,10 +946,6 @@ object LyricsSheet {
             }
             scroll.post(ticker)
         }
-        dlg.setOnDismissListener {
-            scroll.removeCallbacks(ticker)
-            controller = null
-        }
         dlg.show()
 
         fun loadForCurrentTrack(isSwitch: Boolean) {
@@ -857,6 +975,7 @@ object LyricsSheet {
                 isAutoSynced = false
                 lastActive = -1
                 userScrollUntilMs = 0L
+                jumpToCurrentBtn.isVisible = false
                 scroll.scrollTo(0, 0)
                 progressIndicator.isVisible = true
                 val off = LyricsSyncEngine.offsetMs(act, target)
@@ -934,6 +1053,27 @@ object LyricsSheet {
             controller = null
         }
         loadForCurrentTrack(isSwitch = false)
+    }
+
+    /**
+     * Pure helper: returns -1 if the active lyrics row is above the middle band of the viewport,
+     * +1 if below, or 0 if already comfortably visible within the middle band.
+     */
+    internal fun jumpDirectionForActiveRow(
+        scrollY: Int,
+        viewportHeight: Int,
+        rowTop: Int,
+        rowBottom: Int,
+    ): Int {
+        if (viewportHeight <= 0) return 0
+        val rowCenter = (rowTop + rowBottom) / 2
+        val bandTop = scrollY + (viewportHeight * 0.2f).toInt()
+        val bandBottom = scrollY + (viewportHeight * 0.8f).toInt()
+        return when {
+            rowCenter < bandTop -> -1
+            rowCenter > bandBottom -> 1
+            else -> 0
+        }
     }
 
     /**

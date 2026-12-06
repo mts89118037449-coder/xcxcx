@@ -2,7 +2,14 @@ package com.zagruzchik.app
 
 import androidx.core.widget.doAfterTextChanged
 import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -16,6 +23,184 @@ import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isVisible
 import com.google.android.material.color.MaterialColors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Лёгкий векторный баннер для карточки «Умный микс» на экране Медиатеки:
+ * рисует на Canvas неоновую фиолетово-маджентовую звуковую волну и вертикальные
+ * полосы эквалайзера вдоль правой половины карточки без битмапов и фоновых таймеров.
+ */
+class AuraWaveBannerView(ctx: Context) : View(ctx) {
+
+    private val density = ctx.resources.displayMetrics.density
+    private val barHeights = computeWaveBarHeights(BAR_COUNT)
+
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val waveGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 6.5f * density
+    }
+    private val waveCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 2.0f * density
+    }
+    private val waveSecondaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 1.3f * density
+        color = 0x58E879F9
+    }
+    private val barGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 4.6f * density
+        color = 0x35EC4899
+    }
+    private val barCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.2f * density
+    }
+    private val leftScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val primaryWavePath = Path()
+    private val secondaryWavePath = Path()
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) return
+
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val midY = hf * 0.50f
+        val startX = wf * 0.34f
+
+        glowPaint.shader = RadialGradient(
+            wf * 0.68f,
+            midY,
+            wf * 0.42f,
+            intArrayOf(0x528B5CF6, 0x36EC4899, 0x00120F20),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        waveGlowPaint.shader = LinearGradient(
+            startX,
+            0f,
+            wf,
+            0f,
+            intArrayOf(0x007C3AED, 0x558B5CF6, 0x66EC4899, 0x30C084FC),
+            floatArrayOf(0f, 0.25f, 0.68f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        waveCorePaint.shader = LinearGradient(
+            startX,
+            0f,
+            wf,
+            0f,
+            intArrayOf(0x00A855F7, 0xCCC084FC, 0xFFF472B6.toInt(), 0x88E879F9.toInt()),
+            floatArrayOf(0f, 0.24f, 0.66f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        barCorePaint.shader = LinearGradient(
+            wf * 0.42f,
+            0f,
+            wf * 0.86f,
+            0f,
+            intArrayOf(0x408B5CF6, 0xE6C084FC.toInt(), 0xFFF472B6.toInt(), 0x60A855F7),
+            floatArrayOf(0f, 0.35f, 0.72f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        leftScrimPaint.shader = LinearGradient(
+            0f,
+            0f,
+            wf * 0.50f,
+            0f,
+            intArrayOf(0xE8120F20.toInt(), 0x99120F20.toInt(), 0x00120F20),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        // Предрасчёт плавных звуковых волн вдоль правой половины карточки
+        primaryWavePath.reset()
+        secondaryWavePath.reset()
+        val steps = 44
+        val spanX = wf - startX
+        val maxAmp1 = hf * 0.26f
+        val maxAmp2 = hf * 0.17f
+        for (i in 0..steps) {
+            val u = i.toFloat() / steps
+            val x = startX + spanX * u
+            val envelope = sin(u * PI).toFloat()
+            val y1 = midY + sin(u * 3.4 * PI).toFloat() * maxAmp1 * (0.35f + 0.65f * envelope)
+            val y2 = midY + cos(u * 4.6 * PI + 0.7).toFloat() * maxAmp2 * (0.30f + 0.70f * envelope)
+            if (i == 0) {
+                primaryWavePath.moveTo(x, y1)
+                secondaryWavePath.moveTo(x, y2)
+            } else {
+                primaryWavePath.lineTo(x, y1)
+                secondaryWavePath.lineTo(x, y2)
+            }
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        // 1. Мягкое фиолетово-маджентовое свечение справа
+        canvas.drawRect(0f, 0f, w, h, glowPaint)
+
+        // 2. Двойная неоновая звуковая волна
+        canvas.drawPath(primaryWavePath, waveGlowPaint)
+        canvas.drawPath(secondaryWavePath, waveSecondaryPaint)
+        canvas.drawPath(primaryWavePath, waveCorePaint)
+
+        // 3. Вертикальные полосы эквалайзера вдоль правой части (до кнопки воспроизведения)
+        val midY = h * 0.50f
+        val barStart = w * 0.42f
+        val barEnd = w * 0.80f
+        val maxHalfH = h * 0.30f
+        val stepX = if (BAR_COUNT > 1) (barEnd - barStart) / (BAR_COUNT - 1) else 0f
+        for (i in 0 until BAR_COUNT) {
+            val x = barStart + i * stepX
+            val halfH = maxHalfH * barHeights[i]
+            val yTop = midY - halfH
+            val yBot = midY + halfH
+            canvas.drawLine(x, yTop, x, yBot, barGlowPaint)
+            canvas.drawLine(x, yTop, x, yBot, barCorePaint)
+        }
+
+        // 4. Лёгкое затемнение слева для идеальной читаемости текста
+        canvas.drawRect(0f, 0f, w * 0.50f, h, leftScrimPaint)
+    }
+
+    companion object {
+        internal const val BAR_COUNT = 22
+
+        internal fun computeWaveBarHeights(count: Int = BAR_COUNT): FloatArray = FloatArray(count) { i ->
+            val u = if (count > 1) i.toDouble() / (count - 1) else 0.5
+            val envelope = sin(u * PI)
+            val harmonic = 0.52 + 0.28 * sin(u * 5.0 * PI + 0.5) + 0.20 * cos(u * 9.0 * PI - 0.3)
+            (harmonic * (0.28 + 0.72 * envelope)).toFloat().coerceIn(0.14f, 1.0f)
+        }
+    }
+}
 
 /**
  * Медиатека: подвкладки Песни · Исполнители · Альбомы · Плейлисты · Скачано · История.
@@ -206,50 +391,84 @@ class LibraryPage(
         scroll.removeCallbacks(prefetchVisible); scroll.postDelayed(prefetchVisible, 600)
     }
 
-    /** «Умный микс» — компактная карточка ауры с кнопкой воспроизведения. */
+    /** «Умный микс» — фирменная неоновая карточка со звуковой волной, эквалайзером и белой кнопкой ▶. */
     private fun mixCard(title: String, sub: String, onPlay: () -> Unit): View {
         val card = FrameLayout(a).apply {
-            background = a.getDrawable(R.drawable.bg_card); clipToOutline = true
-            isClickable = true; setOnClickListener { onPlay() }
-        }
-        fun blob(color: Int, size: Int, x: Int, y: Int) = View(a).apply {
             background = GradientDrawable().apply {
-                gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = a.dp(size / 2).toFloat()
-                colors = intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(color, 0xCC), Color.TRANSPARENT)
+                cornerRadius = a.dp(20).toFloat()
+                setColor(0xFF120F20.toInt())
+                setStroke(a.dp(1), 0x388B5CF6)
             }
-            layoutParams = FrameLayout.LayoutParams(a.dp(size), a.dp(size)).apply { leftMargin = a.dp(x); topMargin = a.dp(y) }
+            clipToOutline = true
+            isClickable = true
+            isFocusable = true
+            contentDescription = "$title, $sub"
+            setOnClickListener { onPlay() }
         }
-        card.addView(blob(AuraColors.c1(a), 200, -60, -75))
-        card.addView(blob(AuraColors.c3(a), 180, 90, -35))
+
+        card.addView(
+            AuraWaveBannerView(a),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
         val rowV = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(a.dp(14), 0, a.dp(14), 0)
+            setPadding(a.dp(16), 0, a.dp(14), 0)
         }
-        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val col = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
         col.addView(TextView(a).apply {
             text = title
-            textSize = 15.5f
+            textSize = 17f
             includeFontPadding = false
-            typeface = font(R.font.onest_semibold)
+            typeface = font(R.font.onest_bold)
             setTextColor(Color.WHITE)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
         col.addView(TextView(a).apply {
             text = sub
-            textSize = 12f
+            textSize = 12.5f
             includeFontPadding = false
-            setTextColor(0xCCFFFFFF.toInt())
-            setPadding(0, a.dp(2), 0, 0)
+            typeface = font(R.font.onest_regular)
+            setTextColor(0xB8D4D0E8.toInt())
+            setPadding(0, a.dp(3), 0, 0)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
         rowV.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rowV.addView(ImageView(a).apply {
-            setImageResource(R.drawable.ic_play_arrow); setColorFilter(0xFF0B0A0F.toInt())
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
-            setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10)); contentDescription = "Слушать"
+            setImageResource(R.drawable.ic_play_arrow)
+            setColorFilter(0xFF0B0A0F.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.WHITE)
+            }
+            elevation = a.dp(3).toFloat()
+            setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10))
+            contentDescription = "Слушать"
             setOnClickListener { onPlay() }
-        }, LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
-        card.addView(rowV, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        card.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(64)).apply { bottomMargin = a.dp(10) }
+        }, LinearLayout.LayoutParams(a.dp(42), a.dp(42)))
+
+        card.addView(
+            rowV,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        card.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            a.dp(72),
+        ).apply {
+            bottomMargin = a.dp(10)
+        }
         return card
     }
 

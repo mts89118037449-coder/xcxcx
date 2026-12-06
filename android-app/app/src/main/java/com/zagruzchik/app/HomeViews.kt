@@ -1,7 +1,13 @@
 package com.zagruzchik.app
 
 import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.transition.TransitionManager
@@ -17,6 +23,10 @@ import android.widget.TextView
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearanceModel
 import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
 
 /** Элемент быстрой сетки 2×2 на главном экране (Spotify / Apple Music style). */
 data class QuickTile(
@@ -26,6 +36,145 @@ data class QuickTile(
     val accentColor: Int,
     val onClick: () -> Unit,
 )
+
+/**
+ * Фирменный неоновый фоновый баннер SoundAura:
+ * глубокий тёмно-фиолетовый фон, мягкое радиальное свечение (#7C3AED / #C084FC)
+ * и 48 радиальных полос эквалайзера по кругу в правой части карточки.
+ * Рисуется напрямую на Canvas без тяжёлых битмапов и фоновых таймеров.
+ */
+class AuraRingBannerView(ctx: Context) : View(ctx) {
+
+    private val density = ctx.resources.displayMetrics.density
+    private val barHeights = computeRingBarHeights(BAR_COUNT)
+
+    private val ambientGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ringHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val leftScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val ringTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.4f * density
+        color = 0x58C084FC
+    }
+
+    private val barGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 5.4f * density
+        color = 0x3D9333EA
+    }
+
+    private val barCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = 2.2f * density
+    }
+
+    private var cx = 0f
+    private var cy = 0f
+    private var baseRadius = 0f
+    private var maxBarLen = 0f
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) return
+
+        cx = w * 0.78f
+        cy = h * 0.50f
+        baseRadius = min(w.toFloat(), h.toFloat()) * 0.31f
+        maxBarLen = min(w.toFloat(), h.toFloat()) * 0.16f
+
+        ambientGlowPaint.shader = RadialGradient(
+            cx,
+            cy,
+            baseRadius * 2.55f,
+            intArrayOf(0x667C3AED, 0x349333EA, 0x000F0C1B),
+            floatArrayOf(0f, 0.48f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        ringHaloPaint.shader = RadialGradient(
+            cx,
+            cy,
+            baseRadius * 1.48f,
+            intArrayOf(0x000F0C1B, 0x287C3AED, 0x62C084FC, 0x327C3AED, 0x000F0C1B),
+            floatArrayOf(0f, 0.42f, 0.68f, 0.84f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        leftScrimPaint.shader = LinearGradient(
+            0f,
+            0f,
+            w * 0.56f,
+            0f,
+            intArrayOf(0xD80F0C1B.toInt(), 0x7A0F0C1B, 0x000F0C1B),
+            floatArrayOf(0f, 0.62f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f || baseRadius <= 0f) return
+
+        // 1. Внешнее и кольцевое неоновое свечение
+        canvas.drawRect(0f, 0f, w, h, ambientGlowPaint)
+        canvas.drawCircle(cx, cy, baseRadius * 1.48f, ringHaloPaint)
+
+        // 2. Тонкая базовая орбита кольца
+        canvas.drawCircle(cx, cy, baseRadius, ringTrackPaint)
+
+        // 3. 48 радиальных полос эквалайзера
+        val step = (2.0 * PI) / BAR_COUNT
+        for (i in 0 until BAR_COUNT) {
+            val angle = i * step - PI / 2.0
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            val amp = barHeights[i]
+            val len = maxBarLen * (0.28f + 0.72f * amp)
+
+            val rIn = baseRadius - len * 0.24f
+            val rOut = baseRadius + len * 0.82f
+
+            val x1 = cx + cosA * rIn
+            val y1 = cy + sinA * rIn
+            val x2 = cx + cosA * rOut
+            val y2 = cy + sinA * rOut
+
+            canvas.drawLine(x1, y1, x2, y2, barGlowPaint)
+
+            barCorePaint.color = when {
+                amp > 0.74f -> 0xFFF3E8FF.toInt()
+                amp > 0.46f -> 0xFFC084FC.toInt()
+                else -> 0xD88B5CF6.toInt()
+            }
+            canvas.drawLine(x1, y1, x2, y2, barCorePaint)
+        }
+
+        // 4. Мягкий градиент слева для безупречной контрастности заголовка и кнопок
+        canvas.drawRect(0f, 0f, w * 0.56f, h, leftScrimPaint)
+    }
+
+    companion object {
+        internal const val BAR_COUNT = 48
+
+        internal fun computeRingBarHeights(count: Int = BAR_COUNT): FloatArray = FloatArray(count) { i ->
+            val t = i.toDouble() / count.coerceAtLeast(1) * 2.0 * PI
+            val raw = 0.50 +
+                0.26 * sin(t * 3.0 + 0.4) +
+                0.15 * cos(t * 7.0 - 0.8) +
+                0.09 * sin(t * 11.0 + 1.3)
+            raw.toFloat().coerceIn(0.12f, 1.0f)
+        }
+    }
+}
 
 /** Главная SoundAura: 2×2 быстрый доступ, «Моя волна», вертикальные раскрывающиеся списки и миксы. */
 object HomeViews {
@@ -373,8 +522,9 @@ object HomeViews {
     }
 
     /**
-     * Компактная 2×2 сетка быстрого доступа без жёстких границ:
-     * smoked-glass пилюли (#12FFFFFF, 14dp радиус, высота 52dp) с аккуратной 40×40dp обложкой внутри (отступ 6dp).
+     * Компактная 2×2 сетка быстрого доступа:
+     * тёмно-стеклянные карточки (#141222, тонкая 1dp рамка #268B5CF6, 14dp радиус, высота 52dp)
+     * с аккуратной 40×40dp обложкой внутри (отступ 6dp).
      */
     fun compactQuickPills(a: Activity, items: List<QuickTile>): View {
         val visible = items.take(4)
@@ -437,7 +587,8 @@ object HomeViews {
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
                 cornerRadius = cardRadius
-                setColor(0x12FFFFFF)
+                setColor(0xFF141222.toInt())
+                setStroke(a.dp(1), 0x268B5CF6)
             }
             clipToOutline = true
             setPadding(a.dp(6), a.dp(6), a.dp(10), a.dp(6))
@@ -657,81 +808,41 @@ object HomeViews {
     fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View =
         hero(a, subtitle, null, onPlay)
 
-    /** Флагманская карточка «Моя волна» с опциональным обработчиком создания своей волны («+ Волна»). */
+    /** Флагманская карточка «Моя волна» с фирменным неоновым кольцом эквалайзера. */
+    @Suppress("UNUSED_PARAMETER")
     fun hero(
         a: Activity,
         subtitle: String,
         onCreateStation: (() -> Unit)?,
         onPlay: () -> Unit,
     ): View {
-        val c1 = runCatching { AuraColors.c1(a) }.getOrDefault(0xFF7C3AED.toInt())
-        val c2 = runCatching { AuraColors.c2(a) }.getOrDefault(0xFFEC4899.toInt())
         val cardRadius = a.dp(24).toFloat()
+        val cardHeight = a.dp(184)
 
         val card = FrameLayout(a).apply {
-            minimumHeight = a.dp(160)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    darken(c1, 0.34f),
-                    0xFF231442.toInt(),
-                    darken(c2, 0.38f),
-                ),
-            ).apply {
+            minimumHeight = cardHeight
+            background = GradientDrawable().apply {
                 cornerRadius = cardRadius
-                setStroke(a.dp(1), 0x26FFFFFF)
+                setColor(0xFF0F0C1B.toInt())
+                setStroke(a.dp(1), 0x388B5CF6)
             }
             clipToOutline = true
             elevation = a.dp(8).toFloat()
             isClickable = true
             isFocusable = true
+            contentDescription = if (subtitle.isNotBlank()) "Моя волна. $subtitle" else "Моя волна"
             applyRippleForeground(a, this)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                cardHeight,
             ).apply {
                 bottomMargin = a.dp(16)
             }
         }
 
-        // Тонкий художественный слой волны
+        // Фирменное неоновое кольцо эквалайзера на Canvas
         card.addView(
-            ImageView(a).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                alpha = 0.55f
-                setImageResource(R.drawable.aura_daily)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            },
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
-
-        // Мягкое радиальное свечение Ауры в правом верхнем углу
-        card.addView(
-            View(a).apply {
-                background = GradientDrawable().apply {
-                    gradientType = GradientDrawable.RADIAL_GRADIENT
-                    setGradientCenter(0.85f, 0.18f)
-                    gradientRadius = a.dp(190).toFloat()
-                    colors = intArrayOf(withAlpha(c2, 0x52), withAlpha(c1, 0x28), 0x00000000)
-                }
-            },
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
-
-        // Контрастный градиент для безупречной читаемости текста
-        card.addView(
-            View(a).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xD80A0816.toInt(), 0x8C100B22.toInt(), 0x40120B24),
-                )
-            },
+            AuraRingBannerView(a),
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -740,13 +851,15 @@ object HomeViews {
 
         val col = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            minimumHeight = a.dp(160)
-            setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(20), a.dp(18), a.dp(18), a.dp(18))
         }
 
         col.addView(
-            text(a, "SOUNDAURA · ВОЛНА", 10f, true, 0xFFDCCBFF.toInt()).apply {
-                letterSpacing = 0.14f
+            boldText(a, "Моя волна", 26f, Color.WHITE).apply {
+                letterSpacing = -0.025f
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             },
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -754,53 +867,40 @@ object HomeViews {
             ),
         )
 
-        col.addView(
-            boldText(a, "Моя волна", 26f, Color.WHITE).apply {
-                letterSpacing = -0.03f
-                setPadding(0, a.dp(4), 0, 0)
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            },
-        )
-
-        col.addView(
-            regularText(a, subtitle, 13.5f, 0xD4FFFFFF.toInt()).apply {
-                setPadding(0, a.dp(4), 0, a.dp(16))
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            },
-        )
-
-        col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
-
-        // Чёткая нижняя панель кнопок без горизонтального скролла
         val actionsRow = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
+        val pillHeight = a.dp(42)
+        val pillRadius = a.dp(21).toFloat()
+
+        // 1) Основная белая пилюля «▶ Слушать»
         val cta = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
-                setColor(Color.WHITE)
+                cornerRadius = pillRadius
+                setColor(0xFFFFFFFF.toInt())
             }
             clipToOutline = true
             elevation = a.dp(4).toFloat()
-            setPadding(a.dp(14), a.dp(9), a.dp(16), a.dp(9))
+            setPadding(a.dp(16), 0, a.dp(18), 0)
+            isClickable = true
+            isFocusable = true
             contentDescription = "Слушать «Мою волну»"
             applyRippleForeground(a, this)
             addView(
                 ImageView(a).apply {
                     setImageResource(R.drawable.ic_play_arrow)
                     setColorFilter(0xFF111118.toInt())
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
                 LinearLayout.LayoutParams(a.dp(17), a.dp(17)),
             )
             addView(
-                boldText(a, "Слушать", 13.5f, 0xFF111118.toInt()).apply {
-                    setPadding(a.dp(5), 0, 0, 0)
+                boldText(a, "Слушать", 14f, 0xFF111118.toInt()).apply {
+                    setPadding(a.dp(6), 0, 0, 0)
                 },
             )
             setOnClickListener { onPlay() }
@@ -809,18 +909,22 @@ object HomeViews {
         fun tunerLabel(): String =
             if (AuraTuner.current.isDefault()) "Настроить" else AuraTuner.current.summary()
 
-        val tuneBtn = text(a, tunerLabel(), 13f, true, Color.WHITE).apply {
+        // 2) Дымчато-стеклянная пилюля «Настроить»
+        val tuneBtn = text(a, tunerLabel(), 13.5f, true, 0xFFF4F4F5.toInt()).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
-                setColor(0x28FFFFFF)
-                setStroke(a.dp(1), 0x38FFFFFF)
+                cornerRadius = pillRadius
+                setColor(0x55161326)
+                setStroke(a.dp(1), 0x44FFFFFF)
             }
             clipToOutline = true
+            isClickable = true
+            isFocusable = true
             applyRippleForeground(a, this)
-            setPadding(a.dp(13), a.dp(9), a.dp(13), a.dp(9))
+            setPadding(a.dp(16), 0, a.dp(16), 0)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            contentDescription = "Настроить «Мою волну»"
             setOnClickListener {
                 AuraTuner.show(a, { msg -> a.auraSnack(msg) }) {
                     text = tunerLabel()
@@ -828,60 +932,21 @@ object HomeViews {
             }
         }
 
-        val addWaveBtn = text(a, "+ Волна", 12.5f, true, 0xF2FFFFFF.toInt()).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
-                setColor(0x1EFFFFFF)
-                setStroke(a.dp(1), 0x30FFFFFF)
-            }
-            clipToOutline = true
-            applyRippleForeground(a, this)
-            setPadding(a.dp(12), a.dp(9), a.dp(12), a.dp(9))
-            maxLines = 1
-            contentDescription = "Создать свою волну"
-            setOnClickListener {
-                if (onCreateStation != null) {
-                    onCreateStation.invoke()
-                } else {
-                    CustomStations.showBuilderSheet(a, { msg -> a.auraSnack(msg) })
-                }
-            }
-        }
-
-        // Обёртка для «Настроить» гарантирует, что длинная подпись аккуратно сократится,
-        // не выталкивая «+ Волна» за край экрана на узких телефонах.
-        val tuneSlot = FrameLayout(a).apply {
-            addView(
-                tuneBtn,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    Gravity.START or Gravity.CENTER_VERTICAL,
-                ),
-            )
-        }
-
         actionsRow.addView(
             cta,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                pillHeight,
             ),
         )
         actionsRow.addView(
-            tuneSlot,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = a.dp(8)
-                marginEnd = a.dp(6)
-            },
-        )
-        actionsRow.addView(
-            addWaveBtn,
+            tuneBtn,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
+                pillHeight,
+            ).apply {
+                marginStart = a.dp(10)
+            },
         )
 
         col.addView(
@@ -889,13 +954,15 @@ object HomeViews {
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
+            ).apply {
+                topMargin = a.dp(16)
+            },
         )
         card.addView(
             col,
             FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
         card.setOnClickListener { onPlay() }
