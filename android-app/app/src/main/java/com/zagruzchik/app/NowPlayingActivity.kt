@@ -274,7 +274,7 @@ class NowPlayingActivity : AppCompatActivity() {
             }
         }
         lyricsLangPill = langPill
-        lyricsPeek.addView(langPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        lyricsPeek.addView(langPill, android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             gravity = android.view.Gravity.CENTER_HORIZONTAL
             topMargin = dp(4)
         })

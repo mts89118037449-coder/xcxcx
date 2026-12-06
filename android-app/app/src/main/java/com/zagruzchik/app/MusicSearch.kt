@@ -709,8 +709,7 @@ object Streams {
             log += "Zaycev [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err) +
                 // Не нашёл — Zaycev отдаёт свои популярные песни; их в журнал не пишем, чтобы он оставался коротким.
                 if (ok.isEmpty() && raw.all { Match.reason(t, it.title, it.artist, it.durationSec) == "другое название" }) (if (raw.isEmpty()) "" else " · ничего похожего") else
-                raw.take(5).joinToString("") { c -> "
-  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с | ${c.bitrate} kbps" }
+                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с | ${c.bitrate} kbps" }
             if (ok.isNotEmpty()) foundOn += "Zaycev"
             // Из подходящих — сначала помеченные «без цензуры», затем лучший битрейт (среди первых трёх).
             ok.take(3).sortedWith(compareByDescending<ZaycevSource.Found> { it.explicit }.thenByDescending { it.bitrate }).firstNotNullOfOrNull { c ->
@@ -873,10 +872,8 @@ object Streams {
             }
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Telegram [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" +
-                raw.take(5).joinToString("") { c -> "
-  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с | ${c.format} ${c.kbps}" } +
-                "
-  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
+                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с | ${c.format} ${c.kbps}" } +
+                "\n  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             // Из подходящих — без потерь, затем лучший битрейт (среди первых трёх).
             val best = ok.take(3).sortedWith(compareByDescending<Telegram.Found> { it.format == "FLAC" }.thenByDescending { it.kbps })
                 .firstOrNull { !isBlacklisted("tg:${it.remoteId}|${it.label}") } ?: return@submit null
@@ -902,10 +899,8 @@ object Streams {
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             val vkNote = if (raw.isEmpty() && VkSource.lastSearchNote.isNotBlank()) " · ${VkSource.lastSearchNote}" else ""
             log += "ВК [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}$vkNote" +
-                raw.take(5).joinToString("") { c -> "
-  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с" } +
-                "
-  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
+                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с" } +
+                "\n  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             if (ok.isEmpty()) return@submit null
             // Ссылки ВК недолговечны: для лучших вариантов берём свежие одним запросом, первый играющий — в дело.
             val best = runCatching { VkSource.streamOf(t, ok.take(5)) }.getOrNull() ?: return@submit null
@@ -932,10 +927,8 @@ object Streams {
             }
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "YouTube Music [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size} · $via" +
-                raw.take(5).joinToString("") { c -> "
-  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с" } +
-                "
-  поиск за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
+                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с" } +
+                "\n  поиск за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             if (ok.isNotEmpty()) foundOn += "YouTube Music"
             ok.filter { it.url !in unavailableSeen && !isBlacklisted(it.url) }.take(3).firstNotNullOfOrNull { c ->
                 val t1 = System.currentTimeMillis()
@@ -958,8 +951,7 @@ object Streams {
         fun lines(raw: List<Downloader.Candidate>, ok: List<Downloader.Candidate>) =
             if (ok.isEmpty() && raw.isNotEmpty() && raw.all { Match.reason(t, it.title, it.author, it.duration) == "другое название" }) " · ничего похожего" else
             raw.take(5).joinToString("") { c ->
-            "
-  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.author, c.duration)} · ${c.title.take(50)} | ${c.author.take(26)} | ${c.duration} с"
+            "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.author, c.duration)} · ${c.title.take(50)} | ${c.author.take(26)} | ${c.duration} с"
         }
         fun sounds(name: String, candidates: List<Downloader.Candidate>): StreamInfo? {
             // Ссылки берём по две одновременно (лучший вариант может оказаться платным — DRM или удалённым), до 4 вариантов.
@@ -1136,9 +1128,7 @@ object Streams {
         }
 
         if (light) throw UserError("В быстрых источниках не нашлась")
-        if (problems.isNotEmpty()) log += "Ошибки:
-  " + problems.distinct().joinToString("
-  ") { it.take(160) }
+        if (problems.isNotEmpty()) log += "Ошибки:\n  " + problems.distinct().joinToString("\n  ") { it.take(160) }
         // Честно: где песня есть и почему не играет (чаще всего — платная на SoundCloud).
         val drm = problems.filter { it.contains("DRM") || it.contains("платн", ignoreCase = true) }.map { it.substringBefore(":") }.distinct()
         val missing = listOf("SoundCloud", "YouTube").filter { it !in foundOn }
