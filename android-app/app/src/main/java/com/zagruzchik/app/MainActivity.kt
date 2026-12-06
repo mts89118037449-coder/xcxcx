@@ -321,7 +321,7 @@ class MainActivity : AppCompatActivity() {
         }
         toolbar.menu.clear()
         // На «Музыке» своя шапка с логотипом SoundAura — обычный заголовок не нужен.
-        toolbar.isVisible = id != R.id.nav_music && id != R.id.nav_library
+        toolbar.isVisible = false
         if (id == R.id.nav_jobs) toolbar.inflateMenu(R.menu.jobs)
         refreshSummary()
     }
@@ -466,7 +466,6 @@ class MainActivity : AppCompatActivity() {
     private fun setMusicSearchOpen(open: Boolean) {
         findViewById<View>(R.id.musicSearchLayout).isVisible = open
         findViewById<View>(R.id.musicLinkActions).isVisible = open
-        findViewById<View?>(R.id.searchOpen)?.isVisible = !open
         if (open) {
             musicSearch.requestFocus()
             getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(musicSearch, 0)
@@ -637,9 +636,20 @@ class MainActivity : AppCompatActivity() {
         if (isDestroyed) return
         homeData = listOf(c, w, al, ar)
         home.removeAllViews()
+
+        // 1. Флагманская «Моя волна» — главный центр экрана
+        val fav = Taste.favoriteArtistsFast(3) { if (!isDestroyed && homeData.size == 4) renderHomeAgain() }
+        home.addView(HomeViews.hero(
+            this,
+            if (fav.isEmpty()) "Бесконечный поток музыки под ваш вкус"
+            else fav.joinToString(", ") + " и новое по вашим тегам",
+            onCreateStation = { CustomStations.showBuilderSheet(this, ::snack) { renderHomeAgain() } },
+        ) { HomeViews.playAura(this) })
+
+        // 2. Компактные быстрые капсулы 2×2 (без рамок и разномастных квадратов)
         val favs = Library.favorites
-        val recentFirst = History.all.firstOrNull { it.kind == Kind.MUSIC }
-        val releasesForQuick = News.releases
+        val recent = History.all.filter { it.kind == Kind.MUSIC }.distinctBy { Library.looseKey(it.track) }.take(16)
+        val releases = News.releases
         val quickTiles = listOf(
             QuickTile(
                 title = "Любимое",
@@ -652,12 +662,11 @@ class MainActivity : AppCompatActivity() {
             },
             QuickTile(
                 title = "Недавнее",
-                subtitle = recentFirst?.track?.artist?.ifBlank { "История" } ?: "История",
-                coverUrl = recentFirst?.track?.cover,
+                subtitle = recent.firstOrNull()?.track?.artist?.ifBlank { "История" } ?: "История",
+                coverUrl = recent.firstOrNull()?.track?.cover,
                 accentColor = 0xFF6A3DF0.toInt(),
             ) {
-                val rec = History.all.filter { it.kind == Kind.MUSIC }.distinctBy { Library.looseKey(it.track) }.take(20)
-                if (rec.isNotEmpty()) Playback.playQueue(this, rec.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }, 0)
+                if (recent.isNotEmpty()) Playback.playQueue(this, recent.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }, 0)
                 else showPage(R.id.nav_library)
             },
             QuickTile(
@@ -668,86 +677,93 @@ class MainActivity : AppCompatActivity() {
             ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) },
             QuickTile(
                 title = "Новинки",
-                subtitle = HomeViews.formatQuickSubtitle(releasesForQuick.size, "Свежие релизы"),
-                coverUrl = releasesForQuick.firstOrNull()?.album?.cover,
+                subtitle = HomeViews.formatQuickSubtitle(releases.size, "Свежие релизы"),
+                coverUrl = releases.firstOrNull()?.album?.cover,
                 accentColor = 0xFF10B981.toInt(),
             ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_NEWS)) },
         )
-        home.addView(HomeViews.quickAccessGrid(this, quickTiles))
-        val fav = Taste.favoriteArtistsFast(3) { if (!isDestroyed && homeData.size == 4) renderHomeAgain() }
-        home.addView(HomeViews.hero(
-            this,
-            if (fav.isEmpty()) "Лучшее из чарта — в порядке под ваш вкус"
-            else fav.joinToString(", ") + " и новое по вашим тегам" + Tags.topCached.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "\n")
-                .orEmpty(),
-            onCreateStation = { CustomStations.showBuilderSheet(this, ::snack) { renderHomeAgain() } },
-        ) { HomeViews.playAura(this) })
+        home.addView(HomeViews.compactQuickPills(this, quickTiles))
 
         if (CustomStations.all(this).isNotEmpty()) {
             home.addView(sectionHeader("Свои волны"))
             home.addView(CustomStations.buildHomeStrip(this, ::snack) { renderHomeAgain() })
         }
 
-        home.addView(sectionHeader("Подборки для вас"))
-        fun mix(mode: PersonalMixes.Mode) = HomeViews.mixCover(this, mode) {
-            PersonalMixes.play(this, mode)
+        // 3. Подборки дня — чистый вертикальный список без обрезанного текста
+        home.addView(sectionHeader("Подборки дня"))
+        val mixList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        listOf(
+            PersonalMixes.Mode.MOOD,
+            PersonalMixes.Mode.REDISCOVER,
+            PersonalMixes.Mode.DISCOVER,
+            PersonalMixes.Mode.LIKES,
+        ).forEach { mode ->
+            mixList.addView(HomeViews.mixRow(this, mode) { PersonalMixes.play(this, mode) })
         }
-        home.addView(HomeViews.grid(this, listOf(
-            mix(PersonalMixes.Mode.MOOD) to mix(PersonalMixes.Mode.REDISCOVER),
-            mix(PersonalMixes.Mode.DISCOVER) to mix(PersonalMixes.Mode.LIKES),
-        ), listOf(132, 132)))
+        home.addView(mixList)
 
-        val releases = News.releases
-        val fresh = releases.count { it.isNew }
-        val chartTile = HomeViews.tile(this, "Чарт России", if (c.isEmpty()) "загружаю…" else "${c.size} песен · сегодня",
-            c.take(3).map { it.cover }, null, c.firstOrNull()?.let { "1. ${it.title} — ${it.artist}" }, tall = true,
-            accentColor = 0x306A3DF0,
-        ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) }
-        val newsTile = HomeViews.tile(this, "Новинки", if (releases.isEmpty()) "ставьте ♥ — тут появятся" else "ваших исполнителей",
-            releases.take(3).map { it.album.cover }, if (fresh > 0) "$fresh новых" else null,
-            releases.firstOrNull()?.let { "${it.album.artist} — «${it.album.title}»" }, tall = true,
-            accentColor = 0x30E04098,
-        ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_NEWS)) }
-        val worldTile = HomeViews.tile(this, "Мировой чарт", w.take(2).joinToString(", ") { it.artist }.ifEmpty { "Deezer" },
-            emptyList(), null, null, tall = false,
-            accentColor = 0x2E3B82F6,
-        ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) }
-        val radioTile = HomeViews.tile(this, "Радио", "похожее на последнюю песню", emptyList(), null, null, tall = false,
-            accentColor = 0x2E9333EA,
-        ) { HomeViews.playRadio(this, ::snack) }
-        home.addView(HomeViews.grid(this, listOf(chartTile to newsTile, worldTile to radioTile), listOf(140, 78)))
-
-        // Вы недавно слушали — из истории, включаются мгновенно, если есть в памяти.
-        val recent = History.all.filter { it.kind == Kind.MUSIC }.distinctBy { Library.looseKey(it.track) }.take(12)
-        if (recent.isNotEmpty()) shelf(home, "Вы недавно слушали", "История", { showPage(R.id.nav_library) }) { inner ->
-            recent.forEachIndexed { i, e ->
-                inner.addView(Rows.card(this, inner, e.track.title, e.track.artist, e.track.cover, false) {
-                    val items = recent.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }
-                    Playback.playQueue(this, items, i)
-                })
+        // 4. Недавно слушали — разворачивающийся вертикальный список (0 горизонтальной прокрутки!)
+        if (recent.isNotEmpty()) {
+            home.addView(sectionHeader("Недавно слушали", "Вся история") { showPage(R.id.nav_library) })
+            val recQueue = recent.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }
+            val recViews = recent.mapIndexed { idx, e ->
+                trackRow(home, e.track, local = e.local ?: Library.localFor(e.track)) {
+                    Playback.playQueue(this, recQueue, idx)
+                }
             }
+            home.addView(HomeViews.expandableList(this, 4, recViews, "Показать ещё"))
         }
 
-        // Ваши исполнители — по любимому и прослушанному; фото подгружаются фоном.
-        val mine = Taste.favoriteArtistsFast(10)
-        if (mine.isNotEmpty()) shelf(home, "Ваши исполнители") { inner ->
-            mine.forEach { name ->
-                val card = Rows.card(this, inner, name, null, null, true) { Rows.openArtist(this, name) }
-                inner.addView(card)
+        // 5. Чарт России — разворачивающийся вертикальный список (сразу топ-5 + кнопка раскрытия)
+        if (c.isNotEmpty()) {
+            home.addView(sectionHeader("Чарт России", "Открыть") { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) })
+            val chartQueue = c.map { Playback.QItem(it, Library.localFor(it), it.url) }
+            val chartViews = c.take(20).mapIndexed { idx, tr ->
+                trackRow(home, tr, local = Library.localFor(tr)) {
+                    Playback.playQueue(this, chartQueue, idx)
+                }
+            }
+            home.addView(HomeViews.expandableList(this, 5, chartViews, "Показать ещё"))
+        }
+
+        // 6. Ваши исполнители — разворачивающаяся вертикальная сетка 3×2 (без свайпов вбок!)
+        val mine = Taste.favoriteArtistsFast(12)
+        if (mine.isNotEmpty()) {
+            home.addView(sectionHeader("Ваши исполнители"))
+            val artistViews = mine.map { name ->
+                val card = Rows.card(this, home, name, null, null, true) { Rows.openArtist(this, name) }
                 pool {
                     val a = runCatching { Catalog.artistByName(name) }.getOrNull()
                     a?.picture?.let { pic ->
                         runOnUiThread { if (!isDestroyed) Images.into(card.findViewById(R.id.cardImage), pic, R.drawable.ph_artist) }
                     }
                 }
+                card
             }
+            home.addView(HomeViews.expandableGrid(this, 3, 2, artistViews, "Все исполнители"))
         }
 
-        if (al.isNotEmpty()) shelf(home, "Популярные альбомы") { inner -> al.forEach { inner.addView(Rows.albumCard(this, inner, it)) } }
-        if (ar.isNotEmpty()) shelf(home, "Популярные исполнители") { inner -> ar.forEach { inner.addView(Rows.artistCard(this, inner, it)) } }
+        // 7. Мировой чарт — разворачивающийся вертикальный список
+        if (w.isNotEmpty()) {
+            home.addView(sectionHeader("Мировой чарт", "Открыть") { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) })
+            val worldQueue = w.map { Playback.QItem(it, Library.localFor(it), it.url) }
+            val worldViews = w.take(15).mapIndexed { idx, tr ->
+                trackRow(home, tr, local = Library.localFor(tr)) {
+                    Playback.playQueue(this, worldQueue, idx)
+                }
+            }
+            home.addView(HomeViews.expandableList(this, 4, worldViews, "Показать ещё"))
+        }
+
+        // 8. Популярные альбомы — разворачивающаяся вертикальная сетка 2×2
+        if (al.isNotEmpty()) {
+            home.addView(sectionHeader("Популярные альбомы"))
+            val albumViews = al.take(10).map { Rows.albumCard(this, home, it) }
+            home.addView(HomeViews.expandableGrid(this, 2, 2, albumViews, "Все альбомы"))
+        }
+
         if (last) {
             homeLoaded = c.isNotEmpty() || al.isNotEmpty()
-
         }
     }
 
@@ -1047,7 +1063,9 @@ class MainActivity : AppCompatActivity() {
                 if (p > 0f) activeProgress.setProgressCompat((p * 10).toInt(), true)
             }
         }
-        toolbar.menu.findItem(R.id.action_clear)?.isVisible = all.any { !it.active }
+        val hasFinished = all.any { !it.active }
+        toolbar.menu.findItem(R.id.action_clear)?.isVisible = hasFinished
+        findViewById<View?>(R.id.jobsClearBtn)?.isVisible = hasFinished
     }
 
     // ---------------- Загрузки ----------------
@@ -1057,6 +1075,7 @@ class MainActivity : AppCompatActivity() {
         kinds = findViewById(R.id.kinds)
         siteChips = findViewById(R.id.siteChips)
         playAll = findViewById(R.id.playAll)
+        findViewById<View?>(R.id.jobsClearBtn)?.setOnClickListener { Jobs.clearFinished() }
         kinds.check(R.id.kindAll)
         kinds.addOnButtonCheckedListener { _, id, checked ->
             if (!checked) return@addOnButtonCheckedListener
@@ -1587,14 +1606,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshMusicSettings() {
-        val box = findViewById<LinearLayout>(R.id.musicSettings)
-        box.removeAllViews()
+        val playerGroup = findViewById<LinearLayout>(R.id.musicSettings)
+        playerGroup.removeAllViews()
+        val libGroup = findViewById<LinearLayout?>(R.id.settingsLibraryGroup) ?: playerGroup
+        if (libGroup !== playerGroup) libGroup.removeAllViews()
         val sources = findViewById<LinearLayout>(R.id.sourceSettings)
         sources.removeAllViews()
         findViewById<LinearLayout?>(R.id.appearanceSettings)?.removeAllViews()
         LibrarySync.countAsync()
 
-        // SoundAura 16.0: 6 аккуратных категорий вместо длинной стены из 20+ пунктов
+        // --- Группа 1: ЗВУК И ПЛЕЕР ---
         val smode = SoundModes.current()
         val eqSummary = SettingsHub.summarizeStatus(
             if (AudioFx.enabled(this)) AudioFx.preset(this) else null,
@@ -1603,8 +1624,8 @@ class MainActivity : AppCompatActivity() {
             Settings.crossfadeSec(this).takeIf { it > 0 }?.let { "Кроссфейд ${it}с" },
         ).ifBlank { AudioFx.currentOutputDevice(this) }
         settingRow(
-            box, R.drawable.ic_equalizer, "Звук и эквалайзер", eqSummary,
-            "Эквалайзер, Slowed / 8D, караоке-минус, кроссфейд и профили Bluetooth",
+            playerGroup, R.drawable.ic_equalizer, "Звук и эквалайзер", eqSummary, "",
+            badgeColor = 0xFF7C3AED.toInt(),
         ) { startActivity(Intent(this, EqualizerActivity::class.java)) }
 
         val playbackSummary = SettingsHub.summarizeStatus(
@@ -1614,8 +1635,8 @@ class MainActivity : AppCompatActivity() {
             Settings.quality(this).label,
         )
         settingRow(
-            box, R.drawable.ic_play_arrow, "Воспроизведение и жесты", playbackSummary,
-            "Авто-старт при наушниках, встряхивание, эко-режим, будильник и радио",
+            playerGroup, R.drawable.ic_play_arrow, "Воспроизведение и жесты", playbackSummary, "",
+            badgeColor = 0xFF2563EB.toInt(),
         ) { SettingsHub.openPlaybackCategory(this, ::snack) { refreshMusicSettings() } }
 
         val appearanceSummary = SettingsHub.summarizeStatus(
@@ -1624,17 +1645,18 @@ class MainActivity : AppCompatActivity() {
             VisualMode.currentMode(this).label,
         )
         settingRow(
-            box, R.drawable.ic_headphones, "Оформление и плеер", appearanceSummary,
-            "AMOLED-тема, стиль обложки, визуализация, дым и перевод текста в плеере",
+            playerGroup, R.drawable.ic_headphones, "Оформление и плеер", appearanceSummary, "",
+            badgeColor = 0xFFDB2777.toInt(),
         ) { SettingsHub.openAppearanceCategory(this, ::snack) { refreshMusicSettings() } }
 
+        // --- Группа 2: МЕДИАТЕКА И ОФЛАЙН ---
         val smartSummary = SettingsHub.summarizeStatus(
             AuraJam.roomCode()?.let { "Зал $it" },
-            "${Library.favorites.size} ♥ · ${History.all.size} в истории",
+            "${Library.favorites.size} любимых · ${History.all.size} в истории",
         )
         settingRow(
-            box, R.drawable.ic_favorite, "Умные функции и друзья", smartSummary,
-            "Карта вкуса, Aura Blend 50/50, совместный зал Jam, Shazam и радар новинок",
+            libGroup, R.drawable.ic_favorite, "Умные функции и друзья", smartSummary, "",
+            badgeColor = 0xFFEA580C.toInt(),
         ) {
             SettingsHub.openSmartCategory(
                 this,
@@ -1648,11 +1670,11 @@ class MainActivity : AppCompatActivity() {
         val offlineSummary = SettingsHub.summarizeStatus(
             StorageCleaner.formatBytes(MediaCache.sizeBytes),
             if (TripCache.isRunning()) "Скачивается…" else null,
-            if (Settings.saveLiked(this)) "Авто-офлайн ♥" else null,
+            if (Settings.saveLiked(this)) "Авто-офлайн" else null,
         )
         settingRow(
-            box, R.drawable.ic_download, "Офлайн и память", offlineSummary,
-            "Запас в дорогу, очистка кэша, офлайн-медиатека и экспорт в Telegram / M3U",
+            libGroup, R.drawable.ic_download, "Офлайн и память", offlineSummary, "",
+            badgeColor = 0xFF059669.toInt(),
         ) {
             SettingsHub.openOfflineCategory(
                 this,
@@ -1673,8 +1695,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         settingRow(
-            box, R.drawable.ic_send, "Профиль и перенос", "QR · Импорт · Копия",
-            "Мгновенный перенос по коду/QR, импорт из Spotify/Яндекс и JSON-бэкап",
+            libGroup, R.drawable.ic_send, "Профиль и перенос", "QR · Импорт · Копия", "",
+            badgeColor = 0xFF0284C7.toInt(),
         ) {
             SettingsHub.openProfileCategory(
                 this,
@@ -1686,12 +1708,35 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // --- Группа 3: ИСТОЧНИКИ И СИСТЕМА ---
+        settingRow(
+            sources, R.drawable.ic_send, "Музыка из Telegram",
+            when {
+                !Telegram.hasKeys(this) -> "Не подключён"
+                Telegram.ready -> "Подключён" + (Telegram.me.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
+                else -> "Нужно закончить вход"
+            },
+            "",
+            badgeColor = 0xFF0EA5E9.toInt(),
+        ) { TelegramActivity.open(this) }
+
+        settingRow(
+            sources, R.drawable.ic_play_arrow, "Музыка из ВК",
+            when {
+                !VkSource.loggedIn -> "Не подключён"
+                VkSource.available -> "Подключён"
+                else -> "Пауза — ВК просил подождать"
+            },
+            "",
+            badgeColor = 0xFF3B82F6.toInt(),
+        ) { VkLoginActivity.open(this) }
+
         val loggedSites = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
         val accountsSummary = if (loggedSites.isEmpty()) "Не подключены"
         else loggedSites.take(2).joinToString(" · ") + if (loggedSites.size > 2) " +${loggedSites.size - 2}" else ""
         settingRow(
-            box, R.drawable.ic_person_outline, "Аккаунты и соцсети", accountsSummary,
-            "YouTube, Instagram, TikTok, X, ВКонтакте, Facebook и cookies.txt",
+            sources, R.drawable.ic_person_outline, "Аккаунты и соцсети", accountsSummary, "",
+            badgeColor = 0xFF6366F1.toInt(),
         ) {
             val freshLogged = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
             val accountRows = Cookies.SITES.mapIndexed { idx, site ->
@@ -1700,7 +1745,7 @@ class MainActivity : AppCompatActivity() {
                     icon = if (ok) R.drawable.ic_check_circle else R.drawable.ic_person_outline,
                     title = site.name,
                     value = if (ok) "Вход выполнен" else "Нажмите, чтобы войти",
-                    hint = if (ok) "Аккаунт подключён для загрузок и доступа к закрытым видео" else "Войти во встроенном браузере",
+                    hint = if (ok) "Аккаунт подключён для загрузок" else "Войти во встроенном браузере",
                 ) {
                     startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_SITE, idx))
                 }
@@ -1713,15 +1758,44 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val installed = Installed.all(this).toSet()
+        val mine = Settings.myService(this)
+        val auto = Installed.preferred(this)
+        settingRow(
+            sources, R.drawable.ic_music_note, "Мой сервис",
+            mine?.title ?: auto?.let { "Авто: ${it.title}" } ?: "Авто", "",
+            badgeColor = 0xFF8B5CF6.toInt(),
+        ) { chooseMyService(installed) }
+
+        val systemNetwork = Settings.followSystemNetwork(this)
+        settingRow(
+            sources, R.drawable.ic_link, "Сеть",
+            if (systemNetwork) "Системное подключение (VPN)" else "Автоматический маршрут", "",
+            badgeColor = 0xFF14B8A6.toInt(),
+        ) {
+            Settings.setFollowSystemNetwork(this, !systemNetwork)
+            refreshMusicSettings()
+        }
+
+        val src = Settings.sourceOrder(this)
+        settingRow(
+            sources, R.drawable.ic_link, "Приоритет источников", src.label, "",
+            badgeColor = 0xFF64748B.toInt(),
+        ) {
+            choose("Приоритет источников", Settings.SourceOrder.entries.map { "${it.label} — ${it.hint}" }, src.ordinal) {
+                Settings.setSourceOrder(this, Settings.SourceOrder.entries[it]); refreshMusicSettings()
+            }
+        }
+
         val appVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         settingRow(
-            box, R.drawable.ic_settings, "О приложении и файлы",
-            SettingsHub.summarizeStatus(appVer.takeIf { it.isNotBlank() }?.let { "v$it" }, "Загрузки · Движок · Журнал"),
-            "Папка загрузок, диагностика источников, обновление yt-dlp и журнал",
+            sources, R.drawable.ic_settings, "О приложении и файлы",
+            SettingsHub.summarizeStatus(appVer.takeIf { it.isNotBlank() }?.let { "v$it" }, "Загрузки · Движок · Журнал"), "",
+            badgeColor = 0xFF475569.toInt(),
         ) {
             SettingsHub.openAboutCategory(
                 this,
-                versionSummary = "SoundAura ${appVer.ifBlank { "18.0" }}",
+                versionSummary = "SoundAura ${appVer.ifBlank { "19.0" }}",
                 engineSummary = engineVersion(),
                 onOpenFolder = { snack("Папка: Загрузки / ${Storage.FOLDER}") },
                 onCheckUpdates = { runDiagnostics() },
@@ -1729,43 +1803,36 @@ class MainActivity : AppCompatActivity() {
                 onCopyLog = { AppLog.copy(this) },
             )
         }
-
-        // --- Источники, аккаунты и сеть ---
-        settingRow(sources, R.drawable.ic_send, "Музыка из Telegram", when {
-            !Telegram.hasKeys(this) -> "Не подключён"
-            Telegram.ready -> "Подключён" + (Telegram.me.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-            else -> "Нужно закончить вход"
-        }, "Свой аккаунт Telegram как источник: встроенный поиск музыки, часто 320 kbps") { TelegramActivity.open(this) }
-        settingRow(sources, R.drawable.ic_play_arrow, "Музыка из ВК", when {
-            !VkSource.loggedIn -> "Не подключён"
-            VkSource.available -> "Подключён"
-            else -> "Пауза — ВК просил подождать"
-        }, "Свой аккаунт ВКонтакте как источник: почти вся русская музыка, вход через встроенный браузер") { VkLoginActivity.open(this) }
-        val installed = Installed.all(this).toSet()
-        val mine = Settings.myService(this)
-        val auto = Installed.preferred(this)
-        settingRow(
-            sources, R.drawable.ic_music_note, "Мой сервис",
-            mine?.title ?: auto?.let { "Авто: ${it.title}" } ?: "Авто",
-            "Его ссылка — первой, с кнопкой «Открыть в …»",
-        ) { chooseMyService(installed) }
-        val systemNetwork = Settings.followSystemNetwork(this)
-        settingRow(sources, R.drawable.ic_link, "Сеть", if (systemNetwork) "Системное подключение" else "Автоматический маршрут",
-            "Системное подключение использует активную сеть Android, включая ваш VPN") {
-            Settings.setFollowSystemNetwork(this, !systemNetwork)
-            refreshMusicSettings()
-        }
-        val src = Settings.sourceOrder(this)
-        settingRow(sources, R.drawable.ic_link, "Приоритет источников", src.label, src.hint) {
-            choose("Приоритет источников", Settings.SourceOrder.entries.map { "${it.label} — ${it.hint}" }, src.ordinal) {
-                Settings.setSourceOrder(this, Settings.SourceOrder.entries[it]); refreshMusicSettings()
-            }
-        }
     }
 
-    private fun settingRow(box: LinearLayout, icon: Int, title: String, value: String, hint: String, onClick: () -> Unit) {
+    private fun settingRow(
+        box: LinearLayout,
+        icon: Int,
+        title: String,
+        value: String,
+        hint: String,
+        badgeColor: Int = 0xFF6A3DF0.toInt(),
+        onClick: () -> Unit,
+    ) {
+        if (box.childCount > 0) {
+            box.addView(View(this).apply {
+                setBackgroundColor(0x12FFFFFF)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)).apply {
+                marginStart = dp(62)
+                marginEnd = dp(14)
+            })
+        }
         val v = layoutInflater.inflate(R.layout.item_setting, box, false)
-        v.findViewById<ImageView>(R.id.icon).setImageResource(icon)
+        v.findViewById<View?>(R.id.iconBadge)?.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(badgeColor, 0x38))
+        }
+        v.findViewById<ImageView>(R.id.icon).apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(
+                androidx.core.graphics.ColorUtils.blendARGB(badgeColor, android.graphics.Color.WHITE, 0.45f),
+            )
+        }
         v.findViewById<TextView>(R.id.title).text = title
         v.findViewById<TextView>(R.id.value).text = value
         v.findViewById<TextView>(R.id.hint).text = hint

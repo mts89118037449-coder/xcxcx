@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
+import android.transition.TransitionManager
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -26,7 +27,7 @@ data class QuickTile(
     val onClick: () -> Unit,
 )
 
-/** Главная SoundAura: 2×2 быстрый доступ, «Моя волна», персональные миксы и плитки разделов. */
+/** Главная SoundAura: 2×2 быстрый доступ, «Моя волна», вертикальные раскрывающиеся списки и миксы. */
 object HomeViews {
 
     private fun font(a: Activity, resId: Int) =
@@ -38,6 +39,14 @@ object HomeViews {
         setTextColor(color)
         includeFontPadding = false
         typeface = font(a, if (bold) R.font.onest_semibold else R.font.onest_medium)
+    }
+
+    private fun regularText(a: Activity, s: String, sizeSp: Float, color: Int) = TextView(a).apply {
+        text = s
+        textSize = sizeSp
+        setTextColor(color)
+        includeFontPadding = false
+        typeface = font(a, R.font.onest_regular)
     }
 
     private fun boldText(a: Activity, s: String, sizeSp: Float, color: Int) = TextView(a).apply {
@@ -81,7 +90,15 @@ object HomeViews {
         return "$count $word"
     }
 
-    /** Горизонтальная полка с мягким затуханием краёв (сигнализирует о прокрутке). */
+    /** Чистая JVM-тестируемая подпись для кнопки раскрытия списка. */
+    internal fun formatListExpandLabel(expandWord: String, remainingCount: Int, expanded: Boolean): String =
+        if (expanded) "Свернуть ↑" else "$expandWord (ещё $remainingCount) ↓"
+
+    /** Чистая JVM-тестируемая подпись для кнопки раскрытия сетки. */
+    internal fun formatGridExpandLabel(expandWord: String, totalCount: Int, expanded: Boolean): String =
+        if (expanded) "Свернуть ↑" else "$expandWord ($totalCount) ↓"
+
+    /** Горизонтальная полка с мягким затуханием краёв (сохранена для обратной совместимости). */
     fun shelf(a: Activity): Pair<HorizontalScrollView, LinearLayout> {
         val scroll = HorizontalScrollView(a).apply {
             isHorizontalScrollBarEnabled = false
@@ -97,9 +114,406 @@ object HomeViews {
         return scroll to inner
     }
 
+    private fun buildExpandPill(a: Activity, initialLabel: String, onClick: (TextView) -> Unit): TextView {
+        return text(a, initialLabel, 13.5f, true, 0xE6ECE8F8.toInt()).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(14).toFloat()
+                setColor(0x12FFFFFF)
+                setStroke(a.dp(1), 0x1EFFFFFF)
+            }
+            clipToOutline = true
+            isClickable = true
+            isFocusable = true
+            applyRippleForeground(a, this)
+            setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                a.dp(42),
+            ).apply {
+                topMargin = a.dp(8)
+            }
+            setOnClickListener { onClick(this) }
+        }
+    }
+
     /**
-     * Компактная сетка 2×2 быстрого доступа (Spotify style):
-     * мягкие smoked-glass карточки высотой 54dp без резкой рамки и с обложкой в край слева.
+     * Вертикальный раскрывающийся список без горизонтальной прокрутки:
+     * сразу показывает [initialCount] элементов, а остальные плавно раскрывает по нажатию стеклянной кнопки.
+     */
+    fun expandableList(
+        a: Activity,
+        initialCount: Int,
+        items: List<View>,
+        expandWord: String = "Показать ещё",
+    ): LinearLayout {
+        val container = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        if (items.isEmpty()) return container
+
+        val visibleCount = initialCount.coerceAtLeast(1)
+        items.take(visibleCount).forEach { container.addView(it) }
+
+        val remaining = items.drop(visibleCount)
+        if (remaining.isNotEmpty()) {
+            val extra = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            remaining.forEach { extra.addView(it) }
+            container.addView(
+                extra,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            var expanded = false
+            val toggleBtn = buildExpandPill(
+                a,
+                formatListExpandLabel(expandWord, remaining.size, expanded = false),
+            ) { btn ->
+                expanded = !expanded
+                runCatching { TransitionManager.beginDelayedTransition(container) }
+                extra.visibility = if (expanded) View.VISIBLE else View.GONE
+                btn.text = formatListExpandLabel(expandWord, remaining.size, expanded)
+            }
+            container.addView(toggleBtn)
+        }
+        return container
+    }
+
+    /**
+     * Вертикальная раскрывающаяся сетка [columns]×N с равными колонками и отступом 10dp:
+     * сразу показывает [initialRows] рядов, а остальные плавно раскрывает по нажатию стеклянной кнопки.
+     */
+    fun expandableGrid(
+        a: Activity,
+        columns: Int,
+        initialRows: Int,
+        items: List<View>,
+        expandWord: String = "Показать всех",
+    ): LinearLayout {
+        val container = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        if (items.isEmpty()) return container
+
+        val cols = columns.coerceAtLeast(1)
+        val initRows = initialRows.coerceAtLeast(1)
+        val gap = a.dp(10)
+        val rows = items.chunked(cols)
+
+        fun buildRow(rowItems: List<View>, addBottomGap: Boolean): LinearLayout {
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (addBottomGap) bottomMargin = gap
+                }
+            }
+            rowItems.forEachIndexed { colIndex, item ->
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (colIndex > 0) marginStart = gap
+                }
+                row.addView(item, lp)
+            }
+            for (pad in rowItems.size until cols) {
+                val spacerLp = LinearLayout.LayoutParams(0, 1, 1f).apply {
+                    if (pad > 0) marginStart = gap
+                }
+                row.addView(View(a).apply { visibility = View.INVISIBLE }, spacerLp)
+            }
+            return row
+        }
+
+        val initialPart = rows.take(initRows)
+        val hiddenPart = rows.drop(initRows)
+
+        initialPart.forEachIndexed { idx, rowItems ->
+            val hasNext = idx < initialPart.lastIndex
+            container.addView(buildRow(rowItems, addBottomGap = hasNext))
+        }
+
+        if (hiddenPart.isNotEmpty()) {
+            val extra = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+                setPadding(0, gap, 0, 0)
+            }
+            hiddenPart.forEachIndexed { idx, rowItems ->
+                extra.addView(buildRow(rowItems, addBottomGap = idx < hiddenPart.lastIndex))
+            }
+            container.addView(
+                extra,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            var expanded = false
+            val toggleBtn = buildExpandPill(
+                a,
+                formatGridExpandLabel(expandWord, items.size, expanded = false),
+            ) { btn ->
+                expanded = !expanded
+                runCatching { TransitionManager.beginDelayedTransition(container) }
+                extra.visibility = if (expanded) View.VISIBLE else View.GONE
+                btn.text = formatGridExpandLabel(expandWord, items.size, expanded)
+            }
+            container.addView(toggleBtn)
+        }
+        return container
+    }
+
+    private fun mixGradientColors(mode: PersonalMixes.Mode): IntArray = when (mode) {
+        PersonalMixes.Mode.MOOD -> intArrayOf(0xFF8B5CF6.toInt(), 0xFFEC4899.toInt())
+        PersonalMixes.Mode.REDISCOVER -> intArrayOf(0xFF06B6D4.toInt(), 0xFF3B82F6.toInt())
+        PersonalMixes.Mode.DISCOVER -> intArrayOf(0xFF10B981.toInt(), 0xFF0EA5E9.toInt())
+        PersonalMixes.Mode.LIKES -> intArrayOf(0xFFF43F5E.toInt(), 0xFFF97316.toInt())
+    }
+
+    /**
+     * Коммерческая однострочная строка персонального микса (высота 60dp, без обрезанных карточек):
+     * слева 46dp градиентный бейдж с иконкой, по центру заголовок + подпись, справа кнопка воспроизведения.
+     */
+    fun mixRow(a: Activity, mode: PersonalMixes.Mode, onClick: () -> Unit): View {
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = a.dp(60)
+            setPadding(a.dp(4), a.dp(7), a.dp(4), a.dp(7))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "${mode.title}. ${mode.description}"
+            applyRippleForeground(a, this)
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                a.dp(60),
+            )
+        }
+
+        val badgeSize = a.dp(46)
+        val badge = FrameLayout(a).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                mixGradientColors(mode),
+            ).apply {
+                cornerRadius = a.dp(12).toFloat()
+            }
+            clipToOutline = true
+        }
+        badge.addView(
+            ImageView(a).apply {
+                setImageResource(R.drawable.ic_music_note)
+                setColorFilter(0xF2FFFFFF.toInt())
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },
+            FrameLayout.LayoutParams(a.dp(22), a.dp(22), Gravity.CENTER),
+        )
+        row.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
+
+        val labels = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        labels.addView(
+            text(a, mode.title, 15f, true, Color.WHITE).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+        )
+        labels.addView(
+            regularText(a, mode.description, 13f, 0xFF9B97AC.toInt()).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, a.dp(2), 0, 0)
+            },
+        )
+        row.addView(
+            labels,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = a.dp(12)
+                marginEnd = a.dp(10)
+            },
+        )
+
+        val playCircleSize = a.dp(34)
+        val playCircle = FrameLayout(a).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0x16FFFFFF)
+                setStroke(a.dp(1), 0x22FFFFFF)
+            }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        playCircle.addView(
+            ImageView(a).apply {
+                setImageResource(R.drawable.ic_play_arrow)
+                setColorFilter(0xE8FFFFFF.toInt())
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },
+            FrameLayout.LayoutParams(a.dp(16), a.dp(16), Gravity.CENTER),
+        )
+        row.addView(playCircle, LinearLayout.LayoutParams(playCircleSize, playCircleSize))
+
+        return row
+    }
+
+    /**
+     * Компактная 2×2 сетка быстрого доступа без жёстких границ:
+     * smoked-glass пилюли (#12FFFFFF, 14dp радиус, высота 52dp) с аккуратной 40×40dp обложкой внутри (отступ 6dp).
+     */
+    fun compactQuickPills(a: Activity, items: List<QuickTile>): View {
+        val visible = items.take(4)
+        if (visible.isEmpty()) {
+            return LinearLayout(a).apply { visibility = View.GONE }
+        }
+        val col = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = a.dp(14)
+            }
+        }
+        val gapHalf = a.dp(4)
+        val pillHeight = a.dp(52)
+        val rows = visible.chunked(2)
+        rows.forEachIndexed { rowIndex, pair ->
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            pair.forEachIndexed { colIndex, item ->
+                val pill = buildCompactQuickPill(a, item)
+                val lp = LinearLayout.LayoutParams(0, pillHeight, 1f).apply {
+                    if (colIndex == 0) marginEnd = gapHalf else marginStart = gapHalf
+                }
+                row.addView(pill, lp)
+            }
+            if (pair.size == 1) {
+                row.addView(
+                    View(a),
+                    LinearLayout.LayoutParams(0, pillHeight, 1f).apply { marginStart = gapHalf },
+                )
+            }
+            col.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (rowIndex < rows.lastIndex) bottomMargin = a.dp(8)
+                },
+            )
+        }
+        return col
+    }
+
+    private fun buildCompactQuickPill(a: Activity, item: QuickTile): View {
+        val onSurface = com.google.android.material.color.MaterialColors.getColor(
+            a, com.google.android.material.R.attr.colorOnSurface, Color.WHITE,
+        )
+        val muted = com.google.android.material.color.MaterialColors.getColor(
+            a, com.google.android.material.R.attr.colorOnSurfaceVariant, 0x9EFFFFFF.toInt(),
+        )
+        val cardRadius = a.dp(14).toFloat()
+        val thumbRadius = a.dp(10).toFloat()
+        val pill = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = cardRadius
+                setColor(0x12FFFFFF)
+            }
+            clipToOutline = true
+            setPadding(a.dp(6), a.dp(6), a.dp(10), a.dp(6))
+            isClickable = true
+            isFocusable = true
+            contentDescription = if (item.subtitle.isNotBlank()) "${item.title}, ${item.subtitle}" else item.title
+            applyRippleForeground(a, this)
+            setOnClickListener { item.onClick() }
+        }
+
+        val thumbSize = a.dp(40)
+        val opaqueAccent = withAlpha(item.accentColor, 0xFF)
+        val badgeBg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(opaqueAccent, darken(opaqueAccent, 0.55f)),
+        ).apply {
+            cornerRadius = thumbRadius
+        }
+
+        if (!item.coverUrl.isNullOrBlank()) {
+            val img = ShapeableImageView(a).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = badgeBg
+                shapeAppearanceModel = ShapeAppearanceModel.builder()
+                    .setAllCornerSizes(thumbRadius)
+                    .build()
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            Images.into(img, item.coverUrl, R.drawable.ph_cover)
+            pill.addView(img, LinearLayout.LayoutParams(thumbSize, thumbSize))
+        } else {
+            val badge = FrameLayout(a).apply {
+                background = badgeBg
+                clipToOutline = true
+            }
+            badge.addView(
+                ImageView(a).apply {
+                    setImageResource(R.drawable.ic_play_arrow)
+                    setColorFilter(0xF0FFFFFF.toInt())
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                FrameLayout.LayoutParams(a.dp(16), a.dp(16), Gravity.CENTER),
+            )
+            pill.addView(badge, LinearLayout.LayoutParams(thumbSize, thumbSize))
+        }
+
+        val labels = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        labels.addView(
+            text(a, item.title, 13.5f, true, onSurface).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+        )
+        if (item.subtitle.isNotBlank()) {
+            labels.addView(
+                regularText(a, item.subtitle, 11f, muted).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, a.dp(1), 0, 0)
+                },
+            )
+        }
+        pill.addView(
+            labels,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = a.dp(10)
+            },
+        )
+        return pill
+    }
+
+    /**
+     * Компактная сетка 2×2 быстрого доступа (сохранена для обратной совместимости).
      */
     fun quickAccessGrid(a: Activity, items: List<QuickTile>): View {
         val visible = items.take(4)
@@ -239,118 +653,172 @@ object HomeViews {
         return card
     }
 
-    /** Компактная карточка «Моя волна»: бесконечный адаптивный поток по вашему вкусу. */
+    /** Флагманская карточка «Моя волна»: бесконечный адаптивный поток по вашему вкусу. */
     fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View =
         hero(a, subtitle, null, onPlay)
 
-    /** Карточка «Моя волна» с опциональным обработчиком создания своей волны («+ Волна»). */
+    /** Флагманская карточка «Моя волна» с опциональным обработчиком создания своей волны («+ Волна»). */
     fun hero(
         a: Activity,
         subtitle: String,
         onCreateStation: (() -> Unit)?,
         onPlay: () -> Unit,
     ): View {
+        val c1 = runCatching { AuraColors.c1(a) }.getOrDefault(0xFF7C3AED.toInt())
+        val c2 = runCatching { AuraColors.c2(a) }.getOrDefault(0xFFEC4899.toInt())
+        val cardRadius = a.dp(24).toFloat()
+
         val card = FrameLayout(a).apply {
+            minimumHeight = a.dp(160)
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFF171326.toInt(), 0xFF1F1636.toInt(), 0xFF28142C.toInt()),
+                intArrayOf(
+                    darken(c1, 0.34f),
+                    0xFF231442.toInt(),
+                    darken(c2, 0.38f),
+                ),
             ).apply {
-                cornerRadius = a.dp(20).toFloat()
-                setStroke(a.dp(1), 0x18FFFFFF)
+                cornerRadius = cardRadius
+                setStroke(a.dp(1), 0x26FFFFFF)
             }
             clipToOutline = true
-            elevation = a.dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(124)).apply {
-                bottomMargin = a.dp(12)
+            elevation = a.dp(8).toFloat()
+            isClickable = true
+            isFocusable = true
+            applyRippleForeground(a, this)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = a.dp(16)
             }
         }
+
+        // Тонкий художественный слой волны
         card.addView(
             ImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
+                alpha = 0.55f
                 setImageResource(R.drawable.aura_daily)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             },
-            FrameLayout.LayoutParams(-1, -1),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
         )
+
+        // Мягкое радиальное свечение Ауры в правом верхнем углу
+        card.addView(
+            View(a).apply {
+                background = GradientDrawable().apply {
+                    gradientType = GradientDrawable.RADIAL_GRADIENT
+                    setGradientCenter(0.85f, 0.18f)
+                    gradientRadius = a.dp(190).toFloat()
+                    colors = intArrayOf(withAlpha(c2, 0x52), withAlpha(c1, 0x28), 0x00000000)
+                }
+            },
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+
+        // Контрастный градиент для безупречной читаемости текста
         card.addView(
             View(a).apply {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(0xEE0B0816.toInt(), 0x9C0D091A.toInt(), 0x220B0816),
+                    intArrayOf(0xD80A0816.toInt(), 0x8C100B22.toInt(), 0x40120B24),
                 )
             },
-            FrameLayout.LayoutParams(-1, -1),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
         )
+
         val col = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
+            minimumHeight = a.dp(160)
+            setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16))
         }
+
         col.addView(
-            text(a, "SOUNDAURA · ВОЛНА", 9.5f, true, 0xFFD8C4FF.toInt()).apply {
+            text(a, "SOUNDAURA · ВОЛНА", 10f, true, 0xFFDCCBFF.toInt()).apply {
                 letterSpacing = 0.14f
             },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
         )
+
         col.addView(
-            boldText(a, "Моя волна", 21f, Color.WHITE).apply {
-                letterSpacing = -0.025f
-                setPadding(0, a.dp(2), 0, 0)
-            },
-        )
-        col.addView(
-            text(a, subtitle, 12f, false, 0xCCFFFFFF.toInt()).apply {
-                maxWidth = a.dp(260)
-                setPadding(0, a.dp(2), 0, 0)
+            boldText(a, "Моя волна", 26f, Color.WHITE).apply {
+                letterSpacing = -0.03f
+                setPadding(0, a.dp(4), 0, 0)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             },
         )
+
+        col.addView(
+            regularText(a, subtitle, 13.5f, 0xD4FFFFFF.toInt()).apply {
+                setPadding(0, a.dp(4), 0, a.dp(16))
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            },
+        )
+
         col.addView(View(a), LinearLayout.LayoutParams(1, 0, 1f))
 
-        val actionsScroll = HorizontalScrollView(a).apply {
-            isHorizontalScrollBarEnabled = false
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(a.dp(32))
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
+        // Чёткая нижняя панель кнопок без горизонтального скролла
         val actionsRow = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+
         val cta = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(20).toFloat()
                 setColor(Color.WHITE)
             }
+            clipToOutline = true
             elevation = a.dp(4).toFloat()
-            setPadding(a.dp(12), a.dp(6), a.dp(14), a.dp(6))
+            setPadding(a.dp(14), a.dp(9), a.dp(16), a.dp(9))
             contentDescription = "Слушать «Мою волну»"
+            applyRippleForeground(a, this)
             addView(
                 ImageView(a).apply {
                     setImageResource(R.drawable.ic_play_arrow)
                     setColorFilter(0xFF111118.toInt())
                 },
-                LinearLayout.LayoutParams(a.dp(16), a.dp(16)),
+                LinearLayout.LayoutParams(a.dp(17), a.dp(17)),
             )
             addView(
-                boldText(a, "Слушать", 13f, 0xFF111118.toInt()).apply {
+                boldText(a, "Слушать", 13.5f, 0xFF111118.toInt()).apply {
                     setPadding(a.dp(5), 0, 0, 0)
                 },
             )
             setOnClickListener { onPlay() }
         }
+
         fun tunerLabel(): String =
             if (AuraTuner.current.isDefault()) "Настроить" else AuraTuner.current.summary()
 
-        val tuneBtn = text(a, tunerLabel(), 12.5f, true, Color.WHITE).apply {
+        val tuneBtn = text(a, tunerLabel(), 13f, true, Color.WHITE).apply {
+            gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
-                setColor(0x2EFFFFFF)
-                setStroke(a.dp(1), 0x36FFFFFF)
+                cornerRadius = a.dp(20).toFloat()
+                setColor(0x28FFFFFF)
+                setStroke(a.dp(1), 0x38FFFFFF)
             }
-            setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
+            clipToOutline = true
+            applyRippleForeground(a, this)
+            setPadding(a.dp(13), a.dp(9), a.dp(13), a.dp(9))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setOnClickListener {
@@ -359,13 +827,17 @@ object HomeViews {
                 }
             }
         }
-        val addWaveBtn = text(a, "+ Волна", 12f, true, 0xF0FFFFFF.toInt()).apply {
+
+        val addWaveBtn = text(a, "+ Волна", 12.5f, true, 0xF2FFFFFF.toInt()).apply {
+            gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
-                setColor(0x22FFFFFF)
-                setStroke(a.dp(1), 0x2EFFFFFF)
+                cornerRadius = a.dp(20).toFloat()
+                setColor(0x1EFFFFFF)
+                setStroke(a.dp(1), 0x30FFFFFF)
             }
-            setPadding(a.dp(10), a.dp(6), a.dp(11), a.dp(6))
+            clipToOutline = true
+            applyRippleForeground(a, this)
+            setPadding(a.dp(12), a.dp(9), a.dp(12), a.dp(9))
             maxLines = 1
             contentDescription = "Создать свою волну"
             setOnClickListener {
@@ -376,22 +848,56 @@ object HomeViews {
                 }
             }
         }
-        actionsRow.addView(cta, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // Обёртка для «Настроить» гарантирует, что длинная подпись аккуратно сократится,
+        // не выталкивая «+ Волна» за край экрана на узких телефонах.
+        val tuneSlot = FrameLayout(a).apply {
+            addView(
+                tuneBtn,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.START or Gravity.CENTER_VERTICAL,
+                ),
+            )
+        }
+
         actionsRow.addView(
-            tuneBtn,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            cta,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        actionsRow.addView(
+            tuneSlot,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 marginStart = a.dp(8)
+                marginEnd = a.dp(6)
             },
         )
         actionsRow.addView(
             addWaveBtn,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = a.dp(6)
-            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
         )
-        actionsScroll.addView(actionsRow)
-        col.addView(actionsScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        card.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        col.addView(
+            actionsRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        card.addView(
+            col,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
         card.setOnClickListener { onPlay() }
         return card
     }
