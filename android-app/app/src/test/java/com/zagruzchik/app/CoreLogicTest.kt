@@ -972,14 +972,14 @@ class CoreLogicTest {
         assertTrue("Sub-bass must stay intact", SoundModes.vocalReduceGainDb(60f) >= -1f)
 
         // 3. Time Machine era scoring
-        assertTrue(AuraTuner.eraScoreDelta(AuraTuner.Era.E90, "Track 1995", listOf("90s")) > 0.0)
+        assertTrue(AuraTuner.eraScoreDelta(AuraTuner.Era.E90, "Track 1995", setOf("90s")) > 0.0)
 
         // 4. CustomStations JSON round-trip
-        val stList = listOf(CustomStations.Station("id1", "Ночной вайб", listOf("Кишлак"), AuraTuner.Mood.NIGHT, AuraTuner.Lang.RU))
+        val stList = listOf(CustomStations.Station("id1", "Ночной вайб", listOf("Кишлак"), AuraTuner.Mood.DARK, AuraTuner.Lang.RU))
         val back = CustomStations.parseJson(CustomStations.toJson(stList))
         assertEquals(1, back.size)
         assertEquals("Ночной вайб", back[0].name)
-        assertEquals(AuraTuner.Mood.NIGHT, back[0].mood)
+        assertEquals(AuraTuner.Mood.DARK, back[0].mood)
 
         // 5. ReleaseRadar Deezer album parser
         val radarJson = """{"data":[{"title":"Новый альбом","release_date":"2026-12-01","cover_xl":"https://img/1.jpg"},{"title":"Старый","release_date":"2020-01-01"}]}"""
