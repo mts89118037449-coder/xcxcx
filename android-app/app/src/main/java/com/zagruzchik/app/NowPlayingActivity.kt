@@ -698,7 +698,7 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         coverBitmap = b
         smoke?.setCover(b)
-        spectrum?.setPalette(Images.palette(b))
+        spectrum?.setPalette(Images.palette(b).map { it.first }.toIntArray())
         // «Кольцо»: обложка — круглый диск (сама картинка обрезается по кругу, по центру квадрата).
         if (ring) setFront(disc(b)) else cover.setImageBitmap(b)
         paintBackground(b)
