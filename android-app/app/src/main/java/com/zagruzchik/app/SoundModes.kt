@@ -23,14 +23,15 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * Быстрые 1-tap звуковые режимы SoundAura:
+ * Быстрые 1-tap звуковые режимы SoundAura с пользовательской тонкой настройкой:
  * - Обычный (1.0×)
- * - Slowed + Reverb (0.85×, глубокий объём и реверберация)
- * - Nightcore (1.22×, высокий тон)
+ * - Slowed + Reverb (по умолчанию 0.85×, глубокий объём и реверберация)
+ * - Nightcore (по умолчанию 1.22×, высокий тон)
  * - 8D Audio (объёмное вращение вокруг головы с плавной L/R модуляцией)
  * - Минус (Vocal Reducer): вырез середины вокального диапазона + расширение стереобазы.
  */
@@ -53,6 +54,9 @@ object SoundModes {
 
     private const val PREFS = "soundaura_sound_modes"
     private const val KEY_MODE = "active_mode"
+    private const val KEY_SPEED_PREFIX = "custom_speed_"
+    private const val KEY_PITCH_PREFIX = "custom_pitch_"
+    private const val KEY_PAN8D_SPEED = "custom_pan8d_speed"
     private const val PAN_TICK_MS = 65L
     private const val PAN_PERIOD_SEC = 7.2f
 
@@ -61,6 +65,8 @@ object SoundModes {
     @Volatile private var activeMode: Mode = Mode.NORMAL
     @Volatile private var vocalReduce = false
     @Volatile private var attachedSessionId: Int = 0
+    @Volatile private var isPlayingState = true
+    @Volatile private var pan8dSpeed = 1.0f
     private var reverbFx: PresetReverb? = null
     private var virtFx: Virtualizer? = null
     private var vocalEq: Equalizer? = null
@@ -71,8 +77,13 @@ object SoundModes {
     private val panTick = object : Runnable {
         override fun run() {
             if (!panRunning || activeMode != Mode.AUDIO_8D) return
+            if (!isPlayingState || Playback.currentItem() == null) {
+                panRunning = false
+                return
+            }
             val elapsedSec = (SystemClock.uptimeMillis() - panStartMs) / 1000f
-            val phase = (elapsedSec / PAN_PERIOD_SEC) * (2f * PI.toFloat())
+            val effectivePeriod = PAN_PERIOD_SEC / clampPan8dSpeed(pan8dSpeed)
+            val phase = (elapsedSec / effectivePeriod) * (2f * PI.toFloat())
             val (leftDb, rightDb) = pan8dGainsDb(phase)
             val virtStrength = pan8dVirtualizerStrength(phase)
 
@@ -93,6 +104,90 @@ object SoundModes {
 
     /** Включён ли режим караоке-минусовки (приглушение вокала). */
     fun isVocalReduce(): Boolean = vocalReduce
+
+    /** Сообщает о состоянии воспроизведения, чтобы 8D-таймер не тратил CPU/батарею на паузе. */
+    fun setPlaying(playing: Boolean) {
+        isPlayingState = playing
+        if (!playing) {
+            stop8dLoop()
+        } else if (activeMode == Mode.AUDIO_8D) {
+            start8dLoop()
+        }
+    }
+
+    /** Возвращает скорость воспроизведения для режима [mode] с учётом пользовательской настройки. */
+    fun speedFor(ctx: Context, mode: Mode): Float {
+        if (mode == Mode.NORMAL) return mode.speed
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = KEY_SPEED_PREFIX + mode.id
+        return if (sp.contains(key)) clampSpeed(sp.getFloat(key, mode.speed)) else mode.speed
+    }
+
+    /** Сохраняет пользовательскую скорость для [mode] и сразу применяет к [player], если режим активен. */
+    fun setCustomSpeed(ctx: Context, player: Player?, mode: Mode, speed: Float) {
+        if (mode == Mode.NORMAL) return
+        val clamped = clampSpeed(speed)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_SPEED_PREFIX + mode.id, clamped)
+            .apply()
+        if (mode == activeMode) {
+            applySpeedAndPitch(player, clamped, pitchFor(ctx, mode))
+        }
+    }
+
+    /** Возвращает высоту тона (pitch) для режима [mode] с учётом пользовательской настройки. */
+    fun pitchFor(ctx: Context, mode: Mode): Float {
+        if (mode == Mode.NORMAL) return mode.pitch
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val key = KEY_PITCH_PREFIX + mode.id
+        return if (sp.contains(key)) clampPitch(sp.getFloat(key, mode.pitch)) else mode.pitch
+    }
+
+    /** Сохраняет пользовательскую высоту тона для [mode] и сразу применяет к [player], если режим активен. */
+    fun setCustomPitch(ctx: Context, player: Player?, mode: Mode, pitch: Float) {
+        if (mode == Mode.NORMAL) return
+        val clamped = clampPitch(pitch)
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_PITCH_PREFIX + mode.id, clamped)
+            .apply()
+        if (mode == activeMode) {
+            applySpeedAndPitch(player, speedFor(ctx, mode), clamped)
+        }
+    }
+
+    /** Возвращает пользовательскую скорость 8D-вращения (0.5f..2.0f, по умолчанию 1.0f). */
+    fun pan8dSpeedFor(ctx: Context): Float {
+        val sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return clampPan8dSpeed(sp.getFloat(KEY_PAN8D_SPEED, 1.0f))
+    }
+
+    /** Сохраняет пользовательскую скорость 8D-вращения (0.5f..2.0f). */
+    fun setCustomPan8dSpeed(ctx: Context, speed: Float) {
+        val clamped = clampPan8dSpeed(speed)
+        pan8dSpeed = clamped
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putFloat(KEY_PAN8D_SPEED, clamped)
+            .apply()
+    }
+
+    /** Сбрасывает пользовательские скорость, тон и (для 8D) скорость вращения к заводским значениям режима. */
+    fun resetCustom(ctx: Context, player: Player?, mode: Mode) {
+        val editor = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_SPEED_PREFIX + mode.id)
+            .remove(KEY_PITCH_PREFIX + mode.id)
+        if (mode == Mode.AUDIO_8D) {
+            editor.remove(KEY_PAN8D_SPEED)
+            pan8dSpeed = 1.0f
+        }
+        editor.apply()
+        if (mode == activeMode) {
+            applySpeedAndPitch(player, mode.speed, mode.pitch)
+        }
+    }
 
     /** Включает или выключает приглушение вокала (вырез середины EQ + расширение стерео Virtualizer). */
     @Synchronized
@@ -148,18 +243,17 @@ object SoundModes {
     /** Применяет выбранный звуковой режим к плееру и эффектам Android. */
     fun apply(ctx: Context, player: Player?, mode: Mode) {
         activeMode = mode
+        pan8dSpeed = pan8dSpeedFor(ctx)
+        if (player != null) {
+            isPlayingState = player.isPlaying
+        }
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_MODE, mode.id)
             .apply()
 
-        // 1. Скорость и высота тона
-        if (player != null && player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
-            runCatching {
-                val (speed, pitch) = paramsFor(mode)
-                player.playbackParameters = PlaybackParameters(speed, pitch)
-            }
-        }
+        // 1. Скорость и высота тона (с учётом пользовательских настроек)
+        applySpeedAndPitch(player, speedFor(ctx, mode), pitchFor(ctx, mode))
 
         // 2. Реверберация, объём и 8D-вращение
         val sessionId = attachedSessionId
@@ -186,6 +280,14 @@ object SoundModes {
         stop8dLoop()
         releaseEffects()
         attachedSessionId = 0
+    }
+
+    private fun applySpeedAndPitch(player: Player?, speed: Float, pitch: Float) {
+        if (player != null && player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
+            runCatching {
+                player.playbackParameters = PlaybackParameters(clampSpeed(speed), clampPitch(pitch))
+            }
+        }
     }
 
     private fun ensureEffects(sessionId: Int) {
@@ -281,6 +383,7 @@ object SoundModes {
 
     private fun start8dLoop() {
         if (panRunning) return
+        if (!isPlayingState || Playback.currentItem() == null) return
         panRunning = true
         panStartMs = SystemClock.uptimeMillis()
         main.removeCallbacks(panTick)
@@ -376,8 +479,7 @@ object SoundModes {
 
             val badgeText = when (mode) {
                 Mode.NORMAL -> "1×"
-                Mode.SLOWED -> "0.85×"
-                Mode.NIGHTCORE -> "1.22×"
+                Mode.SLOWED, Mode.NIGHTCORE -> String.format(Locale.US, "%.2f×", speedFor(a, mode))
                 Mode.AUDIO_8D -> "8D"
             }
             val badge = TextView(a).apply {
@@ -520,6 +622,15 @@ object SoundModes {
         }
         dlg.show()
     }
+
+    /** Чистая функция ограничения скорости (0.65×..1.45×) для юнит-тестов. */
+    internal fun clampSpeed(v: Float): Float = v.coerceIn(0.65f, 1.45f)
+
+    /** Чистая функция ограничения высоты тона (0.70×..1.35×) для юнит-тестов. */
+    internal fun clampPitch(v: Float): Float = v.coerceIn(0.70f, 1.35f)
+
+    /** Чистая функция ограничения скорости 8D-вращения (0.5×..2.0×) для юнит-тестов. */
+    internal fun clampPan8dSpeed(v: Float): Float = v.coerceIn(0.5f, 2.0f)
 
     /** Чистая функция параметров (speed, pitch) для юнит-тестов. */
     internal fun paramsFor(mode: Mode): Pair<Float, Float> = mode.speed to mode.pitch

@@ -12,15 +12,6 @@
         android:paddingBottom="24dp">
 
         <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:layout_marginBottom="4dp"
-            android:text="Настройки"
-            android:textAppearance="@style/TA.Headline"
-            android:textSize="26sp" />
-
-        <TextView
             style="@style/SectionTitle"
             android:text="Локальный профиль" />
 
@@ -53,8 +44,13 @@
                         android:id="@+id/exportProfile"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:maxLines="1"
+                        android:minHeight="48dp"
                         android:text="Сохранить"
                         app:cornerRadius="16dp" />
 
@@ -62,9 +58,14 @@
                         android:id="@+id/importProfile"
                         style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="0dp"
-                        android:layout_height="wrap_content"
+                        android:layout_height="48dp"
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:insetTop="0dp"
+                        android:insetBottom="0dp"
+                        android:maxLines="1"
+                        android:minHeight="48dp"
                         android:text="Восстановить"
                         app:cornerRadius="16dp" />
                 </LinearLayout>
@@ -147,8 +148,13 @@
             android:id="@+id/importCookies"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
             android:layout_marginTop="12dp"
+            android:ellipsize="end"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="1"
+            android:minHeight="48dp"
             android:text="Загрузить файл cookies.txt"
             app:cornerRadius="16dp"
             app:icon="@drawable/ic_upload_file" />
@@ -157,9 +163,15 @@
             android:id="@+id/logoutAll"
             style="@style/Widget.Material3.Button.TextButton.Icon"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_height="48dp"
+            android:ellipsize="end"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:maxLines="1"
+            android:minHeight="48dp"
             android:text="Выйти из всех аккаунтов"
             android:textColor="?attr/colorError"
+            app:cornerRadius="16dp"
             app:icon="@drawable/ic_logout"
             app:iconTint="?attr/colorError" />
 
@@ -183,8 +195,8 @@
                 <ImageView
                     android:layout_width="24dp"
                     android:layout_height="24dp"
-                    android:src="@drawable/ic_folder_open"
-                    android:importantForAccessibility="no" />
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_folder_open" />
 
                 <TextView
                     android:id="@+id/folderText"
@@ -230,8 +242,13 @@
                     android:id="@+id/checkSources"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="10dp"
+                    android:ellipsize="end"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="1"
+                    android:minHeight="48dp"
                     android:text="Проверить источники"
                     app:cornerRadius="16dp"
                     app:icon="@drawable/ic_search" />
@@ -240,8 +257,13 @@
                     android:id="@+id/updateEngine"
                     style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_height="48dp"
                     android:layout_marginTop="8dp"
+                    android:ellipsize="end"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:maxLines="1"
+                    android:minHeight="48dp"
                     android:text="Обновить движок"
                     app:cornerRadius="16dp"
                     app:icon="@drawable/ic_refresh" />

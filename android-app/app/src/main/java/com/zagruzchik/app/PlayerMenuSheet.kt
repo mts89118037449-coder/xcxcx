@@ -1,0 +1,388 @@
+package com.zagruzchik.app
+
+import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.imageview.ShapeableImageView
+import com.google.android.material.shape.ShapeAppearanceModel
+
+/**
+ * Компактное стеклянное меню плеера SoundAura 13.0.
+ * Заменяет длинный системный PopupMenu: шапка трека + сетка 2×4 быстрых действий + нижний ряд пилюль.
+ * Помещается на одном экране без вертикальной прокрутки.
+ */
+object PlayerMenuSheet {
+
+    data class Callbacks(
+        val onQueue: () -> Unit,
+        val onTuner: () -> Unit,
+        val onLyrics: () -> Unit,
+        val onEqualizer: () -> Unit,
+        val onSleep: () -> Unit,
+        val onJam: () -> Unit,
+        val onCarMode: () -> Unit,
+        val onVisual: () -> Unit,
+        val onShuffle: () -> Unit,
+        val onRepeat: () -> Unit,
+        val onRingtone: () -> Unit,
+        val onShare: () -> Unit,
+        val onDownload: () -> Unit,
+        val onSource: () -> Unit,
+        val onNotFound: (() -> Unit)? = null,
+    )
+
+    internal fun repeatPillLabel(repeatMode: Int?): String = when (repeatMode) {
+        Player.REPEAT_MODE_ALL -> "Повтор: Все"
+        Player.REPEAT_MODE_ONE -> "Повтор: 1"
+        else -> "Повтор"
+    }
+
+    internal fun isRepeatActive(repeatMode: Int?): Boolean =
+        repeatMode == Player.REPEAT_MODE_ALL || repeatMode == Player.REPEAT_MODE_ONE
+
+    fun show(
+        a: Activity,
+        track: Track?,
+        c: MediaController?,
+        visualLabel: String,
+        eqSubtitle: String?,
+        sleepLabel: String?,
+        jamCode: String?,
+        canDownload: Boolean,
+        cb: Callbacks,
+    ) {
+        if (a.isFinishing || a.isDestroyed) return
+
+        val dlg = BottomSheetDialog(a)
+        val onSurface = 0xFFF4F4F5.toInt()
+        val muted = 0xFFA8A4B8.toInt()
+        val accent = runCatching { AuraColors.c1(a) }.getOrDefault(Aura.VIOLET)
+        val accentPink = runCatching { AuraColors.c2(a) }.getOrDefault(Aura.PINK)
+        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
+
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(16), 0, a.dp(16), a.dp(20))
+        }
+        root.addView(glassDragHandle(a))
+
+        // 1) Компактная шапка трека (обложка + название + кликабельный исполнитель)
+        val head = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(4), 0, a.dp(4), a.dp(10))
+        }
+        head.addView(ShapeableImageView(a).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            shapeAppearanceModel = ShapeAppearanceModel.builder()
+                .setAllCornerSizes(a.dp(10).toFloat())
+                .build()
+            if (track != null) Images.intoTrack(this, track, R.drawable.ph_cover)
+            else setImageResource(R.drawable.ph_cover)
+        }, LinearLayout.LayoutParams(a.dp(42), a.dp(42)))
+
+        val names = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(12), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        names.addView(TextView(a).apply {
+            text = track?.title?.ifBlank { "Сейчас играет" } ?: "Плеер SoundAura"
+            textSize = 15f
+            setTextColor(onSurface)
+            if (fontSemi != null) typeface = fontSemi
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        val artistRaw = track?.artist?.trim().orEmpty()
+        val artistClickable = artistRaw.isNotBlank() && artistRaw != "Скачано"
+        names.addView(TextView(a).apply {
+            text = if (artistClickable) "$artistRaw  ›" else artistRaw.ifBlank { "Быстрые действия" }
+            textSize = 13f
+            setTextColor(if (artistClickable) ColorUtils.blendARGB(muted, Color.WHITE, 0.25f) else muted)
+            if (fontReg != null) typeface = fontReg
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            if (artistClickable) {
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    dlg.dismiss()
+                    ArtistUtils.openArtistOrPicker(a, artistRaw)
+                }
+            }
+        })
+        head.addView(names)
+        root.addView(head)
+        root.addView(glassDivider(a))
+
+        // 2) Сетка 2×4 быстрых действий
+        data class TileSpec(
+            val icon: Int,
+            val label: String,
+            val badge: String? = null,
+            val active: Boolean = false,
+            val enabled: Boolean = true,
+            val onClick: () -> Unit,
+        )
+
+        val row1 = listOf(
+            TileSpec(R.drawable.ic_queue_music, "Очередь", enabled = c != null, onClick = cb.onQueue),
+            TileSpec(R.drawable.ic_music_note, "Волна", enabled = track != null, onClick = cb.onTuner),
+            TileSpec(R.drawable.ic_lyrics, "Текст", enabled = track != null, onClick = cb.onLyrics),
+            TileSpec(
+                R.drawable.ic_equalizer,
+                "Эквалайзер",
+                badge = eqSubtitle?.takeIf { it.isNotBlank() },
+                active = !eqSubtitle.isNullOrBlank(),
+                onClick = cb.onEqualizer,
+            ),
+        )
+        val row2 = listOf(
+            TileSpec(
+                R.drawable.ic_schedule,
+                "Таймер",
+                badge = sleepLabel?.takeIf { it.isNotBlank() },
+                active = !sleepLabel.isNullOrBlank(),
+                onClick = cb.onSleep,
+            ),
+            TileSpec(R.drawable.ic_play_arrow, "За рулём", enabled = c != null, onClick = cb.onCarMode),
+            TileSpec(
+                R.drawable.ic_person_outline,
+                "Зал Jam",
+                badge = jamCode?.takeIf { it.isNotBlank() },
+                active = !jamCode.isNullOrBlank(),
+                onClick = cb.onJam,
+            ),
+            TileSpec(
+                R.drawable.ic_movie,
+                "Визуал",
+                badge = visualLabel.takeIf { it.isNotBlank() },
+                active = false,
+                onClick = cb.onVisual,
+            ),
+        )
+
+        fun buildTile(spec: TileSpec): View {
+            val tile = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(a.dp(6), a.dp(10), a.dp(6), a.dp(8))
+                isClickable = spec.enabled
+                isFocusable = spec.enabled
+                alpha = if (spec.enabled) 1f else 0.38f
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(15).toFloat()
+                    setColor(
+                        if (spec.active) ColorUtils.setAlphaComponent(accent, 0x38)
+                        else 0x16FFFFFF,
+                    )
+                    setStroke(
+                        a.dp(1),
+                        if (spec.active) ColorUtils.setAlphaComponent(accent, 0xD0)
+                        else 0x1EFFFFFF,
+                    )
+                }
+            }
+            tile.addView(ImageView(a).apply {
+                setImageResource(spec.icon)
+                setColorFilter(if (spec.active) Color.WHITE else onSurface)
+            }, LinearLayout.LayoutParams(a.dp(22), a.dp(22)))
+
+            tile.addView(TextView(a).apply {
+                text = spec.label
+                textSize = 11.5f
+                setTextColor(if (spec.active) Color.WHITE else onSurface)
+                if (fontMed != null) typeface = fontMed
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = a.dp(6)
+            })
+
+            if (!spec.badge.isNullOrBlank()) {
+                tile.addView(TextView(a).apply {
+                    text = spec.badge
+                    textSize = 9.5f
+                    setTextColor(if (spec.active) ColorUtils.blendARGB(accentPink, Color.WHITE, 0.45f) else muted)
+                    if (fontReg != null) typeface = fontReg
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    topMargin = a.dp(1)
+                })
+            }
+
+            if (spec.enabled) {
+                tile.setOnClickListener {
+                    dlg.dismiss()
+                    spec.onClick()
+                }
+            }
+            return tile
+        }
+
+        fun buildRow(items: List<TileSpec>, topGapDp: Int): LinearLayout = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = a.dp(topGapDp)
+            }
+            items.forEachIndexed { idx, spec ->
+                val lp = LinearLayout.LayoutParams(0, a.dp(74), 1f).apply {
+                    if (idx > 0) leftMargin = a.dp(8)
+                }
+                addView(buildTile(spec), lp)
+            }
+        }
+
+        root.addView(buildRow(row1, topGapDp = 6))
+        root.addView(buildRow(row2, topGapDp = 8))
+
+        // 3) Нижняя компактная горизонтальная полоса пилюль
+        val pillsRow = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(2), a.dp(12), a.dp(2), a.dp(2))
+        }
+
+        fun addPill(
+            icon: Int,
+            label: String,
+            active: Boolean = false,
+            enabled: Boolean = true,
+            dismissOnTap: Boolean = true,
+            onClick: () -> Unit,
+        ) {
+            val pill = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(a.dp(12), a.dp(8), a.dp(13), a.dp(8))
+                isClickable = enabled
+                isFocusable = enabled
+                alpha = if (enabled) 1f else 0.38f
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(20).toFloat()
+                    setColor(
+                        if (active) ColorUtils.setAlphaComponent(accent, 0x42)
+                        else 0x16FFFFFF,
+                    )
+                    setStroke(
+                        a.dp(1),
+                        if (active) ColorUtils.setAlphaComponent(accent, 0xCC)
+                        else 0x20FFFFFF,
+                    )
+                }
+                addView(ImageView(a).apply {
+                    setImageResource(icon)
+                    setColorFilter(if (active) Color.WHITE else onSurface)
+                }, LinearLayout.LayoutParams(a.dp(16), a.dp(16)))
+                addView(TextView(a).apply {
+                    text = label
+                    textSize = 12.5f
+                    setTextColor(if (active) Color.WHITE else onSurface)
+                    if (fontMed != null) typeface = fontMed
+                    maxLines = 1
+                    setPadding(a.dp(6), 0, 0, 0)
+                })
+                if (enabled) {
+                    setOnClickListener {
+                        if (dismissOnTap) dlg.dismiss()
+                        onClick()
+                    }
+                }
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, a.dp(36)).apply {
+                if (pillsRow.childCount > 0) leftMargin = a.dp(8)
+            }
+            pillsRow.addView(pill, lp)
+        }
+
+        val shuffleOn = c?.shuffleModeEnabled == true
+        val repeatMode = c?.repeatMode
+        addPill(
+            icon = R.drawable.ic_shuffle,
+            label = "Перемешать",
+            active = shuffleOn,
+            enabled = c != null,
+            onClick = cb.onShuffle,
+        )
+        addPill(
+            icon = R.drawable.ic_refresh,
+            label = repeatPillLabel(repeatMode),
+            active = isRepeatActive(repeatMode),
+            enabled = c != null,
+            onClick = cb.onRepeat,
+        )
+        addPill(
+            icon = R.drawable.ic_ringtone,
+            label = "Рингтон",
+            enabled = track != null,
+            onClick = cb.onRingtone,
+        )
+        if (canDownload) {
+            addPill(
+                icon = R.drawable.ic_download,
+                label = "Скачать",
+                enabled = true,
+                onClick = cb.onDownload,
+            )
+        }
+        addPill(
+            icon = R.drawable.ic_share,
+            label = "Поделиться",
+            enabled = track != null,
+            onClick = cb.onShare,
+        )
+        addPill(
+            icon = R.drawable.ic_headphones,
+            label = "Источник",
+            enabled = track != null,
+            onClick = cb.onSource,
+        )
+        cb.onNotFound?.let { notFoundAction ->
+            addPill(
+                icon = R.drawable.ic_link,
+                label = "Другой сервис",
+                enabled = track != null,
+                onClick = notFoundAction,
+            )
+        }
+
+        val hScroll = HorizontalScrollView(a).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(pillsRow)
+        }
+        root.addView(hScroll)
+
+        dlg.setContentView(root)
+        dlg.makeGlassSheet(root) {
+            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (sheet != null) {
+                BottomSheetBehavior.from(sheet).apply {
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
+        dlg.show()
+    }
+}

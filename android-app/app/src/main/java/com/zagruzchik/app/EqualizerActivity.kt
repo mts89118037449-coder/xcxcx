@@ -2,6 +2,7 @@ package com.zagruzchik.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -26,7 +27,9 @@ import androidx.core.content.res.ResourcesCompat
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.round
 
 /** Кривая эквалайзера: 5 точек, тянутся пальцем вверх-вниз; линия и заливка — аурой. */
 class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
@@ -91,12 +94,17 @@ class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
 
 /**
  * Единый аудиоцентр SoundAura:
- * кривая эквалайзера, эффекты звучания (Slowed/Nightcore/8D + караоке-минус),
+ * кривая эквалайзера, эффекты звучания (Slowed/Nightcore/8D + тонкая настройка скорости/тона + караоке-минус),
  * пресеты, бас/3D, плавные переходы (кроссфейд) и системные улучшения звука.
  */
 class EqualizerActivity : AppCompatActivity() {
     private lateinit var curve: EqCurveView
     private lateinit var soundModeRow: LinearLayout
+    private lateinit var tuneCard: LinearLayout
+    private lateinit var speedValueText: TextView
+    private lateinit var pitchValueText: TextView
+    private lateinit var speedSlider: Slider
+    private lateinit var pitchSlider: Slider
     private lateinit var presets: LinearLayout
     private lateinit var crossfadeRow: LinearLayout
     private lateinit var bass: Slider
@@ -104,12 +112,14 @@ class EqualizerActivity : AppCompatActivity() {
     private lateinit var sw: MaterialSwitch
     private lateinit var presetName: TextView
     private var selectedSoundMode: SoundModes.Mode = SoundModes.Mode.NORMAL
+    private var updatingTuneSliders = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val onSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
         val muted = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
         val fontSemibold = ResourcesCompat.getFont(this, R.font.onest_semibold)
+        val fontMedium = ResourcesCompat.getFont(this, R.font.onest_medium)
         val fontRegular = ResourcesCompat.getFont(this, R.font.onest_regular)
 
         selectedSoundMode = SoundModes.current().takeIf { it != SoundModes.Mode.NORMAL } ?: SoundModes.savedMode(this)
@@ -177,6 +187,131 @@ class EqualizerActivity : AppCompatActivity() {
             clipToPadding = false
             addView(soundModeRow)
         })
+
+        // ---- Карточка «Тонкая настройка эффекта» (видима при режиме != NORMAL) ----
+        tuneCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(0x14FFFFFF)
+                setStroke(dp(1), ContextCompat.getColor(this@EqualizerActivity, R.color.line))
+            }
+        }
+        val tuneHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        tuneHeader.addView(TextView(this).apply {
+            text = "Тонкая настройка эффекта"
+            textSize = 15f
+            setTextColor(onSurface)
+            typeface = fontSemibold
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val resetBtn = TextView(this).apply {
+            text = "Сбросить"
+            textSize = 12.5f
+            setTextColor(Color.WHITE)
+            typeface = fontMedium
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(0x26FFFFFF)
+            }
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                val mode = activeTuneMode()
+                if (mode != SoundModes.Mode.NORMAL) {
+                    Playback.controller(this@EqualizerActivity) { c ->
+                        SoundModes.resetCustom(this@EqualizerActivity, c, mode)
+                        renderEffectTuning()
+                    }
+                    SoundModes.resetCustom(this@EqualizerActivity, null, mode)
+                    renderEffectTuning()
+                }
+            }
+        }
+        tuneHeader.addView(resetBtn)
+        tuneCard.addView(tuneHeader)
+
+        fun labeledRow(label: String): TextView {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(10), 0, 0)
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 13.5f
+                setTextColor(muted)
+                typeface = fontRegular
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val valTv = TextView(this).apply {
+                textSize = 13.5f
+                setTextColor(onSurface)
+                typeface = fontSemibold
+            }
+            row.addView(valTv)
+            tuneCard.addView(row)
+            return valTv
+        }
+
+        val activeTint = ColorStateList.valueOf(AuraColors.c2(this))
+        val thumbTint = ColorStateList.valueOf(Color.WHITE)
+
+        speedValueText = labeledRow("Скорость")
+        speedSlider = Slider(this).apply {
+            valueFrom = 0.65f
+            valueTo = 1.45f
+            stepSize = 0f // шаг 0.02 применяется вручную, чтобы избежать IllegalStateException при дефолте 1.22×
+            isTickVisible = false
+            trackActiveTintList = activeTint
+            thumbTintList = thumbTint
+            contentDescription = "Скорость эффекта"
+            setLabelFormatter { formatMultiplier(snapStep02(it, 0.65f, 1.45f)) }
+            addOnChangeListener { _, value, fromUser ->
+                if (updatingTuneSliders || !fromUser) return@addOnChangeListener
+                val snapped = SoundModes.clampSpeed(snapStep02(value, 0.65f, 1.45f))
+                speedValueText.text = formatMultiplier(snapped)
+                val mode = activeTuneMode()
+                if (mode != SoundModes.Mode.NORMAL) {
+                    Playback.controller(this@EqualizerActivity) { c ->
+                        SoundModes.setCustomSpeed(this@EqualizerActivity, c, mode, snapped)
+                    }
+                }
+            }
+        }
+        tuneCard.addView(speedSlider)
+
+        pitchValueText = labeledRow("Высота тона")
+        pitchSlider = Slider(this).apply {
+            valueFrom = 0.70f
+            valueTo = 1.35f
+            stepSize = 0f // шаг 0.02 применяется вручную, чтобы (1.35 - 0.70) не вызывал ошибку валидации Slider
+            isTickVisible = false
+            trackActiveTintList = activeTint
+            thumbTintList = thumbTint
+            contentDescription = "Высота тона эффекта"
+            setLabelFormatter { formatMultiplier(snapStep02(it, 0.70f, 1.35f)) }
+            addOnChangeListener { _, value, fromUser ->
+                if (updatingTuneSliders || !fromUser) return@addOnChangeListener
+                val snapped = SoundModes.clampPitch(snapStep02(value, 0.70f, 1.35f))
+                pitchValueText.text = formatMultiplier(snapped)
+                val mode = activeTuneMode()
+                if (mode != SoundModes.Mode.NORMAL) {
+                    Playback.controller(this@EqualizerActivity) { c ->
+                        SoundModes.setCustomPitch(this@EqualizerActivity, c, mode, snapped)
+                    }
+                }
+            }
+        }
+        tuneCard.addView(pitchSlider)
+
+        root.addView(tuneCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(4)
+        })
+
         toggle(
             title = "Приглушить вокал (Караоке-минус)",
             hint = "Ослабляет центральный голосовой канал для пения под минус",
@@ -194,8 +329,8 @@ class EqualizerActivity : AppCompatActivity() {
             root.addView(TextView(this, null, 0, R.style.SectionTitle).apply { text = title })
             return Slider(this).apply {
                 valueFrom = 0f; valueTo = 1000f; stepSize = 50f; isTickVisible = false
-                trackActiveTintList = android.content.res.ColorStateList.valueOf(AuraColors.c2(this@EqualizerActivity))
-                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                trackActiveTintList = activeTint
+                thumbTintList = thumbTint
                 setLabelFormatter { "${(it / 10).toInt()}%" }
             }.also { root.addView(it) }
         }
@@ -303,8 +438,28 @@ class EqualizerActivity : AppCompatActivity() {
             override fun onStopTrackingTouch(s: Slider) { AudioFx.setVirt(this@EqualizerActivity, s.value.toInt()); render() }
         })
         drawSoundModes()
+        renderEffectTuning()
         drawCrossfade()
         render()
+    }
+
+    private fun activeTuneMode(): SoundModes.Mode =
+        if (SoundModes.current() != SoundModes.Mode.NORMAL) SoundModes.current() else selectedSoundMode
+
+    private fun renderEffectTuning() {
+        val mode = activeTuneMode()
+        val visible = mode != SoundModes.Mode.NORMAL
+        tuneCard.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+
+        val spd = SoundModes.speedFor(this, mode)
+        val ptc = SoundModes.pitchFor(this, mode)
+        updatingTuneSliders = true
+        speedSlider.value = spd.coerceIn(speedSlider.valueFrom, speedSlider.valueTo)
+        pitchSlider.value = ptc.coerceIn(pitchSlider.valueFrom, pitchSlider.valueTo)
+        speedValueText.text = formatMultiplier(spd)
+        pitchValueText.text = formatMultiplier(ptc)
+        updatingTuneSliders = false
     }
 
     private fun drawSoundModes() {
@@ -335,10 +490,12 @@ class EqualizerActivity : AppCompatActivity() {
                     it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     selectedSoundMode = mode
                     drawSoundModes()
+                    renderEffectTuning()
                     Playback.controller(this@EqualizerActivity) { c ->
                         SoundModes.apply(this@EqualizerActivity, c, mode)
                         selectedSoundMode = SoundModes.current()
                         drawSoundModes()
+                        renderEffectTuning()
                     }
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -423,5 +580,12 @@ class EqualizerActivity : AppCompatActivity() {
             if (currentSec in options) return currentSec
             return options.minByOrNull { abs(it - currentSec) } ?: options.first()
         }
+
+        /** Округляет значение ползунка к ближайшему шагу 0.02 в пределах [min..max]. */
+        internal fun snapStep02(value: Float, min: Float, max: Float): Float =
+            (round(value * 50f) / 50f).coerceIn(min, max)
+
+        /** Форматирует множитель скорости/тона в строку вида `0.85×`. */
+        internal fun formatMultiplier(v: Float): String = String.format(Locale.US, "%.2f×", v)
     }
 }

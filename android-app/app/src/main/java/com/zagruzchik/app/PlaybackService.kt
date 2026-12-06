@@ -44,12 +44,31 @@ class PlaybackService : MediaSessionService() {
         // Свой обработчик звука («восстановление верхов») встраивается в вывод проигрывателя.
         val isTv = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
             Configuration.UI_MODE_TYPE_TELEVISION
-        val renderers = if (isTv) androidx.media3.exoplayer.DefaultRenderersFactory(this)
-        else object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
-            override fun buildAudioSink(context: android.content.Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(Exciter())).build()
-                    .let { BeatSink(it) } // ритм для экрана — по часам самого звука
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: android.content.Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): androidx.media3.exoplayer.audio.AudioSink {
+                val baseSink = runCatching {
+                    val b = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(true)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    if (!isTv) {
+                        b.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(Exciter()))
+                    }
+                    b.build()
+                }.getOrElse {
+                    val fallback = androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    if (!isTv) {
+                        fallback.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(Exciter()))
+                    }
+                    fallback.build()
+                }
+                return if (isTv) baseSink else BeatSink(baseSink) // ритм для экрана — по часам самого звука
+            }
         }
         val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
@@ -114,6 +133,7 @@ class PlaybackService : MediaSessionService() {
         }
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = videoOff(mediaItem)
+            override fun onIsPlayingChanged(isPlaying: Boolean) = SoundModes.setPlaying(isPlaying)
         })
         // Тишина в начале и конце песен вырезается — следующая песня начинается без паузы.
         player.skipSilenceEnabled = AudioFx.skipSilence(this)

@@ -571,6 +571,68 @@ object Streams {
     /** Какой источник сейчас закреплён за песней (выбран человеком). null — выбирается автоматически. */
     fun chosen(t: Track): String? = pinned(t)
 
+    private fun isVpnCoolingDown(vpnOn: Boolean, source: String): Boolean =
+        runCatching { VpnSourceMemory.isCoolingDown(vpnOn, source) }.getOrDefault(false)
+
+    private fun recordVpnSuccess(vpnOn: Boolean, source: String, elapsedMs: Long) {
+        val ctx = runCatching { App.instance }.getOrNull() ?: return
+        runCatching { VpnSourceMemory.recordSuccess(ctx, vpnOn, source, elapsedMs) }
+    }
+
+    private fun recordVpnFailure(vpnOn: Boolean, source: String) {
+        val ctx = runCatching { App.instance }.getOrNull() ?: return
+        runCatching { VpnSourceMemory.recordFailure(ctx, vpnOn, source) }
+    }
+
+    /**
+     * Оценка качества аудиопотока для выбора лучшего варианта среди нескольких готовых источников.
+     * Чем выше число — тем лучше звук (FLAC / 320 / Opus / M4A / Telegram / VK / SoundCloud HQ > 128 MP3).
+     */
+    internal fun qualityScore(url: String, source: String): Int {
+        val u = url.lowercase()
+        val s = source.lowercase()
+        var score = 0
+
+        // 1. Формат / кодек
+        when {
+            "flac" in s || ".flac" in u || "alac" in s || "lossless" in s || ".wav" in u -> score += 100
+            "opus" in s || ".opus" in u || ("webm" in u && "audio" in u) -> score += 78
+            "aac" in s || "m4a" in s || ".m4a" in u || ".aac" in u -> score += 72
+            "ogg" in s || ".ogg" in u -> score += 68
+            "mp3" in s || ".mp3" in u -> score += 50
+            else -> score += 55
+        }
+
+        // 2. Битрейт (из подписи источника или URL)
+        val kbps = Regex("""\b(320|256|192|160|128|96|64)\b""").find(s)?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex("""(?:_|/|-)((?:320|256|192|160|128|96|64))(?:k|kbps)?(?:\.|_|-|/|$)""").find(u)?.groupValues?.get(1)?.toIntOrNull()
+        if (kbps != null) {
+            score += when {
+                kbps >= 320 -> 45
+                kbps >= 256 -> 36
+                kbps >= 192 -> 24
+                kbps >= 160 -> 16
+                kbps >= 128 -> 8
+                else -> 0
+            }
+        }
+
+        // 3. Приоритет HQ-площадок
+        when {
+            "telegram" in s -> score += 28
+            "vk" in s || "вк" in s -> score += 22
+            "soundcloud" in s && ("hq" in s || "aac" in s || "opus" in s || "256" in s || "320" in s || "hls" in u) -> score += 24
+            "soundcloud" in s -> score += 16
+            "youtube music" in s -> score += 18
+            "youtube" in s -> score += 14
+            "yandex" in s || "яндекс" in s -> score += 20
+            "zaycev" in s -> score += 12
+            "jiosaavn" in s -> score += 14
+        }
+
+        return score
+    }
+
     private fun search(t: Track, log: java.util.Queue<String>, picked: MutableMap<String, String>, light: Boolean = false,
                        collect: ((Option) -> Unit)? = null, remembered: java.util.concurrent.Future<StreamInfo?>? = null): StreamInfo {
         val sources = listOf(
@@ -583,6 +645,19 @@ object Streams {
         // Основные площадки ищут и проверяют поток параллельно.
         // SoundCloud получает небольшую фору, затем берём доступный источник.
         val bg = Ytdlp.isBackground // подготовка заранее не мешает нажатому
+        val appCtx = runCatching { App.instance }.getOrNull()
+        val vpnOn = appCtx?.let { runCatching { Net.vpnOn(it) }.getOrDefault(false) } ?: false
+        runCatching { VpnSourceMemory.warmUp(appCtx) }
+        val cooledLaunchers = java.util.Collections.synchronizedList(mutableListOf<Pair<String, () -> java.util.concurrent.Future<StreamInfo?>?>>())
+        fun launchIfHealthy(sourceKey: String, launcher: () -> java.util.concurrent.Future<StreamInfo?>?): java.util.concurrent.Future<StreamInfo?>? {
+            if (collect == null && isVpnCoolingDown(vpnOn, sourceKey)) {
+                log += "$sourceKey: в паузе (${if (vpnOn) "VPN" else "прямая сеть"}) — повторю, если остальные не ответят"
+                cooledLaunchers += sourceKey to launcher
+                return null
+            }
+            return launcher()
+        }
+
         val problems = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val foundOn = java.util.concurrent.ConcurrentLinkedQueue<String>()
         val waiting = java.util.concurrent.ConcurrentHashMap.newKeySet<String>().also { waitingOn[key(t)] = it }
@@ -590,42 +665,53 @@ object Streams {
         val yandexName = Service.YANDEX.title
         fun startYandex() = if (light) null else run {
             if (bg && yandexBreaker.open) { log += "$yandexName: пропущен — не отвечает без сессии (проверю снова через пару минут)"; return@run null }
-            waiting += yandexName
-            searchPool.submit<StreamInfo?> {
-                try {
-                    Ytdlp.withBackground(bg) {
-                        val exact = t.url?.takeIf { Service.of(it) == Service.YANDEX && "/album/" in it && "/track/" in it }
-                        val pages = exact?.let { listOf(it) } ?: WebSearch.rankCandidates(t, WebSearch.yandex(t.query))
-                            .map { it.url }.filter { "/album/" in it }.distinct().take(2)
-                        log += "$yandexName: подходящих страниц ${pages.size}"
-                        if (pages.isNotEmpty()) App.awaitReady()
-                        val res = pages.filter { !isBlacklisted(it) }.firstNotNullOfOrNull { page ->
-                            Downloader.streamOf(page, yandexName, t.title, problems)?.takeUnless { isBlacklisted(it.url, it.pageUrl) }?.also { picked[yandexName] = page }
+            launchIfHealthy("Yandex") {
+                waiting += yandexName
+                searchPool.submit<StreamInfo?> {
+                    val t0 = System.currentTimeMillis()
+                    try {
+                        Ytdlp.withBackground(bg) {
+                            val exact = t.url?.takeIf { Service.of(it) == Service.YANDEX && "/album/" in it && "/track/" in it }
+                            val pages = exact?.let { listOf(it) } ?: WebSearch.rankCandidates(t, WebSearch.yandex(t.query))
+                                .map { it.url }.filter { "/album/" in it }.distinct().take(2)
+                            log += "$yandexName: подходящих страниц ${pages.size}"
+                            if (pages.isNotEmpty()) App.awaitReady()
+                            val res = pages.filter { !isBlacklisted(it) }.firstNotNullOfOrNull { page ->
+                                Downloader.streamOf(page, yandexName, t.title, problems)?.takeUnless { isBlacklisted(it.url, it.pageUrl) }?.also { picked[yandexName] = page }
+                            }
+                            if (res != null) {
+                                yandexBreaker.ok()
+                                recordVpnSuccess(vpnOn, "Yandex", System.currentTimeMillis() - t0)
+                            } else if (problems.any { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) }) {
+                                yandexBreaker.trip(5 * 60_000L)
+                                recordVpnFailure(vpnOn, "Yandex")
+                            }
+                            res
                         }
-                        if (res != null) yandexBreaker.ok()
-                        else if (problems.any { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) }) yandexBreaker.trip(5 * 60_000L)
-                        res
+                    } catch (e: Exception) {
+                        if (e.message?.let { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) } == true) yandexBreaker.trip(5 * 60_000L)
+                        recordVpnFailure(vpnOn, "Yandex")
+                        log += yandexName + why(e)
+                        null
+                    } finally {
+                        waiting -= yandexName
                     }
-                } catch (e: Exception) {
-                    if (e.message?.let { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) } == true) yandexBreaker.trip(5 * 60_000L)
-                    log += yandexName + why(e)
-                    null
-                } finally {
-                    waiting -= yandexName
                 }
             }
         }
-        val zaycev = searchPool.submit<StreamInfo?> {
+        fun launchZaycev() = searchPool.submit<StreamInfo?> {
             val t0 = System.currentTimeMillis()
             val got = runCatching { ZaycevSource.search(t.query) }
+            val err = got.exceptionOrNull()
+            if (isBreakerFailure(err)) recordVpnFailure(vpnOn, "Zaycev")
             val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-            log += "Zaycev [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull()) +
+            log += "Zaycev [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err) +
                 // Не нашёл — Zaycev отдаёт свои популярные песни; их в журнал не пишем, чтобы он оставался коротким.
                 if (ok.isEmpty() && raw.all { Match.reason(t, it.title, it.artist, it.durationSec) == "другое название" }) (if (raw.isEmpty()) "" else " · ничего похожего") else
-                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с | ${c.bitrate} kbps" }
+                raw.take(5).joinToString("") { c -> "
+  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с | ${c.bitrate} kbps" }
             if (ok.isNotEmpty()) foundOn += "Zaycev"
-            // Из подходящих — лучший по качеству среди первых трёх.
             // Из подходящих — сначала помеченные «без цензуры», затем лучший битрейт (среди первых трёх).
             ok.take(3).sortedWith(compareByDescending<ZaycevSource.Found> { it.explicit }.thenByDescending { it.bitrate }).firstNotNullOfOrNull { c ->
                 runCatching { ZaycevSource.streamUrl(c.id) }.getOrNull()?.let { u ->
@@ -633,9 +719,15 @@ object Streams {
                     picked["Zaycev"] = "zaycev:${c.id}:${c.bitrate}"
                     StreamInfo(u, u, "Zaycev · MP3 ${c.bitrate}", t.cover ?: c.cover, c.title)
                 }
-            }.also { log += "Zaycev звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            }.also {
+                val dt = System.currentTimeMillis() - t0
+                if (it != null) recordVpnSuccess(vpnOn, "Zaycev", dt)
+                log += "Zaycev звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
+            }
         }
-        val hitmotop = searchPool.submit<StreamInfo?> {
+        val zaycev = launchIfHealthy("Zaycev", ::launchZaycev)
+
+        fun launchHitmotop() = searchPool.submit<StreamInfo?> {
             val t0 = System.currentTimeMillis()
             var totalRaw = 0
             var totalOk = 0
@@ -668,15 +760,23 @@ object Streams {
                 }
                 break
             }
+            val dt = System.currentTimeMillis() - t0
+            if (pickedStream != null) recordVpnSuccess(vpnOn, "Hitmotop", dt)
+            else if (totalRaw == 0 && isBreakerFailure(lastErr)) recordVpnFailure(vpnOn, "Hitmotop")
             log += "Hitmotop [${t.query.take(40)}]: результатов $totalRaw, подошло $totalOk" + why(lastErr)
-            pickedStream.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            pickedStream.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
-        val muzofond = searchPool.submit<StreamInfo?> {
+        val hitmotop = launchIfHealthy("Hitmotop", ::launchHitmotop)
+
+        fun launchMuzofond() = searchPool.submit<StreamInfo?> {
             if (bg && muzofondBreaker.open) { log += "Muzofond: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submit null }
             val t0 = System.currentTimeMillis()
             val got = runCatching { MuzofondSource.search(t.query) }
             val err = got.exceptionOrNull()
-            if (isBreakerFailure(err)) muzofondBreaker.fail()
+            if (isBreakerFailure(err)) {
+                muzofondBreaker.fail()
+                recordVpnFailure(vpnOn, "Muzofond")
+            }
             val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
@@ -694,15 +794,22 @@ object Streams {
                 val label = if (kbps > 0) "Muzofond · MP3 $kbps" else "Muzofond · MP3"
                 StreamInfo(c.url, c.url, label, t.cover ?: c.cover, c.title)
             }
+            val dt = System.currentTimeMillis() - t0
             if (err == null) muzofondBreaker.ok()
-            stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            if (stream != null) recordVpnSuccess(vpnOn, "Muzofond", dt)
+            stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
-        val lightaudio = searchPool.submit<StreamInfo?> {
+        val muzofond = launchIfHealthy("Muzofond", ::launchMuzofond)
+
+        fun launchLightAudio() = searchPool.submit<StreamInfo?> {
             if (bg && lightAudioBreaker.open) { log += "LightAudio: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submit null }
             val t0 = System.currentTimeMillis()
             val got = runCatching { LightAudioSource.search(t.query) }
             val err = got.exceptionOrNull()
-            if (isBreakerFailure(err)) lightAudioBreaker.fail()
+            if (isBreakerFailure(err)) {
+                lightAudioBreaker.fail()
+                recordVpnFailure(vpnOn, "LightAudio")
+            }
             val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
@@ -720,15 +827,24 @@ object Streams {
                 val label = if (kbps > 0) "LightAudio · MP3 $kbps" else "LightAudio · MP3"
                 StreamInfo(c.url, c.url, label, t.cover, c.title)
             }
+            val dt = System.currentTimeMillis() - t0
             if (err == null) lightAudioBreaker.ok()
-            stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            if (stream != null) recordVpnSuccess(vpnOn, "LightAudio", dt)
+            stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
-        val jiosaavn = searchPool.submit<StreamInfo?> {
+        val lightaudio = launchIfHealthy("LightAudio", ::launchLightAudio)
+
+        fun launchJioSaavn() = searchPool.submit<StreamInfo?> {
             if (jioSaavnBreaker.open) return@submit null
             val t0 = System.currentTimeMillis()
             val got = runCatching { JioSaavnSource.search(t.query) }
             val err = got.exceptionOrNull()
-            if (isBreakerFailure(err)) jioSaavnBreaker.fail() else jioSaavnBreaker.ok()
+            if (isBreakerFailure(err)) {
+                jioSaavnBreaker.fail()
+                recordVpnFailure(vpnOn, "JioSaavn")
+            } else {
+                jioSaavnBreaker.ok()
+            }
             val raw = got.getOrDefault(emptyList())
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "JioSaavn [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
@@ -737,18 +853,30 @@ object Streams {
                 picked["JioSaavn"] = "direct:${c.url}"
                 val label = if (c.bitrate > 0) "JioSaavn · AAC ${c.bitrate}" else "JioSaavn · AAC"
                 StreamInfo(c.url, c.url, label, t.cover ?: c.cover, c.title)
-            }.also { log += "JioSaavn звук: ${if (it != null) "готов" else "нет"} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с" }
+            }.also {
+                val dt = System.currentTimeMillis() - t0
+                if (it != null) recordVpnSuccess(vpnOn, "JioSaavn", dt)
+                log += "JioSaavn звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
+            }
         }
+        val jiosaavn = launchIfHealthy("JioSaavn", ::launchJioSaavn)
+
         // Telegram (свой аккаунт): встроенный поиск музыки, файлы обычно 320 kbps, бывает FLAC. Только по нажатию —
         // в фоновой подготовке не используем: Telegram ограничивает частые запросы.
-        val telegram = searchPool.submit<StreamInfo?> {
+        fun launchTelegram() = searchPool.submit<StreamInfo?> {
             if (bg || !Telegram.available) return@submit null
             val t0 = System.currentTimeMillis()
-            val raw = try { Telegram.search(t.query) } catch (e: Exception) { log += "Telegram: ${(e as? UserError)?.message ?: e.message}"; return@submit null }
+            val raw = try { Telegram.search(t.query) } catch (e: Exception) {
+                recordVpnFailure(vpnOn, "Telegram")
+                log += "Telegram: ${(e as? UserError)?.message ?: e.message}"
+                return@submit null
+            }
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Telegram [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" +
-                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с | ${c.format} ${c.kbps}" } +
-                "\n  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
+                raw.take(5).joinToString("") { c -> "
+  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с | ${c.format} ${c.kbps}" } +
+                "
+  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             // Из подходящих — без потерь, затем лучший битрейт (среди первых трёх).
             val best = ok.take(3).sortedWith(compareByDescending<Telegram.Found> { it.format == "FLAC" }.thenByDescending { it.kbps })
                 .firstOrNull { !isBlacklisted("tg:${it.remoteId}|${it.label}") } ?: return@submit null
@@ -756,39 +884,58 @@ object Streams {
             picked["Telegram"] = "tg:${best.remoteId}|${best.label}"
             val u = Telegram.streamUrl(best.remoteId)
             if (isBlacklisted(u)) return@submit null
+            recordVpnSuccess(vpnOn, "Telegram", System.currentTimeMillis() - t0)
             StreamInfo(u, u, best.label, t.cover, best.title)
         }
+        val telegram = if (bg || !Telegram.available) null else launchIfHealthy("Telegram", ::launchTelegram)
+
         // ВКонтакте (свой аккаунт, веб-сессия как у сайта): почти вся русская музыка. Только по нажатию —
         // в фоновой подготовке не используем: ВК ограничивает частые запросы.
-        val vk = searchPool.submit<StreamInfo?> {
+        fun launchVk() = searchPool.submit<StreamInfo?> {
             if (bg || !VkSource.available) return@submit null
             val t0 = System.currentTimeMillis()
-            val raw = try { VkSource.search(t.query) } catch (e: Exception) { log += "ВК: ${(e as? UserError)?.message ?: e.message}"; return@submit null }
+            val raw = try { VkSource.search(t.query) } catch (e: Exception) {
+                recordVpnFailure(vpnOn, "VK")
+                log += "ВК: ${(e as? UserError)?.message ?: e.message}"
+                return@submit null
+            }
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             val vkNote = if (raw.isEmpty() && VkSource.lastSearchNote.isNotBlank()) " · ${VkSource.lastSearchNote}" else ""
             log += "ВК [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}$vkNote" +
-                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с" } +
-                "\n  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
+                raw.take(5).joinToString("") { c -> "
+  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с" } +
+                "
+  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             if (ok.isEmpty()) return@submit null
             // Ссылки ВК недолговечны: для лучших вариантов берём свежие одним запросом, первый играющий — в дело.
             val best = runCatching { VkSource.streamOf(t, ok.take(5)) }.getOrNull() ?: return@submit null
             if (isBlacklisted(best.second.url, best.second.pageUrl)) return@submit null
             foundOn += "ВК"
             picked["VK"] = best.first
+            recordVpnSuccess(vpnOn, "VK", System.currentTimeMillis() - t0)
             best.second
         }
+        val vk = if (bg || !VkSource.available) null else launchIfHealthy("VK", ::launchVk)
+
         // YouTube Music, вкладка «Песни»: с исполнителем и длительностью — находит и официальные авто-треки («Исполнитель – Topic»),
         // которых нет в обычном поиске YouTube. Ищем на самом телефоне, без Python; не вышло — через открытые зеркала.
-        val ytm = searchPool.submit<StreamInfo?> {
+        fun launchYtm() = searchPool.submit<StreamInfo?> {
             if (bg && ytmBreaker.open) { log += "YouTube Music: пропущен — YouTube не отвечает с этого телефона (проверю снова через пару минут)"; return@submit null }
             val t0 = System.currentTimeMillis()
             var via = ""
             val raw = runCatching { NewPipeSource.searchSongs(t.query) { via = it } }.getOrDefault(emptyList())
-            if (raw.isEmpty() && via.contains("не ответил")) ytmBreaker.fail() else if (raw.isNotEmpty()) ytmBreaker.ok()
+            if (raw.isEmpty() && via.contains("не ответил")) {
+                ytmBreaker.fail()
+                recordVpnFailure(vpnOn, "YouTube Music")
+            } else if (raw.isNotEmpty()) {
+                ytmBreaker.ok()
+            }
             val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "YouTube Music [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size} · $via" +
-                raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с" } +
-                "\n  поиск за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
+                raw.take(5).joinToString("") { c -> "
+  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с" } +
+                "
+  поиск за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
             if (ok.isNotEmpty()) foundOn += "YouTube Music"
             ok.filter { it.url !in unavailableSeen && !isBlacklisted(it.url) }.take(3).firstNotNullOfOrNull { c ->
                 val t1 = System.currentTimeMillis()
@@ -800,14 +947,19 @@ object Streams {
                         if (it == null && isUnavailableError(errs)) unavailableSeen += c.url
                         log += "YouTube Music звук «${c.title.take(40)}»: ${if (it != null) "готов" else "не играет — " + errs.joinToString("; ").ifBlank { "без объяснения" }.take(200)} за ${(System.currentTimeMillis() - t1) / 100 / 10.0} с"
                     }
+            }.also {
+                if (it != null) recordVpnSuccess(vpnOn, "YouTube Music", System.currentTimeMillis() - t0)
             }
         }
+        val ytm = launchIfHealthy("YouTube Music", ::launchYtm)
+
         // Каждая площадка ищется двумя путями сразу — средствами телефона и через yt-dlp. Это отдельные участники гонки:
         // раньше второй путь ждал, пока сдастся первый, и медленный отказ одного задерживал всё.
         fun lines(raw: List<Downloader.Candidate>, ok: List<Downloader.Candidate>) =
             if (ok.isEmpty() && raw.isNotEmpty() && raw.all { Match.reason(t, it.title, it.author, it.duration) == "другое название" }) " · ничего похожего" else
             raw.take(5).joinToString("") { c ->
-            "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.author, c.duration)} · ${c.title.take(50)} | ${c.author.take(26)} | ${c.duration} с"
+            "
+  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.author, c.duration)} · ${c.title.take(50)} | ${c.author.take(26)} | ${c.duration} с"
         }
         fun sounds(name: String, candidates: List<Downloader.Candidate>): StreamInfo? {
             // Ссылки берём по две одновременно (лучший вариант может оказаться платным — DRM или удалённым), до 4 вариантов.
@@ -835,35 +987,57 @@ object Streams {
         }
         val onPhone = (if (light) emptyList() else sources.take(2)).map { (site, query) ->
             val name = "$site (на телефоне)"
-            waiting += name
-            searchPool.submit<StreamInfo?> { try {
-                val breaker = if (site == "SoundCloud") scPhoneBreaker else ytPhoneBreaker
-                if (bg && breaker.open) { log += "$name: пропущен — не отвечает с этого телефона"; return@submit null }
-                val got = runCatching { NewPipeSource.search(site == "SoundCloud", query.substringAfter(':')) }
-                if (got.isFailure) breaker.fail() else breaker.ok()
-                val raw = got.getOrNull().orEmpty().take(10).map {
-                    Downloader.Candidate(it.url, it.title, listOf(it.artist, it.title.substringBefore(" - ", "")).filter { x -> x.isNotBlank() }.joinToString(" | "), it.durationSec, site, 0)
+            launchIfHealthy(site) {
+                waiting += name
+                searchPool.submit<StreamInfo?> {
+                    val t0 = System.currentTimeMillis()
+                    try {
+                        val breaker = if (site == "SoundCloud") scPhoneBreaker else ytPhoneBreaker
+                        if (bg && breaker.open) { log += "$name: пропущен — не отвечает с этого телефона"; return@submit null }
+                        val got = runCatching { NewPipeSource.search(site == "SoundCloud", query.substringAfter(':')) }
+                        if (got.isFailure) {
+                            breaker.fail()
+                            recordVpnFailure(vpnOn, site)
+                        } else {
+                            breaker.ok()
+                        }
+                        val raw = got.getOrNull().orEmpty().take(10).map {
+                            Downloader.Candidate(it.url, it.title, listOf(it.artist, it.title.substringBefore(" - ", "")).filter { x -> x.isNotBlank() }.joinToString(" | "), it.durationSec, site, 0)
+                        }
+                        val ok = Match.ranked(t, raw) { Triple(it.title, it.author, it.duration) }
+                        log += "$name: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull()) + lines(raw, ok)
+                        if (ok.isNotEmpty()) foundOn += site
+                        sounds(name, ok).also {
+                            if (it != null) recordVpnSuccess(vpnOn, site, System.currentTimeMillis() - t0)
+                        }
+                    } finally { waiting -= name }
                 }
-                val ok = Match.ranked(t, raw) { Triple(it.title, it.author, it.duration) }
-                log += "$name: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull()) + lines(raw, ok)
-                if (ok.isNotEmpty()) foundOn += site
-                sounds(name, ok)
-            } finally { waiting -= name } }
+            }
         }
         fun startViaYtdlp() = (if (light) emptyList() else sources).map { (site, query) ->
             val name = if (query.startsWith("scsearch10")) "$site по названию" else "$site (yt-dlp)"
-            waiting += name
-            searchPool.submit<StreamInfo?> { try { Ytdlp.withBackground(bg) {
-                if (bg && site == "YouTube" && ytBreaker.open) { log += "$name: пропущен — YouTube не отвечает с этого телефона"; return@withBackground null }
-                App.awaitReady()
-                val got = runCatching { Downloader.searchOrThrow(query, site) }
-                if (site == "YouTube") { if (got.isFailure) ytBreaker.fail() else ytBreaker.ok() }
-                val raw = got.getOrNull().orEmpty()
-                val ok = Match.ranked(t, raw) { Triple(it.title, it.author, it.duration) }
-                log += "$name: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull()) + lines(raw, ok)
-                if (ok.isNotEmpty()) foundOn += site
-                sounds(name, ok)
-            } } finally { waiting -= name } }
+            launchIfHealthy(site) {
+                waiting += name
+                searchPool.submit<StreamInfo?> {
+                    val t0 = System.currentTimeMillis()
+                    try {
+                        Ytdlp.withBackground(bg) {
+                            if (bg && site == "YouTube" && ytBreaker.open) { log += "$name: пропущен — YouTube не отвечает с этого телефона"; return@withBackground null }
+                            App.awaitReady()
+                            val got = runCatching { Downloader.searchOrThrow(query, site) }
+                            if (site == "YouTube") { if (got.isFailure) ytBreaker.fail() else ytBreaker.ok() }
+                            if (got.isFailure) recordVpnFailure(vpnOn, site)
+                            val raw = got.getOrNull().orEmpty()
+                            val ok = Match.ranked(t, raw) { Triple(it.title, it.author, it.duration) }
+                            log += "$name: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull()) + lines(raw, ok)
+                            if (ok.isNotEmpty()) foundOn += site
+                            sounds(name, ok).also {
+                                if (it != null) recordVpnSuccess(vpnOn, site, System.currentTimeMillis() - t0)
+                            }
+                        }
+                    } finally { waiting -= name }
+                }
+            }
         }
         fun startSpare() = if (light) emptyList() else WebSearch.playbackSources.map { lookup ->
             searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) {
@@ -895,7 +1069,7 @@ object Streams {
             val viaYtdlp = startViaYtdlp()
             val spare = startSpare()
             val soundcloud = listOfNotNull(viaYtdlp.getOrNull(0), onPhone.getOrNull(0), viaYtdlp.getOrNull(2))
-            val jobs = listOfNotNull(remembered, zaycev, hitmotop, muzofond, lightaudio, jiosaavn, yandex) + soundcloud + listOf(telegram, vk, ytm) + listOfNotNull(onPhone.getOrNull(1), viaYtdlp.getOrNull(1)) + spare
+            val jobs = listOfNotNull(remembered, zaycev, hitmotop, muzofond, lightaudio, jiosaavn, yandex) + soundcloud + listOfNotNull(telegram, vk, ytm) + listOfNotNull(onPhone.getOrNull(1), viaYtdlp.getOrNull(1)) + spare
             // Режим «показать все источники»: отдаём каждый найденный вариант сразу, как только площадка ответила.
             val told = HashSet<Any>()
             while (true) {
@@ -914,7 +1088,21 @@ object Streams {
         val publicSources = if (bg) emptyList() else startSpare()
         val preferSoundCloud = Settings.sourceOrder(App.instance) == Settings.SourceOrder.SOUNDCLOUD
         val fastPriority = listOfNotNull(remembered, onPhone.getOrNull(0))
-        val fallback = listOfNotNull(telegram, vk, ytm, zaycev, onPhone.getOrNull(1), hitmotop, muzofond, lightaudio, jiosaavn) + publicSources
+        val namedFallback = linkedMapOf(
+            "Telegram" to telegram,
+            "VK" to vk,
+            "YouTube Music" to ytm,
+            "Zaycev" to zaycev,
+            "YouTube" to onPhone.getOrNull(1),
+            "Hitmotop" to hitmotop,
+            "Muzofond" to muzofond,
+            "LightAudio" to lightaudio,
+            "JioSaavn" to jiosaavn,
+        )
+        val orderedNames = runCatching {
+            VpnSourceMemory.orderSources(vpnOn, namedFallback.keys.toList())
+        }.getOrDefault(namedFallback.keys.toList())
+        val fallback = orderedNames.mapNotNull { namedFallback[it] } + publicSources
         val graceMs = if (preferSoundCloud) 1600L else 800L
         awaitStream(
             started = started,
@@ -930,8 +1118,27 @@ object Streams {
             }),
             onTimeout = { log += "Ждал площадки 25 с — не дождался" },
         )?.let { return it }
+
+        // Второй проход: если все здоровые источники не дали поток, пробуем отложенные в VPN-паузе.
+        if (!light && cooledLaunchers.isNotEmpty()) {
+            val toRetry = synchronized(cooledLaunchers) { cooledLaunchers.toList() }
+            log += "Активные источники не ответили — пробую отложенные: ${toRetry.map { it.first }.distinct().joinToString(", ")}"
+            val retryJobs = toRetry.mapNotNull { (_, launch) -> runCatching { launch() }.getOrNull() }
+            if (retryJobs.isNotEmpty()) {
+                awaitStream(
+                    started = System.currentTimeMillis(),
+                    graceMs = 400L,
+                    totalMs = 12_000L,
+                    fastPriority = emptyList(),
+                    fallback = retryJobs,
+                )?.let { return it }
+            }
+        }
+
         if (light) throw UserError("В быстрых источниках не нашлась")
-        if (problems.isNotEmpty()) log += "Ошибки:\n  " + problems.distinct().joinToString("\n  ") { it.take(160) }
+        if (problems.isNotEmpty()) log += "Ошибки:
+  " + problems.distinct().joinToString("
+  ") { it.take(160) }
         // Честно: где песня есть и почему не играет (чаще всего — платная на SoundCloud).
         val drm = problems.filter { it.contains("DRM") || it.contains("платн", ignoreCase = true) }.map { it.substringBefore(":") }.distinct()
         val missing = listOf("SoundCloud", "YouTube").filter { it !in foundOn }
@@ -959,23 +1166,37 @@ object Streams {
         var slowStarted = startSlow == null
         var priority = fastPriority
         var fallbackStream: StreamInfo? = null
+        var fallbackScore = Int.MIN_VALUE
         while (true) {
             val elapsed = System.currentTimeMillis() - started
             if (!slowStarted && (elapsed >= 1200 || priority.all { it.isDone })) {
                 slowStarted = true
                 priority = startSlow!!.invoke()
             }
+            var bestPriority: StreamInfo? = null
+            var bestPriorityScore = Int.MIN_VALUE
             for (f in priority) {
                 if (!f.isDone) continue
                 val stream = runCatching { f.get() }.getOrNull() ?: continue
+                val sc = qualityScore(stream.url, stream.source)
+                if (bestPriority == null || sc > bestPriorityScore) {
+                    bestPriority = stream
+                    bestPriorityScore = sc
+                }
+            }
+            if (bestPriority != null) {
                 (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
-                return stream
+                return bestPriority
             }
             if (fallback.isNotEmpty()) {
                 for (f in fallback) {
                     if (!f.isDone) continue
-                    val stream = runCatching { f.get() }.getOrNull()
-                    if (stream != null) { fallbackStream = stream; break }
+                    val stream = runCatching { f.get() }.getOrNull() ?: continue
+                    val sc = qualityScore(stream.url, stream.source)
+                    if (fallbackStream == null || sc > fallbackScore) {
+                        fallbackStream = stream
+                        fallbackScore = sc
+                    }
                 }
             }
             if (fallbackStream != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs)) {

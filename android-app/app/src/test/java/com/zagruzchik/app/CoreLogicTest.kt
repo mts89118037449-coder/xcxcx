@@ -993,4 +993,37 @@ class CoreLogicTest {
         assertEquals("Выкл", EqualizerActivity.formatCrossfadeOption(0))
         assertEquals("4 с", EqualizerActivity.formatCrossfadeOption(4))
     }
+
+    @Test
+    fun soundAura13_batteryVpnArtistAndQuality_workOnJvm() {
+        // 1. Battery: smart crossfade sleep & 30fps smoke limiter
+        assertTrue("Crossfade monitor must sleep long before track end", Playback.computeCrossfadeSleepMs(180_000L, 10_000L, 4_000L, false) >= 5_000L)
+        assertEquals(180L, Playback.computeCrossfadeSleepMs(180_000L, 177_000L, 4_000L, false))
+        assertTrue(SmokeView.computeNextFrameDelayMs(8L) >= 24L)
+
+        // 2. VPN Source Memory (separate VPN ON vs OFF health & cooldown)
+        VpnSourceMemory.resetForTests()
+        val t0 = 1_000_000L
+        VpnSourceMemory.recordFailure(null, vpnOn = false, source = "YouTube", nowMs = t0)
+        VpnSourceMemory.recordFailure(null, vpnOn = false, source = "YouTube", nowMs = t0 + 1000)
+        assertTrue("2 consecutive fails without VPN must cool down YouTube", VpnSourceMemory.isCoolingDown(false, "YouTube", t0 + 5000))
+        assertFalse("VPN=ON state must stay independent", VpnSourceMemory.isCoolingDown(true, "YouTube", t0 + 5000))
+        val ordered = VpnSourceMemory.orderSources(false, listOf("YouTube", "VK", "Hitmotop"), t0 + 5000)
+        assertEquals("YouTube", ordered.last())
+
+        // 3. Artist CJK sanitizer & feat splitter
+        assertEquals("Макс Корж", ArtistUtils.sanitizeArtist("Макс Корж (麦克斯)", "Малый повзрослел"))
+        assertEquals("Кишлак", ArtistUtils.sanitizeArtist("Кишлак 中文", "Слезы"))
+        val feat = ArtistUtils.splitFeatArtists("Кишлак, Семьсот Семь feat. АПФС & Автостопом по фазе сна")
+        assertEquals(listOf("Кишлак", "Семьсот Семь", "АПФС", "Автостопом по фазе сна"), feat)
+
+        // 4. Tunable SoundModes clamp
+        assertEquals(0.65f, SoundModes.clampSpeed(0.2f), 0.001f)
+        assertEquals(1.45f, SoundModes.clampSpeed(3.0f), 0.001f)
+        assertEquals(0.70f, SoundModes.clampPitch(0.1f), 0.001f)
+
+        // 5. HQ quality scoring & compact repeat label
+        assertTrue(Streams.qualityScore("https://cdn/track_320.mp3", "VK") > Streams.qualityScore("https://cdn/track_128.mp3", "Hitmotop"))
+        assertEquals("Повтор", PlayerMenuSheet.repeatPillLabel(0))
+    }
 }

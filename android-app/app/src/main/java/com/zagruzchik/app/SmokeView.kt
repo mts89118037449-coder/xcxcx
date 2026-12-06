@@ -113,22 +113,45 @@ class SmokeView(ctx: Context) : View(ctx) {
     }
 
     private val visibleBounds = android.graphics.Rect()
+    private var lastDrawMs = 0L
+    private var tickScheduled = false
+    private val nextFrame = Runnable {
+        tickScheduled = false
+        if (isShown && windowVisibility == VISIBLE && hasWindowFocus()) {
+            invalidate()
+        }
+    }
+
+    private fun stopTicks() {
+        removeCallbacks(nextFrame)
+        tickScheduled = false
+        last = 0L
+    }
 
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
-        last = 0L
-        if (isVisible) invalidate()
+        if (!isVisible) stopTicks() else { last = 0L; invalidate() }
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != VISIBLE) stopTicks() else { last = 0L; invalidate() }
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        last = 0L
-        if (hasWindowFocus) invalidate()
+        if (!hasWindowFocus) stopTicks() else { last = 0L; invalidate() }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopTicks()
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         if (radius <= 0f || !isShown || windowVisibility != VISIBLE || !getLocalVisibleRect(visibleBounds)) return
         val now = SystemClock.uptimeMillis()
+        lastDrawMs = now
         val dt = if (last == 0L) 0f else minOf(64L, now - last) / 1000f
         last = now
         // Дым течёт в такт: между ударами еле плывёт, на ударе — рывком расходится от обложки.
@@ -261,7 +284,14 @@ class SmokeView(ctx: Context) : View(ctx) {
                     if (j.band == 0) 0.3f * (1f - p) + 0.25f * shown else 0.28f + 0.22f * bandShown[j.band])
             }
         }
-        if (hasWindowFocus() && (playing || kotlin.math.abs(level - target) > 0.01f)) postInvalidateOnAnimation()
+        if (hasWindowFocus() && (playing || kotlin.math.abs(level - target) > 0.01f)) {
+            val elapsed = SystemClock.uptimeMillis() - lastDrawMs
+            val delayMs = computeNextFrameDelayMs(elapsed)
+            if (!tickScheduled) {
+                tickScheduled = true
+                postDelayed(nextFrame, delayMs)
+            }
+        }
     }
 
     private val spritePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -334,6 +364,10 @@ class SmokeView(ctx: Context) : View(ctx) {
 
         // Меньше и мельче клубов: каждый — слой поверх всего экрана, и десятки таких слоёв на кадр давали зависания
         // при переходе в плеер (журнал 17.11: «ЗАВИСАНИЕ ИНТЕРФЕЙСА 2,5–7 с: HardwareRenderer»).
+        @JvmStatic internal fun computeNextFrameDelayMs(elapsedMs: Long): Long =
+            (MIN_FRAME_MS - elapsedMs).coerceIn(1L, MIN_FRAME_MS)
+
+        private const val MIN_FRAME_MS = 32L
         private const val COUNT = 16
         private const val EDGES = 12
     }

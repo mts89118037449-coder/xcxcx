@@ -244,11 +244,44 @@ class NowPlayingActivity : AppCompatActivity() {
             startActivity(Intent(this, EqualizerActivity::class.java))
         }
         findViewById<View>(R.id.npMore).setOnClickListener(::showActions)
-        findViewById<View>(R.id.npLyricsPeek).setOnClickListener { openLyrics() }
-        // Исполнитель — ссылкой на его страницу: популярное, альбомы, радио.
+        val lyricsPeek = findViewById<ViewGroup>(R.id.npLyricsPeek)
+        lyricsPeek.setOnClickListener { openLyrics() }
+        // Компактная кнопка-пилюля RU / ORIG прямо в блоке бегущих строк под обложкой:
+        // нажатие мгновенно переключает бегущий текст между оригиналом и русским переводом.
+        val langPill = TextView(this).apply {
+            textSize = 10.5f
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@NowPlayingActivity, R.font.onest_semibold)
+            setPadding(dp(9), dp(3), dp(9), dp(3))
+            isClickable = true; isFocusable = true
+            fun paintPill() {
+                val ru = LyricsTranslator.isEnabledInPlayer(this@NowPlayingActivity)
+                text = if (ru) "RU · перевод" else "ORIG · перевести"
+                setTextColor(if (ru) 0xFFFFFFFF.toInt() else 0xB8FFFFFF.toInt())
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(if (ru) 0x559B5CF6 else 0x1FFFFFFF)
+                    setStroke(dp(1), if (ru) 0xAA8B5CF6.toInt() else 0x26FFFFFF)
+                }
+            }
+            paintPill()
+            setOnClickListener {
+                val nextRu = !LyricsTranslator.isEnabledInPlayer(this@NowPlayingActivity)
+                LyricsTranslator.setEnabledInPlayer(this@NowPlayingActivity, nextRu)
+                paintPill()
+                lyricLine = -2
+                updateLyrics()
+                auraSnack(if (nextRu) "Строки под обложкой: на русском" else "Строки под обложкой: оригинал")
+            }
+        }
+        lyricsLangPill = langPill
+        lyricsPeek.addView(langPill, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            topMargin = dp(4)
+        })
+        // Исполнитель — ссылкой на его страницу; если на треке фит — выбор нужного исполнителя.
         artist.setOnClickListener {
-            val name = currentTrack()?.artist?.takeIf { it.isNotBlank() && it != "Скачано" } ?: return@setOnClickListener
-            Rows.openArtist(this, name)
+            val raw = currentTrack()?.artist?.takeIf { it.isNotBlank() && it != "Скачано" } ?: return@setOnClickListener
+            ArtistUtils.openArtistOrPicker(this, raw, title.text?.toString().orEmpty())
         }
         val castButton = findViewById<androidx.mediarouter.app.MediaRouteButton>(R.id.npCast)
         setupCastButton(castButton)
@@ -409,6 +442,7 @@ class NowPlayingActivity : AppCompatActivity() {
         updateDiscSpin(false)
         glow.stop()
         smoke?.playing = false
+        spectrum?.setPlaying(false)
         discBack.playing = false
         findViewById<EqBarsView>(R.id.npEq).playing(false)
         super.onStop()
@@ -423,6 +457,7 @@ class NowPlayingActivity : AppCompatActivity() {
     private var translatedLyrics: List<Lyrics.Line>? = null
     private var lyricsInRu = false
     private var translatingKey: String? = null
+    private var lyricsLangPill: TextView? = null
     private var lyricLine = -2
 
     /** Текст новой песни — фоном; синхронный (LRCLIB) — строки пойдут вместе с музыкой (и в переводе, если включён). */
@@ -571,7 +606,7 @@ class NowPlayingActivity : AppCompatActivity() {
         if (pending) {
             val t = p.track!!
             title.text = t.title
-            artist.text = t.artist
+            artist.text = ArtistUtils.sanitizeArtist(t.artist, t.title)
             source.text = if (p.error != null) "Недоступно" else ""
             source.isVisible = p.error != null
             status.text = if (p.error != null) "Недоступно" + (if (p.error!!.startsWith("Включаю следующую")) " · следующая" else "") else "Загрузка…"
@@ -581,8 +616,10 @@ class NowPlayingActivity : AppCompatActivity() {
             setCover(t.cover ?: LinkCache.get(t)?.track?.cover, null)
         } else if (c != null && c.mediaItemCount > 0) {
             val m = c.mediaMetadata
-            title.text = m.title ?: "Без названия"
-            artist.text = listOfNotNull(m.artist, m.albumTitle).joinToString(" · ")
+            val titleStr = m.title?.toString() ?: "Без названия"
+            title.text = titleStr
+            val cleanArtist = m.artist?.toString()?.let { ArtistUtils.sanitizeArtist(it, titleStr) }
+            artist.text = listOfNotNull(cleanArtist, m.albumTitle?.toString()).joinToString(" · ")
             val x = extras()
             val src = x?.getString(Playback.X_SOURCE)
             val isPreview = x?.getBoolean(Playback.X_PREVIEW) == true
@@ -841,8 +878,7 @@ class NowPlayingActivity : AppCompatActivity() {
         auraSnack(msg)
     }
 
-    private fun showActions(anchor: View) {
-        val popup = androidx.appcompat.widget.PopupMenu(this, anchor)
+    private fun showActions(@Suppress("UNUSED_PARAMETER") anchor: View) {
         val track = currentTrack()
         val c = controller
         val x = extras()
@@ -850,113 +886,76 @@ class NowPlayingActivity : AppCompatActivity() {
         val url = x?.getString(Playback.X_PAGE_URL) ?: x?.getString(Playback.X_SOURCE_URL)
         val local = x?.getString(Playback.X_LOCAL_URI) != null && x.getString(Playback.X_SOURCE) == "Скачано" && !pending
         val downloading = url != null && Jobs.all.any { it.active && it.url == url }
-
-        fun action(label: String, enabled: Boolean = true, run: () -> Unit): android.view.MenuItem =
-            popup.menu.add(label).apply {
-                isEnabled = enabled
-                setOnMenuItemClickListener { run(); true }
-            }
-
-        action("Очередь воспроизведения", c != null) {
-            QueueSheet.show(this) { msg -> auraSnack(msg) }
-        }
-        action("Настроить волну", track != null) {
-            AuraTuner.show(this, { msg -> auraSnack(msg) })
-        }
-        action("Текст песни", track != null) { openLyrics() }
         val smode = SoundModes.current()
-        val eqLabel = when {
-            SoundModes.isVocalReduce() -> "Эквалайзер и эффекты · Минус"
-            smode != SoundModes.Mode.NORMAL -> "Эквалайзер и эффекты · ${smode.label}"
-            else -> "Эквалайзер и эффекты"
-        }
-        action(eqLabel) {
-            startActivity(Intent(this, EqualizerActivity::class.java))
-        }
-        val sleepLeft = SleepTimer.remainingLabel()
-        action(if (sleepLeft != null) "Таймер сна · $sleepLeft" else "Таймер сна") {
-            SleepTimer.showSheet(this) { msg -> auraSnack(msg) }
-        }
-        action(AuraJam.roomCode()?.let { "Совместный зал · $it" } ?: "Совместный зал (Aura Jam)") {
-            AuraJam.showSheet(this) { msg -> auraSnack(msg) }
-        }
-        action("Режим за рулём", c != null) {
-            startActivity(Intent(this, CarModeActivity::class.java))
+        val eqSub = when {
+            SoundModes.isVocalReduce() -> "Минус"
+            smode != SoundModes.Mode.NORMAL -> smode.label
+            AudioFx.enabled(this) -> AudioFx.preset(this)
+            else -> null
         }
         val vmode = VisualMode.currentMode(this)
-        action("Визуализация · ${vmode.label}") {
-            val all = VisualMode.values()
-            val next = all[(vmode.ordinal + 1) % all.size]
-            VisualMode.setMode(this, next)
-            applyVisualMode()
-            auraSnack("Визуализация: ${next.label}")
-        }
-        action("Перемешать", c != null) { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }.apply {
-            isCheckable = true
-            isChecked = c?.shuffleModeEnabled == true
-        }
-        if (!pending && c != null && c.currentMediaItem != null && c.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) {
-            val speeds = popup.menu.addSubMenu("Скорость · ${speedLabel(c.playbackParameters.speed)}")
-            listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEachIndexed { index, speed ->
-                speeds.add(0, index, index, if (speed == 1f) "Обычная · 1×" else speedLabel(speed)).apply {
-                    isCheckable = true
-                    isChecked = c.playbackParameters.speed == speed
-                    setOnMenuItemClickListener {
-                        if (c.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) c.setPlaybackSpeed(speed)
-                        true
+        PlayerMenuSheet.show(
+            a = this,
+            track = track,
+            c = c,
+            visualLabel = vmode.label,
+            eqSubtitle = eqSub,
+            sleepLabel = SleepTimer.remainingLabel(),
+            jamCode = AuraJam.roomCode(),
+            canDownload = !pending && !local && !downloading && url != null,
+            cb = PlayerMenuSheet.Callbacks(
+                onQueue = { QueueSheet.show(this) { msg -> auraSnack(msg) } },
+                onTuner = { AuraTuner.show(this, { msg -> auraSnack(msg) }) },
+                onLyrics = { openLyrics() },
+                onEqualizer = { startActivity(Intent(this, EqualizerActivity::class.java)) },
+                onSleep = { SleepTimer.showSheet(this) { msg -> auraSnack(msg) } },
+                onJam = { AuraJam.showSheet(this) { msg -> auraSnack(msg) } },
+                onCarMode = { startActivity(Intent(this, CarModeActivity::class.java)) },
+                onVisual = {
+                    val all = VisualMode.values()
+                    val next = all[(vmode.ordinal + 1) % all.size]
+                    VisualMode.setMode(this, next)
+                    applyVisualMode()
+                    auraSnack("Визуализация: ${next.label}")
+                },
+                onShuffle = { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
+                onRepeat = {
+                    c?.let { p ->
+                        p.repeatMode = when (p.repeatMode) {
+                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                            else -> Player.REPEAT_MODE_OFF
+                        }
+                        auraSnack(PlayerMenuSheet.repeatPillLabel(p.repeatMode))
                     }
-                }
-            }
-            speeds.setGroupCheckable(0, true, true)
-        }
-        val modes = popup.menu.addSubMenu("Повтор")
-        modes.item.isEnabled = c != null
-        listOf(Player.REPEAT_MODE_OFF to "Выключен", Player.REPEAT_MODE_ALL to "Вся очередь",
-            Player.REPEAT_MODE_ONE to "Одна песня").forEach { (mode, label) ->
-            modes.add(1, mode, mode, label).apply {
-                isCheckable = true
-                isChecked = c?.repeatMode == mode
-                setOnMenuItemClickListener { c?.repeatMode = mode; true }
-            }
-        }
-        action(when { local -> "Скачано"; downloading -> "Скачивается…"; else -> "Скачать" },
-            !pending && !local && !downloading && url != null) { downloadCurrent() }
-        action("Поставить на звонок / будильник", track != null) {
-            track?.let { t ->
-                val curPosSec = c?.let { (Playback.position(it) / 1000L).toInt() }?.coerceAtLeast(0) ?: 0
-                val curDurSec = c?.let { (Playback.duration(it) / 1000L).toInt() }?.coerceAtLeast(0) ?: 0
-                val localFile = x?.getString(Playback.X_LOCAL_URI)?.let { SavedFile(it, t.label, "audio/mpeg") }
-                val directAudio = c?.currentMediaItem?.mediaId?.takeIf {
-                    it.startsWith("http") && x?.getBoolean(Playback.X_PREVIEW) != true && x?.getBoolean(Playback.X_HEAD) != true
-                }
-                RingtoneMaker.show(
-                    a = this,
-                    t = t,
-                    snack = { msg -> auraSnack(msg) },
-                    local = localFile,
-                    directUrl = directAudio,
-                    currentPosSec = curPosSec,
-                    durationSec = curDurSec,
-                )
-            }
-        }
-        if (track != null && track.artist.isNotBlank() && track.artist != "Скачано") {
-            val blocked = Taste.isArtistBlocked(track.artist)
-            action(if (blocked) "Снова предлагать: ${track.artist}" else "Не предлагать: ${track.artist}") {
-                if (blocked) {
-                    Taste.unblockArtist(track.artist)
-                    auraSnack("«${track.artist}» снова может появляться в подборках")
-                } else {
-                    Taste.blockArtist(applicationContext, track.artist)
-                    auraSnack("«${track.artist}» скрыт из подборок и радио")
-                    Playback.next(this)
-                }
-            }
-        }
-        action("Слушать в другом сервисе", track != null) {
-            track?.let { TransferActivity.openTrack(this, it, x?.getString(Playback.X_SOURCE_URL)) }
-        }
-        popup.show()
+                },
+                onRingtone = {
+                    track?.let { t ->
+                        val curPosSec = c?.let { (Playback.position(it) / 1000L).toInt() }?.coerceAtLeast(0) ?: 0
+                        val curDurSec = c?.let { (Playback.duration(it) / 1000L).toInt() }?.coerceAtLeast(0) ?: 0
+                        val localFile = x?.getString(Playback.X_LOCAL_URI)?.let { SavedFile(it, t.label, "audio/mpeg") }
+                        val directAudio = c?.currentMediaItem?.mediaId?.takeIf {
+                            it.startsWith("http") && x?.getBoolean(Playback.X_PREVIEW) != true && x?.getBoolean(Playback.X_HEAD) != true
+                        }
+                        RingtoneMaker.show(
+                            a = this,
+                            t = t,
+                            snack = { msg -> auraSnack(msg) },
+                            local = localFile,
+                            directUrl = directAudio,
+                            currentPosSec = curPosSec,
+                            durationSec = curDurSec,
+                        )
+                    }
+                },
+                onShare = { share() },
+                onDownload = { downloadCurrent() },
+                onSource = { track?.let { SourcePicker.show(this, it) } },
+                onNotFound = {
+                    track?.let { TransferActivity.openTrack(this, it, x?.getString(Playback.X_SOURCE_URL)) }
+                },
+            ),
+        )
     }
 
     private fun share() {

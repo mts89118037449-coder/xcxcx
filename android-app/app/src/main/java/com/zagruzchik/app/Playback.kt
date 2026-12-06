@@ -727,7 +727,7 @@ object Playback {
             override fun run() {
                 if (hooked !== c || !c.isPlaying) return
                 lastPosition = position(c)
-                main.postDelayed(this, 500)
+                main.postDelayed(this, 8_000L)
             }
         }
         c.addListener(object : androidx.media3.common.Player.Listener {
@@ -1284,8 +1284,9 @@ object Playback {
                 val pos = position(c)
                 val rem = if (dur > 0) dur - pos else Long.MAX_VALUE
                 val cfMs = cfSec * 1000L
+                val rampingIn = crossfadeRampStartMs > 0L && now - crossfadeRampStartMs < 1200L
                 val vol = when {
-                    crossfadeRampStartMs > 0L && now - crossfadeRampStartMs < 1200L -> {
+                    rampingIn -> {
                         val f = (now - crossfadeRampStartMs) / 1200f
                         (0.2f + 0.8f * f).coerceIn(0.2f, 1f)
                     }
@@ -1299,10 +1300,22 @@ object Playback {
                     }
                 }
                 if (kotlin.math.abs(c.volume - vol) > 0.02f) c.volume = vol
-                main.postDelayed(this, 180L)
+                val sleepMs = computeCrossfadeSleepMs(dur, pos, cfMs, rampingIn)
+                main.postDelayed(this, sleepMs)
             }
         }
         main.postDelayed(task, 250L)
+    }
+
+    internal fun computeCrossfadeSleepMs(durMs: Long, posMs: Long, cfMs: Long, rampingIn: Boolean): Long {
+        if (rampingIn || cfMs <= 0L) return 180L
+        if (durMs <= 0L) return 2_000L
+        val rem = durMs - posMs
+        return if (rem > cfMs + 1500L) {
+            (rem - cfMs - 800L).coerceIn(500L, 15_000L)
+        } else {
+            180L
+        }
     }
 
     /**
