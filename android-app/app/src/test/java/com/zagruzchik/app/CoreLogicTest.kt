@@ -1072,4 +1072,55 @@ class CoreLogicTest {
         assertFalse("Fresh tap (<2s) must never skip clicked track on stale STATE_ENDED", Playback.shouldAutoAdvanceOnFill(4, 0, 2, 300L))
         assertTrue("Real end of last track (>=2s) should advance to newly added track", Playback.shouldAutoAdvanceOnFill(4, 0, 2, 10_000L))
     }
+
+    @Test
+    fun soundAura15_allModules_workOnJvm() {
+        // 1. Quick Settings Tile subtitle
+        assertEquals("Моя волна", AuraTileService.resolveSubtitle(null))
+        assertEquals("Трек", AuraTileService.resolveSubtitle("Трек"))
+
+        // 2. CoverStyle enum
+        assertEquals(CoverStyle.CASSETTE, CoverStyle.fromKey("cassette"))
+        assertTrue(CoverStyle.VINYL.rotatesDisc)
+        assertFalse(CoverStyle.CLEAN.rotatesDisc)
+
+        // 3. A-B Loop
+        assertTrue(AbLoopController.shouldLoopBack(45_000L, 15_000L, 45_000L))
+        assertFalse(AbLoopController.shouldLoopBack(30_000L, 15_000L, 45_000L))
+        assertEquals("1:24", AbLoopController.formatTime(84_000L))
+
+        // 4. ResumeStore for long tracks >= 10 min
+        assertTrue(ResumeStore.shouldPersistPosition(120_000L, 900_000L))
+        assertFalse("Short 3-min track should not persist resume pos", ResumeStore.shouldPersistPosition(60_000L, 180_000L))
+        assertFalse("Near end should clear, not persist", ResumeStore.shouldPersistPosition(890_000L, 900_000L))
+
+        // 5. BatteryEcoMode
+        assertTrue(BatteryEcoMode.shouldActivateEco(true, 12, false))
+        assertFalse(BatteryEcoMode.shouldActivateEco(true, 12, true))
+        assertFalse(BatteryEcoMode.shouldActivateEco(true, 50, false))
+
+        // 6. ShakeToSkip peak detection
+        assertTrue(ShakeToSkip.isShakePeak(28f, 0f, 0f))
+        assertFalse(ShakeToSkip.isShakePeak(0f, 9.8f, 0f))
+
+        // 7. AuraBlend compatibility & 50/50 mix
+        val t1 = Track("Песня 1", "Кишлак", 200)
+        val t2 = Track("Песня 2", "Макс Корж", 210)
+        val t3 = Track("Песня 3", "Кишлак", 190)
+        val blend = AuraBlend.computeBlend(listOf(t1, t2), listOf(t1, t3))
+        assertTrue(blend.percent in 15..99)
+        assertTrue(blend.commonArtists.any { it.equals("Кишлак", ignoreCase = true) })
+        assertTrue(blend.mixedTracks.size >= 3)
+
+        // 8. TrackTags JSON round-trip
+        val tagMap = mapOf("k1" to setOf("car", "night"))
+        val tagBack = TrackTags.parseJson(TrackTags.toJson(tagMap))
+        assertEquals(setOf("car", "night"), tagBack["k1"])
+
+        // 9. PlaylistExporter text & M3U
+        val txt = PlaylistExporter.toTextList("Мой микс", listOf(t1, t2))
+        assertTrue(txt.contains("Кишлак"))
+        val m3u = PlaylistExporter.toM3u("Мой микс", listOf(t1))
+        assertTrue(m3u.startsWith("#EXTM3U"))
+    }
 }

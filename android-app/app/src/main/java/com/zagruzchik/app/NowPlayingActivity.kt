@@ -147,6 +147,14 @@ class NowPlayingActivity : AppCompatActivity() {
         // Обложка — квадрат по меньшей стороне свободного места.
         val box = findViewById<View>(R.id.npCoverBox)
         val frame = findViewById<View>(R.id.npCoverFrame)
+        (frame as? android.widget.FrameLayout)?.let { f ->
+            coverStyleOverlay = CoverStyleOverlayView(this).also { ov ->
+                ov.setStyle(CoverStyle.current(this))
+                f.addView(ov, android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                ))
+            }
+        }
         // Дым и живой аудио-спектр вокруг обложки: отдельный слой сразу над фоном, под обложкой и кнопками.
         if (!isTv && Settings.coverSmoke(this)) {
             val aura = findViewById<View>(R.id.npAura)
@@ -460,6 +468,7 @@ class NowPlayingActivity : AppCompatActivity() {
         smoke?.playing = false
         spectrum?.setPlaying(false)
         edgeGlow?.setPlaying(false)
+        coverStyleOverlay?.setPlaying(false)
         discBack.playing = false
         findViewById<EqBarsView>(R.id.npEq).playing(false)
         super.onStop()
@@ -669,12 +678,15 @@ class NowPlayingActivity : AppCompatActivity() {
         findViewById<EqBarsView>(R.id.npEq).playing(playing)
         val playRequested = c?.let(::wantsToPlay) == true
         play.setImageResource(if (playRequested) R.drawable.ic_pause else R.drawable.ic_play_arrow)
-        glow.playing(playing && !isTv && smoke == null)
-        smoke?.playing = playing
-        spectrum?.setPlaying(playing)
-        edgeGlow?.setPlaying(playing)
-        discBack.playing = playing
-        updateDiscSpin(playing && !discFlipped)
+        val eco = BatteryEcoMode.isEcoActive(this)
+        val visualPlaying = playing && !eco
+        glow.playing(visualPlaying && !isTv && smoke == null)
+        smoke?.playing = visualPlaying
+        spectrum?.setPlaying(visualPlaying)
+        edgeGlow?.setPlaying(visualPlaying)
+        coverStyleOverlay?.setPlaying(visualPlaying)
+        discBack.playing = visualPlaying
+        updateDiscSpin(playing && !discFlipped && CoverStyle.current(this).rotatesDisc)
         play.contentDescription = if (playRequested) "Пауза" else "Играть"
         play.isEnabled = !pending && c?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
         updateProgress()
@@ -749,12 +761,14 @@ class NowPlayingActivity : AppCompatActivity() {
     private var smoke: SmokeView? = null
     private var spectrum: SpectrumView? = null
     private var edgeGlow: EdgeGlowView? = null
+    private var coverStyleOverlay: CoverStyleOverlayView? = null
 
     private fun applyVisualMode() {
+        val eco = BatteryEcoMode.isEcoActive(this)
         val m = VisualMode.currentMode(this)
-        smoke?.visibility = if (m == VisualMode.SMOKE || m == VisualMode.BOTH || m == VisualMode.SMOKE_EDGE) View.VISIBLE else View.GONE
-        spectrum?.visibility = if (m == VisualMode.SPECTRUM || m == VisualMode.BOTH) View.VISIBLE else View.GONE
-        edgeGlow?.visibility = if (m == VisualMode.EDGE_GLOW || m == VisualMode.SMOKE_EDGE) View.VISIBLE else View.GONE
+        smoke?.visibility = if (!eco && (m == VisualMode.SMOKE || m == VisualMode.BOTH || m == VisualMode.SMOKE_EDGE)) View.VISIBLE else View.GONE
+        spectrum?.visibility = if (!eco && (m == VisualMode.SPECTRUM || m == VisualMode.BOTH)) View.VISIBLE else View.GONE
+        edgeGlow?.visibility = if (!eco && (m == VisualMode.EDGE_GLOW || m == VisualMode.SMOKE_EDGE)) View.VISIBLE else View.GONE
     }
 
     // ---- Диск переворачивается по нажатию ----
@@ -846,6 +860,7 @@ class NowPlayingActivity : AppCompatActivity() {
         val pending = showingPending()
         val d = if (pending) 0L else Playback.duration(c).coerceAtLeast(0)
         val p = if (pending) 0L else Playback.position(c).coerceAtLeast(0)
+        if (!pending) AbLoopController.checkAndLoop(c, currentTrack()?.let(Library::key))
         if (!seek.isScrubbing) {
             val fraction = if (d > 0) (p.toFloat() / d).coerceIn(0f, 1f) else 0f
             val item = c.currentMediaItem
@@ -1010,6 +1025,20 @@ class NowPlayingActivity : AppCompatActivity() {
                             snack = { msg -> auraSnack(msg) },
                         )
                     }
+                },
+                onAbLoop = {
+                    track?.let { t ->
+                        val posMs = c?.let { Playback.position(it) } ?: 0L
+                        AbLoopController.showSheet(this, t, posMs) { msg -> auraSnack(msg) }
+                    }
+                },
+                onCoverStyle = {
+                    val next = CoverStyle.next(CoverStyle.current(this))
+                    CoverStyle.set(this, next)
+                    coverStyleOverlay?.setStyle(next)
+                    if (!next.rotatesDisc) cover.rotation = 0f
+                    render()
+                    auraSnack("Стиль обложки: ${next.label}")
                 },
             ),
         )

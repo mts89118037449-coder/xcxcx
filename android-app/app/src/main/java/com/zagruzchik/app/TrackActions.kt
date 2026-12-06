@@ -104,6 +104,9 @@ object TrackActions {
         item(R.drawable.ic_lyrics, "Редактировать теги и обложку") {
             TagEditor.showSheet(a, t, snack)
         }
+        item(R.drawable.ic_favorite_border, "Цветные теги (Машина / Спорт / Ночь)") {
+            TrackTags.showPickerSheet(a, t, snack)
+        }
         if (t.artist.isNotBlank()) {
             item(R.drawable.ic_person_outline, "Исполнитель: ${t.artist}") { Rows.openArtist(a, t.artist) }
             val blocked = Taste.isArtistBlocked(t.artist)

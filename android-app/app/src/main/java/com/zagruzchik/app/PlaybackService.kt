@@ -119,6 +119,7 @@ class PlaybackService : MediaSessionService() {
         AudioFx.attach(this, player.audioSessionId)
         SoundModes.attachSession(player.audioSessionId)
         PlayerGestures.installHeadsetAutoResume(this)
+        ShakeToSkip.startIfEnabled(this)
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
                 AudioFx.attach(this@PlaybackService, audioSessionId)
@@ -254,6 +255,7 @@ class PlaybackService : MediaSessionService() {
         AudioFx.onSkipSilence = null
         AudioFx.release()
         SoundModes.release()
+        ShakeToSkip.stop()
         local?.release()
         session?.release()
         session = null

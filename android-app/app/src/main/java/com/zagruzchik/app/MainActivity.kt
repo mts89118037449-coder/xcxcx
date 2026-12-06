@@ -1521,6 +1521,18 @@ class MainActivity : AppCompatActivity() {
             "Автоматически продолжать музыку при подключении Bluetooth-наушников") {
             PlayerGestures.setAutoResumeEnabled(this, !autoBt); refreshMusicSettings()
         }
+        val shakeOn = ShakeToSkip.isEnabled(this)
+        settingRow(box, R.drawable.ic_skip_next, "Встряхнуть — следующий трек",
+            if (shakeOn) "Включено" else "Выключено",
+            "Двойное встряхивание телефона переключает трек (с защитой от кармана)") {
+            ShakeToSkip.setEnabled(this, !shakeOn); refreshMusicSettings()
+        }
+        val ecoOn = BatteryEcoMode.isAutoEnabled(this)
+        settingRow(box, R.drawable.ic_schedule, "Эко-режим при заряде < 15%",
+            if (ecoOn) "Включён" else "Выключен",
+            "При низком заряде отключает дым, спектр и подсветку, оставляя чистый звук") {
+            BatteryEcoMode.setAutoEnabled(this, !ecoOn); refreshMusicSettings()
+        }
         settingRow(box, R.drawable.ic_ringtone, "Музыкальный будильник",
             if (AuraAlarm.isEnabled(this)) AuraAlarm.timeLabel(this) else "Выключен",
             "Плавное пробуждение под «Мою волну» с нарастанием громкости") {
@@ -1531,6 +1543,16 @@ class MainActivity : AppCompatActivity() {
         settingRow(appearance, R.drawable.ic_favorite, "Карта вкуса (Wrapped)",
             "${Library.favorites.size} любимых · ${History.all.size} в истории",
             "Топ-5 артистов, музыкальная ДНК и карточка для соцсетей") { TasteMapSheet.show(this) { snack(it) } }
+        settingRow(appearance, R.drawable.ic_favorite_border, "Совместимость с другом (Aura Blend)",
+            "Общий микс 50/50",
+            "Сравни музыкальные вкусы по коду и собери общий плейлист с другом") {
+            AuraBlend.showSheet(this) { snack(it) }
+        }
+        settingRow(appearance, R.drawable.ic_share, "Экспорт медиатеки (Telegram / M3U)",
+            "${Library.favorites.size} треков",
+            "Поделиться списком текстом, файлом .m3u или графической карточкой-постером") {
+            PlaylistExporter.showSheet(this, "Любимые треки", Library.favorites) { snack(it) }
+        }
         settingRow(appearance, R.drawable.ic_ringtone, "Радар новинок",
             "Релизы любимых артистов",
             "Свежие альбомы и синглы ваших исполнителей за последний месяц") {

@@ -375,7 +375,8 @@ object Playback {
         sourceSwap = null
         selectedSourceGeneration = if (manualSource) gen else -1
         if (retainHistory) retainHistoryGen = gen
-        startPosition = resumePosition.coerceAtLeast(0L)
+        val savedLongPos = if (resumePosition <= 0L) ResumeStore.savedPosition(app, first.track) else 0L
+        startPosition = if (resumePosition > 0L) resumePosition else savedLongPos
         waitingFull = null
         if (!auto) skips = 0
         tapAt = System.currentTimeMillis(); startInfo = null
@@ -870,6 +871,14 @@ object Playback {
                 if (isPlaying && aheadGen == queueGen) { aheadGen = -1; prefetchAhead(nextToAdd) }
                 val m = c.mediaMetadata
                 AuraWidgetProvider.updateAll(app, m.title?.toString(), m.artist?.toString(), isPlaying, m.artworkUri?.toString())
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                    AuraTileService.notifyPlaybackChanged(app, m.title?.toString(), isPlaying)
+                }
+                if (!isPlaying) {
+                    currentItem()?.track?.let { t ->
+                        ResumeStore.saveIfLong(app, t, position(c), duration(c))
+                    }
+                }
             }
 
             private var focusLostAt = 0L

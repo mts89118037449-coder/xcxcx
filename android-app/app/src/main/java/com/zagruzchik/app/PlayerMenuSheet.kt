@@ -45,6 +45,8 @@ object PlayerMenuSheet {
         val onNotFound: (() -> Unit)? = null,
         val onTrackRadio: (() -> Unit)? = null,
         val onBookmarks: (() -> Unit)? = null,
+        val onAbLoop: (() -> Unit)? = null,
+        val onCoverStyle: (() -> Unit)? = null,
     )
 
     internal fun repeatPillLabel(repeatMode: Int?): String = when (repeatMode) {
@@ -331,6 +333,26 @@ object PlayerMenuSheet {
                 label = "Закладки",
                 enabled = track != null,
                 onClick = bookmarksAction,
+            )
+        }
+        cb.onAbLoop?.let { abAction ->
+            val abKey = track?.let(Library::key)
+            addPill(
+                icon = R.drawable.ic_refresh,
+                label = AbLoopController.statusLabel(abKey) ?: "Петля A–B",
+                active = AbLoopController.isActiveFor(abKey),
+                enabled = track != null,
+                onClick = abAction,
+            )
+        }
+        cb.onCoverStyle?.let { styleAction ->
+            val st = CoverStyle.current(a)
+            addPill(
+                icon = R.drawable.ic_headphones,
+                label = "Стиль: ${st.label}",
+                active = st != CoverStyle.VINYL,
+                enabled = true,
+                onClick = styleAction,
             )
         }
 
