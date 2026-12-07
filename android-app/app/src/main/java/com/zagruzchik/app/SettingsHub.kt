@@ -18,7 +18,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 
 /**
- * SoundAura 18.0 — Категоризированный центр настроек (Settings Hub).
+ * SoundAura 21.0 — Категоризированный центр настроек (Settings Hub).
  *
  * Заменяет длинную стену из 20+ разрозненных строк и громоздких карточек
  * на аккуратные категории со стеклянными BottomSheet-листами и единой типографикой Onest,
@@ -57,6 +57,22 @@ object SettingsHub {
             v.startsWith("активен") ||
             v.startsWith("в комнате") ||
             v.startsWith("скачивается")
+    }
+
+    /**
+     * Закрывает родительский BottomSheet и открывает дочерний через 160 мс,
+     * чтобы MIUI / Android 13 не теряли второе окно BottomSheetDialog.
+     */
+    private fun openChildSheet(a: Activity, dismiss: () -> Unit, open: () -> Unit) {
+        dismiss()
+        val decor = a.window?.decorView
+        if (decor != null) {
+            decor.postDelayed({
+                if (!a.isFinishing && !a.isDestroyed) open()
+            }, 160L)
+        } else if (!a.isFinishing && !a.isDestroyed) {
+            open()
+        }
     }
 
     /**
@@ -333,10 +349,11 @@ object SettingsHub {
                     icon = R.drawable.ic_ringtone,
                     title = "Музыкальный будильник",
                     value = if (alarmOn) AuraAlarm.timeLabel(a) else "Выключен",
-                    hint = "Плавное пробуждение под «Мою волну» с нарастанием громкости",
+                    hint = "Плавное пробуждение под «Мою ауру» с нарастанием громкости",
                 ) {
-                    dismiss()
-                    AuraAlarm.showSheet(a) { snack(it); onRefresh() }
+                    openChildSheet(a, dismiss) {
+                        AuraAlarm.showSheet(a) { snack(it); onRefresh() }
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_play_arrow,
@@ -572,8 +589,9 @@ object SettingsHub {
                     value = "${Library.favorites.size} ♥ · ${History.all.size} ист.",
                     hint = "Топ-5 артистов, музыкальная ДНК и карточка для соцсетей",
                 ) {
-                    dismiss()
-                    TasteMapSheet.show(a) { snack(it) }
+                    openChildSheet(a, dismiss) {
+                        TasteMapSheet.show(a) { snack(it) }
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_favorite_border,
@@ -581,8 +599,9 @@ object SettingsHub {
                     value = "Микс 50/50",
                     hint = "Сравни музыкальные вкусы по коду и собери общий плейлист с другом",
                 ) {
-                    dismiss()
-                    AuraBlend.showSheet(a) { snack(it) }
+                    openChildSheet(a, dismiss) {
+                        AuraBlend.showSheet(a) { snack(it) }
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_queue_music,
@@ -590,8 +609,9 @@ object SettingsHub {
                     value = AuraJam.roomCode()?.let { "В комнате · $it" } ?: "Создать зал",
                     hint = "Синхронное прослушивание, реакции и общая очередь по коду комнаты",
                 ) {
-                    dismiss()
-                    AuraJam.showSheet(a) { snack(it); onRefresh() }
+                    openChildSheet(a, dismiss) {
+                        AuraJam.showSheet(a) { snack(it); onRefresh() }
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_search,
@@ -599,15 +619,16 @@ object SettingsHub {
                     value = "Распознать",
                     hint = "Послушать 6 секунд вокруг и найти трек (как Shazam)",
                 ) {
-                    dismiss()
-                    MusicRecognizer.showSheet(
-                        a,
-                        onFound = { t ->
-                            Playback.playQueue(a, listOf(Playback.QItem(t, Library.localFor(t), t.url)), 0)
-                        },
-                        onFallbackVoice = onFallbackVoice,
-                        snack = snack,
-                    )
+                    openChildSheet(a, dismiss) {
+                        MusicRecognizer.showSheet(
+                            a,
+                            onFound = { t ->
+                                Playback.playQueue(a, listOf(Playback.QItem(t, Library.localFor(t), t.url)), 0)
+                            },
+                            onFallbackVoice = onFallbackVoice,
+                            snack = snack,
+                        )
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_ringtone,
@@ -615,8 +636,9 @@ object SettingsHub {
                     value = "Релизы",
                     hint = "Свежие альбомы и синглы ваших любимых исполнителей за последний месяц",
                 ) {
-                    dismiss()
-                    ReleaseRadar.showSheet(a) { snack(it) }
+                    openChildSheet(a, dismiss) {
+                        ReleaseRadar.showSheet(a) { snack(it) }
+                    }
                 },
             )
         }
@@ -653,10 +675,11 @@ object SettingsHub {
                     icon = R.drawable.ic_download,
                     title = "Запас в дорогу (Smart Offline)",
                     value = if (TripCache.isRunning()) "Скачивается…" else "30 / 50 / 100",
-                    hint = "Заранее скачать свежие треки из «Моей волны» и любимых без сети",
+                    hint = "Заранее скачать свежие треки из «Моей ауры» и любимых без сети",
                 ) {
-                    dismiss()
-                    TripCache.showSheet(a) { snack(it) }
+                    openChildSheet(a, dismiss) {
+                        TripCache.showSheet(a) { snack(it) }
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_schedule,
@@ -664,8 +687,9 @@ object SettingsHub {
                     value = StorageCleaner.formatBytes(MediaCache.sizeBytes),
                     hint = "Аналитика кэша, обложек и удаление старого кэша (>30 дн) без потери любимых",
                 ) {
-                    dismiss()
-                    StorageCleaner.showSheet(a) { snack(it); onRefresh() }
+                    openChildSheet(a, dismiss) {
+                        StorageCleaner.showSheet(a) { snack(it); onRefresh() }
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_favorite,
@@ -682,8 +706,7 @@ object SettingsHub {
                     value = LibrarySync.status(a),
                     hint = "Любимые песни скачиваются целиком и играют с телефона без сети и пауз",
                 ) {
-                    dismiss()
-                    onSyncDialog()
+                    openChildSheet(a, dismiss) { onSyncDialog() }
                 },
                 RowItem(
                     icon = R.drawable.ic_schedule,
@@ -691,8 +714,7 @@ object SettingsHub {
                     value = cacheLabel,
                     hint = "Прослушанное включается снова мгновенно и без интернета",
                 ) {
-                    dismiss()
-                    onCacheDialog()
+                    openChildSheet(a, dismiss) { onCacheDialog() }
                 },
                 RowItem(
                     icon = R.drawable.ic_share,
@@ -700,8 +722,9 @@ object SettingsHub {
                     value = "${Library.favorites.size} треков",
                     hint = "Поделиться списком текстом, файлом .m3u или графической карточкой-постером",
                 ) {
-                    dismiss()
-                    PlaylistExporter.showSheet(a, "Любимые треки", Library.favorites) { snack(it) }
+                    openChildSheet(a, dismiss) {
+                        PlaylistExporter.showSheet(a, "Любимые треки", Library.favorites) { snack(it) }
+                    }
                 },
             )
         }
@@ -730,8 +753,9 @@ object SettingsHub {
                     value = "Мгновенно",
                     hint = "Перенести лайки, плейлисты и настройки на другой телефон за 3 секунды",
                 ) {
-                    dismiss()
-                    QrSync.showSheet(a, snack = snack, onRestored = onQrRestored)
+                    openChildSheet(a, dismiss) {
+                        QrSync.showSheet(a, snack = snack, onRestored = onQrRestored)
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_upload_file,
@@ -739,8 +763,7 @@ object SettingsHub {
                     value = "Spotify / Яндекс / Apple",
                     hint = "Плейлисты и любимое из других сервисов — по ссылке или файлом",
                 ) {
-                    dismiss()
-                    onImportServices()
+                    openChildSheet(a, dismiss) { onImportServices() }
                 },
                 RowItem(
                     icon = R.drawable.ic_download,

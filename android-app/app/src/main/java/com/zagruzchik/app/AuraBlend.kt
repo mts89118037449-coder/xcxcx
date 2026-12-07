@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.text.TextUtils
+import android.util.Base64
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -27,16 +28,20 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
+import java.security.SecureRandom
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /**
- * Aura Blend (SoundAura 15.0):
- * Совместимость музыкальных вкусов с другом по короткому коду (через dpaste.com на 24 часа)
+ * Aura Blend (SoundAura 21.0):
+ * Совместимость музыкальных вкусов с другом по короткому 6-значному коду (через ntfy.sh на 12 часов)
  * и генерация общего 50/50 микса.
  */
 object AuraBlend {
@@ -47,15 +52,43 @@ object AuraBlend {
         val mixedTracks: List<Track>,
     )
 
-    private const val DPASTE_API = "https://dpaste.com/api/v2/"
-    private const val TIMEOUT_MS = 15_000
+    private const val NTFY_BASE = "https://ntfy.sh/soundaura_blend_"
+    private const val USER_AGENT = "SoundAura/21"
+    private const val CONNECT_TIMEOUT_MS = 8_000
+    private const val READ_TIMEOUT_MS = 10_000
+    private const val GZ_PREFIX = "GZ:"
+    private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    private const val CODE_LENGTH = 6
     private const val MAX_TASTE_TRACKS = 40
     private const val MAX_MIX_TRACKS = 40
     private const val MAX_COMMON_ARTISTS = 6
 
+    private val secureRandom = SecureRandom()
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val artistSplitRegex = Regex("""\s*(?:,|&|\bx\b|\band\b|\bи\b|\bfeat\.?\b|\bft\.?\b)\s*""", RegexOption.IGNORE_CASE)
     private val normStripRegex = Regex("""[^\p{L}\p{N}\s]+""")
+
+    private fun generateCode(length: Int = CODE_LENGTH): String {
+        val sb = StringBuilder(length)
+        repeat(length) {
+            sb.append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
+        }
+        return sb.toString()
+    }
+
+    private fun compressPayload(text: String): String {
+        val baos = ByteArrayOutputStream()
+        GZIPOutputStream(baos).use { gz ->
+            gz.write(text.toByteArray(Charsets.UTF_8))
+        }
+        return GZ_PREFIX + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun decompressPayload(payload: String): String {
+        if (!payload.startsWith(GZ_PREFIX)) return payload
+        val rawBytes = Base64.decode(payload.removePrefix(GZ_PREFIX), Base64.DEFAULT)
+        return GZIPInputStream(ByteArrayInputStream(rawBytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
 
     private fun normalizeToken(raw: String): String = raw
         .lowercase()
@@ -242,28 +275,29 @@ object AuraBlend {
     }
 
     /**
-     * Загружает компактный слепок вкуса на dpaste.com на 1 день и возвращает короткий код.
+     * Сжимает компактный слепок вкуса (GZIP+Base64) и загружает на `https://ntfy.sh/soundaura_blend_<code>`.
+     * Возвращает короткий 6-значный код (например, `B4X8Q2`) или `null` при ошибке.
      */
     fun uploadMyTaste(): String? {
         val json = runCatching { exportMyTasteJson() }.getOrNull() ?: return null
         if (json == "[]") return null
-        val body = "content=" + URLEncoder.encode(json, "UTF-8") + "&expiry_days=1"
-        val conn = (URL(DPASTE_API).openConnection() as HttpURLConnection).apply {
+        val payload = runCatching { compressPayload(json) }.getOrNull() ?: return null
+        val code = generateCode()
+        val conn = (URL("${NTFY_BASE}${code.lowercase()}").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
             doOutput = true
             doInput = true
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-            setRequestProperty("User-Agent", "SoundAura")
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Cache", "yes")
+            setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
         }
         return try {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
             if (conn.responseCode !in 200..299) return null
-            val location = conn.getHeaderField("Location")
-            val responseText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-            val candidate = responseText.ifEmpty { location.orEmpty() }
-            QrSync.normalizeCode(candidate).takeIf { it.isNotEmpty() }
+            runCatching { conn.inputStream.use { it.readBytes() } }
+            code
         } catch (_: Throwable) {
             null
         } finally {
@@ -272,20 +306,24 @@ object AuraBlend {
     }
 
     /**
-     * Скачивает слепок вкуса друга по короткому коду с `https://dpaste.com/<code>.txt`.
+     * Скачивает слепок вкуса друга по короткому коду с
+     * `https://ntfy.sh/soundaura_blend_<code>/json?poll=1&since=12h`.
      */
     fun downloadFriendTaste(code: String): List<Track>? {
-        val id = QrSync.normalizeCode(code)
-        if (id.isEmpty()) return null
-        val conn = (URL("https://dpaste.com/$id.txt").openConnection() as HttpURLConnection).apply {
+        val cleanCode = QrSync.normalizeCode(code)
+        if (cleanCode.isEmpty()) return null
+        val url = "${NTFY_BASE}${cleanCode.lowercase()}/json?poll=1&since=12h"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            setRequestProperty("User-Agent", "SoundAura")
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("User-Agent", USER_AGENT)
         }
         return try {
             if (conn.responseCode !in 200..299) return null
-            val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val ndjson = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val message = QrSync.extractLastNtfyMessage(ndjson) ?: return null
+            val raw = decompressPayload(message.trim())
             parseTasteJson(raw).takeIf { it.isNotEmpty() }
         } catch (_: Throwable) {
             null
@@ -424,9 +462,9 @@ object AuraBlend {
                         generatedCodeBox.visibility = View.VISIBLE
                         val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         cm?.setPrimaryClip(ClipData.newPlainText("SoundAura Blend", code))
-                        snack("Код Blend скопирован: $code")
+                        snack("Код Blend скопирован (действует 12 ч): $code")
                     } else {
-                        snack("Не удалось создать код. Проверьте сеть")
+                        snack("Не удалось создать код — проверьте интернет")
                     }
                 }
             }
@@ -463,7 +501,7 @@ object AuraBlend {
             gravity = Gravity.CENTER_VERTICAL
         }
         val codeInput = EditText(a).apply {
-            hint = "Код друга (например, ABC1234)"
+            hint = "Код друга (например, B4X8Q2)"
             setHintTextColor(0x70FFFFFF)
             setTextColor(Color.WHITE)
             textSize = 14.5f
@@ -586,7 +624,7 @@ object AuraBlend {
             v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             val entered = QrSync.normalizeCode(codeInput.text?.toString().orEmpty())
             if (entered.length < 4) {
-                snack("Введите корректный код друга")
+                snack("Введите корректный 6-значный код друга")
                 return@setOnClickListener
             }
             compareBtn.isEnabled = false
@@ -602,7 +640,7 @@ object AuraBlend {
                     compareBtn.alpha = 1f
                     compareBtn.text = "Сравнить"
                     if (result == null) {
-                        snack("Код не найден или устарел")
+                        snack("Код не найден, устарел (действует 12 ч) или нет сети")
                         return@post
                     }
                     currentBlend = result
@@ -649,7 +687,7 @@ object AuraBlend {
 
         val scroll = ScrollView(a).apply {
             isFillViewport = true
-            addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         dlg.makeGlassSheet(scroll) {

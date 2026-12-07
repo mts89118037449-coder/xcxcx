@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
@@ -38,43 +39,189 @@ data class QuickTile(
 )
 
 /**
- * Фирменный неоновый фоновый баннер SoundAura:
- * глубокий тёмно-фиолетовый фон, мягкое радиальное свечение (#7C3AED / #C084FC)
- * и 48 радиальных полос эквалайзера по кругу в правой части карточки.
- * Рисуется напрямую на Canvas без тяжёлых битмапов и фоновых таймеров.
+ * Фирменный живой неоновый фон «Моя аура» (SoundAura):
+ * глубокий космический космос (#0B0915), 4 многослойных морфирующих облака неонового дыма
+ * (глубокий фиолет #6D28D9, мистический индиго #4338CA, неоновая маджента #C026D3,
+ * светящаяся лаванда #C084FC), 2 текучие шёлковые неоновые ленты-потоки и 10 парящих искр.
+ * Рисуется напрямую на Canvas при 30 fps без битмапов и без фоновой нагрузки на батарею.
  */
 class AuraRingBannerView(ctx: Context) : View(ctx) {
 
-    private val density = ctx.resources.displayMetrics.density
-    private val barHeights = computeRingBarHeights(BAR_COUNT)
+    private data class SmokeLobeSpec(
+        val anchorX: Float,
+        val anchorY: Float,
+        val radiusScale: Float,
+        val driftX: Float,
+        val driftY: Float,
+        val freqX: Float,
+        val freqY: Float,
+        val phaseX: Float,
+        val phaseY: Float,
+        val rotSpeed: Float,
+        val stretchX: Float,
+        val stretchY: Float,
+        val seed: Int,
+        val colors: IntArray,
+        val stops: FloatArray,
+    )
 
-    private val ambientGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ringHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private data class AuraMoteSpec(
+        val baseX: Float,
+        val baseY: Float,
+        val speedY: Float,
+        val swayAmp: Float,
+        val swayFreq: Float,
+        val radiusDp: Float,
+        val phase: Float,
+        val color: Int,
+    )
+
+    private val density = ctx.resources.displayMetrics.density
+
+    private val basePaint = Paint().apply {
+        style = Paint.Style.FILL
+        color = COSMIC_BASE
+    }
+    private val ambientWashPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val leftScrimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private val ringTrackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.4f * density
-        color = 0x58C084FC
-    }
+    private val lobeSpecs = arrayOf(
+        // 1. Deep violet primary spirit cloud
+        SmokeLobeSpec(
+            anchorX = 0.72f,
+            anchorY = 0.48f,
+            radiusScale = 0.74f,
+            driftX = 0.055f,
+            driftY = 0.085f,
+            freqX = 0.48f,
+            freqY = 0.37f,
+            phaseX = 0.2f,
+            phaseY = 1.1f,
+            rotSpeed = 0.18f,
+            stretchX = 1.24f,
+            stretchY = 0.88f,
+            seed = 0,
+            colors = intArrayOf(0xB86D28D9.toInt(), 0x6E6D28D9, 0x246D28D9, 0x000B0915),
+            stops = floatArrayOf(0f, 0.42f, 0.74f, 1f),
+        ),
+        // 2. Mystical indigo outer veil
+        SmokeLobeSpec(
+            anchorX = 0.86f,
+            anchorY = 0.66f,
+            radiusScale = 0.68f,
+            driftX = 0.060f,
+            driftY = 0.075f,
+            freqX = 0.34f,
+            freqY = 0.52f,
+            phaseX = 2.1f,
+            phaseY = 0.4f,
+            rotSpeed = -0.14f,
+            stretchX = 1.18f,
+            stretchY = 0.94f,
+            seed = 1,
+            colors = intArrayOf(0xA64338CA.toInt(), 0x5C4338CA, 0x1E4338CA, 0x000B0915),
+            stops = floatArrayOf(0f, 0.45f, 0.76f, 1f),
+        ),
+        // 3. Neon magenta flowing spirit heart
+        SmokeLobeSpec(
+            anchorX = 0.79f,
+            anchorY = 0.36f,
+            radiusScale = 0.56f,
+            driftX = 0.070f,
+            driftY = 0.095f,
+            freqX = 0.56f,
+            freqY = 0.44f,
+            phaseX = 3.6f,
+            phaseY = 2.4f,
+            rotSpeed = 0.24f,
+            stretchX = 1.16f,
+            stretchY = 0.84f,
+            seed = 2,
+            colors = intArrayOf(0xB0C026D3.toInt(), 0x62C026D3, 0x1CC026D3, 0x000B0915),
+            stops = floatArrayOf(0f, 0.40f, 0.74f, 1f),
+        ),
+        // 4. Luminous lavender ethereal crest
+        SmokeLobeSpec(
+            anchorX = 0.66f,
+            anchorY = 0.58f,
+            radiusScale = 0.46f,
+            driftX = 0.065f,
+            driftY = 0.090f,
+            freqX = 0.62f,
+            freqY = 0.49f,
+            phaseX = 4.8f,
+            phaseY = 3.9f,
+            rotSpeed = -0.22f,
+            stretchX = 1.22f,
+            stretchY = 0.80f,
+            seed = 3,
+            colors = intArrayOf(0x9EC084FC.toInt(), 0x52C084FC, 0x18C084FC, 0x000B0915),
+            stops = floatArrayOf(0f, 0.38f, 0.72f, 1f),
+        ),
+    )
 
-    private val barGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val lobePaints = Array(lobeSpecs.size) { Paint(Paint.ANTI_ALIAS_FLAG) }
+    private val lobeRadii = FloatArray(lobeSpecs.size)
+    private val lobePath = Path()
+    private val lobePx = FloatArray(LOBE_POINTS)
+    private val lobePy = FloatArray(LOBE_POINTS)
+
+    // 2 ethereal flowing neon smoke ribbons / wisps (wide soft glow + mid veil + crisp lavender core)
+    private val wispPathA = Path()
+    private val wispPathB = Path()
+    private val wispGlowPaintA = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        strokeWidth = 5.4f * density
-        color = 0x3D9333EA
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 20f * density
     }
-
-    private val barCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val wispMidPaintA = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        strokeWidth = 2.2f * density
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 7.5f * density
+    }
+    private val wispCorePaintA = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 2.0f * density
+    }
+    private val wispGlowPaintB = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 16f * density
+    }
+    private val wispMidPaintB = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 6.0f * density
+    }
+    private val wispCorePaintB = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 1.6f * density
     }
 
-    private var cx = 0f
-    private var cy = 0f
-    private var baseRadius = 0f
-    private var maxBarLen = 0f
+    // 10 soft floating aura motes / sparks
+    private val motes = arrayOf(
+        AuraMoteSpec(0.54f, 0.24f, 0.055f, 0.022f, 0.9f, 2.2f, 0.3f, 0xFFC084FC.toInt()),
+        AuraMoteSpec(0.61f, 0.72f, 0.048f, 0.028f, 0.7f, 1.8f, 1.4f, 0xFFF3E8FF.toInt()),
+        AuraMoteSpec(0.67f, 0.42f, 0.062f, 0.018f, 1.1f, 2.5f, 2.6f, 0xFFE879F9.toInt()),
+        AuraMoteSpec(0.73f, 0.85f, 0.052f, 0.025f, 0.8f, 1.6f, 3.8f, 0xFFC084FC.toInt()),
+        AuraMoteSpec(0.78f, 0.19f, 0.045f, 0.020f, 1.0f, 2.1f, 4.9f, 0xFFFFFFFF.toInt()),
+        AuraMoteSpec(0.83f, 0.56f, 0.066f, 0.030f, 0.6f, 2.8f, 0.9f, 0xFFF0ABFC.toInt()),
+        AuraMoteSpec(0.88f, 0.34f, 0.050f, 0.019f, 1.2f, 1.7f, 2.1f, 0xFFA78BFA.toInt()),
+        AuraMoteSpec(0.92f, 0.76f, 0.058f, 0.024f, 0.85f, 2.3f, 3.3f, 0xFFF3E8FF.toInt()),
+        AuraMoteSpec(0.64f, 0.14f, 0.042f, 0.026f, 0.75f, 1.5f, 5.2f, 0xFFC084FC.toInt()),
+        AuraMoteSpec(0.81f, 0.68f, 0.060f, 0.021f, 1.05f, 2.0f, 1.8f, 0xFFE879F9.toInt()),
+    )
+    private val moteHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val moteCorePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
     private var animPhase = 0f
     private var animRunning = false
     private var lastFrameMs = 0L
@@ -88,7 +235,7 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
             val now = android.os.SystemClock.uptimeMillis()
             val dt = if (lastFrameMs == 0L) 0.033f else ((now - lastFrameMs).coerceIn(1L, 80L) / 1000f)
             lastFrameMs = now
-            animPhase = (animPhase + dt * 1.15f) % (2f * PI.toFloat() * 100f)
+            animPhase = (animPhase + dt * 0.95f) % (2f * PI.toFloat() * 1000f)
             invalidate()
             postDelayed(this, 33L) // плавные 30 fps без лишнего расхода батареи
         }
@@ -136,89 +283,268 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
 
-        cx = w * 0.78f
-        cy = h * 0.50f
-        baseRadius = min(w.toFloat(), h.toFloat()) * 0.31f
-        maxBarLen = min(w.toFloat(), h.toFloat()) * 0.16f
+        val wf = w.toFloat()
+        val hf = h.toFloat()
+        val minDim = min(wf, hf)
 
-        ambientGlowPaint.shader = RadialGradient(
-            cx,
-            cy,
-            baseRadius * 2.55f,
-            intArrayOf(0x667C3AED, 0x349333EA, 0x000F0C1B),
-            floatArrayOf(0f, 0.48f, 1f),
+        // Subtle deep-violet atmospheric backdrop wash centered on the right half
+        ambientWashPaint.shader = RadialGradient(
+            wf * 0.78f,
+            hf * 0.50f,
+            wf * 0.72f,
+            intArrayOf(0x526D28D9, 0x264338CA, 0x000B0915),
+            floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP,
         )
 
-        ringHaloPaint.shader = RadialGradient(
-            cx,
-            cy,
-            baseRadius * 1.48f,
-            intArrayOf(0x000F0C1B, 0x287C3AED, 0x62C084FC, 0x327C3AED, 0x000F0C1B),
-            floatArrayOf(0f, 0.42f, 0.68f, 0.84f, 1f),
+        // Pre-build RadialGradient shaders for each of the 4 morphing smoke lobes centered at (0, 0)
+        for (i in lobeSpecs.indices) {
+            val spec = lobeSpecs[i]
+            val r = minDim * spec.radiusScale
+            lobeRadii[i] = r
+            lobePaints[i].shader = RadialGradient(
+                0f,
+                0f,
+                (r * 1.38f).coerceAtLeast(1f),
+                spec.colors,
+                spec.stops,
+                Shader.TileMode.CLAMP,
+            )
+        }
+
+        // Pre-build ribbon gradients fading smoothly at both ends
+        wispGlowPaintA.shader = LinearGradient(
+            wf * 0.30f,
+            0f,
+            wf * 1.02f,
+            hf,
+            intArrayOf(0x006D28D9, 0x3C6D28D9, 0x4CC026D3, 0x38C084FC, 0x004338CA),
+            floatArrayOf(0f, 0.26f, 0.54f, 0.80f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        wispMidPaintA.shader = LinearGradient(
+            wf * 0.30f,
+            0f,
+            wf * 1.02f,
+            hf,
+            intArrayOf(0x00C084FC, 0x62C026D3, 0x86C084FC.toInt(), 0x566D28D9, 0x000B0915),
+            floatArrayOf(0f, 0.28f, 0.58f, 0.84f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        wispCorePaintA.shader = LinearGradient(
+            wf * 0.34f,
+            0f,
+            wf * 1.00f,
+            hf,
+            intArrayOf(0x00F3E8FF, 0x88E9D5FF.toInt(), 0xDCF5E1FF.toInt(), 0x70C084FC, 0x00C084FC),
+            floatArrayOf(0f, 0.32f, 0.58f, 0.82f, 1f),
             Shader.TileMode.CLAMP,
         )
 
+        wispGlowPaintB.shader = LinearGradient(
+            wf * 0.36f,
+            hf,
+            wf * 1.04f,
+            0f,
+            intArrayOf(0x004338CA, 0x384338CA, 0x46C026D3, 0x30C084FC, 0x006D28D9),
+            floatArrayOf(0f, 0.25f, 0.55f, 0.82f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        wispMidPaintB.shader = LinearGradient(
+            wf * 0.36f,
+            hf,
+            wf * 1.04f,
+            0f,
+            intArrayOf(0x006D28D9, 0x564338CA, 0x76C084FC, 0x4EC026D3, 0x000B0915),
+            floatArrayOf(0f, 0.28f, 0.56f, 0.84f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        wispCorePaintB.shader = LinearGradient(
+            wf * 0.40f,
+            hf,
+            wf * 1.02f,
+            0f,
+            intArrayOf(0x00C084FC, 0x78C084FC, 0xC8F3E8FF.toInt(), 0x62E879F9, 0x00C084FC),
+            floatArrayOf(0f, 0.30f, 0.58f, 0.82f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        // Left readability scrim so «Моя аура» and buttons have crisp contrast
         leftScrimPaint.shader = LinearGradient(
             0f,
             0f,
-            w * 0.56f,
+            wf * 0.60f,
             0f,
-            intArrayOf(0xD80F0C1B.toInt(), 0x7A0F0C1B, 0x000F0C1B),
-            floatArrayOf(0f, 0.62f, 1f),
+            intArrayOf(0xEC0B0915.toInt(), 0xA80B0915.toInt(), 0x000B0915),
+            floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP,
         )
+    }
+
+    private fun buildOrganicLobePath(
+        radius: Float,
+        phase: Float,
+        rotAngle: Float,
+        stretchX: Float,
+        stretchY: Float,
+        seed: Int,
+    ) {
+        val n = LOBE_POINTS
+        val step = (2f * PI.toFloat()) / n
+        val breath = 1f + 0.08f * sin(phase * 0.85f + seed * 1.4f)
+        val dynStretchX = stretchX + 0.14f * sin(phase * 0.63f + seed * 1.9f)
+        val dynStretchY = stretchY + 0.14f * cos(phase * 0.57f + seed * 1.1f)
+        val cosR = cos(rotAngle)
+        val sinR = sin(rotAngle)
+
+        for (i in 0 until n) {
+            val theta = i * step
+            val r = radius * breath * sampleOrganicRadius(theta, phase, seed)
+            val lx = cos(theta) * r * dynStretchX
+            val ly = sin(theta) * r * dynStretchY
+            lobePx[i] = lx * cosR - ly * sinR
+            lobePy[i] = lx * sinR + ly * cosR
+        }
+
+        // Convert closed anchor loop into C1-smooth Catmull-Rom cubic Beziers
+        lobePath.rewind()
+        lobePath.moveTo(lobePx[0], lobePy[0])
+        for (i in 0 until n) {
+            val pPrev = (i - 1 + n) % n
+            val pCur = i
+            val pNext = (i + 1) % n
+            val pNext2 = (i + 2) % n
+
+            val c1x = lobePx[pCur] + (lobePx[pNext] - lobePx[pPrev]) / 6f
+            val c1y = lobePy[pCur] + (lobePy[pNext] - lobePy[pPrev]) / 6f
+            val c2x = lobePx[pNext] - (lobePx[pNext2] - lobePx[pCur]) / 6f
+            val c2y = lobePy[pNext] - (lobePy[pNext2] - lobePy[pCur]) / 6f
+
+            lobePath.cubicTo(c1x, c1y, c2x, c2y, lobePx[pNext], lobePy[pNext])
+        }
+        lobePath.close()
+    }
+
+    private fun drawFlowingWisps(canvas: Canvas, w: Float, h: Float, t: Float) {
+        // Wisp A: sweeping S-curve rising from lower-center through the right spirit core
+        wispPathA.rewind()
+        val aStartX = w * 0.32f
+        val aStartY = h * (0.86f + 0.08f * sin(t * 0.72f))
+        val aC1x = w * (0.50f + 0.05f * cos(t * 0.58f))
+        val aC1y = h * (0.30f + 0.16f * sin(t * 0.92f + 0.8f))
+        val aC2x = w * (0.72f + 0.06f * sin(t * 0.64f + 1.5f))
+        val aC2y = h * (0.78f + 0.15f * cos(t * 0.84f + 0.4f))
+        val aEndX = w * 1.04f
+        val aEndY = h * (0.24f + 0.12f * sin(t * 0.68f + 2.3f))
+        wispPathA.moveTo(aStartX, aStartY)
+        wispPathA.cubicTo(aC1x, aC1y, aC2x, aC2y, aEndX, aEndY)
+
+        val pulseA = (210 + 45 * sin(t * 1.15f)).toInt().coerceIn(150, 255)
+        wispGlowPaintA.alpha = pulseA
+        wispMidPaintA.alpha = pulseA
+        wispCorePaintA.alpha = pulseA
+        canvas.drawPath(wispPathA, wispGlowPaintA)
+        canvas.drawPath(wispPathA, wispMidPaintA)
+        canvas.drawPath(wispPathA, wispCorePaintA)
+
+        // Wisp B: counter-flowing silk ribbon weaving through the upper-right crest
+        wispPathB.rewind()
+        val bStartX = w * 0.38f
+        val bStartY = h * (0.20f + 0.10f * cos(t * 0.66f + 1.1f))
+        val bC1x = w * (0.58f + 0.06f * sin(t * 0.54f + 2.0f))
+        val bC1y = h * (0.74f + 0.14f * cos(t * 0.88f + 1.7f))
+        val bC2x = w * (0.80f + 0.05f * cos(t * 0.70f + 0.6f))
+        val bC2y = h * (0.22f + 0.16f * sin(t * 0.96f + 2.8f))
+        val bEndX = w * 1.05f
+        val bEndY = h * (0.72f + 0.11f * cos(t * 0.62f + 3.4f))
+        wispPathB.moveTo(bStartX, bStartY)
+        wispPathB.cubicTo(bC1x, bC1y, bC2x, bC2y, bEndX, bEndY)
+
+        val pulseB = (195 + 50 * cos(t * 1.02f + 0.9f)).toInt().coerceIn(140, 255)
+        wispGlowPaintB.alpha = pulseB
+        wispMidPaintB.alpha = pulseB
+        wispCorePaintB.alpha = pulseB
+        canvas.drawPath(wispPathB, wispGlowPaintB)
+        canvas.drawPath(wispPathB, wispMidPaintB)
+        canvas.drawPath(wispPathB, wispCorePaintB)
+    }
+
+    private fun drawAuraMotes(canvas: Canvas, w: Float, h: Float, t: Float) {
+        for (m in motes) {
+            // Smooth upward wrap in [0..1)
+            val rawY = (m.baseY - t * m.speedY) % 1f
+            val normY = if (rawY < 0f) rawY + 1f else rawY
+            val mx = w * (m.baseX + m.swayAmp * sin(t * m.swayFreq + m.phase))
+            val my = h * normY
+
+            // Fade smoothly near top/bottom edges + gentle twinkle
+            val edgeFade = (min(normY, 1f - normY) * 5.5f).coerceIn(0f, 1f)
+            val twinkle = 0.42f + 0.58f * (0.5f + 0.5f * sin(t * 1.85f + m.phase * 2.1f))
+            val alpha = edgeFade * twinkle
+            if (alpha <= 0.04f) continue
+
+            val coreR = m.radiusDp * density * (0.85f + 0.25f * twinkle)
+            val rgb = m.color and 0x00FFFFFF
+
+            moteHaloPaint.color = (((alpha * 72f).toInt().coerceIn(0, 255)) shl 24) or rgb
+            canvas.drawCircle(mx, my, coreR * 3.1f, moteHaloPaint)
+
+            moteCorePaint.color = (((alpha * 235f).toInt().coerceIn(0, 255)) shl 24) or rgb
+            canvas.drawCircle(mx, my, coreR, moteCorePaint)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
         val h = height.toFloat()
-        if (w <= 0f || h <= 0f || baseRadius <= 0f) return
+        if (w <= 0f || h <= 0f) return
 
-        // 1. Внешнее и кольцевое неоновое свечение с мягким дыханием
-        val pulse = 0.88f + 0.12f * sin(animPhase * 1.2f)
-        canvas.drawRect(0f, 0f, w, h, ambientGlowPaint)
-        ringHaloPaint.alpha = (255 * pulse).toInt().coerceIn(180, 255)
-        canvas.drawCircle(cx, cy, baseRadius * (1.44f + 0.06f * pulse), ringHaloPaint)
+        val t = animPhase
 
-        // 2. Тонкая базовая орбита кольца
-        canvas.drawCircle(cx, cy, baseRadius, ringTrackPaint)
+        // 1. Deep cosmic base + subtle atmospheric violet wash
+        canvas.drawRect(0f, 0f, w, h, basePaint)
+        canvas.drawRect(0f, 0f, w, h, ambientWashPaint)
 
-        // 3. 48 живых вращающихся радиальных полос эквалайзера
-        val step = (2.0 * PI) / BAR_COUNT
-        val rotOffset = animPhase * 0.28
-        for (i in 0 until BAR_COUNT) {
-            val angle = i * step - PI / 2.0 + rotOffset
-            val cosA = cos(angle).toFloat()
-            val sinA = sin(angle).toFloat()
-            val wave = 0.5f + 0.5f * sin((i * 0.42f - animPhase * 2.1f).toDouble()).toFloat()
-            val amp = (barHeights[i] * 0.58f + wave * 0.42f).coerceIn(0.12f, 1f)
-            val len = maxBarLen * (0.26f + 0.78f * amp)
+        // 2. 4 layered morphing neon smoke clouds / spirit lobes
+        for (i in lobeSpecs.indices) {
+            val spec = lobeSpecs[i]
+            val r = lobeRadii[i]
+            if (r <= 0f) continue
 
-            val rIn = baseRadius - len * 0.24f
-            val rOut = baseRadius + len * 0.82f
+            val cx = w * (spec.anchorX + spec.driftX * sin(t * spec.freqX + spec.phaseX))
+            val cy = h * (spec.anchorY + spec.driftY * cos(t * spec.freqY + spec.phaseY))
+            val rot = t * spec.rotSpeed + spec.seed * 0.8f
 
-            val x1 = cx + cosA * rIn
-            val y1 = cy + sinA * rIn
-            val x2 = cx + cosA * rOut
-            val y2 = cy + sinA * rOut
+            buildOrganicLobePath(
+                radius = r,
+                phase = t,
+                rotAngle = rot,
+                stretchX = spec.stretchX,
+                stretchY = spec.stretchY,
+                seed = spec.seed,
+            )
 
-            canvas.drawLine(x1, y1, x2, y2, barGlowPaint)
-
-            barCorePaint.color = when {
-                amp > 0.74f -> 0xFFF3E8FF.toInt()
-                amp > 0.46f -> 0xFFC084FC.toInt()
-                else -> 0xD88B5CF6.toInt()
-            }
-            canvas.drawLine(x1, y1, x2, y2, barCorePaint)
+            canvas.save()
+            canvas.translate(cx, cy)
+            canvas.drawPath(lobePath, lobePaints[i])
+            canvas.restore()
         }
 
-        // 4. Мягкий градиент слева для безупречной контрастности заголовка и кнопок
-        canvas.drawRect(0f, 0f, w * 0.56f, h, leftScrimPaint)
+        // 3. 2 ethereal flowing neon smoke ribbons / wisps
+        drawFlowingWisps(canvas, w, h, t)
+
+        // 4. 10 soft floating aura motes / sparks
+        drawAuraMotes(canvas, w, h, t)
+
+        // 5. Left readability scrim for «Моя аура» title and action pills
+        canvas.drawRect(0f, 0f, w * 0.60f, h, leftScrimPaint)
     }
 
     companion object {
+        private const val COSMIC_BASE = 0xFF0B0915.toInt()
+        private const val LOBE_POINTS = 10
+
         internal const val BAR_COUNT = 48
 
         internal fun computeRingBarHeights(count: Int = BAR_COUNT): FloatArray = FloatArray(count) { i ->
@@ -229,10 +555,20 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
                 0.09 * sin(t * 11.0 + 1.3)
             raw.toFloat().coerceIn(0.12f, 1.0f)
         }
+
+        /** Чистая JVM-тестируемая многочастотная деформация контура облака ауры. */
+        internal fun sampleOrganicRadius(angleRad: Float, phase: Float, seed: Int): Float {
+            val s = seed * 1.37f
+            val raw = 1.0f +
+                0.20f * sin(2f * angleRad + phase * 1.15f + s) +
+                0.14f * cos(3f * angleRad - phase * 0.88f + s * 1.7f) +
+                0.08f * sin(5f * angleRad + phase * 1.42f - s * 0.9f)
+            return raw.coerceIn(0.58f, 1.45f)
+        }
     }
 }
 
-/** Главная SoundAura: 2×2 быстрый доступ, «Моя волна», вертикальные раскрывающиеся списки и миксы. */
+/** Главная SoundAura: 2×2 быстрый доступ, «Моя аура», вертикальные раскрывающиеся списки и миксы. */
 object HomeViews {
 
     private fun font(a: Activity, resId: Int) =
@@ -860,11 +1196,11 @@ object HomeViews {
         return card
     }
 
-    /** Флагманская карточка «Моя волна»: бесконечный адаптивный поток по вашему вкусу. */
+    /** Флагманская карточка «Моя аура»: бесконечный адаптивный поток по вашему вкусу. */
     fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View =
         hero(a, subtitle, null, onPlay)
 
-    /** Флагманская карточка «Моя волна» с фирменным неоновым кольцом эквалайзера. */
+    /** Флагманская карточка «Моя аура» с живым неоновым потоком ауры. */
     @Suppress("UNUSED_PARAMETER")
     fun hero(
         a: Activity,
@@ -879,14 +1215,14 @@ object HomeViews {
             minimumHeight = cardHeight
             background = GradientDrawable().apply {
                 cornerRadius = cardRadius
-                setColor(0xFF0F0C1B.toInt())
+                setColor(0xFF0B0915.toInt())
                 setStroke(a.dp(1), 0x388B5CF6)
             }
             clipToOutline = true
             elevation = a.dp(8).toFloat()
             isClickable = true
             isFocusable = true
-            contentDescription = if (subtitle.isNotBlank()) "Моя волна. $subtitle" else "Моя волна"
+            contentDescription = if (subtitle.isNotBlank()) "Моя аура. $subtitle" else "Моя аура"
             applyRippleForeground(a, this)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -896,7 +1232,7 @@ object HomeViews {
             }
         }
 
-        // Фирменное неоновое кольцо эквалайзера на Canvas
+        // Живой органический поток неонового дыма / духа ауры на Canvas
         card.addView(
             AuraRingBannerView(a),
             FrameLayout.LayoutParams(
@@ -912,7 +1248,7 @@ object HomeViews {
         }
 
         col.addView(
-            boldText(a, "Моя волна", 26f, Color.WHITE).apply {
+            boldText(a, "Моя аура", 26f, Color.WHITE).apply {
                 letterSpacing = -0.025f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -944,7 +1280,7 @@ object HomeViews {
             setPadding(a.dp(16), 0, a.dp(18), 0)
             isClickable = true
             isFocusable = true
-            contentDescription = "Слушать «Мою волну»"
+            contentDescription = "Слушать «Мою ауру»"
             applyRippleForeground(a, this)
             addView(
                 ImageView(a).apply {
@@ -980,7 +1316,7 @@ object HomeViews {
             setPadding(a.dp(16), 0, a.dp(16), 0)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            contentDescription = "Настроить «Мою волну»"
+            contentDescription = "Настроить «Мою ауру»"
             setOnClickListener {
                 AuraTuner.show(a, { msg -> a.auraSnack(msg) }) {
                     text = tunerLabel()

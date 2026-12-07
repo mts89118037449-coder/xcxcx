@@ -15,6 +15,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.util.Base64
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -26,41 +27,149 @@ import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-import java.net.URLEncoder
 import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
 
 /**
  * Мгновенная синхронизация профиля SoundAura между устройствами
- * по короткому коду и визуальной карточке (через временное хранилище dpaste.com на 24 часа).
+ * по короткому 6-значному коду и визуальной карточке (через ntfy.sh с хранением 12 часов).
  */
 object QrSync {
-    private const val DPASTE_API = "https://dpaste.com/api/v2/"
-    private const val TIMEOUT_MS = 15_000
+    private const val NTFY_BASE = "https://ntfy.sh/soundaura_qr_"
+    private const val USER_AGENT = "SoundAura/21"
+    private const val CONNECT_TIMEOUT_MS = 8_000
+    private const val READ_TIMEOUT_MS = 10_000
+    private const val MAX_PAYLOAD_CHARS = 3_600
+    private const val GZ_PREFIX = "GZ:"
+    private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    private const val CODE_LENGTH = 6
+
+    private val secureRandom = SecureRandom()
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
     /**
-     * Очищает введённый код или ссылку dpaste от префиксов, пробелов и расширений.
+     * Генерирует чистый 6-значный код из заглавных латинских букв и цифр (без 0/O и 1/I).
+     */
+    internal fun generateCode(length: Int = CODE_LENGTH): String {
+        val sb = StringBuilder(length)
+        repeat(length) {
+            sb.append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Очищает введённый код или ссылку от префиксов, пробелов и расширений.
      * Примеры:
      * - `"https://dpaste.com/ABC1234.txt"` -> `"ABC1234"`
+     * - `"https://ntfy.sh/soundaura_qr_a7k9m2"` -> `"a7k9m2"`
      * - `"SA-AB C1 23"` -> `"ABC123"`
      * - `"  soundaura://sync/XyZ987  "` -> `"XyZ987"`
      */
     internal fun normalizeCode(raw: String): String {
         var s = raw.trim()
         if (s.isEmpty()) return ""
-        if (s.contains("://") || s.contains("dpaste.com/")) {
+        if (s.contains("://") || s.contains("dpaste.com/") || s.contains("ntfy.sh/")) {
             s = s.substringBefore('?').substringBefore('#').trimEnd('/')
             s = s.substringAfterLast('/')
         }
         if (s.endsWith(".txt", ignoreCase = true)) {
             s = s.dropLast(4)
         }
+        s = s.replace(Regex("^(?i)soundaura_(?:qr|blend)_"), "")
         s = s.replace(Regex("^(?i)sa[-:\\s·]+"), "")
         return s.filter { it.isLetterOrDigit() }
+    }
+
+    /**
+     * Извлекает текст последнего события `event == "message"` из NDJSON-ответа ntfy.sh.
+     */
+    internal fun extractLastNtfyMessage(ndjson: String): String? {
+        var lastMessage: String? = null
+        for (line in ndjson.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: continue
+            if (obj.optString("event") == "message") {
+                val msg = obj.optString("message", "")
+                if (msg.isNotBlank()) lastMessage = msg
+            }
+        }
+        return lastMessage
+    }
+
+    /**
+     * Обрезает массив `favorites` в JSON профиля до последних [maxFavorites] треков,
+     * чтобы сжатый профиль гарантированно уложился в лимит ntfy.sh (4 КБ).
+     */
+    internal fun trimProfileJson(json: String, maxFavorites: Int = 100): String {
+        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return json
+        val favs = obj.optJSONArray("favorites")
+        if (favs != null && favs.length() > maxFavorites) {
+            val trimmed = JSONArray()
+            for (i in 0 until maxFavorites) {
+                trimmed.put(favs.get(i))
+            }
+            obj.put("favorites", trimmed)
+        }
+        return obj.toString()
+    }
+
+    private fun compressPayload(text: String): String {
+        val baos = ByteArrayOutputStream()
+        GZIPOutputStream(baos).use { gz ->
+            gz.write(text.toByteArray(Charsets.UTF_8))
+        }
+        return GZ_PREFIX + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private fun decompressPayload(payload: String): String {
+        if (!payload.startsWith(GZ_PREFIX)) return payload
+        val rawBytes = Base64.decode(payload.removePrefix(GZ_PREFIX), Base64.DEFAULT)
+        return GZIPInputStream(ByteArrayInputStream(rawBytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    private fun prepareCompressedProfile(json: String): String {
+        var payload = compressPayload(json)
+        if (payload.length <= MAX_PAYLOAD_CHARS) return payload
+
+        // Первый шаг: обрезаем favorites до 100 последних треков
+        var currentJson = trimProfileJson(json, 100)
+        payload = compressPayload(currentJson)
+        if (payload.length <= MAX_PAYLOAD_CHARS) return payload
+
+        // Если профиль всё ещё больше 3600 символов (огромная история/плейлисты), аккуратно ужимаем дальше
+        val obj = runCatching { JSONObject(currentJson) }.getOrNull()
+        if (obj != null) {
+            for (key in listOf("history", "recent", "searchHistory")) {
+                val arr = obj.optJSONArray(key)
+                if (arr != null && arr.length() > 30) {
+                    val cut = JSONArray()
+                    for (i in 0 until 30) cut.put(arr.get(i))
+                    obj.put(key, cut)
+                }
+            }
+            currentJson = obj.toString()
+            payload = compressPayload(currentJson)
+            if (payload.length <= MAX_PAYLOAD_CHARS) return payload
+
+            for (cap in intArrayOf(60, 35, 20)) {
+                currentJson = trimProfileJson(currentJson, cap)
+                payload = compressPayload(currentJson)
+                if (payload.length <= MAX_PAYLOAD_CHARS) return payload
+            }
+        }
+        return payload
     }
 
     /**
@@ -157,7 +266,7 @@ object QrSync {
             }
         }
 
-        val displayCode = clean.chunked(4).joinToString(" ")
+        val displayCode = clean.chunked(3).joinToString(" ")
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFF141122.toInt()
             textAlign = Paint.Align.CENTER
@@ -174,28 +283,29 @@ object QrSync {
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
 
     /**
-     * Экспортирует профиль через [ProfileBackup.export] и загружает на dpaste.com на 1 день.
-     * Возвращает короткий код (например, `ABC1234`) или `null` при ошибке сети.
+     * Экспортирует профиль через [ProfileBackup.export], сжимает GZIP+Base64
+     * и загружает на `https://ntfy.sh/soundaura_qr_<code>`.
+     * Возвращает короткий 6-значный код (например, `A7K9M2`) или `null` при ошибке сети.
      */
     fun uploadProfile(ctx: Context): String? {
         val json = runCatching { ProfileBackup.export(ctx) }.getOrNull() ?: return null
-        val body = "content=" + URLEncoder.encode(json, "UTF-8") + "&expiry_days=1"
-        val conn = (URL(DPASTE_API).openConnection() as HttpURLConnection).apply {
+        val payload = runCatching { prepareCompressedProfile(json) }.getOrNull() ?: return null
+        val code = generateCode()
+        val conn = (URL("${NTFY_BASE}${code.lowercase()}").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
             doOutput = true
             doInput = true
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-            setRequestProperty("User-Agent", "SoundAura")
+            setRequestProperty("User-Agent", USER_AGENT)
+            setRequestProperty("Cache", "yes")
+            setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
         }
         return try {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
             if (conn.responseCode !in 200..299) return null
-            val location = conn.getHeaderField("Location")
-            val responseText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
-            val candidate = responseText.ifEmpty { location.orEmpty() }
-            normalizeCode(candidate).takeIf { it.isNotEmpty() }
+            runCatching { conn.inputStream.use { it.readBytes() } }
+            code
         } catch (_: Throwable) {
             null
         } finally {
@@ -204,23 +314,26 @@ object QrSync {
     }
 
     /**
-     * Скачивает профиль по короткому коду с `https://dpaste.com/<code>.txt`
+     * Скачивает профиль по короткому коду с `https://ntfy.sh/soundaura_qr_<code>/json?poll=1&since=12h`
      * и восстанавливает его через [ProfileBackup.restore].
      */
     fun downloadProfile(ctx: Context, code: String): Boolean {
-        val id = normalizeCode(code)
-        if (id.isEmpty()) return false
-        val conn = (URL("https://dpaste.com/$id.txt").openConnection() as HttpURLConnection).apply {
+        val cleanCode = normalizeCode(code)
+        if (cleanCode.isEmpty()) return false
+        val url = "${NTFY_BASE}${cleanCode.lowercase()}/json?poll=1&since=12h"
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            setRequestProperty("User-Agent", "SoundAura")
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            setRequestProperty("User-Agent", USER_AGENT)
         }
         return try {
             if (conn.responseCode !in 200..299) return false
-            val bytes = conn.inputStream.use { it.readBytes() }
-            if (bytes.isEmpty()) return false
-            ProfileBackup.restore(ctx, bytes.inputStream())
+            val ndjson = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val message = extractLastNtfyMessage(ndjson) ?: return false
+            val restoredJson = decompressPayload(message.trim())
+            if (restoredJson.isBlank()) return false
+            ProfileBackup.restore(ctx, restoredJson.toByteArray(Charsets.UTF_8).inputStream())
             true
         } catch (_: Throwable) {
             false
@@ -321,7 +434,7 @@ object QrSync {
         )
 
         val codeLabel = TextView(a).apply {
-            text = "Нажмите, чтобы создать одноразовый код на 24 часа"
+            text = "Нажмите, чтобы создать одноразовый код на 12 часов"
             textSize = 14f
             typeface = fontReg
             setTextColor(muted)
@@ -396,7 +509,9 @@ object QrSync {
         generateBtn.setOnClickListener {
             generateBtn.isEnabled = false
             generateBtn.alpha = 0.6f
-            codeLabel.text = "Загружаю копию профиля…"
+            codeLabel.setTextColor(muted)
+            codeLabel.typeface = fontReg
+            codeLabel.text = "Сжимаю и загружаю копию профиля…"
             val appCtx = a.applicationContext
             thread(name = "sa-qr-upload") {
                 val code = uploadProfile(appCtx)
@@ -409,15 +524,15 @@ object QrSync {
                         currentCode = code
                         qrImage.setImageBitmap(bmp)
                         qrImage.visibility = View.VISIBLE
-                        codeLabel.text = "Код действует 24 часа: $code"
+                        codeLabel.text = "Код действует 12 часов: $code"
                         codeLabel.typeface = fontBold
                         codeLabel.setTextColor(Color.WHITE)
                         generateBtn.visibility = View.GONE
                         copyBtn.visibility = View.VISIBLE
                         shareBtn.visibility = View.VISIBLE
                     } else {
-                        codeLabel.text = "Не удалось создать код — проверьте интернет"
-                        snack("Ошибка загрузки профиля")
+                        codeLabel.text = "Не удалось загрузить профиль — проверьте интернет и попробуйте снова"
+                        snack("Не удалось загрузить профиль — проверьте интернет")
                     }
                 }
             }
@@ -444,7 +559,7 @@ object QrSync {
         }
 
         val codeInput = EditText(a).apply {
-            hint = "Введите код, например ABC1234"
+            hint = "Введите 6-значный код, например A7K9M2"
             setHintTextColor(0x88A8A4B8.toInt())
             setTextColor(Color.WHITE)
             textSize = 16f
@@ -483,7 +598,7 @@ object QrSync {
         syncBtn.setOnClickListener {
             val entered = normalizeCode(codeInput.text?.toString().orEmpty())
             if (entered.length < 4) {
-                snack("Введите корректный код синхронизации")
+                snack("Введите корректный 6-значный код синхронизации")
                 return@setOnClickListener
             }
             syncBtn.isEnabled = false
@@ -499,10 +614,10 @@ object QrSync {
                     syncBtn.text = "Синхронизировать"
                     if (ok) {
                         onRestored()
-                        snack("Профиль синхронизирован")
+                        snack("Профиль успешно синхронизирован")
                         dlg.dismiss()
                     } else {
-                        snack("Код не найден или устарел")
+                        snack("Код не найден, устарел (действует 12 ч) или нет сети")
                     }
                 }
             }

@@ -16,6 +16,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -40,6 +41,7 @@ object ReleaseRadar {
     private const val PREFS_NAME = "soundaura_release_radar"
     private const val KEY_SEEN = "seen_keys"
     private const val LOOKBACK_DAYS = 30
+    private const val EXTENDED_LOOKBACK_DAYS = 180
     private const val MAX_ARTISTS = 6
 
     data class ReleaseItem(
@@ -55,6 +57,7 @@ object ReleaseRadar {
 
     @Volatile private var cached: List<ReleaseItem> = emptyList()
     @Volatile private var lastCheckedAt: Long = 0L
+    @Volatile private var usedExtendedWindow: Boolean = false
 
     /**
      * Парсит JSON-ответ Deezer (`/artist/{id}/albums` или `/search/album?q=`)
@@ -118,8 +121,8 @@ object ReleaseRadar {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
-    private fun topFavoriteArtists(limit: Int = MAX_ARTISTS): List<String> =
-        Library.favorites
+    private fun topFavoriteArtists(limit: Int = MAX_ARTISTS): List<String> {
+        val fromFavorites = Library.favorites
             .map { it.artist.trim() }
             .filter { it.isNotEmpty() }
             .groupingBy { it }
@@ -128,25 +131,106 @@ object ReleaseRadar {
             .sortedByDescending { it.value }
             .map { it.key }
             .take(limit)
+        if (fromFavorites.isNotEmpty()) return fromFavorites
 
-    fun checkAsync(ctx: Context, notify: Boolean = true, onReady: (List<ReleaseItem>) -> Unit = {}) {
+        val fromHistoryMusic = History.all
+            .filter { it.kind == Kind.MUSIC }
+            .map { it.track.artist.trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+        if (fromHistoryMusic.isNotEmpty()) return fromHistoryMusic
+
+        return History.all
+            .map { it.track.artist.trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }
+            .eachCount()
+            .entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(limit)
+    }
+
+    private fun fallbackFromNews(): List<ReleaseItem> = runCatching {
+        News.releases.mapNotNull { rel ->
+            val alb = rel.album
+            val title = alb.title.trim()
+            val artist = alb.artist.trim().ifEmpty { "Неизвестный исполнитель" }
+            if (title.isEmpty()) return@mapNotNull null
+            val date = alb.date?.trim()?.takeIf { it.length >= 4 }
+                ?: alb.year?.trim()?.takeIf { it.isNotEmpty() }
+                ?: ""
+            val track = rel.tracks.firstOrNull() ?: Track(
+                title = title,
+                artist = artist,
+                durationSec = 0,
+                cover = alb.cover,
+            )
+            ReleaseItem(
+                title = title,
+                artist = artist,
+                cover = alb.cover ?: track.cover,
+                releaseDate = date,
+                track = track,
+            )
+        }
+    }.getOrDefault(emptyList())
+
+    fun checkAsync(
+        ctx: Context,
+        notify: Boolean = true,
+        forceRefresh: Boolean = false,
+        onReady: (List<ReleaseItem>) -> Unit = {},
+    ) {
         val app = ctx.applicationContext
+        if (forceRefresh) {
+            cached = emptyList()
+            lastCheckedAt = 0L
+        } else if (cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L) {
+            val snap = cached
+            main.post { onReady(snap) }
+            return
+        }
+
         io.execute {
             val artists = topFavoriteArtists(MAX_ARTISTS)
-            val cutoff = cutoffIso(LOOKBACK_DAYS)
-            val collected = ArrayList<ReleaseItem>()
-
+            val rawByArtist = ArrayList<Pair<String, String>>()
             artists.forEach { artist ->
                 val rawAlbums = fetchArtistAlbumsJson(artist)
                 if (!rawAlbums.isNullOrBlank()) {
-                    collected.addAll(parseRecentDeezerAlbums(rawAlbums, artist, cutoff))
+                    rawByArtist += artist to rawAlbums
                 }
+            }
+
+            val cutoff30 = cutoffIso(LOOKBACK_DAYS)
+            val collected = ArrayList<ReleaseItem>()
+            rawByArtist.forEach { (artist, raw) ->
+                collected.addAll(parseRecentDeezerAlbums(raw, artist, cutoff30))
+            }
+
+            var widened = false
+            if (collected.isEmpty() && rawByArtist.isNotEmpty()) {
+                val cutoff180 = cutoffIso(EXTENDED_LOOKBACK_DAYS)
+                rawByArtist.forEach { (artist, raw) ->
+                    collected.addAll(parseRecentDeezerAlbums(raw, artist, cutoff180))
+                }
+                if (collected.isNotEmpty()) widened = true
+            }
+
+            if (collected.isEmpty()) {
+                collected.addAll(fallbackFromNews())
             }
 
             val deduped = collected
                 .distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }
                 .sortedByDescending { it.releaseDate }
 
+            usedExtendedWindow = widened
             cached = deduped
             lastCheckedAt = System.currentTimeMillis()
 
@@ -232,6 +316,8 @@ object ReleaseRadar {
     }
 
     fun showSheet(a: Activity, snack: (String) -> Unit) {
+        if (a.isFinishing || a.isDestroyed) return
+
         val dlg = BottomSheetDialog(a)
         val muted = 0xFFA8A4B8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
@@ -244,25 +330,48 @@ object ReleaseRadar {
         }
         root.addView(glassDragHandle(a))
         root.addView(TextView(a).apply {
-            text = "Радар релизов (Новинки недели)"
+            text = "Радар релизов (Новинки)"
             textSize = 20f
             setTextColor(Color.WHITE)
             typeface = fontBold
         })
-        root.addView(TextView(a).apply {
-            text = "Свежие синглы и альбомы ваших любимых исполнителей за 30 дней"
+        val subtitleView = TextView(a).apply {
+            text = "Свежие синглы и альбомы ваших любимых исполнителей"
             textSize = 13f
             setTextColor(muted)
             setPadding(0, a.dp(4), 0, a.dp(14))
+        }
+        root.addView(subtitleView)
+
+        val loadingBox = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, a.dp(18), 0, a.dp(18))
+            visibility = View.GONE
+        }
+        val spinner = ProgressBar(a).apply {
+            isIndeterminate = true
+        }
+        loadingBox.addView(spinner, LinearLayout.LayoutParams(a.dp(22), a.dp(22)).apply {
+            marginEnd = a.dp(10)
         })
+        val loadingText = TextView(a).apply {
+            text = "Проверяем новинки…"
+            textSize = 13.5f
+            setTextColor(muted)
+            typeface = fontMed
+        }
+        loadingBox.addView(loadingText)
+        root.addView(loadingBox)
 
         val statusView = TextView(a).apply {
-            text = "Проверяем новинки…"
+            text = ""
             textSize = 13.5f
             setTextColor(muted)
             typeface = fontMed
             gravity = Gravity.CENTER
             setPadding(0, a.dp(18), 0, a.dp(18))
+            visibility = View.GONE
         }
         root.addView(statusView)
 
@@ -271,14 +380,28 @@ object ReleaseRadar {
         listScroll.addView(listHost)
         root.addView(listScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(340)))
 
+        fun showLoading(msg: String) {
+            loadingText.text = msg
+            loadingBox.visibility = View.VISIBLE
+            statusView.visibility = View.GONE
+            listScroll.visibility = View.GONE
+        }
+
         fun renderItems(items: List<ReleaseItem>) {
+            loadingBox.visibility = View.GONE
             listHost.removeAllViews()
+            subtitleView.text = if (usedExtendedWindow && items.isNotEmpty()) {
+                "Релизы ваших любимых исполнителей за последние 6 месяцев"
+            } else {
+                "Свежие синглы и альбомы ваших любимых исполнителей"
+            }
+
             if (items.isEmpty()) {
                 statusView.visibility = View.VISIBLE
-                statusView.text = if (Library.favorites.isEmpty()) {
-                    "Добавьте любимые треки, чтобы радар отслеживал ваших артистов"
+                statusView.text = if (Library.favorites.isEmpty() && History.all.isEmpty()) {
+                    "Добавьте любимые треки или послушайте музыку, чтобы радар отслеживал ваших артистов"
                 } else {
-                    "За последние 30 дней новинок пока не найдено"
+                    "Новинок ваших артистов за последние 6 месяцев пока не найдено"
                 }
                 listScroll.visibility = View.GONE
                 return
@@ -323,7 +446,7 @@ object ReleaseRadar {
                     ellipsize = TextUtils.TruncateAt.END
                 })
                 textCol.addView(TextView(a).apply {
-                    text = "${item.artist} · ${item.releaseDate}"
+                    text = if (item.releaseDate.isNotBlank()) "${item.artist} · ${item.releaseDate}" else item.artist
                     textSize = 12.5f
                     setTextColor(muted)
                     typeface = fontMed
@@ -349,8 +472,8 @@ object ReleaseRadar {
             }
         }
 
-        val checkBtn = TextView(a).apply {
-            text = "Проверить сейчас"
+        val refreshBtn = TextView(a).apply {
+            text = "Обновить"
             textSize = 15f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -360,27 +483,36 @@ object ReleaseRadar {
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Aura.VIOLET, Aura.PINK),
             ).apply { cornerRadius = a.dp(18).toFloat() }
-            setOnClickListener {
-                it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                statusView.visibility = View.VISIBLE
-                statusView.text = "Обновляем радар релизов…"
-                checkAsync(a, notify = false) { fresh ->
-                    if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
-                    renderItems(fresh)
-                    snack(if (fresh.isEmpty()) "Новинок пока нет" else "Найдено новинок: ${fresh.size}")
-                }
+        }
+        refreshBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            refreshBtn.isEnabled = false
+            refreshBtn.alpha = 0.6f
+            cached = emptyList()
+            lastCheckedAt = 0L
+            showLoading("Обновляем радар релизов…")
+            checkAsync(a, notify = false, forceRefresh = true) { fresh ->
+                if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
+                refreshBtn.isEnabled = true
+                refreshBtn.alpha = 1f
+                renderItems(fresh)
+                snack(if (fresh.isEmpty()) "Новинок пока нет" else "Найдено релизов: ${fresh.size}")
             }
         }
-        root.addView(checkBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        root.addView(refreshBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = a.dp(14)
         })
 
         if (cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L) {
             renderItems(cached)
         } else {
-            listScroll.visibility = View.GONE
-            checkAsync(a, notify = false) { fresh ->
+            refreshBtn.isEnabled = false
+            refreshBtn.alpha = 0.6f
+            showLoading("Проверяем новинки…")
+            checkAsync(a, notify = false, forceRefresh = false) { fresh ->
                 if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
+                refreshBtn.isEnabled = true
+                refreshBtn.alpha = 1f
                 renderItems(fresh)
             }
         }

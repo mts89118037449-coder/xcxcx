@@ -176,9 +176,13 @@ object MusicRecognizer {
         }.getOrDefault(false)
     }
 
+    private fun hasRecordPermission(a: Activity): Boolean =
+        ContextCompat.checkSelfPermission(a, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     /**
      * Открывает стеклянную панель распознавания музыки вокруг.
-     * Если разрешение `RECORD_AUDIO` не выдано — запрашивает его и просит нажать ещё раз.
+     * Всегда открывает лист: если разрешение `RECORD_AUDIO` не выдано —
+     * показывает дружелюбное объяснение, кнопку запроса микрофона и голосовой поиск.
      */
     fun showSheet(
         a: Activity,
@@ -186,11 +190,7 @@ object MusicRecognizer {
         onFallbackVoice: () -> Unit,
         snack: (String) -> Unit,
     ) {
-        if (ContextCompat.checkSelfPermission(a, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(a, arrayOf(Manifest.permission.RECORD_AUDIO), REQ_RECORD_AUDIO)
-            snack("Разрешите доступ к микрофону и нажмите ещё раз")
-            return
-        }
+        if (a.isFinishing || a.isDestroyed) return
 
         val dlg = BottomSheetDialog(a)
         val cancelled = AtomicBoolean(false)
@@ -235,7 +235,7 @@ object MusicRecognizer {
         }
         root.addView(radar)
 
-        // Контейнер результата (карточка найденного трека или кнопки фолбэка)
+        // Контейнер результата (карточка найденного трека, запрос микрофона или кнопки фолбэка)
         val resultBox = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -283,7 +283,54 @@ object MusicRecognizer {
             }
         }
 
+        fun launchFallbackVoice() {
+            dlg.dismiss()
+            val decor = a.window?.decorView
+            if (decor != null) {
+                decor.postDelayed({
+                    if (!a.isFinishing && !a.isDestroyed) onFallbackVoice()
+                }, 140L)
+            } else if (!a.isFinishing && !a.isDestroyed) {
+                onFallbackVoice()
+            }
+        }
+
         lateinit var startListening: () -> Unit
+
+        fun showPermissionNeededState() {
+            radar.visibility = View.VISIBLE
+            radar.setActive(false)
+            radar.level = 0f
+            statusView.text = "Чтобы распознавать музыку вокруг, нужен доступ к микрофону"
+            resultBox.removeAllViews()
+            resultBox.visibility = View.VISIBLE
+
+            resultBox.addView(
+                makePrimaryButton("Разрешить микрофон") {
+                    if (hasRecordPermission(a)) {
+                        startListening()
+                    } else {
+                        dlg.dismiss()
+                        ActivityCompat.requestPermissions(
+                            a,
+                            arrayOf(Manifest.permission.RECORD_AUDIO),
+                            REQ_RECORD_AUDIO,
+                        )
+                        snack("Разрешите доступ к микрофону и откройте распознавание ещё раз")
+                    }
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = a.dp(10)
+                },
+            )
+
+            resultBox.addView(
+                makeSecondaryButton("Найти голосом / по строчке") {
+                    launchFallbackVoice()
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+        }
 
         fun showFoundState(track: Track) {
             radar.setActive(false)
@@ -375,8 +422,7 @@ object MusicRecognizer {
 
             resultBox.addView(
                 makePrimaryButton("Напеть / сказать строчку") {
-                    dlg.dismiss()
-                    onFallbackVoice()
+                    launchFallbackVoice()
                 },
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = a.dp(10)
@@ -390,60 +436,64 @@ object MusicRecognizer {
         }
 
         startListening = {
-            cancelled.set(false)
-            radar.visibility = View.VISIBLE
-            radar.setActive(true)
-            radar.level = 0f
-            resultBox.visibility = View.GONE
-            statusView.text = "Слушаю музыку вокруг… ($RECORD_SECONDS с)"
+            if (!hasRecordPermission(a)) {
+                showPermissionNeededState()
+            } else {
+                cancelled.set(false)
+                radar.visibility = View.VISIBLE
+                radar.setActive(true)
+                radar.level = 0f
+                resultBox.visibility = View.GONE
+                statusView.text = "Слушаю музыку вокруг… ($RECORD_SECONDS с)"
 
-            thread(name = "sa-recognizer") {
-                val pcm = recordPcm(
-                    durationSec = RECORD_SECONDS,
-                    cancelled = cancelled,
-                    onProgress = { remainingSec, amp ->
-                        radar.level = amp
-                        main.post {
-                            if (!cancelled.get() && !a.isDestroyed && dlg.isShowing) {
-                                statusView.text = if (remainingSec > 0) {
-                                    "Слушаю музыку вокруг… ($remainingSec с)"
-                                } else {
-                                    "Ищу совпадение…"
+                thread(name = "sa-recognizer") {
+                    val pcm = recordPcm(
+                        durationSec = RECORD_SECONDS,
+                        cancelled = cancelled,
+                        onProgress = { remainingSec, amp ->
+                            radar.level = amp
+                            main.post {
+                                if (!cancelled.get() && !a.isDestroyed && dlg.isShowing) {
+                                    statusView.text = if (remainingSec > 0) {
+                                        "Слушаю музыку вокруг… ($remainingSec с)"
+                                    } else {
+                                        "Ищу совпадение…"
+                                    }
                                 }
                             }
+                        },
+                    )
+                    if (cancelled.get()) return@thread
+                    if (pcm == null || pcm.isEmpty()) {
+                        main.post {
+                            if (!cancelled.get() && !a.isDestroyed && dlg.isShowing) {
+                                showNotFoundState("Микрофон сейчас занят другим приложением")
+                            }
                         }
-                    },
-                )
-                if (cancelled.get()) return@thread
-                if (pcm == null || pcm.isEmpty()) {
+                        return@thread
+                    }
+
                     main.post {
                         if (!cancelled.get() && !a.isDestroyed && dlg.isShowing) {
-                            showNotFoundState("Микрофон сейчас занят другим приложением")
+                            radar.level = 0.25f
+                            statusView.text = "Ищу совпадение…"
                         }
                     }
-                    return@thread
-                }
 
-                main.post {
-                    if (!cancelled.get() && !a.isDestroyed && dlg.isShowing) {
-                        radar.level = 0.25f
-                        statusView.text = "Ищу совпадение…"
-                    }
-                }
+                    val wav = encodeWav(pcm, SAMPLE_RATE)
+                    val raw = runCatching { uploadToAudd(wav) }.getOrNull()
+                    if (cancelled.get()) return@thread
 
-                val wav = encodeWav(pcm, SAMPLE_RATE)
-                val raw = runCatching { uploadToAudd(wav) }.getOrNull()
-                if (cancelled.get()) return@thread
-
-                val track = raw?.let { parseRecognitionJson(it) }
-                val limited = raw != null && isRateLimitedJson(raw)
-                main.post {
-                    if (cancelled.get() || a.isDestroyed || !dlg.isShowing) return@post
-                    when {
-                        track != null -> showFoundState(track)
-                        limited -> showNotFoundState("Сервис распознавания временно перегружен")
-                        raw == null -> showNotFoundState("Не удалось связаться с сервером распознавания")
-                        else -> showNotFoundState("Не удалось узнать трек — попробуйте спеть строчку")
+                    val track = raw?.let { parseRecognitionJson(it) }
+                    val limited = raw != null && isRateLimitedJson(raw)
+                    main.post {
+                        if (cancelled.get() || a.isDestroyed || !dlg.isShowing) return@post
+                        when {
+                            track != null -> showFoundState(track)
+                            limited -> showNotFoundState("Сервис распознавания временно перегружен")
+                            raw == null -> showNotFoundState("Не удалось связаться с сервером распознавания")
+                            else -> showNotFoundState("Не удалось узнать трек — попробуйте спеть строчку")
+                        }
                     }
                 }
             }
@@ -453,12 +503,18 @@ object MusicRecognizer {
             cancelled.set(true)
             radar.setActive(false)
         }
+        dlg.setContentView(root)
         dlg.makeGlassSheet(root) {
             dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             dlg.behavior.skipCollapsed = true
         }
         dlg.show()
-        startListening()
+
+        if (hasRecordPermission(a)) {
+            startListening()
+        } else {
+            showPermissionNeededState()
+        }
     }
 
     private fun recordPcm(
