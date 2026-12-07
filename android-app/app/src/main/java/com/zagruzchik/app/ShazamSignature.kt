@@ -35,6 +35,7 @@ object ShazamSignature {
     private const val BAND_BASE_ID = 0x60030040
 
     private val SPREAD_TIME_OFFSETS = intArrayOf(-1, -3, -6)
+    private val FREQ_CHECK_OFFSETS = intArrayOf(-10, -7, -4, -3, 1, 2, 5, 8)
     private val PEAK_CHECK_OFFSETS = intArrayOf(
         -53, -45, 165, 172, 179, 186, 193, 200, 214, 221, 228, 235, 242, 249,
     )
@@ -179,24 +180,28 @@ object ShazamSignature {
             }
             fftWritePos = (fftWritePos + 1) and (RING_FRAMES - 1)
 
-            // 4. Peak spreading (frequency max-pool of width 3 + backward time spread)
+            // 4. Exact Shazam v3 peak spreading (frequency max-pool width 3 + cascading backward time spread)
             val curSpread = spreadOutputs[spreadWritePos]
             for (b in 0 until FFT_BINS) {
-                val maxVal = when {
-                    b < FFT_BINS - 2 -> maxOf(curFft[b], curFft[b + 1], curFft[b + 2])
-                    b == FFT_BINS - 2 -> maxOf(curFft[b], curFft[b + 1])
-                    else -> curFft[b]
+                var maxVal = if (b < FFT_BINS - 2) {
+                    maxOf(curFft[b], curFft[b + 1], curFft[b + 2])
+                } else {
+                    curFft[b]
                 }
                 curSpread[b] = maxVal
                 for (dt in SPREAD_TIME_OFFSETS) {
                     val prev = spreadOutputs[(spreadWritePos + dt) and (RING_FRAMES - 1)]
-                    if (maxVal > prev[b]) prev[b] = maxVal
+                    if (maxVal > prev[b]) {
+                        prev[b] = maxVal
+                    } else {
+                        maxVal = prev[b]
+                    }
                 }
             }
             spreadWritePos = (spreadWritePos + 1) and (RING_FRAMES - 1)
             numSpreadFfts++
 
-            // 5. 2D local peak detection once enough frames have accumulated
+            // 5. Exact Shazam v3 2D local peak detection (verified live against amp.shazam.com)
             if (numSpreadFfts >= 46) {
                 val fftMinus46 = fftOutputs[(fftWritePos - 46) and (RING_FRAMES - 1)]
                 val spreadMinus49 = spreadOutputs[(spreadWritePos - 49) and (RING_FRAMES - 1)]
@@ -204,10 +209,13 @@ object ShazamSignature {
 
                 for (bin in 10..1014) {
                     val fftVal = fftMinus46[bin]
-                    if (fftVal < (1.0 / 64.0)) continue
-                    if (fftVal < fftMinus46[bin - 1] || fftVal < fftMinus46[bin + 1]) continue
+                    if (fftVal < (1.0 / 64.0) || fftVal < spreadMinus49[bin - 1]) continue
 
-                    var maxNeighbor = spreadMinus49[bin - 1]
+                    var maxNeighbor = 0.0
+                    for (fo in FREQ_CHECK_OFFSETS) {
+                        val fv = spreadMinus49[bin + fo]
+                        if (fv > maxNeighbor) maxNeighbor = fv
+                    }
                     if (fftVal <= maxNeighbor) continue
 
                     var isPeak = true
@@ -224,15 +232,12 @@ object ShazamSignature {
                     }
                     if (!isPeak) continue
 
-                    val peakMag = (ln(fftVal) * 1477.3 + 6144.0).coerceIn(0.0, 65535.0)
-                    val peakMagBefore = (ln(fftMinus46[bin - 1]) * 1477.3 + 6144.0).coerceIn(0.0, 65535.0)
-                    val peakMagAfter = (ln(fftMinus46[bin + 1]) * 1477.3 + 6144.0).coerceIn(0.0, 65535.0)
+                    val peakMag = (ln(maxOf(1.0 / 64.0, fftVal)) * 1477.3 + 6144.0).coerceIn(0.0, 65535.0)
+                    val peakMagBefore = (ln(maxOf(1.0 / 64.0, fftMinus46[bin - 1])) * 1477.3 + 6144.0).coerceIn(0.0, 65535.0)
+                    val peakMagAfter = (ln(maxOf(1.0 / 64.0, fftMinus46[bin + 1])) * 1477.3 + 6144.0).coerceIn(0.0, 65535.0)
                     val peakVar1 = peakMag * 2.0 - peakMagBefore - peakMagAfter
-                    val peakVar2 = if (peakVar1 > 0.0) {
-                        (peakMagAfter - peakMagBefore) * 32.0 / peakVar1
-                    } else {
-                        0.0
-                    }
+                    if (peakVar1 <= 0.0) continue
+                    val peakVar2 = (peakMagAfter - peakMagBefore) * 32.0 / peakVar1
                     val correctedFreqBin = (bin * 64 + peakVar2.toInt()).coerceIn(0, 65535)
                     val freqHz = correctedFreqBin * (SAMPLE_RATE.toDouble() / 2.0 / 1024.0 / 64.0)
 
@@ -301,7 +306,7 @@ object ShazamSignature {
         writeIntLE(out, numSamples + (SAMPLE_RATE * 0.24).toInt())
         writeIntLE(out, FIXED_VALUE)
         writeIntLE(out, TLV_ROOT_ID)
-        writeIntLE(out, contentsBytes.size)
+        writeIntLE(out, sizeMinusHeader)
         out.write(contentsBytes)
 
         val result = out.toByteArray()
