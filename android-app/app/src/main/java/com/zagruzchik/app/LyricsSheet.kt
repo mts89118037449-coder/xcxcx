@@ -275,6 +275,7 @@ object LyricsSheet {
             isVerticalFadingEdgeEnabled = true
             setFadingEdgeLength(act.dp(40))
             overScrollMode = View.OVER_SCROLL_NEVER
+            isFillViewport = true
             isNestedScrollingEnabled = false
         }
         val lyricsList = LinearLayout(act).apply {
@@ -928,13 +929,18 @@ object LyricsSheet {
             act.auraSnack("Текст скопирован")
         }
 
-        dlg.setContentView(root)
+        root.minimumHeight = sheetHeight
+        dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight))
         dlg.setOnShowListener {
             val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             if (sheet != null) {
                 sheet.setBackgroundColor(Color.TRANSPARENT)
                 sheet.layoutParams = sheet.layoutParams.apply { height = sheetHeight }
             }
+            root.layoutParams = (root.layoutParams ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)).apply {
+                height = sheetHeight
+            }
+            root.requestLayout()
             dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             dlg.behavior.skipCollapsed = true
             dlg.behavior.peekHeight = sheetHeight

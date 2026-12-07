@@ -75,9 +75,61 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
     private var cy = 0f
     private var baseRadius = 0f
     private var maxBarLen = 0f
+    private var animPhase = 0f
+    private var animRunning = false
+    private var lastFrameMs = 0L
+
+    private val frameTick = object : Runnable {
+        override fun run() {
+            if (!animRunning || !isAttachedToWindow || windowVisibility != VISIBLE || visibility != VISIBLE) {
+                animRunning = false
+                return
+            }
+            val now = android.os.SystemClock.uptimeMillis()
+            val dt = if (lastFrameMs == 0L) 0.033f else ((now - lastFrameMs).coerceIn(1L, 80L) / 1000f)
+            lastFrameMs = now
+            animPhase = (animPhase + dt * 1.15f) % (2f * PI.toFloat() * 100f)
+            invalidate()
+            postDelayed(this, 33L) // плавные 30 fps без лишнего расхода батареи
+        }
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    private fun syncAnim() {
+        val shouldRun = isAttachedToWindow && windowVisibility == VISIBLE && visibility == VISIBLE
+        if (shouldRun && !animRunning) {
+            animRunning = true
+            lastFrameMs = android.os.SystemClock.uptimeMillis()
+            removeCallbacks(frameTick)
+            post(frameTick)
+        } else if (!shouldRun && animRunning) {
+            animRunning = false
+            removeCallbacks(frameTick)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        syncAnim()
+    }
+
+    override fun onDetachedFromWindow() {
+        animRunning = false
+        removeCallbacks(frameTick)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        syncAnim()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        syncAnim()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -124,21 +176,25 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f || baseRadius <= 0f) return
 
-        // 1. Внешнее и кольцевое неоновое свечение
+        // 1. Внешнее и кольцевое неоновое свечение с мягким дыханием
+        val pulse = 0.88f + 0.12f * sin(animPhase * 1.2f)
         canvas.drawRect(0f, 0f, w, h, ambientGlowPaint)
-        canvas.drawCircle(cx, cy, baseRadius * 1.48f, ringHaloPaint)
+        ringHaloPaint.alpha = (255 * pulse).toInt().coerceIn(180, 255)
+        canvas.drawCircle(cx, cy, baseRadius * (1.44f + 0.06f * pulse), ringHaloPaint)
 
         // 2. Тонкая базовая орбита кольца
         canvas.drawCircle(cx, cy, baseRadius, ringTrackPaint)
 
-        // 3. 48 радиальных полос эквалайзера
+        // 3. 48 живых вращающихся радиальных полос эквалайзера
         val step = (2.0 * PI) / BAR_COUNT
+        val rotOffset = animPhase * 0.28
         for (i in 0 until BAR_COUNT) {
-            val angle = i * step - PI / 2.0
+            val angle = i * step - PI / 2.0 + rotOffset
             val cosA = cos(angle).toFloat()
             val sinA = sin(angle).toFloat()
-            val amp = barHeights[i]
-            val len = maxBarLen * (0.28f + 0.72f * amp)
+            val wave = 0.5f + 0.5f * sin((i * 0.42f - animPhase * 2.1f).toDouble()).toFloat()
+            val amp = (barHeights[i] * 0.58f + wave * 0.42f).coerceIn(0.12f, 1f)
+            val len = maxBarLen * (0.26f + 0.78f * amp)
 
             val rIn = baseRadius - len * 0.24f
             val rOut = baseRadius + len * 0.82f
