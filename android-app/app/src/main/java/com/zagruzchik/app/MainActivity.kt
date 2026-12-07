@@ -363,6 +363,26 @@ class MainActivity : AppCompatActivity() {
             Links.extract(input.text.toString())?.let { TransferActivity.open(this, it, input.text.toString()) }
         }
         activeCard.setOnClickListener { showPage(R.id.nav_jobs) }
+        // SoundAura 22.0: быстрый доступ к 8 умным инструментам прямо со вкладки загрузок
+        findViewById<View?>(R.id.toolShazam)?.setOnClickListener {
+            MusicRecognizer.showSheet(
+                this,
+                onFound = { t -> Playback.playQueue(this, listOf(Playback.QItem(t, Library.localFor(t), t.url)), 0) },
+                onFallbackVoice = { startVoiceSearch() },
+                snack = ::snack,
+            )
+        }
+        findViewById<View?>(R.id.toolRadar)?.setOnClickListener { ReleaseRadar.showSheet(this, ::snack) }
+        findViewById<View?>(R.id.toolBlend)?.setOnClickListener { AuraBlend.showSheet(this, ::snack) }
+        findViewById<View?>(R.id.toolJam)?.setOnClickListener { AuraJam.showSheet(this) { snack(it); if (shownPage == R.id.nav_settings) refreshMusicSettings() } }
+        findViewById<View?>(R.id.toolTasteMap)?.setOnClickListener { TasteMapSheet.show(this, ::snack) }
+        findViewById<View?>(R.id.toolQrSync)?.setOnClickListener {
+            QrSync.showSheet(this, snack = ::snack, onRestored = {
+                libraryStamp = null; refreshLibrary(); AudioFx.apply(this)
+            })
+        }
+        findViewById<View?>(R.id.toolAlarm)?.setOnClickListener { AuraAlarm.showSheet(this, ::snack) }
+        findViewById<View?>(R.id.toolTripCache)?.setOnClickListener { TripCache.showSheet(this, ::snack) }
     }
 
     /**

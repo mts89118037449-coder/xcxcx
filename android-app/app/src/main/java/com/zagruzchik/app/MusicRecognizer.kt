@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -42,8 +43,9 @@ import kotlin.math.sqrt
 
 /**
  * «Что играет рядом?» — распознавание музыки вокруг (Shazam-стиль).
- * Записывает 6 секунд 16 kHz mono PCM в память, упаковывает в WAV, отправляет в AudD API
- * и при неудаче/лимите мягко предлагает перейти к голосовому поиску / напеванию строчки.
+ * Записывает 6 секунд 16 kHz mono PCM в память, сначала распознаёт через встроенный
+ * Shazam v3 фингерпринтинг ([ShazamSignature]), а при отсутствии совпадения пробует AudD API
+ * и при неудаче мягко предлагает перейти к голосовому поиску / напеванию строчки.
  */
 object MusicRecognizer {
     const val REQ_RECORD_AUDIO = 4411
@@ -218,7 +220,7 @@ object MusicRecognizer {
         root.addView(header)
 
         val statusView = TextView(a).apply {
-            text = "Слушаю музыку вокруг… ($RECORD_SECONDS с)"
+            text = "Слушаю (Shazam)... ($RECORD_SECONDS с)"
             textSize = 14f
             setTextColor(muted)
             typeface = fontReg
@@ -444,7 +446,7 @@ object MusicRecognizer {
                 radar.setActive(true)
                 radar.level = 0f
                 resultBox.visibility = View.GONE
-                statusView.text = "Слушаю музыку вокруг… ($RECORD_SECONDS с)"
+                statusView.text = "Слушаю (Shazam)... ($RECORD_SECONDS с)"
 
                 thread(name = "sa-recognizer") {
                     val pcm = recordPcm(
@@ -455,7 +457,7 @@ object MusicRecognizer {
                             main.post {
                                 if (!cancelled.get() && !a.isDestroyed && dlg.isShowing) {
                                     statusView.text = if (remainingSec > 0) {
-                                        "Слушаю музыку вокруг… ($remainingSec с)"
+                                        "Слушаю (Shazam)... ($remainingSec с)"
                                     } else {
                                         "Ищу совпадение…"
                                     }
@@ -480,6 +482,19 @@ object MusicRecognizer {
                         }
                     }
 
+                    // 1. Primary engine: native pure-Kotlin Shazam v3 fingerprinting (unlimited & free)
+                    val shazamTrack = runCatching { ShazamSignature.recognize(pcm) }.getOrNull()
+                    if (cancelled.get()) return@thread
+                    if (shazamTrack != null) {
+                        main.post {
+                            if (!cancelled.get() && !a.isDestroyed && dlg.isShowing) {
+                                showFoundState(shazamTrack)
+                            }
+                        }
+                        return@thread
+                    }
+
+                    // 2. Fallback: AudD API
                     val wav = encodeWav(pcm, SAMPLE_RATE)
                     val raw = runCatching { uploadToAudd(wav) }.getOrNull()
                     if (cancelled.get()) return@thread
@@ -517,6 +532,30 @@ object MusicRecognizer {
         }
     }
 
+    private fun createAudioRecord(bufSize: Int): AudioRecord? {
+        val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            intArrayOf(MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.MIC)
+        } else {
+            intArrayOf(MediaRecorder.AudioSource.MIC)
+        }
+        for (src in sources) {
+            val rec = runCatching {
+                AudioRecord(
+                    src,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufSize,
+                )
+            }.getOrNull()
+            if (rec != null) {
+                if (rec.state == AudioRecord.STATE_INITIALIZED) return rec
+                runCatching { rec.release() }
+            }
+        }
+        return null
+    }
+
     private fun recordPcm(
         durationSec: Int,
         cancelled: AtomicBoolean,
@@ -529,20 +568,7 @@ object MusicRecognizer {
         )
         if (minBuf <= 0) return null
         val bufSize = maxOf(minBuf * 2, SAMPLE_RATE / 2)
-        val recorder = runCatching {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufSize,
-            )
-        }.getOrNull() ?: return null
-
-        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-            runCatching { recorder.release() }
-            return null
-        }
+        val recorder = createAudioRecord(bufSize) ?: return null
 
         val targetBytes = SAMPLE_RATE * 2 * durationSec
         val out = ByteArrayOutputStream(targetBytes)
