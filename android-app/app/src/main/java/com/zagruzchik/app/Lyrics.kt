@@ -18,15 +18,24 @@ object Lyrics {
     fun find(t: Track): Result? {
         val k = Library.key(t)
         cache[k]?.let { return it }
-        val genius = pool.submit<Pair<String, String>?> { runCatching { genius(t) }.getOrNull() }
         val lrc = pool.submit<Pair<String?, List<Line>>?> { runCatching { lrclib(t) }.getOrNull() }
-        val g = runCatching { genius.get(15, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
-        val l = runCatching { lrc.get(15, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
+        val genius = pool.submit<Pair<String, String>?> { runCatching { genius(t) }.getOrNull() }
+        // Сначала быстро ждём LRCLIB (обычно 0.3–1.2 с): если нашёл синхронные строки — сразу отдаём в плеер,
+        // НЕ блокируя показ мини-текста 15-секундным таймаутом Genius!
+        val l = runCatching { lrc.get(4, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
         val synced = l?.second.orEmpty()
+        if (synced.isNotEmpty()) {
+            genius.cancel(true)
+            val txt = l?.first?.takeIf { it.isNotBlank() } ?: synced.joinToString("\n") { it.text }
+            return Result(txt, "LRCLIB", null, synced).also { cache[k] = it }
+        }
+        if (!l?.first.isNullOrBlank()) {
+            genius.cancel(true)
+            return Result(l!!.first!!, "LRCLIB", null, emptyList()).also { cache[k] = it }
+        }
+        val g = runCatching { genius.get(4, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
         val r = when {
             g != null -> Result(g.first, "Genius", g.second, synced)
-            l?.first != null -> Result(l.first!!, "LRCLIB", null, synced)
-            synced.isNotEmpty() -> Result(synced.joinToString("\n") { it.text }, "LRCLIB", null, synced)
             else -> return null
         }
         cache[k] = r
