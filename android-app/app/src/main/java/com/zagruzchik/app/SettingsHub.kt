@@ -309,6 +309,9 @@ object SettingsHub {
             subtitle = "Авто-старт, жесты, будильник, скорость старта и качество звука",
         ) { refreshSheet, dismiss ->
             val autoBt = PlayerGestures.autoResumeEnabled(a)
+            val btCount = BtScenarios.all(a).size
+            val cfCurve = Settings.crossfadeCurve(a)
+            val discordStatus = DiscordPresence.statusLabel(a)
             val shakeOn = ShakeToSkip.isEnabled(a)
             val ecoOn = BatteryEcoMode.isAutoEnabled(a)
             val alarmOn = AuraAlarm.isEnabled(a)
@@ -326,6 +329,42 @@ object SettingsHub {
                 ) {
                     PlayerGestures.setAutoResumeEnabled(a, !autoBt)
                     refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_equalizer,
+                    title = "Bluetooth-сценарии",
+                    value = if (btCount > 0) "$btCount устр." else "Настроить",
+                    hint = "Свой пресет эквалайзера, авто-старт и «Моя аура» для каждой гарнитуры или машины",
+                ) {
+                    openChildSheet(a, dismiss) {
+                        BtScenarios.showSheet(a) { snack(it); onRefresh() }
+                    }
+                },
+                RowItem(
+                    icon = R.drawable.ic_music_note,
+                    title = "Кривая кроссфейда",
+                    value = cfCurve.label,
+                    hint = cfCurve.hint,
+                ) {
+                    showChoiceSheet(
+                        a,
+                        "Кривая кроссфейда",
+                        CrossfadeCurve.entries.map { it.label to it.hint },
+                        cfCurve.ordinal,
+                    ) { i ->
+                        Settings.setCrossfadeCurve(a, CrossfadeCurve.entries[i])
+                        refreshSheet(); onRefresh()
+                    }
+                },
+                RowItem(
+                    icon = R.drawable.ic_share,
+                    title = "Discord Rich Presence",
+                    value = discordStatus,
+                    hint = "Показывать текущий трек, таймер и строку текста в статусе Discord",
+                ) {
+                    openChildSheet(a, dismiss) {
+                        DiscordPresence.showSheet(a) { snack(it); onRefresh() }
+                    }
                 },
                 RowItem(
                     icon = R.drawable.ic_skip_next,
@@ -812,6 +851,18 @@ object SettingsHub {
                         )
                     )
                 }
+                add(
+                    RowItem(
+                        icon = R.drawable.ic_share,
+                        title = "Discord Rich Presence",
+                        value = DiscordPresence.statusLabel(a),
+                        hint = "Показывать играющий трек и строку текста в профиле Discord",
+                    ) {
+                        openChildSheet(a, dismiss) {
+                            DiscordPresence.showSheet(a) { }
+                        }
+                    }
+                )
                 add(
                     RowItem(
                         icon = R.drawable.ic_upload_file,

@@ -175,6 +175,23 @@ class WaveSeekView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
     private val count = 48
     private var heights = makeHeights()
 
+    /** Устанавливает реальную волну трека (нормализованные амплитуды 0..1) поверх заглушки. */
+    fun setSamples(samples: FloatArray?) {
+        if (samples == null || samples.isEmpty()) return
+        val n = samples.size
+        heights = FloatArray(count) { i ->
+            val raw = if (n == count) samples[i] else {
+                val pos = i.toFloat() * (n - 1) / (count - 1).coerceAtLeast(1)
+                val lo = pos.toInt().coerceIn(0, n - 1)
+                val hi = (lo + 1).coerceAtMost(n - 1)
+                val frac = pos - lo
+                samples[lo] * (1f - frac) + samples[hi] * frac
+            }
+            (0.16f + raw.coerceIn(0f, 1f) * 0.84f).coerceIn(0.16f, 1f)
+        }
+        invalidate()
+    }
+
     private fun makeHeights(): FloatArray {
         val r = java.util.Random(seed.toLong())
         var prev = 0.5f

@@ -55,7 +55,7 @@ class PlaybackService : MediaSessionService() {
                         .setEnableFloatOutput(true)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     if (!isTv) {
-                        b.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(Exciter()))
+                        b.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(DspEqProcessor(), Exciter()))
                     }
                     b.build()
                 }.getOrElse {
@@ -63,7 +63,7 @@ class PlaybackService : MediaSessionService() {
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     if (!isTv) {
-                        fallback.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(Exciter()))
+                        fallback.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(DspEqProcessor(), Exciter()))
                     }
                     fallback.build()
                 }
@@ -120,6 +120,7 @@ class PlaybackService : MediaSessionService() {
         SoundModes.attachSession(player.audioSessionId)
         PlayerGestures.installHeadsetAutoResume(this)
         ShakeToSkip.startIfEnabled(this)
+        PlayerRecovery.watchNetwork(this)
         player.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
                 AudioFx.attach(this@PlaybackService, audioSessionId)
@@ -133,9 +134,36 @@ class PlaybackService : MediaSessionService() {
             val isVideo = x?.getBoolean(Playback.X_VIDEO) == true || x?.getString(Playback.X_LOCAL_MIME)?.startsWith("video") == true
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !isVideo).build()
         }
+        fun pushDiscordPresence() {
+            val md = player.currentMediaItem?.mediaMetadata ?: return
+            val title = md.title?.toString().orEmpty()
+            if (title.isBlank()) return
+            val artist = md.artist?.toString().orEmpty()
+            val dur = player.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+            DiscordPresence.updateTrack(
+                ctx = this@PlaybackService,
+                title = title,
+                artist = artist,
+                playing = player.isPlaying,
+                positionMs = player.currentPosition.coerceAtLeast(0L),
+                durationMs = dur,
+            )
+        }
         player.addListener(object : androidx.media3.common.Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = videoOff(mediaItem)
-            override fun onIsPlayingChanged(isPlaying: Boolean) = SoundModes.setPlaying(isPlaying)
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                videoOff(mediaItem)
+                pushDiscordPresence()
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                SoundModes.setPlaying(isPlaying)
+                pushDiscordPresence()
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    PlayerRecovery.clearPending()
+                    pushDiscordPresence()
+                }
+            }
         })
         // Тишина в начале и конце песен вырезается — следующая песня начинается без паузы.
         player.skipSilenceEnabled = AudioFx.skipSilence(this)
@@ -253,6 +281,8 @@ class PlaybackService : MediaSessionService() {
         cast?.setSessionAvailabilityListener(null)
         cast?.release()
         AudioFx.onSkipSilence = null
+        PlayerRecovery.stopWatching(this)
+        DiscordPresence.disconnect()
         AudioFx.release()
         SoundModes.release()
         ShakeToSkip.stop()

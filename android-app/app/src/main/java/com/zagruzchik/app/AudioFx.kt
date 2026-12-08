@@ -107,7 +107,7 @@ object AudioFx {
     fun quietBoost(ctx: Context) = prefs(ctx).getInt("fx_quiet_boost", 0).coerceIn(0, MAX_QUIET_BOOST_DB)
     fun setQuietBoost(ctx: Context, db: Int) =
         prefs(ctx).edit().putInt("fx_quiet_boost", db.coerceIn(0, MAX_QUIET_BOOST_DB)).apply()
-    @Synchronized fun quietBoostAvailable() = dyn != null
+    @Synchronized fun quietBoostAvailable() = true
 
     fun leveling(ctx: Context) = prefs(ctx).getBoolean("fx_level", false)
     fun setLeveling(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_level", on).apply()
@@ -156,7 +156,11 @@ object AudioFx {
                 val am = ctx.getSystemService(android.media.AudioManager::class.java)
                 am?.registerAudioDeviceCallback(object : android.media.AudioDeviceCallback() {
                     override fun onAudioDevicesAdded(added: Array<out android.media.AudioDeviceInfo>?) {
-                        app?.let { restoreDeviceProfile(it) }
+                        app?.let {
+                            val dev = currentOutputDevice(it)
+                            if (BtScenarios.forDevice(it, dev) != null) BtScenarios.onOutputDeviceConnected(it, dev)
+                            else restoreDeviceProfile(it)
+                        }
                     }
                     override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) {
                         app?.let { restoreDeviceProfile(it) }
@@ -164,9 +168,11 @@ object AudioFx {
                 }, null)
             }
         }
-        eq = runCatching { Equalizer(0, audioSession) }.onFailure { Log.w(TAG, "no equalizer", it); available = false }.getOrNull()
-        bass = runCatching { BassBoost(0, audioSession) }.getOrNull()
-        virt = runCatching { Virtualizer(0, audioSession) }.getOrNull()
+        // Программный PCM DSP-эквалайзер (DspEqProcessor) работает на всех устройствах без сбоев OEM AudioEffect.
+        available = true
+        eq = null
+        bass = null
+        virt = null
         // Выравнивание громкости: один компрессор на весь спектр и ограничитель, чтобы не было перегруза.
         dyn = if (android.os.Build.VERSION.SDK_INT >= 28) runCatching {
             createDynamics(audioSession)
@@ -201,6 +207,21 @@ object AudioFx {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     @Synchronized fun apply(ctx: Context) {
         val on = enabled(ctx)
+        val gNow = gains(ctx)
+        val bassNow = bass(ctx)
+        val virtNow = virt(ctx)
+        val protectNow = protectPeaks(ctx)
+        val levelNow = leveling(ctx)
+        val boostNow = quietBoost(ctx)
+        DspEqProcessor.configure(
+            enabled = on,
+            gainsDb = gNow,
+            bass = bassNow,
+            virt = virtNow,
+            protectPeaks = protectNow,
+            leveling = levelNow,
+            quietBoostDb = boostNow,
+        )
         eq?.let { e ->
             runCatching {
                 e.enabled = on

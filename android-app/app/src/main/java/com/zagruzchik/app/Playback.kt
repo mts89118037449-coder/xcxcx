@@ -787,6 +787,10 @@ object Playback {
             }
             // Фрагмент не открылся — показываем «готовлю», полная версия включится сама, как только найдётся.
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (PlayerRecovery.tryAudioTrackRecover(c, error.errorCode)) {
+                    AppLog.add("АВТОВОССТАНОВЛЕНИЕ AudioTrack (${error.errorCodeName})")
+                    return
+                }
                 sourceSwap?.let { swap ->
                     main.post { if (sourceSwap === swap) abortSourceSwap(c, swap) }
                     return
@@ -832,6 +836,22 @@ object Playback {
                 val attempt = recoveryAt.compute(key) { _, prev ->
                     if (prev == null || now - prev.first > 60_000L) now to 1 else prev.first to (prev.second + 1)
                 }!!
+                if (t.title.isNotBlank() && PlayerRecovery.isNetworkError(error.errorCode) && !PlayerRecovery.hasNetwork(app)) {
+                    AppLog.add("АВТОВОССТАНОВЛЕНИЕ: нет сети — жду возврата для «${t.label}»")
+                    Pending.set(t, loading = true, error = "Нет сети — продолжу автоматически при подключении")
+                    val failedGen = activeQueueGen
+                    val resumePos = resume
+                    val i = c.currentMediaItemIndex
+                    val rest = queue.drop(maxOf(0, nextToAdd - (c.mediaItemCount - i)))
+                    val here = rest.firstOrNull { Library.key(it.track) == key } ?: QItem(t, null, m?.extras?.getString(X_SOURCE_URL))
+                    PlayerRecovery.scheduleNetworkResume {
+                        if (failedGen == queueGen && requestedIndex == null) {
+                            AppLog.add("АВТОВОССТАНОВЛЕНИЕ: сеть вернулась — продолжаю «${t.label}»")
+                            playQueue(app, listOf(here) + rest.filter { it !== here }, 0, openScreen = false, auto = false, resumePosition = resumePos)
+                        }
+                    }
+                    return
+                }
                 val canRecover = t.title.isNotBlank() && attempt.second <= 2
                 if (canRecover) {
                     // A failed network stream is not proof the song is unavailable.
@@ -1294,14 +1314,15 @@ object Playback {
                 val rem = if (dur > 0) dur - pos else Long.MAX_VALUE
                 val cfMs = cfSec * 1000L
                 val rampingIn = crossfadeRampStartMs > 0L && now - crossfadeRampStartMs < 1200L
+                val curve = Settings.crossfadeCurve(app)
                 val vol = when {
                     rampingIn -> {
                         val f = (now - crossfadeRampStartMs) / 1200f
-                        (0.2f + 0.8f * f).coerceIn(0.2f, 1f)
+                        CrossfadeGain.fadeIn(f, curve, minVol = 0.14f)
                     }
                     hasNext(c) && dur > cfMs * 2 && rem in 1L..cfMs -> {
                         crossfadeRampStartMs = 0L
-                        (rem.toFloat() / cfMs.toFloat()).coerceIn(0.18f, 1f)
+                        CrossfadeGain.fadeOut(rem.toFloat() / cfMs.toFloat(), curve, minVol = 0.14f)
                     }
                     else -> {
                         crossfadeRampStartMs = 0L

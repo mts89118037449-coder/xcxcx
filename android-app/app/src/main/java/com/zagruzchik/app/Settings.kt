@@ -83,6 +83,12 @@ object Settings {
     fun crossfadeSec(ctx: Context) = prefs(ctx).getInt("crossfadeSec", 3)
     fun setCrossfadeSec(ctx: Context, sec: Int) = prefs(ctx).edit().putInt("crossfadeSec", sec.coerceIn(0, 8)).apply()
 
+    /** Кривая громкости кроссфейда (Equal-Power по умолчанию — без провала в середине). */
+    fun crossfadeCurve(ctx: Context): CrossfadeCurve =
+        CrossfadeCurve.fromKey(prefs(ctx).getString("crossfadeCurve", CrossfadeCurve.EQUAL_POWER.key))
+    fun setCrossfadeCurve(ctx: Context, curve: CrossfadeCurve) =
+        prefs(ctx).edit().putString("crossfadeCurve", curve.key).apply()
+
     /** Скачивать песню на телефон, когда ставишь ♥. */
     fun saveLiked(ctx: Context) = prefs(ctx).getBoolean("saveLiked", true)
     fun setSaveLiked(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("saveLiked", on).apply()

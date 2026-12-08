@@ -148,6 +148,15 @@ object LyricsSheet {
             accent = initialC1
             contentDescription = "Перемотка"
         }
+        fun loadRealWave(target: Track) {
+            val s = (target.title + target.artist).hashCode()
+            val localUri = Library.localFor(target)?.let { android.net.Uri.parse(it) }
+            val localPath = TrackWaveform.resolveLocalPath(act, target, localUri)
+            TrackWaveform.load(act, Library.key(target), localPath) { samples ->
+                if (waveSeek.seed == s) waveSeek.setSamples(samples)
+            }
+        }
+        loadRealWave(t)
         Images.intoTrack(coverIv, t, R.drawable.ph_cover) { bmp ->
             if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@intoTrack
             val dom = Images.dominant(bmp)
@@ -689,6 +698,20 @@ object LyricsSheet {
                             }
                         }
                         lastActive = idx
+                        if (idx >= 0 && DiscordPresence.isEnabled(act) && DiscordPresence.showLyrics(act)) {
+                            val lineText = synced.getOrNull(idx)?.text?.trim()
+                            if (!lineText.isNullOrBlank()) {
+                                DiscordPresence.updateTrack(
+                                    ctx = act,
+                                    title = t.title,
+                                    artist = t.artist,
+                                    playing = true,
+                                    positionMs = posMs.coerceAtLeast(0L),
+                                    durationMs = durMs.coerceAtLeast(0L),
+                                    lyricLine = lineText,
+                                )
+                            }
+                        }
                     }
                     updateJumpToCurrentBtn()
                 }
@@ -962,6 +985,7 @@ object LyricsSheet {
                 artistTv.text = target.artist
                 waveSeek.seed = (target.title + target.artist).hashCode()
                 waveSeek.progress = 0f
+                loadRealWave(target)
                 paintFavorite(Library.isSaved(target))
                 coverIv.tag = null
                 Images.intoTrack(coverIv, target, R.drawable.ph_cover) { bmp ->

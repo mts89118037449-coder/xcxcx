@@ -671,8 +671,21 @@ class NowPlayingActivity : AppCompatActivity() {
             }
             if (!isPreview) loadLyrics(Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(),
                 (Playback.duration(c) / 1000).toInt().coerceAtLeast(0)))
-            // Рисунок «волны» — свой у каждой песни.
-            (seekView as? WaveSeekView)?.let { w -> val s = (m.title?.toString() + m.artist).hashCode(); if (w.seed != s) w.seed = s }
+            // Рисунок «волны» — свой у каждой песни (мгновенно заглушка + реальная огибающая из файла/кэша).
+            (seekView as? WaveSeekView)?.let { w ->
+                val tTitle = m.title?.toString().orEmpty()
+                val tArtist = m.artist?.toString().orEmpty()
+                val s = (tTitle + tArtist).hashCode()
+                if (w.seed != s) {
+                    w.seed = s
+                    val track = Track(tTitle, tArtist)
+                    val uri = c.currentMediaItem?.localConfiguration?.uri
+                    val localPath = TrackWaveform.resolveLocalPath(this, track, uri)
+                    TrackWaveform.load(this, Library.key(track), localPath) { samples ->
+                        if (w.seed == s) w.setSamples(samples)
+                    }
+                }
+            }
         }
         val playing = c?.isPlaying == true
         findViewById<EqBarsView>(R.id.npEq).playing(playing)
