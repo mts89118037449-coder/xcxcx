@@ -150,7 +150,7 @@ object LyricsSheet {
         }
         fun loadRealWave(target: Track) {
             val s = (target.title + target.artist).hashCode()
-            val localUri = Library.localFor(target)?.let { android.net.Uri.parse(it) }
+            val localUri = Library.localFor(target)?.uri?.let { android.net.Uri.parse(it) }
             val localPath = TrackWaveform.resolveLocalPath(act, target, localUri)
             TrackWaveform.load(act, Library.key(target), localPath) { samples ->
                 if (waveSeek.seed == s) waveSeek.setSamples(samples)
