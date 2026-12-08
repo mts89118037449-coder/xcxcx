@@ -83,7 +83,7 @@ class SoundAuraV23Test {
 
     @Test
     fun discordPresencePayloadAndSanitize() {
-        assertEquals("abc.123", DiscordPresence.sanitizeToken("  "abc.123"  "))
+        assertEquals("abc.123", DiscordPresence.sanitizeToken("  \"abc.123\"  "))
         val payload = DiscordPresence.buildPresencePayload(
             title = "Numb",
             artist = "Linkin Park",
