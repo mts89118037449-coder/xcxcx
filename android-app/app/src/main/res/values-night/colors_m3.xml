@@ -1,33 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- SoundAura: тёмная тема — графит с фиолетовым оттенком -->
+<!-- SoundAura: Cosmic Obsidian Neon Aura dark theme -->
 <resources>
-    <color name="m3_primary">#C9B6FF</color>
-    <color name="m3_onPrimary">#2A0E73</color>
+    <color name="m3_primary">#C4B5FD</color>
+    <color name="m3_onPrimary">#220B5E</color>
     <color name="m3_primaryContainer">#6236E8</color>
-    <color name="m3_onPrimaryContainer">#FFFFFF</color>
-    <color name="m3_secondary">#FF9BC6</color>
-    <color name="m3_onSecondary">#5C1038</color>
-    <color name="m3_secondaryContainer">#1D1A25</color>
-    <color name="m3_onSecondaryContainer">#F4F4F5</color>
-    <color name="m3_tertiary">#E0457F</color>
-    <color name="m3_onTertiary">#FFFFFF</color>
-    <color name="m3_tertiaryContainer">#26232F</color>
-    <color name="m3_onTertiaryContainer">#F4F4F5</color>
+    <color name="m3_onPrimaryContainer">#F8F7FC</color>
+    <color name="m3_secondary">#FF4D94</color>
+    <color name="m3_onSecondary">#3B051D</color>
+    <color name="m3_secondaryContainer">#1E1730</color>
+    <color name="m3_onSecondaryContainer">#F8F7FC</color>
+    <color name="m3_tertiary">#00F5D4</color>
+    <color name="m3_onTertiary">#042621</color>
+    <color name="m3_tertiaryContainer">#13242A</color>
+    <color name="m3_onTertiaryContainer">#F8F7FC</color>
     <color name="m3_error">#FFB4AB</color>
     <color name="m3_onError">#690005</color>
     <color name="m3_errorContainer">#93000A</color>
     <color name="m3_onErrorContainer">#FFDAD6</color>
-    <color name="m3_background">#09090E</color>
-    <color name="m3_onBackground">#F4F4F5</color>
-    <color name="m3_surface">#09090E</color>
-    <color name="m3_onSurface">#F4F4F5</color>
-    <color name="m3_surfaceVariant">#181826</color>
-    <color name="m3_onSurfaceVariant">#A8A4B8</color>
-    <color name="m3_outline">#3A364D</color>
-    <color name="m3_outlineVariant">#24FFFFFF</color>
-    <color name="m3_surfaceContainerLowest">#07070B</color>
-    <color name="m3_surfaceContainerLow">#0E0E15</color>
-    <color name="m3_surfaceContainer">#161622</color>
-    <color name="m3_surfaceContainerHigh">#161622</color>
-    <color name="m3_surfaceContainerHighest">#1F1F2E</color>
+    <color name="m3_background">#08070E</color>
+    <color name="m3_onBackground">#F8F7FC</color>
+    <color name="m3_surface">#08070E</color>
+    <color name="m3_onSurface">#F8F7FC</color>
+    <color name="m3_surfaceVariant">#18142B</color>
+    <color name="m3_onSurfaceVariant">#B8B3C8</color>
+    <color name="m3_outline">#3D3359</color>
+    <color name="m3_outlineVariant">#289D4EDD</color>
+    <color name="m3_surfaceContainerLowest">#06050B</color>
+    <color name="m3_surfaceContainerLow">#0E0B18</color>
+    <color name="m3_surfaceContainer">#131022</color>
+    <color name="m3_surfaceContainerHigh">#18142B</color>
+    <color name="m3_surfaceContainerHighest">#211C38</color>
 </resources>

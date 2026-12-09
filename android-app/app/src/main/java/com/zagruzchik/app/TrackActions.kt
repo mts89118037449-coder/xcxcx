@@ -1,24 +1,68 @@
 package com.zagruzchik.app
 
 import android.app.Activity
+import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearanceModel
 import kotlin.concurrent.thread
 
+private fun Context.sheetDp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+private fun cosmicGlassSheetBackground(ctx: Context): LayerDrawable {
+    val radius = ctx.sheetDp(28).toFloat()
+    val topRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
+    val strokePx = ctx.sheetDp(1).coerceAtLeast(1)
+
+    val base = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(0xF50B0917.toInt(), 0xFA07050F.toInt()),
+    ).apply {
+        cornerRadii = topRadii
+        setStroke(strokePx, 0x389D4EDD)
+    }
+
+    val topGlow = GradientDrawable().apply {
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        setGradientCenter(0.5f, 0.0f)
+        gradientRadius = ctx.sheetDp(260).toFloat()
+        colors = intArrayOf(0x289D4EDD, 0x10FF4D94, Color.TRANSPARENT)
+        cornerRadii = topRadii
+    }
+
+    return LayerDrawable(arrayOf(base, topGlow)).apply {
+        setLayerInset(1, strokePx, strokePx, strokePx, 0)
+    }
+}
+
 internal fun BottomSheetDialog.makeGlassSheet(root: View, extraOnShow: (() -> Unit)? = null) {
-    root.setBackgroundResource(R.drawable.bg_glass_sheet)
+    root.background = cosmicGlassSheetBackground(root.context)
     setOnShowListener {
+        window?.setDimAmount(0.68f)
         findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+        root.animate().cancel()
+        root.alpha = 0f
+        root.translationY = root.context.sheetDp(18).toFloat()
+        root.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator(2.2f))
+            .start()
         extraOnShow?.invoke()
     }
 }
@@ -26,9 +70,9 @@ internal fun BottomSheetDialog.makeGlassSheet(root: View, extraOnShow: (() -> Un
 internal fun glassDragHandle(a: Activity): View = View(a).apply {
     background = GradientDrawable().apply {
         cornerRadius = a.dp(2).toFloat()
-        setColor(0x48FFFFFF)
+        setColor(0x58C4B5FD)
     }
-    layoutParams = LinearLayout.LayoutParams(a.dp(38), a.dp(4)).apply {
+    layoutParams = LinearLayout.LayoutParams(a.dp(40), a.dp(4)).apply {
         gravity = Gravity.CENTER_HORIZONTAL
         topMargin = a.dp(10)
         bottomMargin = a.dp(12)
@@ -36,8 +80,8 @@ internal fun glassDragHandle(a: Activity): View = View(a).apply {
 }
 
 internal fun glassDivider(a: Activity): View = View(a).apply {
-    setBackgroundColor(0x18FFFFFF)
-    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(1)).apply {
+    setBackgroundColor(0x1CFFFFFF)
+    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(1).coerceAtLeast(1)).apply {
         topMargin = a.dp(4)
         bottomMargin = a.dp(6)
     }
@@ -47,11 +91,25 @@ internal fun glassDivider(a: Activity): View = View(a).apply {
 object TrackActions {
     fun favoriteMessage(saved: Boolean) = if (saved) "В избранном" else "Убрано из избранного"
 
+    private fun neonBadge(a: Activity, neonColor: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        gradientType = GradientDrawable.RADIAL_GRADIENT
+        gradientRadius = a.dp(36) * 0.56f
+        colors = intArrayOf(
+            ColorUtils.setAlphaComponent(neonColor, 0x8C),
+            ColorUtils.setAlphaComponent(neonColor, 0x2E),
+            Color.TRANSPARENT,
+        )
+    }
+
     fun show(a: Activity, t: Track, snack: (String) -> Unit, pageUrl: String? = null, directUrl: String? = null, local: SavedFile? = null,
              onLikeChanged: (Boolean) -> Unit = {}) {
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFFA8A4B8.toInt()
+        val onSurface = 0xFFF8F7FC.toInt()
+        val muted = 0xFFB8B3C8.toInt()
+        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
         val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), 0, a.dp(20), a.dp(24)) }
         root.addView(glassDragHandle(a))
 
@@ -62,20 +120,55 @@ object TrackActions {
             Images.into(this, t.cover, R.drawable.ph_cover)
         }, LinearLayout.LayoutParams(a.dp(56), a.dp(56)))
         val names = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
-        names.addView(TextView(a).apply { text = t.title; textSize = 17f; setTextColor(onSurface); typeface = ResourcesCompat.getFont(a, R.font.onest_semibold); maxLines = 1 })
-        names.addView(TextView(a).apply { text = t.artist; textSize = 14f; setTextColor(muted); maxLines = 1 })
-        head.addView(names)
+        names.addView(TextView(a).apply {
+            text = t.title
+            textSize = 17f
+            setTextColor(onSurface)
+            if (fontSemi != null) typeface = fontSemi
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        names.addView(TextView(a).apply {
+            text = t.artist
+            textSize = 14f
+            setTextColor(muted)
+            if (fontReg != null) typeface = fontReg
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        })
+        head.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         root.addView(head)
         root.addView(glassDivider(a))
 
-        fun item(icon: Int, label: String, iconTint: Int = onSurface, action: () -> Unit) {
+        fun item(icon: Int, label: String, neonColor: Int = 0xFFC4B5FD.toInt(), action: () -> Unit) {
             root.addView(LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = a.dp(52)
+                setPadding(a.dp(4), a.dp(6), a.dp(4), a.dp(6))
                 isFocusable = true
                 background = a.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let { ta -> ta.getDrawable(0).also { ta.recycle() } }
-                addView(ImageView(a).apply { setImageResource(icon); setColorFilter(iconTint) }, LinearLayout.LayoutParams(a.dp(24), a.dp(24)))
-                addView(TextView(a).apply { text = label; textSize = 16f; setTextColor(onSurface); setPadding(a.dp(16), 0, 0, 0) })
+
+                val badge = LinearLayout(a).apply {
+                    gravity = Gravity.CENTER
+                    background = neonBadge(a, neonColor)
+                    addView(ImageView(a).apply {
+                        setImageResource(icon)
+                        imageTintList = ColorStateList.valueOf(ColorUtils.blendARGB(neonColor, Color.WHITE, 0.42f))
+                    }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
+                }
+                addView(badge, LinearLayout.LayoutParams(a.dp(36), a.dp(36)))
+
+                addView(TextView(a).apply {
+                    text = label
+                    textSize = 15.5f
+                    setTextColor(onSurface)
+                    if (fontMed != null) typeface = fontMed
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(a.dp(14), 0, 0, 0)
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
                 setOnClickListener { dlg.dismiss(); action() }
             })
         }
@@ -83,36 +176,37 @@ object TrackActions {
         item(
             if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
             if (saved) "Убрать из любимого" else "В любимое",
-            iconTint = if (saved) Aura.PINK else onSurface,
+            neonColor = if (saved) 0xFFFF4D94.toInt() else 0xFFE879F9.toInt(),
         ) {
             val now = Library.like(a, t, pageUrl ?: directUrl, t.url)
             onLikeChanged(now)
             snack(favoriteMessage(now))
         }
-        item(R.drawable.ic_queue_music, "Играть следующим") {
+        item(R.drawable.ic_queue_music, "Играть следующим", neonColor = 0xFFA855F7.toInt()) {
             Playback.playNext(a, Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl))
             snack("Следующей сыграет «${t.title}»")
         }
-        if (local == null) item(R.drawable.ic_download, "Скачать") {
+        if (local == null) item(R.drawable.ic_download, "Скачать", neonColor = 0xFF38BDF8.toInt()) {
             val u = directUrl ?: pageUrl ?: t.url ?: return@item snack("Эту песню можно только послушать")
             DownloadService.enqueue(a, u, Format.MP3, t.label)
             snack("Скачиваю «${t.title}»")
         }
-        item(R.drawable.ic_ringtone, "Поставить на звонок / будильник") {
+        item(R.drawable.ic_ringtone, "Поставить на звонок / будильник", neonColor = 0xFFF59E0B.toInt()) {
             RingtoneMaker.show(a, t, snack, local = local, directUrl = directUrl ?: pageUrl)
         }
-        item(R.drawable.ic_lyrics, "Редактировать теги и обложку") {
+        item(R.drawable.ic_lyrics, "Редактировать теги и обложку", neonColor = 0xFFC084FC.toInt()) {
             TagEditor.showSheet(a, t, snack)
         }
-        item(R.drawable.ic_favorite_border, "Цветные теги (Машина / Спорт / Ночь)") {
+        item(R.drawable.ic_favorite_border, "Цветные теги (Машина / Спорт / Ночь)", neonColor = 0xFFFF4D94.toInt()) {
             TrackTags.showPickerSheet(a, t, snack)
         }
         if (t.artist.isNotBlank()) {
-            item(R.drawable.ic_person_outline, "Исполнитель: ${t.artist}") { Rows.openArtist(a, t.artist) }
+            item(R.drawable.ic_person_outline, "Исполнитель: ${t.artist}", neonColor = 0xFF818CF8.toInt()) { Rows.openArtist(a, t.artist) }
             val blocked = Taste.isArtistBlocked(t.artist)
             item(
                 R.drawable.ic_close,
                 if (blocked) "Снова предлагать: ${t.artist}" else "Не предлагать: ${t.artist}",
+                neonColor = if (blocked) 0xFF00F5D4.toInt() else 0xFFF43F5E.toInt(),
             ) {
                 if (blocked) {
                     Taste.unblockArtist(t.artist)
@@ -122,7 +216,7 @@ object TrackActions {
                     snack("«${t.artist}» скрыт из подборок и радио")
                 }
             }
-            item(R.drawable.ic_queue_music, "Радио по этой песне") {
+            item(R.drawable.ic_queue_music, "Радио по этой песне", neonColor = 0xFFE040FB.toInt()) {
                 snack("Радио: похоже на «${t.title}»")
                 thread {
                     val list = runCatching { Catalog.radio(t, listOf(t)) }.getOrDefault(emptyList())
@@ -130,11 +224,11 @@ object TrackActions {
                 }
             }
         }
-        item(R.drawable.ic_link, "Где ещё послушать") { TransferActivity.openTrack(a, t, t.url) }
+        item(R.drawable.ic_link, "Где ещё послушать", neonColor = 0xFF2DD4BF.toInt()) { TransferActivity.openTrack(a, t, t.url) }
         // Песня есть на нескольких площадках — выбрать, откуда играть; выбор запоминается за песней.
-        item(R.drawable.ic_headphones, "Источник песни" + if (Streams.chosen(t) != null) ": выбран" else "") { SourcePicker.show(a, t) }
+        item(R.drawable.ic_headphones, "Источник песни" + if (Streams.chosen(t) != null) ": выбран" else "", neonColor = 0xFF22D3EE.toInt()) { SourcePicker.show(a, t) }
         // Поиск не находит или включает не ту версию — человек сам даёт страницу песни, запоминаем.
-        item(R.drawable.ic_link, if (Streams.pinned(t) != null) "Своя ссылка: изменить" else "Указать свою ссылку на песню") {
+        item(R.drawable.ic_link, if (Streams.pinned(t) != null) "Своя ссылка: изменить" else "Указать свою ссылку на песню", neonColor = 0xFF60A5FA.toInt()) {
             val input = android.widget.EditText(a).apply { hint = "YouTube, SoundCloud, VK Видео…"; setSingleLine(); setText(Streams.pinned(t).orEmpty()) }
             val box = android.widget.FrameLayout(a).apply { setPadding(a.dp(22), a.dp(8), a.dp(22), 0); addView(input) }
             com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
@@ -164,44 +258,71 @@ internal fun showChoiceSheet(
     action: (Int) -> Unit,
 ) {
     val dialog = BottomSheetDialog(activity)
+    val onSurface = 0xFFF8F7FC.toInt()
+    val muted = 0xFFB8B3C8.toInt()
+    val valueAccent = 0xFFD8B4FE.toInt()
+    val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
+    val fontMed = ResourcesCompat.getFont(activity, R.font.onest_medium)
+    val fontReg = ResourcesCompat.getFont(activity, R.font.onest_regular)
+
     val root = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(activity.dp(20), 0, activity.dp(20), activity.dp(16))
+        setPadding(activity.dp(18), 0, activity.dp(18), activity.dp(20))
     }
     root.addView(glassDragHandle(activity))
     root.addView(TextView(activity).apply {
         text = title
-        textSize = 22f
-        setTextColor(Color.WHITE)
-        typeface = ResourcesCompat.getFont(activity, R.font.onest_semibold)
-        setPadding(activity.dp(12), 0, 0, activity.dp(10))
+        textSize = 21f
+        setTextColor(onSurface)
+        if (fontSemi != null) typeface = fontSemi
+        setPadding(activity.dp(6), 0, activity.dp(6), activity.dp(12))
     })
     val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     choices.forEachIndexed { index, (label, detail) ->
-        list.addView(LinearLayout(activity).apply {
+        val isSelected = index == selected
+        val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            minimumHeight = activity.dp(48)
+            minimumHeight = activity.dp(50)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8))
+            setPadding(activity.dp(14), activity.dp(11), activity.dp(14), activity.dp(11))
             isFocusable = true
-            background = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let {
-                it.getDrawable(0).also { _ -> it.recycle() }
+            isClickable = true
+            background = GradientDrawable().apply {
+                cornerRadius = activity.dp(15).toFloat()
+                setColor(if (isSelected) 0x389D4EDD else 0xCC120E21.toInt())
+                setStroke(
+                    activity.dp(1).coerceAtLeast(1),
+                    if (isSelected) 0xB8C4B5FD.toInt() else 0x339D4EDD,
+                )
             }
             addView(TextView(activity).apply {
-                text = if (index == selected) "✓  $label" else label
-                textSize = 16f
-                typeface = ResourcesCompat.getFont(activity, R.font.onest_medium)
-                setTextColor(if (index == selected) 0xFFD7BFFF.toInt() else Color.WHITE)
+                text = if (isSelected) "✓  $label" else label
+                textSize = 15.5f
+                if (isSelected && fontSemi != null) typeface = fontSemi
+                else if (fontMed != null) typeface = fontMed
+                setTextColor(if (isSelected) valueAccent else onSurface)
             })
             if (detail.isNotEmpty()) addView(TextView(activity).apply {
                 text = detail
                 textSize = 13f
-                setTextColor(0xFFB9B2C7.toInt())
+                if (fontReg != null) typeface = fontReg
+                setTextColor(muted)
+                setPadding(0, activity.dp(3), 0, 0)
             })
             setOnClickListener { dialog.dismiss(); action(index) }
+        }
+        list.addView(card, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            if (index > 0) topMargin = activity.dp(8)
         })
     }
-    root.addView(android.widget.ScrollView(activity).apply { addView(list) })
+    root.addView(android.widget.ScrollView(activity).apply {
+        isVerticalScrollBarEnabled = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addView(list)
+    })
     dialog.setContentView(root)
     dialog.makeGlassSheet(root) {
         val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)

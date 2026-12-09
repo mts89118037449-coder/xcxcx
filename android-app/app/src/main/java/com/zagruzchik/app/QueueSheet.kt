@@ -1,7 +1,6 @@
 package com.zagruzchik.app
 
 import android.app.Activity
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -29,10 +28,18 @@ import java.util.Locale
  */
 object QueueSheet {
 
+    private const val ON_SURFACE = 0xFFF8F7FC.toInt()
+    private const val MUTED = 0xFFB8B3C8.toInt()
+    private const val CARD_BG = 0xCC141024.toInt()
+    private const val CARD_STROKE = 0x289D4EDD
+    private const val ACCENT_LAVENDER = 0xFFC4B5FD.toInt()
+    private const val ACCENT_PINK = 0xFFFF4D94.toInt()
+
     fun show(a: Activity, snack: (String) -> Unit) {
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFFA8A4B8.toInt()
+        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
         val root = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(18), 0, a.dp(18), a.dp(20))
@@ -48,12 +55,13 @@ object QueueSheet {
         val titleTv = TextView(a).apply {
             text = "Очередь"
             textSize = 21f
-            setTextColor(Color.WHITE)
-            typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
+            setTextColor(ON_SURFACE)
+            if (fontSemi != null) typeface = fontSemi
         }
         val countTv = TextView(a).apply {
             textSize = 12.5f
-            setTextColor(muted)
+            setTextColor(MUTED)
+            if (fontReg != null) typeface = fontReg
         }
         titleCol.addView(titleTv)
         titleCol.addView(countTv)
@@ -62,13 +70,13 @@ object QueueSheet {
         val saveBtn = TextView(a).apply {
             text = "В плейлист"
             textSize = 13f
-            setTextColor(Color.WHITE)
-            typeface = ResourcesCompat.getFont(a, R.font.onest_medium)
-            setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7))
+            setTextColor(ON_SURFACE)
+            if (fontMed != null) typeface = fontMed
+            setPadding(a.dp(13), a.dp(7), a.dp(13), a.dp(7))
             background = GradientDrawable().apply {
                 cornerRadius = a.dp(14).toFloat()
-                setColor(0x308B5CF6)
-                setStroke(a.dp(1), 0x80A78BFA.toInt())
+                setColor(0x389D4EDD)
+                setStroke(a.dp(1).coerceAtLeast(1), 0x88C4B5FD.toInt())
             }
             setOnClickListener {
                 val (_, items) = Playback.queueSnapshot()
@@ -86,6 +94,7 @@ object QueueSheet {
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(a).apply {
             isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             addView(list)
         }
         val maxH = (a.resources.displayMetrics.heightPixels * 0.62f).toInt()
@@ -100,7 +109,8 @@ object QueueSheet {
                 list.addView(TextView(a).apply {
                     text = "Включите любую песню или «Ауру дня»"
                     textSize = 14f
-                    setTextColor(muted)
+                    setTextColor(MUTED)
+                    if (fontReg != null) typeface = fontReg
                     gravity = Gravity.CENTER
                     setPadding(a.dp(16), a.dp(32), a.dp(16), a.dp(32))
                 })
@@ -115,14 +125,20 @@ object QueueSheet {
                 val row = LinearLayout(a).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(a.dp(8), a.dp(7), a.dp(4), a.dp(7))
-                    if (isCurrent) {
-                        background = GradientDrawable(
+                    setPadding(a.dp(10), a.dp(8), a.dp(6), a.dp(8))
+                    background = if (isCurrent) {
+                        GradientDrawable(
                             GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(0x306A3DF0, 0x20FF4F9A),
+                            intArrayOf(0x3C9D4EDD, 0x26FF4D94),
                         ).apply {
                             cornerRadius = a.dp(14).toFloat()
-                            setStroke(a.dp(1), 0x48A843C8)
+                            setStroke(a.dp(1).coerceAtLeast(1), 0x70C4B5FD)
+                        }
+                    } else {
+                        GradientDrawable().apply {
+                            cornerRadius = a.dp(14).toFloat()
+                            setColor(CARD_BG)
+                            setStroke(a.dp(1).coerceAtLeast(1), CARD_STROKE)
                         }
                     }
                     setOnClickListener {
@@ -143,23 +159,24 @@ object QueueSheet {
                 col.addView(TextView(a).apply {
                     text = t.title
                     textSize = 14.5f
-                    setTextColor(if (isCurrent) 0xFFE9DDFF.toInt() else onSurface)
-                    typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
+                    setTextColor(ON_SURFACE)
+                    if (fontSemi != null) typeface = fontSemi
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 })
                 col.addView(TextView(a).apply {
                     text = if (isCurrent) "Сейчас играет · ${t.artist}" else t.artist
                     textSize = 12.5f
-                    setTextColor(if (isCurrent) 0xFFD7BFFF.toInt() else muted)
+                    setTextColor(if (isCurrent) ACCENT_LAVENDER else MUTED)
+                    if (fontReg != null) typeface = fontReg
                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 })
                 row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
                 if (!isCurrent) {
-                    fun miniBtn(label: String, onClick: () -> Unit) = TextView(a).apply {
+                    fun miniBtn(label: String, tint: Int = ACCENT_LAVENDER, onClick: () -> Unit) = TextView(a).apply {
                         text = label
                         textSize = 15f
-                        setTextColor(muted)
+                        setTextColor(tint)
                         gravity = Gravity.CENTER
                         setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
                         setOnClickListener {
@@ -173,10 +190,10 @@ object QueueSheet {
                     if (idx < items.lastIndex) {
                         row.addView(miniBtn("↓") { Playback.moveInQueue(idx, idx + 1); render() })
                     }
-                    row.addView(miniBtn("✕") { Playback.removeFromQueue(idx); render() })
+                    row.addView(miniBtn("✕", ACCENT_PINK) { Playback.removeFromQueue(idx); render() })
                 }
                 list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = a.dp(4)
+                    bottomMargin = a.dp(6)
                 })
             }
         }

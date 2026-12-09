@@ -27,6 +27,13 @@ import com.google.android.material.shape.ShapeAppearanceModel
  */
 object PlayerMenuSheet {
 
+    private const val ON_SURFACE = 0xFFF8F7FC.toInt()
+    private const val MUTED = 0xFFB8B3C8.toInt()
+    private const val CARD_BG = 0xE0141024.toInt()
+    private const val CARD_STROKE = 0x289D4EDD
+    private const val ACCENT_LAVENDER = 0xFFC4B5FD.toInt()
+    private const val ACCENT_PINK = 0xFFFF4D94.toInt()
+
     data class Callbacks(
         val onQueue: () -> Unit,
         val onTuner: () -> Unit,
@@ -128,10 +135,8 @@ object PlayerMenuSheet {
         onSelect: (T) -> Unit,
     ) {
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFFA8A4B8.toInt()
         val accent = runCatching { AuraColors.c1(a) }.getOrDefault(Aura.VIOLET)
-        val accentPink = runCatching { AuraColors.c2(a) }.getOrDefault(Aura.PINK)
+        val accentPink = runCatching { AuraColors.c2(a) }.getOrDefault(ACCENT_PINK)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
@@ -144,15 +149,15 @@ object PlayerMenuSheet {
 
         root.addView(TextView(a).apply {
             text = title
-            textSize = 17f
-            setTextColor(onSurface)
+            textSize = 18f
+            setTextColor(ON_SURFACE)
             if (fontSemi != null) typeface = fontSemi
             setPadding(a.dp(4), 0, a.dp(4), a.dp(2))
         })
         root.addView(TextView(a).apply {
             text = subtitle
-            textSize = 12.5f
-            setTextColor(muted)
+            textSize = 13f
+            setTextColor(MUTED)
             if (fontReg != null) typeface = fontReg
             setPadding(a.dp(4), 0, a.dp(4), a.dp(12))
         })
@@ -168,13 +173,13 @@ object PlayerMenuSheet {
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(15).toFloat()
                     setColor(
-                        if (selected) ColorUtils.setAlphaComponent(accent, 0x3A)
-                        else 0x14FFFFFF,
+                        if (selected) ColorUtils.setAlphaComponent(accent, 0x3C)
+                        else CARD_BG,
                     )
                     setStroke(
-                        a.dp(1),
-                        if (selected) ColorUtils.setAlphaComponent(accent, 0xD8)
-                        else 0x1EFFFFFF,
+                        a.dp(1).coerceAtLeast(1),
+                        if (selected) ColorUtils.setAlphaComponent(ACCENT_LAVENDER, 0xCC)
+                        else CARD_STROKE,
                     )
                 }
                 setOnClickListener {
@@ -190,7 +195,7 @@ object PlayerMenuSheet {
             textCol.addView(TextView(a).apply {
                 text = labelOf(item)
                 textSize = 14.5f
-                setTextColor(if (selected) Color.WHITE else onSurface)
+                setTextColor(if (selected) Color.WHITE else ON_SURFACE)
                 if (selected && fontSemi != null) typeface = fontSemi
                 else if (fontMed != null) typeface = fontMed
                 maxLines = 1
@@ -198,8 +203,8 @@ object PlayerMenuSheet {
             })
             textCol.addView(TextView(a).apply {
                 text = subtitleOf(item)
-                textSize = 12f
-                setTextColor(if (selected) ColorUtils.blendARGB(muted, Color.WHITE, 0.35f) else muted)
+                textSize = 12.5f
+                setTextColor(if (selected) ColorUtils.blendARGB(MUTED, Color.WHITE, 0.35f) else MUTED)
                 if (fontReg != null) typeface = fontReg
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -211,7 +216,7 @@ object PlayerMenuSheet {
                 row.addView(TextView(a).apply {
                     text = "✓"
                     textSize = 16f
-                    setTextColor(ColorUtils.blendARGB(accentPink, Color.WHITE, 0.55f))
+                    setTextColor(ColorUtils.blendARGB(accentPink, ACCENT_PINK, 0.45f))
                     if (fontSemi != null) typeface = fontSemi
                     gravity = Gravity.CENTER
                     setPadding(a.dp(12), 0, a.dp(2), 0)
@@ -254,10 +259,8 @@ object PlayerMenuSheet {
         if (a.isFinishing || a.isDestroyed) return
 
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFFA8A4B8.toInt()
         val accent = runCatching { AuraColors.c1(a) }.getOrDefault(Aura.VIOLET)
-        val accentPink = runCatching { AuraColors.c2(a) }.getOrDefault(Aura.PINK)
+        val accentPink = runCatching { AuraColors.c2(a) }.getOrDefault(ACCENT_PINK)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
@@ -281,7 +284,7 @@ object PlayerMenuSheet {
                 .build()
             if (track != null) Images.intoTrack(this, track, R.drawable.ph_cover)
             else setImageResource(R.drawable.ph_cover)
-        }, LinearLayout.LayoutParams(a.dp(42), a.dp(42)))
+        }, LinearLayout.LayoutParams(a.dp(44), a.dp(44)))
 
         val names = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -290,8 +293,8 @@ object PlayerMenuSheet {
         }
         names.addView(TextView(a).apply {
             text = track?.title?.ifBlank { "Сейчас играет" } ?: "Плеер SoundAura"
-            textSize = 15f
-            setTextColor(onSurface)
+            textSize = 15.5f
+            setTextColor(ON_SURFACE)
             if (fontSemi != null) typeface = fontSemi
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -301,7 +304,7 @@ object PlayerMenuSheet {
         names.addView(TextView(a).apply {
             text = if (artistClickable) "$artistRaw  ›" else artistRaw.ifBlank { "Быстрые действия" }
             textSize = 13f
-            setTextColor(if (artistClickable) ColorUtils.blendARGB(muted, Color.WHITE, 0.25f) else muted)
+            setTextColor(if (artistClickable) ACCENT_LAVENDER else MUTED)
             if (fontReg != null) typeface = fontReg
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -382,25 +385,25 @@ object PlayerMenuSheet {
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(15).toFloat()
                     setColor(
-                        if (spec.active) ColorUtils.setAlphaComponent(accent, 0x38)
-                        else 0x16FFFFFF,
+                        if (spec.active) ColorUtils.setAlphaComponent(accent, 0x3C)
+                        else CARD_BG,
                     )
                     setStroke(
-                        a.dp(1),
-                        if (spec.active) ColorUtils.setAlphaComponent(accent, 0xD0)
-                        else 0x1EFFFFFF,
+                        a.dp(1).coerceAtLeast(1),
+                        if (spec.active) ColorUtils.setAlphaComponent(ACCENT_LAVENDER, 0xD0)
+                        else CARD_STROKE,
                     )
                 }
             }
             tile.addView(ImageView(a).apply {
                 setImageResource(spec.icon)
-                setColorFilter(if (spec.active) Color.WHITE else onSurface)
+                setColorFilter(if (spec.active) ACCENT_PINK else ACCENT_LAVENDER)
             }, LinearLayout.LayoutParams(a.dp(22), a.dp(22)))
 
             tile.addView(TextView(a).apply {
                 text = spec.label
                 textSize = 11.5f
-                setTextColor(if (spec.active) Color.WHITE else onSurface)
+                setTextColor(if (spec.active) Color.WHITE else ON_SURFACE)
                 if (fontMed != null) typeface = fontMed
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -413,7 +416,7 @@ object PlayerMenuSheet {
                 tile.addView(TextView(a).apply {
                     text = spec.badge
                     textSize = 9.5f
-                    setTextColor(if (spec.active) ColorUtils.blendARGB(accentPink, Color.WHITE, 0.45f) else muted)
+                    setTextColor(if (spec.active) ColorUtils.blendARGB(accentPink, ACCENT_PINK, 0.5f) else MUTED)
                     if (fontReg != null) typeface = fontReg
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
@@ -473,23 +476,23 @@ object PlayerMenuSheet {
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(20).toFloat()
                     setColor(
-                        if (active) ColorUtils.setAlphaComponent(accent, 0x42)
-                        else 0x16FFFFFF,
+                        if (active) ColorUtils.setAlphaComponent(accent, 0x44)
+                        else CARD_BG,
                     )
                     setStroke(
-                        a.dp(1),
-                        if (active) ColorUtils.setAlphaComponent(accent, 0xCC)
-                        else 0x20FFFFFF,
+                        a.dp(1).coerceAtLeast(1),
+                        if (active) ColorUtils.setAlphaComponent(ACCENT_PINK, 0xC4)
+                        else CARD_STROKE,
                     )
                 }
                 addView(ImageView(a).apply {
                     setImageResource(icon)
-                    setColorFilter(if (active) Color.WHITE else onSurface)
+                    setColorFilter(if (active) ACCENT_PINK else ACCENT_LAVENDER)
                 }, LinearLayout.LayoutParams(a.dp(16), a.dp(16)))
                 addView(TextView(a).apply {
                     text = label
                     textSize = 12.5f
-                    setTextColor(if (active) Color.WHITE else onSurface)
+                    setTextColor(if (active) Color.WHITE else ON_SURFACE)
                     if (fontMed != null) typeface = fontMed
                     maxLines = 1
                     setPadding(a.dp(6), 0, 0, 0)

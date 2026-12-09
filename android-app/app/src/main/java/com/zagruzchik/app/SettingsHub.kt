@@ -148,8 +148,9 @@ object SettingsHub {
         showBottomDivider: Boolean = false,
         selectableBg: Int = 0,
     ): View {
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFF9895A8.toInt()
+        val onSurface = 0xFFF8F7FC.toInt()
+        val muted = 0xFFB8B3C8.toInt()
+        val valueColor = 0xFFD8B4FE.toInt()
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
@@ -205,8 +206,13 @@ object SettingsHub {
             val pillBg = GradientDrawable().apply {
                 cornerRadius = a.dp(10).toFloat()
                 setColor(
-                    if (active) ColorUtils.setAlphaComponent(neon, 54)
-                    else 0x14FFFFFF
+                    if (active) ColorUtils.setAlphaComponent(neon, 62)
+                    else 0x229D4EDD
+                )
+                setStroke(
+                    a.dp(1).coerceAtLeast(1),
+                    if (active) ColorUtils.setAlphaComponent(neon, 110)
+                    else 0x2E9D4EDD,
                 )
             }
             topLine.addView(TextView(a).apply {
@@ -214,13 +220,13 @@ object SettingsHub {
                 textSize = 12f
                 setTextColor(
                     if (active) ColorUtils.blendARGB(neon, Color.WHITE, 0.58f)
-                    else 0xFFD4D0E2.toInt()
+                    else valueColor
                 )
                 if (fontMed != null) typeface = fontMed
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 background = pillBg
-                setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3))
+                setPadding(a.dp(9), a.dp(3), a.dp(9), a.dp(3))
             }, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -251,7 +257,7 @@ object SettingsHub {
 
         if (showBottomDivider) {
             wrapper.addView(View(a).apply {
-                setBackgroundColor(0x16FFFFFF)
+                setBackgroundColor(0x1CFFFFFF)
             }, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 a.dp(1).coerceAtLeast(1),
@@ -272,8 +278,8 @@ object SettingsHub {
         if (a.isFinishing || a.isDestroyed) return
 
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFF9895A8.toInt()
+        val onSurface = 0xFFF8F7FC.toInt()
+        val muted = 0xFFB8B3C8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
 
@@ -323,13 +329,31 @@ object SettingsHub {
             listBox.removeAllViews()
             val rows = buildItems({ renderRows() }, { if (dlg.isShowing) dlg.dismiss() })
             rows.forEachIndexed { idx, item ->
-                listBox.addView(
-                    categoryRow(
-                        a = a,
-                        item = item,
-                        showBottomDivider = idx < rows.lastIndex,
-                        selectableBg = selectableBg,
+                val card = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(a.dp(10), a.dp(2), a.dp(10), a.dp(2))
+                    background = GradientDrawable().apply {
+                        cornerRadius = a.dp(16).toFloat()
+                        setColor(0xCC120E21.toInt())
+                        setStroke(a.dp(1).coerceAtLeast(1), 0x339D4EDD)
+                    }
+                    addView(
+                        categoryRow(
+                            a = a,
+                            item = item,
+                            showBottomDivider = false,
+                            selectableBg = selectableBg,
+                        )
                     )
+                }
+                listBox.addView(
+                    card,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        if (idx > 0) topMargin = a.dp(8)
+                    },
                 )
             }
         }

@@ -290,26 +290,37 @@ class MainActivity : AppCompatActivity() {
         }
         if (id == R.id.nav_music) resumeMusicWork()
         if (outgoing?.hasFocus() == true) nav.focusSelected()
+        val animate = outgoing != null && outgoing !== incoming && (android.os.Build.VERSION.SDK_INT < 26 ||
+            android.animation.ValueAnimator.areAnimatorsEnabled())
         pages.values.forEach { page ->
             page.animate().withEndAction(null).cancel()
             page.importantForAccessibility = if (page === incoming) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            page.isVisible = page === incoming || page === outgoing
-            if (page !== incoming && page !== outgoing) page.alpha = 1f
+            if (page !== incoming) {
+                page.visibility = View.GONE
+                page.alpha = 1f
+                page.translationX = 0f
+                page.translationY = 0f
+            }
         }
         incoming.bringToFront()
-        val animate = outgoing != null && (android.os.Build.VERSION.SDK_INT < 26 ||
-            android.animation.ValueAnimator.areAnimatorsEnabled())
-        incoming.alpha = if (animate) 0f else 1f
-        incoming.translationX = if (animate) dp(10).toFloat() else 0f
-        if (animate && outgoing != null) {
-            outgoing.animate().alpha(0f).setDuration(160L).withEndAction {
-                if (shownPage != previous) outgoing.isVisible = false
-            }.start()
-            incoming.animate().alpha(1f).translationX(0f).setDuration(220L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        incoming.translationX = 0f
+        if (animate) {
+            incoming.alpha = 0f
+            incoming.translationY = dp(10).toFloat()
+            incoming.visibility = View.VISIBLE
+            incoming.animate().cancel()
+            incoming.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setDuration(210L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
+                .withLayer()
+                .start()
         } else {
-            outgoing?.isVisible = false
+            incoming.alpha = 1f
+            incoming.translationY = 0f
+            incoming.visibility = View.VISIBLE
         }
         toolbar.title = when (id) {
             R.id.nav_music -> "Музыка"
