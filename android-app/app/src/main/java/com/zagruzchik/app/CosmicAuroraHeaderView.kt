@@ -346,7 +346,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
      * Передаёт вертикальное смещение скролла в пикселях для плавного параллакса глубины и лент.
      */
     fun setScrollOffset(scrollYPx: Int) {
-        targetCamY = (scrollYPx / (density * 165f)).coerceIn(-0.6f, 2.4f)
+        targetCamY = scrollYPx / (density * 210f)
         if (!running) invalidate()
     }
 
@@ -585,7 +585,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         canvas.restore()
 
         val audioBoost = 1f + smoothBass * 0.42f + smoothMid * 0.28f + smoothTouchForce * 0.85f
-        val scrollYFrac = (-smoothCamY * 0.075f).coerceIn(-0.14f, 0.14f)
+        val scrollYFrac = sin((smoothCamY * 0.75f).toDouble()).toFloat() * 0.11f
 
         // 2. Flowing translucent multi-layered neon silk ribbons
         drawSilkRibbon(
@@ -597,7 +597,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             yCtrl1 = 0.20f + scrollYFrac * 0.8f,
             yCtrl2 = 0.52f + scrollYFrac * 1.1f,
             yEnd = 0.08f + scrollYFrac * 0.6f,
-            phaseOffset = 0f + smoothCamX * 1.15f,
+            phaseOffset = 0f + smoothCamX * 1.15f + smoothCamY * 1.35f,
             ampDp = 12f * audioBoost,
             baseWidthDp = 15f
         )
@@ -610,7 +610,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             yCtrl1 = 0.36f + scrollYFrac,
             yCtrl2 = 0.14f + scrollYFrac * 0.7f,
             yEnd = 0.24f + scrollYFrac * 0.9f,
-            phaseOffset = 1.9f + smoothCamX * 1.45f,
+            phaseOffset = 1.9f + smoothCamX * 1.45f - smoothCamY * 1.10f,
             ampDp = 14f * audioBoost,
             baseWidthDp = 18f
         )
@@ -623,7 +623,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             yCtrl1 = 0.48f + scrollYFrac * 0.9f,
             yCtrl2 = 0.08f + scrollYFrac * 0.5f,
             yEnd = 0.14f + scrollYFrac * 0.6f,
-            phaseOffset = 3.6f + smoothCamX * 0.9f,
+            phaseOffset = 3.6f + smoothCamX * 0.9f + smoothCamY * 1.65f,
             ampDp = 9f * audioBoost,
             baseWidthDp = 10f
         )
@@ -816,21 +816,24 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float f = fbm(p * 1.5 + 2.6 * r);
                 float smoke = smoothstep(0.18, 0.92, f);
 
-                // SoundAura silk ribbons sweeping upward-right (anchored in viewport across tabs + parallax + finger swirl)
-                float2 pRibbon = p - float2(u_cam.x, u_cam.y * 0.72);
+                // Infinite endless scroll ribbons: anchored vertically in viewport via smooth wave breathing,
+                // while domain-warped smoke (p += u_cam) and ribbon wave phase travel infinitely with scroll!
+                float scrollBreath = sin(u_cam.y * 0.75) * 0.10;
+                float2 pRibbon = p - float2(u_cam.x, u_cam.y - scrollBreath);
                 float diag = pRibbon.y - pRibbon.x * 0.42;
-                float w1 = sin(p.x * 2.4 + t * 1.8 + q.x * 2.2) * (0.19 + u_bass * 0.16 + u_touch_force * 0.16);
+                float w1 = sin(p.x * 2.4 + t * 1.8 + u_cam.y * 1.25 + q.x * 2.2) * (0.19 + u_bass * 0.16 + u_touch_force * 0.16);
                 float wave1 = exp(-abs(diag - w1 + 0.08) * (7.0 - u_bass * 2.0 - u_touch_force * 1.6));
 
-                float w2 = cos(p.x * 3.1 - t * 1.5 + r.y * 2.5) * (0.16 + u_mid * 0.14 + u_touch_force * 0.14);
+                float w2 = cos(p.x * 3.1 - t * 1.5 - u_cam.y * 1.05 + r.y * 2.5) * (0.16 + u_mid * 0.14 + u_touch_force * 0.14);
                 float wave2 = exp(-abs(diag - w2 - 0.14) * (8.4 - u_high * 2.2 - u_touch_force * 1.8));
 
                 float ribbons = clamp(wave1 * 0.85 + wave2 * 0.72, 0.0, 1.35);
 
                 // Color composition
                 float3 baseBg = float3(0.031, 0.027, 0.055);
-                float3 smokeCol = mix(u_col1, u_col2, clamp(length(q) * 0.85, 0.0, 1.0));
-                smokeCol = mix(smokeCol, u_col3, clamp(r.x * r.y * 1.15 + u_high * 0.25, 0.0, 1.0));
+                float scrollHue = 0.5 + 0.5 * sin(u_cam.y * 0.42);
+                float3 smokeCol = mix(u_col1, u_col2, clamp(length(q) * 0.85 * (0.75 + 0.45 * scrollHue), 0.0, 1.0));
+                smokeCol = mix(smokeCol, u_col3, clamp(r.x * r.y * 1.15 + u_high * 0.25 + (1.0 - scrollHue) * 0.18, 0.0, 1.0));
 
                 float3 ribbonCol = mix(u_col2, u_col3, smoothstep(-0.6, 0.8, pRibbon.x + wave2 * 0.5));
                 ribbonCol = mix(u_col1, ribbonCol, 0.65);
