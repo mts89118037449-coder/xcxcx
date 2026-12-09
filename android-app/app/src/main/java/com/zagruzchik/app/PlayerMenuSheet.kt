@@ -21,9 +21,9 @@ import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearanceModel
 
 /**
- * Компактное стеклянное меню плеера SoundAura 16.0.
- * Заменяет длинный системный PopupMenu: шапка трека + сетка 2×4 быстрых действий + нижний ряд пилюль,
- * а также визуальные листы выбора режима визуализации и стиля обложки вместо слепого перебора.
+ * Компактное стеклянное меню плеера SoundAura.
+ * Шапка трека + сетка 2×4 быстрых действий (включая живой переключатель «Живая аура») + нижний ряд пилюль,
+ * а также визуальный лист выбора стиля обложки.
  */
 object PlayerMenuSheet {
 
@@ -56,6 +56,7 @@ object PlayerMenuSheet {
         val onCoverStyle: (() -> Unit)? = null,
         val onVisualSelected: ((VisualMode) -> Unit)? = null,
         val onCoverStyleSelected: ((CoverStyle) -> Unit)? = null,
+        val onVisualChanged: (() -> Unit)? = null,
     )
 
     internal fun repeatPillLabel(repeatMode: Int?): String = when (repeatMode) {
@@ -67,40 +68,13 @@ object PlayerMenuSheet {
     internal fun isRepeatActive(repeatMode: Int?): Boolean =
         repeatMode == Player.REPEAT_MODE_ALL || repeatMode == Player.REPEAT_MODE_ONE
 
-    internal fun visualModeSubtitle(mode: VisualMode): String = when (mode) {
-        VisualMode.SMOKE -> "Мягкое свечение ауры трека"
-        VisualMode.SPECTRUM -> "Живой круговой спектр вокруг обложки"
-        VisualMode.BOTH -> "Аура трека и круговой спектр"
-        VisualMode.EDGE_GLOW -> "Пульсирующее свечение по краям экрана"
-        VisualMode.SMOKE_EDGE -> "Аура трека и свечение по краям"
-    }
+    internal fun liveAuraBadge(enabled: Boolean): String = if (enabled) "Вкл" else "Выкл"
 
     internal fun coverStyleSubtitle(style: CoverStyle): String = when (style) {
         CoverStyle.VINYL -> "Вращающаяся виниловая пластинка"
         CoverStyle.CD -> "Вращающийся компакт-диск с бликом"
         CoverStyle.CASSETTE -> "Ретро-кассета с анимацией катушек"
         CoverStyle.CLEAN -> "Минималистичная чистая обложка"
-    }
-
-    /**
-     * Стеклянный выбор режима визуализации (все 5 режимов [VisualMode.entries] с подсветкой и галочкой ✓).
-     */
-    fun showVisualPicker(a: Activity, onChosen: (VisualMode) -> Unit) {
-        if (a.isFinishing || a.isDestroyed) return
-        val current = VisualMode.currentMode(a)
-        showOptionSheet(
-            a = a,
-            title = "Визуализация",
-            subtitle = "Эффект вокруг обложки в плеере",
-            items = VisualMode.entries,
-            current = current,
-            labelOf = { it.label },
-            subtitleOf = { visualModeSubtitle(it) },
-            onSelect = { chosen ->
-                VisualMode.setMode(a, chosen)
-                onChosen(chosen)
-            },
-        )
     }
 
     /**
@@ -249,7 +223,7 @@ object PlayerMenuSheet {
         a: Activity,
         track: Track?,
         c: MediaController?,
-        visualLabel: String,
+        visualLabel: String = "",
         eqSubtitle: String?,
         sleepLabel: String?,
         jamCode: String?,
@@ -331,6 +305,8 @@ object PlayerMenuSheet {
             val onClick: () -> Unit,
         )
 
+        val auraOn = Settings.coverSmoke(a)
+
         val row1 = listOf(
             TileSpec(R.drawable.ic_queue_music, "Очередь", enabled = c != null, onClick = cb.onQueue),
             TileSpec(R.drawable.ic_music_note, "Волна", enabled = track != null, onClick = cb.onTuner),
@@ -361,14 +337,15 @@ object PlayerMenuSheet {
             ),
             TileSpec(
                 R.drawable.ic_movie,
-                "Визуал",
-                badge = visualLabel.takeIf { it.isNotBlank() },
-                active = false,
+                "Живая аура",
+                badge = liveAuraBadge(auraOn),
+                active = auraOn,
                 onClick = {
-                    if (cb.onVisualSelected != null) {
-                        showVisualPicker(a, cb.onVisualSelected)
-                    } else {
-                        showVisualPicker(a) { cb.onVisual() }
+                    Settings.setCoverSmoke(a, !auraOn)
+                    when {
+                        cb.onVisualChanged != null -> cb.onVisualChanged.invoke()
+                        cb.onVisualSelected != null -> cb.onVisualSelected.invoke(VisualMode.currentMode(a))
+                        else -> cb.onVisual()
                     }
                 },
             ),

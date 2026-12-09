@@ -320,7 +320,7 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                 orientation = VERTICAL; gravity = Gravity.CENTER
                 list.getOrNull(index - 1)?.let { item -> nextFocusLeftId = item.id }
                 list.getOrNull(index + 1)?.let { item -> nextFocusRightId = item.id }
-                setPadding(context.dp(2), context.dp(4), context.dp(2), context.dp(4))
+                setPadding(0, context.dp(4), 0, context.dp(4))
                 setOnFocusChangeListener { v, focused ->
                     v.foreground = if (focused) GradientDrawable().apply {
                         cornerRadius = context.dp(14).toFloat()
@@ -345,8 +345,11 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                     layoutParams = LayoutParams(context.dp(22), context.dp(22))
                 })
                 addView(TextView(context).apply {
-                    text = it.label; setTextColor(0xFF7C748F.toInt()); maxLines = 1
-                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.section_nav_label))
+                    text = it.label
+                    setTextColor(0xFF7C748F.toInt())
+                    maxLines = 1
+                    textSize = 9.5f
+                    letterSpacing = -0.02f
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
                     typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)

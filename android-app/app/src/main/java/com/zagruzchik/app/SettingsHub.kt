@@ -47,6 +47,7 @@ object SettingsHub {
         val v = value.trim().lowercase()
         if (v.isEmpty()) return false
         return v == "включён" ||
+            v == "включена" ||
             v == "включено" ||
             v == "да" ||
             v == "показывать" ||
@@ -561,13 +562,12 @@ object SettingsHub {
         showDynamicCategorySheet(
             a = a,
             title = "Оформление",
-            subtitle = "AMOLED-тема, стиль обложки, визуализация и текст в плеере",
+            subtitle = "AMOLED-тема, стиль обложки, живая аура и текст в плеере",
         ) { refreshSheet, dismiss ->
             val amoled = AmoledTheme.isEnabled(a)
             val theme = Settings.theme(a)
             val coverStyle = CoverStyle.current(a)
-            val visualMode = VisualMode.currentMode(a)
-            val smoke = Settings.coverSmoke(a)
+            val smokeOn = Settings.coverSmoke(a)
             val ly = Settings.lyricsInPlayer(a)
             val lyRu = LyricsTranslator.isEnabledInPlayer(a)
             val ps = Settings.playerStyle(a)
@@ -626,38 +626,12 @@ object SettingsHub {
                     }
                 },
                 RowItem(
-                    icon = R.drawable.ic_equalizer,
-                    title = "Визуализация в плеере",
-                    value = visualMode.label,
-                    hint = "Дым, аудио-спектр или неоновая подсветка краёв экрана",
-                ) {
-                    showChoiceSheet(
-                        a,
-                        "Визуализация в плеере",
-                        VisualMode.entries.map { vm ->
-                            vm.label to when (vm) {
-                                VisualMode.SMOKE -> "Плавный цветной дым из палитры обложки"
-                                VisualMode.SPECTRUM -> "Круговой аудио-спектр вокруг обложки"
-                                VisualMode.BOTH -> "Дым и круговой аудио-спектр вместе"
-                                VisualMode.EDGE_GLOW -> "Неоновая подсветка по краям экрана"
-                                VisualMode.SMOKE_EDGE -> "Дым вокруг обложки и подсветка краёв"
-                            }
-                        },
-                        visualMode.ordinal,
-                    ) { i ->
-                        val picked = VisualMode.entries[i]
-                        VisualMode.setMode(a, picked)
-                        snack("Визуализация: ${picked.label}")
-                        refreshSheet(); onRefresh()
-                    }
-                },
-                RowItem(
                     icon = R.drawable.ic_headphones,
-                    title = "Дым вокруг обложки",
-                    value = if (smoke) "Включён" else "Выключен",
-                    hint = "В плеере вокруг обложки плывёт цветной дым её же цветов, пока играет музыка",
+                    title = "Живая аура в плеере",
+                    value = if (smokeOn) "Включена" else "Выключена",
+                    hint = "Полноэкранный неоновый поток в цветах обложки, реагирующий на бас, вокал и ноты",
                 ) {
-                    Settings.setCoverSmoke(a, !smoke)
+                    Settings.setCoverSmoke(a, !smokeOn)
                     refreshSheet(); onRefresh()
                 },
                 RowItem(

@@ -12,10 +12,11 @@ import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.chip.ChipGroup
 
 /**
  * Пульт живой настройки «Ауры дня»: характер, новизна, язык и эпоха (Машина времени).
- * Изменения мгновенно перестраивают текущую бесконечную волну со следующего трека.
+ * Изменения мгновенно перестраивают текущую бесконечную ауру со следующего трека.
  */
 object AuraTuner {
     enum class Mood(val label: String) {
@@ -62,7 +63,7 @@ object AuraTuner {
             if (novelty != Novelty.BALANCED) parts += novelty.label
             if (lang != Lang.ANY) parts += lang.label
             if (era != Era.ANY) parts += era.label
-            return if (parts.isEmpty()) "Настроить волну" else parts.joinToString(" · ")
+            return if (parts.isEmpty()) "Настроить ауру" else parts.joinToString(" · ")
         }
     }
 
@@ -83,7 +84,7 @@ object AuraTuner {
         }
         root.addView(glassDragHandle(a))
         root.addView(TextView(a).apply {
-            text = "Настройка волны"
+            text = "Настройка ауры"
             textSize = 21f
             setTextColor(Color.WHITE)
             typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
@@ -116,19 +117,20 @@ object AuraTuner {
                 setTextColor(muted)
                 setPadding(a.dp(2), a.dp(10), 0, a.dp(8))
             })
-            val scroll = android.widget.HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false }
-            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            val group = ChipGroup(a).apply {
+                isSingleLine = false
+                chipSpacingHorizontal = a.dp(8)
+                chipSpacingVertical = a.dp(6)
+            }
             val views = mutableListOf<Pair<T, TextView>>()
-            items.forEachIndexed { idx, item ->
+            items.forEach { item ->
                 val chip = TextView(a).apply {
                     text = labelOf(item)
                     textSize = 13.5f
                     typeface = ResourcesCompat.getFont(a, R.font.onest_medium)
                     setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
                 }
-                row.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) marginStart = a.dp(8)
-                })
+                group.addView(chip, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 views += item to chip
                 chip.setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -137,8 +139,7 @@ object AuraTuner {
                 }
             }
             views.forEach { (k, v) -> styleChip(v, k == get()) }
-            scroll.addView(row)
-            root.addView(scroll)
+            root.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         addSection("Характер", Mood.values(), { it.label }, { mood }, { mood = it })
@@ -147,7 +148,7 @@ object AuraTuner {
         addSection("Эпоха (Машина времени)", Era.values(), { it.label }, { era }, { era = it })
 
         val applyBtn = TextView(a).apply {
-            text = "Применить к волне"
+            text = "Применить к ауре"
             textSize = 15.5f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
@@ -162,7 +163,7 @@ object AuraTuner {
                 current = Config(mood, novelty, lang, era)
                 Playback.applyAuraTuning(a.applicationContext, current)
                 dlg.dismiss()
-                snack("Волна: ${current.summary()}")
+                snack("Аура: ${current.summary()}")
                 onApplied?.invoke()
             }
         }
@@ -187,7 +188,7 @@ object AuraTuner {
         return if (detected == era) 2.4 else -1.4
     }
 
-    /** Поисковая подсказка эпохи для догрузки волны в режиме «Машина времени». */
+    /** Поисковая подсказка эпохи для догрузки ауры в режиме «Машина времени». */
     internal fun eraQueryHint(era: Era): String = when (era) {
         Era.ANY -> ""
         Era.E90 -> "хиты 90-х"

@@ -17,13 +17,13 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
@@ -99,14 +99,14 @@ class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
  */
 class EqualizerActivity : AppCompatActivity() {
     private lateinit var curve: EqCurveView
-    private lateinit var soundModeRow: LinearLayout
+    private lateinit var soundModeRow: ChipGroup
     private lateinit var tuneCard: LinearLayout
     private lateinit var speedValueText: TextView
     private lateinit var pitchValueText: TextView
     private lateinit var speedSlider: Slider
     private lateinit var pitchSlider: Slider
-    private lateinit var presets: LinearLayout
-    private lateinit var crossfadeRow: LinearLayout
+    private lateinit var presets: ChipGroup
+    private lateinit var crossfadeRow: ChipGroup
     private lateinit var bass: Slider
     private lateinit var virt: Slider
     private lateinit var sw: MaterialSwitch
@@ -179,14 +179,14 @@ class EqualizerActivity : AppCompatActivity() {
         // ---- Эффекты звучания (Unified Audio Center) ----
         root.addView(TextView(this, null, 0, R.style.SectionTitle).apply {
             text = "Эффекты звучания"
-            setPadding(0, dp(14), 0, dp(6))
+            setPadding(0, dp(14), 0, dp(8))
         })
-        soundModeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            addView(soundModeRow)
-        })
+        soundModeRow = ChipGroup(this).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = dp(8)
+            chipSpacingVertical = dp(8)
+        }
+        root.addView(soundModeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // ---- Карточка «Тонкая настройка эффекта» (видима при режиме != NORMAL) ----
         tuneCard = LinearLayout(this).apply {
@@ -321,9 +321,16 @@ class EqualizerActivity : AppCompatActivity() {
         }
 
         // ---- Пресеты ----
-        root.addView(TextView(this, null, 0, R.style.SectionTitle).apply { text = "Пресеты" })
-        presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(presets) })
+        root.addView(TextView(this, null, 0, R.style.SectionTitle).apply {
+            text = "Пресеты"
+            setPadding(0, dp(6), 0, dp(8))
+        })
+        presets = ChipGroup(this).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = dp(8)
+            chipSpacingVertical = dp(8)
+        }
+        root.addView(presets, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         fun slider(title: String): Slider {
             root.addView(TextView(this, null, 0, R.style.SectionTitle).apply { text = title })
@@ -354,12 +361,12 @@ class EqualizerActivity : AppCompatActivity() {
             typeface = fontRegular
             setPadding(0, dp(2), 0, dp(8))
         })
-        crossfadeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-            addView(crossfadeRow)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        crossfadeRow = ChipGroup(this).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = dp(8)
+            chipSpacingVertical = dp(8)
+        }
+        root.addView(crossfadeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         })
 
@@ -498,9 +505,7 @@ class EqualizerActivity : AppCompatActivity() {
                         renderEffectTuning()
                     }
                 }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = dp(8)
-            })
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -534,9 +539,7 @@ class EqualizerActivity : AppCompatActivity() {
                     Settings.setCrossfadeSec(this@EqualizerActivity, sec)
                     drawCrossfade()
                 }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                rightMargin = dp(8)
-            })
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 
@@ -566,7 +569,7 @@ class EqualizerActivity : AppCompatActivity() {
                         ?: AudioFx.setEnabled(this@EqualizerActivity, true)
                     render()
                 }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
 

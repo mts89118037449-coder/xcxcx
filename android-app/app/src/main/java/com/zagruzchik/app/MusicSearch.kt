@@ -7,6 +7,17 @@ import org.json.JSONObject
  * Возвращает треки с обложкой и длительностью; дальше их можно сразу слушать или скачать.
  */
 object MusicSearch {
+    /** Найденный вариант аудиопотока от внешнего источника (Audius и др.). */
+    data class Option(
+        val title: String,
+        val artist: String,
+        val durationSec: Int = 0,
+        val url: String,
+        val cover: String? = null,
+        val source: String = "",
+        val bitrateKbps: Int = 0,
+    )
+
     private const val SEARCH_TTL_MS = 10 * 60_000L
     private val searchCache = object : LinkedHashMap<String, Pair<Long, List<Track>>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<Track>>>) = size > 50
@@ -265,6 +276,7 @@ object Streams {
     private val muzofondBreaker = Breaker()
     private val lightAudioBreaker = Breaker()
     private val jioSaavnBreaker = Breaker()
+    private val audiusBreaker = Breaker()
 
     private fun isBreakerFailure(err: Throwable?): Boolean = err != null && (
         (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
@@ -283,13 +295,17 @@ object Streams {
         if (pinned(t) != null) return null // источник выбран человеком — Zaycev сам не подставляем
         cached(k)?.let { return it }
         waitForeground()
-        val ok = Match.ranked(t, ZaycevSource.search(t.query)) { Triple(it.title, it.artist, it.durationSec) }
+        SourceTelemetry.recordSearched("Zaycev")
+        val ok = rankWithMatcher(t, ZaycevSource.search(t.query)) { Triple(it.title, it.artist, it.durationSec) }
         // Заранее готовим только то, что точно без цензуры: помеченное так на Zaycev или песню, которая и в каталоге «чистая».
         val c = ok.take(3).filter { it.explicit || !t.explicit }.maxByOrNull { it.bitrate } ?: return null
         val u = ZaycevSource.streamUrl(c.id) ?: return null
         if (isBlacklisted(u, "zaycev:${c.id}:${c.bitrate}")) return null
         remember(k, "zaycev:${c.id}:${c.bitrate}")
-        return StreamInfo(u, u, "Zaycev · MP3 ${c.bitrate}", t.cover ?: c.cover, c.title).also { done[k] = System.currentTimeMillis() to it }
+        return StreamInfo(u, u, "Zaycev · MP3 ${c.bitrate}", t.cover ?: c.cover, c.title).also {
+            done[k] = System.currentTimeMillis() to it
+            SourceTelemetry.recordStreamFound(it.source)
+        }
     }
 
     /** Для «Медиатеки на телефоне»: полный поиск в фоне (уступает нажатому). null — нигде не нашлась или сеть не дала. */
@@ -460,7 +476,11 @@ object Streams {
         // Источник, выбранный человеком для этой песни (или своя ссылка), — всегда первым.
         if (pin != null) {
             var err: Throwable? = null
-            runCatching { fromKnown(t, pin) }.onFailure { err = it }.getOrNull()?.let { detours.remove(k); return it }
+            runCatching { fromKnown(t, pin) }.onFailure { err = it }.getOrNull()?.let {
+                detours.remove(k)
+                SourceTelemetry.recordStreamFound(it.source)
+                return it
+            }
             detours += k
             AppLog.add("ВЫБРАННЫЙ ИСТОЧНИК не ответил для «${t.label}» (${nameOf(pin)})${why(err)} — играю из другого места, выбор остаётся")
         } else detours.remove(k)
@@ -471,13 +491,17 @@ object Streams {
         }
         if (remembered != null) {
             // Дать быстрой сохранённой ссылке фору, затем искать параллельно.
-            runCatching { remembered.get(300, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()?.let { return it }
+            runCatching { remembered.get(300, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()?.let {
+                SourceTelemetry.recordStreamFound(it.source)
+                return it
+            }
         }
         val log = java.util.concurrent.ConcurrentLinkedQueue<String>()
         live[k] = log
         val picked = java.util.concurrent.ConcurrentHashMap<String, String>()
         try {
             return search(t, log, picked, light, remembered = remembered).also { s ->
+                SourceTelemetry.recordStreamFound(s.source)
                 val where = picked[s.source.substringBefore(" ·")] ?: s.pageUrl.takeIf { it != s.url && it.startsWith("http") }
                 if (where != null) remember(k, where)
             }
@@ -628,9 +652,30 @@ object Streams {
             "yandex" in s || "яндекс" in s -> score += 20
             "zaycev" in s -> score += 12
             "jiosaavn" in s -> score += 14
+            "audius" in s -> score += 16
         }
 
         return score
+    }
+
+    /**
+     * Ранжирование кандидатов с помощью Audio Engine 2.0 ([TrackMatcher.matchScore]):
+     * студийный оригинал всегда выше slowed/reverb/flip/remix/live-ловушек.
+     */
+    internal fun <T> rankWithMatcher(
+        wanted: Track,
+        candidates: List<T>,
+        extract: (T) -> Triple<String, String, Int>,
+    ): List<T> {
+        val matched = Match.ranked(wanted, candidates, extract)
+        if (matched.size <= 1) return matched
+        val scored = matched.map { item ->
+            val (title, artist, dur) = extract(item)
+            item to TrackMatcher.matchScore(wanted, title, artist, dur)
+        }
+        val strong = scored.filter { it.second >= 55 }
+        val pool = if (strong.isNotEmpty()) strong else scored
+        return pool.sortedByDescending { it.second }.map { it.first }
     }
 
     private fun search(t: Track, log: java.util.Queue<String>, picked: MutableMap<String, String>, light: Boolean = false,
@@ -705,7 +750,7 @@ object Streams {
             val err = got.exceptionOrNull()
             if (isBreakerFailure(err)) recordVpnFailure(vpnOn, "Zaycev")
             val raw = got.getOrDefault(emptyList())
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Zaycev [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err) +
                 // Не нашёл — Zaycev отдаёт свои популярные песни; их в журнал не пишем, чтобы он оставался коротким.
                 if (ok.isEmpty() && raw.all { Match.reason(t, it.title, it.artist, it.durationSec) == "другое название" }) (if (raw.isEmpty()) "" else " · ничего похожего") else
@@ -741,7 +786,7 @@ object Streams {
                 }
                 val raw = got.getOrDefault(emptyList())
                 totalRaw += raw.size
-                val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+                val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
                 totalOk += ok.size
                 if (ok.isNotEmpty()) foundOn += "Hitmotop"
                 ok.firstOrNull { !isBlacklisted(it.url) }?.let { found ->
@@ -768,7 +813,7 @@ object Streams {
                 recordVpnFailure(vpnOn, "Muzofond")
             }
             val raw = got.getOrDefault(emptyList())
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "Muzofond"
             val stream = ok.firstOrNull { !isBlacklisted(it.url) }?.let { c ->
@@ -792,7 +837,7 @@ object Streams {
                 recordVpnFailure(vpnOn, "LightAudio")
             }
             val raw = got.getOrDefault(emptyList())
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "LightAudio"
             val stream = ok.firstOrNull { !isBlacklisted(it.url) }?.let { c ->
@@ -818,7 +863,7 @@ object Streams {
                 jioSaavnBreaker.ok()
             }
             val raw = got.getOrDefault(emptyList())
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "JioSaavn [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "JioSaavn"
             ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
@@ -833,6 +878,34 @@ object Streams {
         }
         val jiosaavn = launchIfHealthy("JioSaavn", ::launchJioSaavn)
 
+        fun launchAudius() = searchPool.submit<StreamInfo?> {
+            if (audiusBreaker.open) return@submit null
+            val t0 = System.currentTimeMillis()
+            val got = runCatching { AudiusSource.search(t.query) }
+            val err = got.exceptionOrNull()
+            if (isBreakerFailure(err)) {
+                audiusBreaker.fail()
+                recordVpnFailure(vpnOn, AudiusSource.NAME)
+            } else {
+                audiusBreaker.ok()
+            }
+            val raw = got.getOrDefault(emptyList())
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+                .filter { TrackMatcher.matchScore(t, it.title, it.artist, it.durationSec) >= 55 }
+            log += "Audius [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
+            if (ok.isNotEmpty()) foundOn += AudiusSource.NAME
+            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+                picked[AudiusSource.NAME] = "direct:${c.url}"
+                val kbps = c.bitrateKbps.takeIf { it > 0 } ?: 320
+                StreamInfo(c.url, c.url, "${AudiusSource.NAME} · MP3 $kbps", t.cover ?: c.cover, c.title)
+            }.also {
+                val dt = System.currentTimeMillis() - t0
+                if (it != null) recordVpnSuccess(vpnOn, AudiusSource.NAME, dt)
+                log += "Audius звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
+            }
+        }
+        val audius = launchIfHealthy(AudiusSource.NAME, ::launchAudius)
+
         // Telegram (свой аккаунт): встроенный поиск музыки, файлы обычно 320 kbps, бывает FLAC. Только по нажатию —
         // в фоновой подготовке не используем: Telegram ограничивает частые запросы.
         fun launchTelegram() = searchPool.submit<StreamInfo?> {
@@ -843,7 +916,7 @@ object Streams {
                 log += "Telegram: ${(e as? UserError)?.message ?: e.message}"
                 return@submit null
             }
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Telegram [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" +
                 raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с | ${c.format} ${c.kbps}" } +
                 "\n  за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
@@ -869,7 +942,7 @@ object Streams {
                 log += "ВК: ${(e as? UserError)?.message ?: e.message}"
                 return@submit null
             }
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             val vkNote = if (raw.isEmpty() && VkSource.lastSearchNote.isNotBlank()) " · ${VkSource.lastSearchNote}" else ""
             log += "ВК [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}$vkNote" +
                 raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗"} ${c.title.take(60)} | ${c.artist.take(30)} | ${c.durationSec} с" } +
@@ -898,7 +971,7 @@ object Streams {
             } else if (raw.isNotEmpty()) {
                 ytmBreaker.ok()
             }
-            val ok = Match.ranked(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "YouTube Music [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size} · $via" +
                 raw.take(5).joinToString("") { c -> "\n  ${if (c in ok) "✓" else "✗ " + Match.reason(t, c.title, c.artist, c.durationSec)} · ${c.title.take(50)} | ${c.artist.take(26)} | ${c.durationSec} с" } +
                 "\n  поиск за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
@@ -969,7 +1042,7 @@ object Streams {
                         val raw = got.getOrNull().orEmpty().take(10).map {
                             Downloader.Candidate(it.url, it.title, listOf(it.artist, it.title.substringBefore(" - ", "")).filter { x -> x.isNotBlank() }.joinToString(" | "), it.durationSec, site, 0)
                         }
-                        val ok = Match.ranked(t, raw) { Triple(it.title, it.author, it.duration) }
+                        val ok = rankWithMatcher(t, raw) { Triple(it.title, it.author, it.duration) }
                         log += "$name: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull()) + lines(raw, ok)
                         if (ok.isNotEmpty()) foundOn += site
                         sounds(name, ok).also {
@@ -993,7 +1066,7 @@ object Streams {
                             if (site == "YouTube") { if (got.isFailure) ytBreaker.fail() else ytBreaker.ok() }
                             if (got.isFailure) recordVpnFailure(vpnOn, site)
                             val raw = got.getOrNull().orEmpty()
-                            val ok = Match.ranked(t, raw) { Triple(it.title, it.author, it.duration) }
+                            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.author, it.duration) }
                             log += "$name: результатов ${raw.size}, подошло ${ok.size}" + why(got.exceptionOrNull()) + lines(raw, ok)
                             if (ok.isNotEmpty()) foundOn += site
                             sounds(name, ok).also {
@@ -1034,7 +1107,7 @@ object Streams {
             val viaYtdlp = startViaYtdlp()
             val spare = startSpare()
             val soundcloud = listOfNotNull(viaYtdlp.getOrNull(0), onPhone.getOrNull(0), viaYtdlp.getOrNull(2))
-            val jobs = listOfNotNull(remembered, zaycev, hitmotop, muzofond, lightaudio, jiosaavn, yandex) + soundcloud + listOfNotNull(telegram, vk, ytm) + listOfNotNull(onPhone.getOrNull(1), viaYtdlp.getOrNull(1)) + spare
+            val jobs = listOfNotNull(remembered, zaycev, hitmotop, muzofond, lightaudio, jiosaavn, audius, yandex) + soundcloud + listOfNotNull(telegram, vk, ytm) + listOfNotNull(onPhone.getOrNull(1), viaYtdlp.getOrNull(1)) + spare
             // Режим «показать все источники»: отдаём каждый найденный вариант сразу, как только площадка ответила.
             val told = HashSet<Any>()
             while (true) {
@@ -1063,6 +1136,7 @@ object Streams {
             "Muzofond" to muzofond,
             "LightAudio" to lightaudio,
             "JioSaavn" to jiosaavn,
+            AudiusSource.NAME to audius,
         )
         val orderedNames = runCatching {
             VpnSourceMemory.orderSources(vpnOn, namedFallback.keys.toList())
@@ -1082,6 +1156,7 @@ object Streams {
                 listOfNotNull(remembered) + soundcloud + listOfNotNull(viaYtdlp.getOrNull(1), yandex) + spare
             }),
             onTimeout = { log += "Ждал площадки 25 с — не дождался" },
+            wanted = t,
         )?.let { return it }
 
         // Второй проход: если все здоровые источники не дали поток, пробуем отложенные в VPN-паузе.
@@ -1096,6 +1171,7 @@ object Streams {
                     totalMs = 12_000L,
                     fastPriority = emptyList(),
                     fallback = retryJobs,
+                    wanted = t,
                 )?.let { return it }
             }
         }
@@ -1112,7 +1188,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Audius, Internet Archive.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Internet Archive.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }
@@ -1125,7 +1201,16 @@ object Streams {
         fallback: List<java.util.concurrent.Future<StreamInfo?>>,
         startSlow: (() -> List<java.util.concurrent.Future<StreamInfo?>>)? = null,
         onTimeout: () -> Unit = {},
+        wanted: Track? = null,
     ): StreamInfo? {
+        val wantedTags = wanted?.let { TrackMatcher.extractVersionTags(it.title) }
+        fun streamScore(stream: StreamInfo): Int {
+            var sc = qualityScore(stream.url, stream.source)
+            if (wantedTags != null && TrackMatcher.extractVersionTags(stream.title) != wantedTags) {
+                sc -= 80
+            }
+            return sc
+        }
         var slowStarted = startSlow == null
         var priority = fastPriority
         var fallbackStream: StreamInfo? = null
@@ -1141,7 +1226,7 @@ object Streams {
             for (f in priority) {
                 if (!f.isDone) continue
                 val stream = runCatching { f.get() }.getOrNull() ?: continue
-                val sc = qualityScore(stream.url, stream.source)
+                val sc = streamScore(stream)
                 if (bestPriority == null || sc > bestPriorityScore) {
                     bestPriority = stream
                     bestPriorityScore = sc
@@ -1155,7 +1240,7 @@ object Streams {
                 for (f in fallback) {
                     if (!f.isDone) continue
                     val stream = runCatching { f.get() }.getOrNull() ?: continue
-                    val sc = qualityScore(stream.url, stream.source)
+                    val sc = streamScore(stream)
                     if (fallbackStream == null || sc > fallbackScore) {
                         fallbackStream = stream
                         fallbackScore = sc

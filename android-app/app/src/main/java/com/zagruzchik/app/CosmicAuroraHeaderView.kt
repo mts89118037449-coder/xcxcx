@@ -1169,8 +1169,10 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 col += smokeCol * smoke * (0.48 + u_bass * (0.26 + 0.36 * u_player_mode) + u_touch_force * 0.38 + g * 0.16);
                 col += ribbonCol * ribbons * (0.62 + u_mid * (0.28 + 0.34 * u_player_mode) + u_high * (0.20 + 0.18 * u_player_mode) + u_touch_force * 0.48 + g * 0.18);
 
-                float core = clamp(wave1 * wave2 * 1.75, 0.0, 1.0);
-                col += float3(1.0, 0.92, 1.0) * core * core * (0.40 + u_high * (0.25 + 0.30 * u_player_mode) + u_note * 1.15 + u_touch_force * 0.28);
+                float sheen = pow(clamp(ribbons * 0.55, 0.0, 1.0), 2.2);
+                col += mix(u_col3, u_col2, 0.45) * sheen * (0.28 + u_high * 0.22 + u_note * 0.45);
+                // Soft filmic tone-mapping so bright intersections NEVER blow out to harsh white!
+                col = col / (1.0 + col * 0.42);
 
                 // Mode-aware readability & edge dissolve into #08070E
                 if (u_player_mode > 0.5) {

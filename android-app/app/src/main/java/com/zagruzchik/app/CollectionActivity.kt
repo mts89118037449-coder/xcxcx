@@ -44,6 +44,7 @@ class CollectionActivity : AppCompatActivity() {
         barTitleView = findViewById(R.id.colBarTitle)
 
         val topBar = findViewById<View?>(R.id.colTopBar)
+        val topBarDivider = findViewById<View?>(R.id.colTopBarDivider)
         val backBtn = findViewById<View>(R.id.colBack)
         if (topBar != null) {
             val basePadTop = topBar.paddingTop
@@ -68,11 +69,19 @@ class CollectionActivity : AppCompatActivity() {
         findViewById<View>(R.id.colShuffle).setOnClickListener { playAll(shuffle = true) }
 
         val scroll = findViewById<NestedScrollView>(R.id.colScroll)
-        val titleFadeStart = dp(140)
-        val titleFadeSpan = dp(90).coerceAtLeast(1)
+        val barFadeStart = dp(80)
+        val barFadeSpan = dp(80).coerceAtLeast(1)
+        fun updateTopBarChrome(scrollY: Int) {
+            val t = ((scrollY - barFadeStart).toFloat() / barFadeSpan.toFloat()).coerceIn(0f, 1f)
+            barTitleView?.alpha = t
+            topBarDivider?.alpha = t
+            val bgAlpha = (t * 0xCC).toInt().coerceIn(0, 0xCC)
+            topBar?.setBackgroundColor(Color.argb(bgAlpha, 0x08, 0x07, 0x0E))
+        }
+        updateTopBarChrome(0)
         scroll.setOnScrollChangeListener { v: NestedScrollView, _: Int, y: Int, _: Int, _: Int ->
             collectionAurora?.setScrollOffset(y)
-            barTitleView?.alpha = ((y - titleFadeStart).toFloat() / titleFadeSpan.toFloat()).coerceIn(0f, 1f)
+            updateTopBarChrome(y)
             scrollMoreHandler?.invoke(v, y)
         }
 
@@ -89,20 +98,31 @@ class CollectionActivity : AppCompatActivity() {
                 loadAlbum(Album(i.getLongExtra(X_ID, 0).takeIf { it > 0 }, title, i.getStringExtra(X_ARTIST).orEmpty(), i.getStringExtra(X_IMAGE)))
             }
             else -> {
-                // Исполнитель — фото на всю ширину, имя поверх, и 0ms мгновенный показ локальных треков.
+                // Исполнитель — бесшовная аврора (или фото при наличии), имя поверх, и 0ms мгновенный показ локальных треков.
                 findViewById<View>(R.id.colHero).isVisible = true
                 findViewById<View>(R.id.colHead).isVisible = false
                 findViewById<TextView>(R.id.colHeroName).text = title
                 i.getStringExtra(X_IMAGE)?.takeIf { !isBlankArtistAvatar(it) }?.let { url ->
                     Images.load(url) { bmp ->
                         if (isDestroyed) return@load
-                        findViewById<ImageView>(R.id.colHeroImage).setImageBitmap(bmp)
-                        applyCoverPalette(bmp)
+                        showArtistHeroBitmap(bmp)
                     }
                 }
                 loadArtist(i.getLongExtra(X_ID, 0).takeIf { it > 0 }, title)
             }
         }
+    }
+
+    private fun showArtistHeroBitmap(bmp: Bitmap) {
+        val heroImg = findViewById<ImageView>(R.id.colHeroImage)
+        heroImg.setImageBitmap(bmp)
+        heroImg.isVisible = true
+        findViewById<View?>(R.id.colHeroFade)?.isVisible = true
+        val hero = findViewById<View>(R.id.colHero)
+        if (hero.layoutParams.height != dp(380)) {
+            hero.layoutParams = hero.layoutParams.apply { height = dp(380) }
+        }
+        applyCoverPalette(bmp)
     }
 
     override fun finish() {
@@ -366,8 +386,7 @@ class CollectionActivity : AppCompatActivity() {
                 p.artist.picture?.takeIf { !isBlankArtistAvatar(it) }?.let { url ->
                     Images.load(url) { bmp ->
                         if (isDestroyed) return@load
-                        findViewById<ImageView>(R.id.colHeroImage).setImageBitmap(bmp)
-                        applyCoverPalette(bmp)
+                        showArtistHeroBitmap(bmp)
                     }
                 }
 

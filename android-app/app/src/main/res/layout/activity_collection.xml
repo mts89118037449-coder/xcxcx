@@ -9,7 +9,7 @@
     <com.zagruzchik.app.CosmicAuroraHeaderView
         android:id="@+id/collectionAurora"
         android:layout_width="match_parent"
-        android:layout_height="280dp"
+        android:layout_height="320dp"
         android:layout_gravity="top"
         android:importantForAccessibility="no" />
 
@@ -17,20 +17,24 @@
         android:id="@+id/colScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@android:color/transparent"
         android:clipToPadding="false"
         android:overScrollMode="never">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:background="@android:color/transparent"
             android:orientation="vertical"
             android:paddingBottom="36dp">
 
-            <!-- Исполнитель: фото на всю ширину, имя поверх, снизу растворяется в космический фон -->
+            <!-- Исполнитель: прозрачный контейнер над collectionAurora; фото и градиент включаются только при наличии реального фото -->
             <FrameLayout
                 android:id="@+id/colHero"
                 android:layout_width="match_parent"
-                android:layout_height="380dp"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:minHeight="220dp"
                 android:visibility="gone">
 
                 <ImageView
@@ -39,20 +43,24 @@
                     android:layout_height="match_parent"
                     android:importantForAccessibility="no"
                     android:scaleType="centerCrop"
-                    android:src="@drawable/ph_artist" />
+                    android:visibility="gone" />
 
                 <View
+                    android:id="@+id/colHeroFade"
                     android:layout_width="match_parent"
                     android:layout_height="240dp"
                     android:layout_gravity="bottom"
-                    android:background="@drawable/fade_to_surface" />
+                    android:background="@drawable/fade_to_surface"
+                    android:visibility="gone" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="bottom"
+                    android:background="@android:color/transparent"
                     android:orientation="vertical"
                     android:paddingHorizontal="20dp"
+                    android:paddingTop="120dp"
                     android:paddingBottom="14dp">
 
                     <TextView
@@ -224,13 +232,13 @@
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
-    <!-- Закреплённая верхняя стеклянная шапка: треки плавно уходят под неё при скролле -->
+    <!-- Верхняя шапка: полностью прозрачна вверху (scrollY == 0), плавно проявляется при скролле > 80dp -->
     <LinearLayout
         android:id="@+id/colTopBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="top"
-        android:background="#9908070E"
+        android:background="@android:color/transparent"
         android:elevation="8dp"
         android:orientation="vertical">
 
@@ -266,8 +274,10 @@
         </LinearLayout>
 
         <View
+            android:id="@+id/colTopBarDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
+            android:alpha="0"
             android:background="#14FFFFFF" />
     </LinearLayout>
 </FrameLayout>
