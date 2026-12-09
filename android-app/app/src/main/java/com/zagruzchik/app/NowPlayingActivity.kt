@@ -823,7 +823,7 @@ class NowPlayingActivity : AppCompatActivity() {
         smoke?.visibility = View.GONE
         spectrum?.visibility = View.GONE
         edgeGlow?.visibility = View.GONE
-        val showAurora = !isTv && m != VisualMode.OFF
+        val showAurora = !isTv && Settings.coverSmoke(this)
         playerAurora?.visibility = if (showAurora) View.VISIBLE else View.GONE
         if (playerAurora != null) {
             findViewById<View?>(R.id.npBackground)?.visibility = if (showAurora) View.GONE else View.VISIBLE
