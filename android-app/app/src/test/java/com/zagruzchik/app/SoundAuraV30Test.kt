@@ -6,7 +6,7 @@ import org.junit.Test
 class SoundAuraV30Test {
 
     @Test
-    fun tasteMapAnalyzeDnaComputesGenresArchetypeAndRecentTracks() {
+    fun tasteMapAnalyzeDnaComputesGenresArchetypeAndMix() {
         val favs = listOf(
             Track("ZIDANE", "OBLADAET"),
             Track("Fata Morgana", "Markul"),
@@ -21,13 +21,13 @@ class SoundAuraV30Test {
         assertEquals(5, dna.genres.size)
         assertEquals(100, dna.genres.sumOf { it.percent })
         assertTrue(dna.topArtists.isNotEmpty())
-        assertEquals(5, dna.recentTracks.size)
         assertTrue(dna.avgBpm in 100..160)
+        assertEquals(5, TasteMapSheet.buildDnaMix(favs, favs.take(3)).size)
     }
 
     @Test
     fun auraBlendCompressDecompressRoundTrip() {
-        val raw = "[{"t":"Numb","a":"Linkin Park"}]"
+        val raw = "[{\"t\":\"Numb\",\"a\":\"Linkin Park\"}]"
         val comp = AuraBlend.compressPayload(raw)
         assertEquals(raw, AuraBlend.decompressPayload(comp))
     }
