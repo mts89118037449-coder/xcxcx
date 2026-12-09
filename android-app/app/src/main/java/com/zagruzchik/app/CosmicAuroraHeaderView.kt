@@ -333,7 +333,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         targetCol3G = colorG(palette[2])
         targetCol3B = colorB(palette[2])
 
-        targetTouchForce = maxOf(targetTouchForce, 0.35f)
+        targetTouchForce = maxOf(targetTouchForce, 0.65f)
         smoothTouchForce = maxOf(smoothTouchForce, 0.35f)
 
         if (width > 0 && height > 0) {
@@ -346,7 +346,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
      * Передаёт вертикальное смещение скролла в пикселях для плавного параллакса глубины и лент.
      */
     fun setScrollOffset(scrollYPx: Int) {
-        targetCamY = (scrollYPx / (density * 260f)).coerceIn(-0.4f, 1.8f)
+        targetCamY = (scrollYPx / (density * 165f)).coerceIn(-0.6f, 2.4f)
         if (!running) invalidate()
     }
 
@@ -366,7 +366,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
         if (touchActive && active) {
             val dx = nx - targetTouchX
-            dragVelX = (dragVelX + dx * 0.65f).coerceIn(-0.45f, 0.45f)
+            dragVelX = (dragVelX + dx * 1.45f).coerceIn(-0.95f, 0.95f)
         }
 
         targetTouchX = nx
@@ -584,7 +584,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         canvas.drawRect(-w * 0.25f, -h * 0.25f, w * 1.25f, h * 1.25f, glowPoolPaint)
         canvas.restore()
 
-        val audioBoost = 1f + smoothBass * 0.38f + smoothMid * 0.22f + smoothTouchForce * 0.35f
+        val audioBoost = 1f + smoothBass * 0.42f + smoothMid * 0.28f + smoothTouchForce * 0.85f
         val scrollYFrac = (-smoothCamY * 0.075f).coerceIn(-0.14f, 0.14f)
 
         // 2. Flowing translucent multi-layered neon silk ribbons
@@ -628,22 +628,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             baseWidthDp = 10f
         )
 
-        // 2b. Subtle luminous finger bloom when touch impulse is active
-        if (smoothTouchForce > 0.01f) {
-            val tx = smoothTouchX * w
-            val ty = (1f - smoothTouchY) * h
-            val baseR = minOf(w, h) * (0.20f + smoothTouchForce * 0.14f)
-            val bloomColor = Color.rgb(
-                ((smoothCol3R * 0.65f + smoothCol2R * 0.35f) * 255f).toInt().coerceIn(0, 255),
-                ((smoothCol3G * 0.65f + smoothCol2G * 0.35f) * 255f).toInt().coerceIn(0, 255),
-                ((smoothCol3B * 0.65f + smoothCol2B * 0.35f) * 255f).toInt().coerceIn(0, 255)
-            )
-            val maxAlpha = (smoothTouchForce * 64f).toInt().coerceIn(0, 80)
-            touchBloomPaint.color = ColorUtils.setAlphaComponent(bloomColor, (maxAlpha * 0.35f).toInt())
-            canvas.drawCircle(tx, ty, baseR, touchBloomPaint)
-            touchBloomPaint.color = ColorUtils.setAlphaComponent(bloomColor, maxAlpha)
-            canvas.drawCircle(tx, ty, baseR * 0.52f, touchBloomPaint)
-        }
+        // Touch impulse expressed purely through organic silk ribbon wave surge & camera shift (no circle).
 
         // 3. Gentle drifting stardust sparkles with subtle parallax
         for (s in stars) {
@@ -736,7 +721,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         private fun colorB(argb: Int): Float = (argb and 0xFF) / 255f
 
         /** Целевая X-позиция камеры авроры для указанной вкладки (0..4). */
-        internal fun tabCameraX(tabIndex: Int): Float = tabIndex.coerceIn(0, 4) * 0.58f
+        internal fun tabCameraX(tabIndex: Int): Float = tabIndex.coerceIn(0, 4) * 0.92f
 
         /** Плавный коэффициент затухания по вертикали (1 вверху, 0 внизу). */
         internal fun verticalFade(yFraction: Float): Float {
@@ -811,11 +796,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 // Camera pan + scroll parallax
                 p += u_cam;
 
-                // Finger swirl & ripple displacement
+                // Organic finger flow-field warp (no circular spotlight)
                 float2 toTouch = uv - u_touch;
                 float distTouch = length(toTouch);
-                float ripple = exp(-distTouch * 4.2) * u_touch_force;
-                p -= normalize(toTouch + float2(0.0001, 0.0001)) * ripple * 0.24;
+                float ripple = exp(-distTouch * 2.8) * u_touch_force;
+                p -= normalize(toTouch + float2(0.0001, 0.0001)) * ripple * 0.42;
 
                 float t = u_time * 0.25;
 
@@ -834,11 +819,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 // SoundAura silk ribbons sweeping upward-right (anchored in viewport across tabs + parallax + finger swirl)
                 float2 pRibbon = p - float2(u_cam.x, u_cam.y * 0.72);
                 float diag = pRibbon.y - pRibbon.x * 0.42;
-                float w1 = sin(p.x * 2.4 + t * 1.8 + q.x * 2.2) * (0.18 + u_bass * 0.14);
-                float wave1 = exp(-abs(diag - w1 + 0.08) * (7.5 - u_bass * 2.0));
+                float w1 = sin(p.x * 2.4 + t * 1.8 + q.x * 2.2) * (0.19 + u_bass * 0.16 + u_touch_force * 0.16);
+                float wave1 = exp(-abs(diag - w1 + 0.08) * (7.0 - u_bass * 2.0 - u_touch_force * 1.6));
 
-                float w2 = cos(p.x * 3.1 - t * 1.5 + r.y * 2.5) * (0.15 + u_mid * 0.12);
-                float wave2 = exp(-abs(diag - w2 - 0.14) * (9.0 - u_high * 2.4));
+                float w2 = cos(p.x * 3.1 - t * 1.5 + r.y * 2.5) * (0.16 + u_mid * 0.14 + u_touch_force * 0.14);
+                float wave2 = exp(-abs(diag - w2 - 0.14) * (8.4 - u_high * 2.2 - u_touch_force * 1.8));
 
                 float ribbons = clamp(wave1 * 0.85 + wave2 * 0.72, 0.0, 1.35);
 
@@ -851,20 +836,17 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 ribbonCol = mix(u_col1, ribbonCol, 0.65);
 
                 float3 col = baseBg;
-                col += smokeCol * smoke * (0.42 + u_bass * 0.22);
-                col += ribbonCol * ribbons * (0.55 + u_mid * 0.25 + u_high * 0.18);
+                col += smokeCol * smoke * (0.48 + u_bass * 0.26 + u_touch_force * 0.38);
+                col += ribbonCol * ribbons * (0.62 + u_mid * 0.28 + u_high * 0.20 + u_touch_force * 0.56);
 
-                float core = clamp(wave1 * wave2 * 1.6, 0.0, 1.0);
-                col += float3(1.0, 0.92, 1.0) * core * core * (0.35 + u_high * 0.25);
-
-                // Subtle luminous finger bloom BEFORE readability clamp
-                col += (u_col3 * 0.65 + u_col2 * 0.35) * ripple * 0.32;
+                float core = clamp(wave1 * wave2 * 1.75, 0.0, 1.0);
+                col += float3(1.0, 0.92, 1.0) * core * core * (0.40 + u_high * 0.25 + u_touch_force * 0.32);
 
                 // Bottom fade into #08070E + top/left readability protection
                 float fade = smoothstep(0.0, 0.48, uv.y);
-                float topSafe = smoothstep(0.0, 0.32, fragCoord.y / max(u_res.y, 1.0));
-                float leftSafe = mix(0.45, 0.92, smoothstep(0.0, 0.72, uv.x));
-                col = mix(baseBg, min(col, float3(0.76)), fade * leftSafe * mix(0.55, 1.0, topSafe));
+                float topSafe = smoothstep(0.0, 0.26, fragCoord.y / max(u_res.y, 1.0));
+                float leftSafe = mix(0.48, 1.0, smoothstep(0.0, 0.68, uv.x));
+                col = mix(baseBg, min(col, float3(0.94)), fade * leftSafe * mix(0.58, 1.0, topSafe));
 
                 return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
             }
