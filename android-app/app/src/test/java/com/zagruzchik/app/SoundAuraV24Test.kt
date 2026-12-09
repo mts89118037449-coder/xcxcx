@@ -57,9 +57,9 @@ class SoundAuraV24Test {
 
     @Test
     fun cosmicUiHelpersReturnExpectedLabels() {
-        assertEquals("Вечерний поток", HomeViews.flowPillLabel(null, 20))
-        assertEquals("Утренний поток", HomeViews.flowPillLabel(null, 8))
-        assertEquals("Ночной поток", HomeViews.flowPillLabel(null, 2))
+        assertEquals("● Вечерний поток", HomeViews.flowPillLabel(null, 20))
+        assertEquals("● Утренний поток", HomeViews.flowPillLabel(null, 8))
+        assertEquals("● Ночной поток", HomeViews.flowPillLabel(null, 2))
         assertTrue(SettingsHub.neonColorFor(R.drawable.ic_equalizer, "Звук и эквалайзер") != 0)
     }
 }
