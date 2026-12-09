@@ -9,7 +9,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#9908070E"
+        android:background="@android:color/transparent"
         android:orientation="vertical">
 
         <LinearLayout
@@ -26,6 +26,10 @@
                 android:fontFamily="@font/onest_bold"
                 android:letterSpacing="-0.02"
                 android:text="Инструменты"
+            android:shadowColor="#F006040D"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="7"
                 android:textColor="#F4F4F5"
                 android:textSize="28sp" />
 
@@ -37,6 +41,10 @@
                 android:fontFamily="@font/onest_regular"
                 android:maxLines="1"
                 android:text="Загрузка по ссылке и умные функции SoundAura"
+            android:shadowColor="#F006040D"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="7"
                 android:textColor="#9E98B3"
                 android:textSize="13.5sp" />
         </LinearLayout>
@@ -44,7 +52,7 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#14FFFFFF" />
+            android:background="@android:color/transparent" />
     </LinearLayout>
 
     <androidx.core.widget.NestedScrollView
