@@ -182,7 +182,10 @@ object QrSync {
         GZIPOutputStream(baos).use { gz ->
             gz.write(text.toByteArray(Charsets.UTF_8))
         }
-        return GZ_PREFIX + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        val bytes = baos.toByteArray()
+        val b64 = runCatching { Base64.encodeToString(bytes, Base64.NO_WRAP) }
+            .getOrElse { java.util.Base64.getEncoder().encodeToString(bytes) }
+        return GZ_PREFIX + b64
     }
 
     private fun decompressPayload(payload: String): String {

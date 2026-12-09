@@ -54,7 +54,7 @@ class SoundAuraV25Test {
     fun cosmicAuroraShaderAndTimingHelpersAreValid() {
         assertTrue(CosmicAuroraHeaderView.AGSL_AURORA_SHADER.contains("fbm"))
         assertTrue(CosmicAuroraHeaderView.AGSL_AURORA_SHADER.contains("u_bass"))
-        assertEquals(0.05f, CosmicAuroraHeaderView.computeDeltaSeconds(0L, 500_000_000L), 1e-4f)
+        assertEquals(0.05f, CosmicAuroraHeaderView.computeDeltaSeconds(1_000_000_000L, 1_500_000_000L), 1e-4f)
         val alpha = CosmicAuroraHeaderView.smoothingFactor(0.016f)
         assertTrue(alpha in 0.05f..0.3f)
     }
