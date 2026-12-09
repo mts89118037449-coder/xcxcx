@@ -22,6 +22,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -236,7 +237,8 @@ object MusicRecognizer {
 
         val dlg = BottomSheetDialog(a)
         val cancelled = AtomicBoolean(false)
-        val muted = 0xFFA8A4B8.toInt()
+        val onSurface = 0xFFF8F7FC.toInt()
+        val muted = 0xFFB8B3C8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
@@ -252,7 +254,7 @@ object MusicRecognizer {
         val header = TextView(a).apply {
             text = "Что играет рядом?"
             textSize = 21f
-            setTextColor(Color.WHITE)
+            setTextColor(onSurface)
             typeface = fontSemi
             gravity = Gravity.CENTER
             setPadding(0, a.dp(2), 0, a.dp(4))
@@ -290,16 +292,16 @@ object MusicRecognizer {
 
         fun makePrimaryButton(label: String, onClick: () -> Unit): TextView = TextView(a).apply {
             text = label
-            textSize = 15f
+            textSize = 15.5f
             typeface = fontSemi
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(a.dp(20), a.dp(13), a.dp(20), a.dp(13))
+            setPadding(a.dp(20), a.dp(14), a.dp(20), a.dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Aura.VIOLET, Aura.PINK),
+                intArrayOf(0xFF7C3AED.toInt(), 0xFFEC4899.toInt()),
             ).apply {
-                cornerRadius = a.dp(16).toFloat()
+                cornerRadius = a.dp(22).toFloat()
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -309,15 +311,15 @@ object MusicRecognizer {
 
         fun makeSecondaryButton(label: String, onClick: () -> Unit): TextView = TextView(a).apply {
             text = label
-            textSize = 14f
+            textSize = 14.5f
             typeface = fontMed
-            setTextColor(0xFFE4E2EE.toInt())
+            setTextColor(onSurface)
             gravity = Gravity.CENTER
-            setPadding(a.dp(18), a.dp(11), a.dp(18), a.dp(11))
+            setPadding(a.dp(18), a.dp(13), a.dp(18), a.dp(13))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(15).toFloat()
-                setColor(0x18FFFFFF)
-                setStroke(a.dp(1), 0x28FFFFFF)
+                cornerRadius = a.dp(22).toFloat()
+                setColor(0x1AFFFFFF)
+                setStroke(a.dp(1).coerceAtLeast(1), 0x33FFFFFF)
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -384,27 +386,45 @@ object MusicRecognizer {
             val card = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14))
+                setPadding(a.dp(12), a.dp(12), a.dp(16), a.dp(12))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(18).toFloat()
-                    setColor(0x1CFFFFFF)
-                    setStroke(a.dp(1), 0x36FFFFFF)
+                    cornerRadius = a.dp(20).toFloat()
+                    setColor(0xCC120E21.toInt())
+                    setStroke(a.dp(1).coerceAtLeast(1), 0x339D4EDD)
+                }
+            }
+
+            // Светящийся неоновый magenta-violet радиальный ореол за обложкой распознанного трека
+            val coverHalo = FrameLayout(a).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    gradientType = GradientDrawable.RADIAL_GRADIENT
+                    gradientRadius = a.dp(44).toFloat()
+                    colors = intArrayOf(
+                        0x669D4EDD,
+                        0x33FF4D94,
+                        Color.TRANSPARENT,
+                    )
                 }
             }
             val coverView = ImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(12).toFloat()
+                    cornerRadius = a.dp(14).toFloat()
                     setColor(0x288B5CF6)
                 }
                 clipToOutline = true
                 outlineProvider = object : android.view.ViewOutlineProvider() {
                     override fun getOutline(view: View, outline: android.graphics.Outline) {
-                        outline.setRoundRect(0, 0, view.width, view.height, a.dp(12).toFloat())
+                        outline.setRoundRect(0, 0, view.width, view.height, a.dp(14).toFloat())
                     }
                 }
             }
-            card.addView(coverView, LinearLayout.LayoutParams(a.dp(62), a.dp(62)))
+            coverHalo.addView(
+                coverView,
+                FrameLayout.LayoutParams(a.dp(64), a.dp(64), Gravity.CENTER),
+            )
+            card.addView(coverHalo, LinearLayout.LayoutParams(a.dp(86), a.dp(86)))
             track.cover?.let { url ->
                 Images.load(url) { bmp ->
                     if (!a.isDestroyed && dlg.isShowing) coverView.setImageBitmap(bmp)
@@ -413,13 +433,13 @@ object MusicRecognizer {
 
             val textCol = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(a.dp(14), 0, 0, 0)
+                setPadding(a.dp(10), 0, 0, 0)
             }
             textCol.addView(TextView(a).apply {
                 text = track.title
-                textSize = 16f
+                textSize = 16.5f
                 typeface = fontBold
-                setTextColor(Color.WHITE)
+                setTextColor(onSurface)
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             })
@@ -436,7 +456,7 @@ object MusicRecognizer {
             resultBox.addView(
                 card,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = a.dp(14)
+                    bottomMargin = a.dp(16)
                 },
             )
 

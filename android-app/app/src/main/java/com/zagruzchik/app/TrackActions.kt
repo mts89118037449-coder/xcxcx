@@ -55,12 +55,12 @@ internal fun BottomSheetDialog.makeGlassSheet(root: View, extraOnShow: (() -> Un
         window?.setDimAmount(0.68f)
         findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
         root.animate().cancel()
-        root.alpha = 0f
-        root.translationY = root.context.sheetDp(18).toFloat()
+        root.translationY = root.context.sheetDp(14).toFloat()
+        root.alpha = 0.85f
         root.animate()
             .alpha(1f)
             .translationY(0f)
-            .setDuration(220L)
+            .setDuration(200L)
             .setInterpolator(DecelerateInterpolator(2.2f))
             .start()
         extraOnShow?.invoke()

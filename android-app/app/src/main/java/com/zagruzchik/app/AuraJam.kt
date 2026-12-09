@@ -17,10 +17,12 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.graphics.ColorUtils
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONObject
@@ -47,7 +49,12 @@ object AuraJam {
     private const val SEEK_DRIFT_MS = 4_500L
     private const val MAX_SEEN_IDS = 200
 
-    private val REACTIONS = listOf("🔥", "♥", "🤯", "🕺")
+    private val REACTIONS = listOf(
+        "🔥" to 0xFFF59E0B.toInt(),
+        "❤️" to 0xFFFF4D94.toInt(),
+        "🤯" to 0xFF9D4EDD.toInt(),
+        "🕺" to 0xFF00F5D4.toInt(),
+    )
 
     data class JamState(
         val host: String,
@@ -463,7 +470,8 @@ object AuraJam {
         val app = a.applicationContext
         appCtx = app
         val dlg = BottomSheetDialog(a)
-        val muted = 0xFFA8A4B8.toInt()
+        val onSurface = 0xFFF8F7FC.toInt()
+        val muted = 0xFFB8B3C8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
@@ -476,7 +484,7 @@ object AuraJam {
         root.addView(TextView(a).apply {
             text = "Aura Jam 2.0"
             textSize = 21f
-            setTextColor(Color.WHITE)
+            setTextColor(onSurface)
             typeface = fontBold
         })
         root.addView(TextView(a).apply {
@@ -489,25 +497,25 @@ object AuraJam {
         val bodyHost = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         root.addView(bodyHost)
 
-        fun pillBg(fill: Int, stroke: Int = 0x26FFFFFF, radiusDp: Int = 16) = GradientDrawable().apply {
+        fun pillBg(fill: Int, stroke: Int = 0x2EFFFFFF, radiusDp: Int = 20) = GradientDrawable().apply {
             cornerRadius = a.dp(radiusDp).toFloat()
             setColor(fill)
-            setStroke(a.dp(1), stroke)
+            setStroke(a.dp(1).coerceAtLeast(1), stroke)
         }
 
-        fun gradientBg(radiusDp: Int = 18) = GradientDrawable(
+        fun gradientBg(radiusDp: Int = 20) = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Aura.VIOLET, Aura.PINK),
+            intArrayOf(0xFF7C3AED.toInt(), 0xFFEC4899.toInt()),
         ).apply { cornerRadius = a.dp(radiusDp).toFloat() }
 
         fun makeButton(label: String, primary: Boolean, onClick: () -> Unit): TextView = TextView(a).apply {
             text = label
             textSize = 15f
-            setTextColor(Color.WHITE)
+            setTextColor(if (primary) Color.WHITE else onSurface)
             gravity = Gravity.CENTER
             typeface = fontSemi
             setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13))
-            background = if (primary) gradientBg() else pillBg(0x18FFFFFF, 0x28FFFFFF, 16)
+            background = if (primary) gradientBg(20) else pillBg(0x1AFFFFFF, 0x2EFFFFFF, 20)
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 onClick()
@@ -517,24 +525,49 @@ object AuraJam {
         fun buildReactionRow(): LinearLayout = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            REACTIONS.forEachIndexed { idx, emoji ->
-                val btn = TextView(a).apply {
-                    text = emoji
-                    textSize = 20f
-                    gravity = Gravity.CENTER
-                    setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
-                    background = pillBg(0x1CFFFFFF, 0x2EFFFFFF, 16)
+            REACTIONS.forEach { (emoji, neonColor) ->
+                val haloCell = FrameLayout(a).apply {
+                    isClickable = true
+                    isFocusable = true
                     setOnClickListener {
                         it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         sendReaction(emoji)
                         snack("Реакция $emoji отправлена")
                     }
                 }
-                addView(
-                    btn,
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (idx > 0) marginStart = a.dp(8)
+                val glowView = View(a).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        gradientType = GradientDrawable.RADIAL_GRADIENT
+                        gradientRadius = a.dp(34).toFloat()
+                        colors = intArrayOf(
+                            ColorUtils.setAlphaComponent(neonColor, 0x62),
+                            ColorUtils.setAlphaComponent(neonColor, 0x22),
+                            Color.TRANSPARENT,
+                        )
                     }
+                }
+                haloCell.addView(
+                    glowView,
+                    FrameLayout.LayoutParams(a.dp(68), a.dp(68), Gravity.CENTER),
+                )
+                val circleBtn = TextView(a).apply {
+                    text = emoji
+                    textSize = 22f
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(ColorUtils.setAlphaComponent(neonColor, 0x24))
+                        setStroke(a.dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(neonColor, 0x8A))
+                    }
+                }
+                haloCell.addView(
+                    circleBtn,
+                    FrameLayout.LayoutParams(a.dp(54), a.dp(54), Gravity.CENTER),
+                )
+                addView(
+                    haloCell,
+                    LinearLayout.LayoutParams(0, a.dp(68), 1f),
                 )
             }
         }
@@ -547,20 +580,26 @@ object AuraJam {
                 val roleLabel = if (isHost()) "Вы ведущий (Хост)" else "Вы слушаете в комнате (Гость)"
                 val statusCard = LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
-                    background = pillBg(0x208B5CF6, 0x66A78BFA, 18)
+                    setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16))
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(0x309D4EDD, 0x1800F5D4),
+                    ).apply {
+                        cornerRadius = a.dp(20).toFloat()
+                        setStroke(a.dp(1).coerceAtLeast(1), 0x38C4B5FD)
+                    }
                 }
                 statusCard.addView(TextView(a).apply {
                     text = roleLabel
-                    textSize = 14f
+                    textSize = 13.5f
                     setTextColor(0xFFE9D5FF.toInt())
                     typeface = fontSemi
                 })
                 statusCard.addView(TextView(a).apply {
                     text = code
-                    textSize = 28f
-                    letterSpacing = 0.16f
-                    setTextColor(Color.WHITE)
+                    textSize = 30f
+                    letterSpacing = 0.22f
+                    setTextColor(onSurface)
                     typeface = fontBold
                     setPadding(0, a.dp(6), 0, a.dp(4))
                 })
@@ -607,7 +646,7 @@ object AuraJam {
                     text = "Реакции в комнату"
                     textSize = 13f
                     setTextColor(muted)
-                    setPadding(a.dp(2), a.dp(14), 0, a.dp(8))
+                    setPadding(a.dp(2), a.dp(16), 0, a.dp(8))
                 })
                 bodyHost.addView(buildReactionRow())
 
@@ -631,11 +670,11 @@ object AuraJam {
                     snack("Вы покинули Aura Jam")
                     render()
                 }.apply {
-                    background = pillBg(0x26EF4444, 0x66F87171, 16)
+                    background = pillBg(0x26EF4444, 0x44FF4D7A, 20)
                     setTextColor(0xFFFCA5A5.toInt())
                 }
                 bodyHost.addView(leaveBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = a.dp(12)
+                    topMargin = a.dp(14)
                 })
             } else {
                 val createBtn = makeButton("Создать комнату", primary = true) {
@@ -652,14 +691,14 @@ object AuraJam {
 
                 val codeInput = EditText(a).apply {
                     hint = "Например: A7K9P2"
-                    setHintTextColor(0x70A8A4B8)
-                    setTextColor(Color.WHITE)
+                    setHintTextColor(0x70B8B3C8)
+                    setTextColor(onSurface)
                     textSize = 16f
                     typeface = fontSemi
                     inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                     filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(48))
                     setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
-                    background = pillBg(0x14FFFFFF, 0x26FFFFFF, 14)
+                    background = pillBg(0x14FFFFFF, 0x2EFFFFFF, 16)
                 }
                 bodyHost.addView(codeInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 

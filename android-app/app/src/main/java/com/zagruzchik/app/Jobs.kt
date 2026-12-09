@@ -7,6 +7,7 @@ import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URI
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -16,6 +17,47 @@ enum class Status { QUEUED, RUNNING, DONE, FAILED, CANCELLED }
 enum class Kind { MUSIC, VIDEO }
 
 class SavedFile(val uri: String, val name: String, val mime: String)
+
+private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "aac", "opus", "ogg", "flac", "wav", "wma", "alac")
+private val VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm", "mov", "avi", "3gp", "m4v")
+
+private fun isMusicUrl(url: String): Boolean {
+    if (runCatching { Music.isMusic(url) || Music.needsSearch(url) }.getOrDefault(false)) return true
+    val host = runCatching {
+        URI(url).host.orEmpty().lowercase().removePrefix("www.").removePrefix("m.")
+    }.getOrDefault("")
+    return host.endsWith("spotify.com") || host == "spotify.link" ||
+        host.startsWith("music.yandex.") ||
+        host == "music.apple.com" || host == "itunes.apple.com" ||
+        host == "music.youtube.com" ||
+        host.endsWith("deezer.com") || host == "deezer.page.link" || host == "link.deezer.com" || host == "dzr.page.link" ||
+        host.endsWith("soundcloud.com") || host == "on.soundcloud.com" ||
+        host == "zvuk.com" || host == "share.zvuk.com" ||
+        host.endsWith("zaycev.net") ||
+        ((host == "vk.com" || host == "vk.ru") && (url.contains("/audio") || url.contains("/music")))
+}
+
+/**
+ * Детерминированная классификация загрузки (Музыка / Видео) по расширениям файлов,
+ * MIME-типам, выбранному формату и исходному URL.
+ */
+internal fun classifyKind(files: List<SavedFile>, format: Format, url: String): Kind {
+    val fallbackMusic = format == Format.MP3 || isMusicUrl(url)
+    if (files.isEmpty()) {
+        return if (fallbackMusic) Kind.MUSIC else Kind.VIDEO
+    }
+
+    var allAudio = true
+    for (file in files) {
+        val ext = file.name.substringAfterLast('.', "").trim().lowercase()
+        val mime = file.mime.trim().lowercase()
+        val isVideo = ext in VIDEO_EXTENSIONS || (ext !in AUDIO_EXTENSIONS && mime.startsWith("video/"))
+        if (isVideo) return Kind.VIDEO
+        val isAudio = ext in AUDIO_EXTENSIONS || (ext !in VIDEO_EXTENSIONS && mime.startsWith("audio/"))
+        if (!isAudio) allAudio = false
+    }
+    return if (allAudio) Kind.MUSIC else if (fallbackMusic) Kind.MUSIC else Kind.VIDEO
+}
 
 class Job(
     val id: String,
@@ -52,12 +94,7 @@ class Job(
     /** Можно ли уже слушать/смотреть: есть готовые треки альбома или ссылка на поток. */
     val playable get() = files.isNotEmpty() || stream.isNotEmpty()
 
-    val kind: Kind
-        get() = when {
-            files.isNotEmpty() -> if (files.all { it.mime.startsWith("audio") }) Kind.MUSIC else Kind.VIDEO
-            format == Format.MP3 || Music.needsSearch(url) -> Kind.MUSIC
-            else -> Kind.VIDEO
-        }
+    val kind: Kind get() = classifyKind(files, format, url)
 
     /** Сервис, откуда скачано: «YouTube», «Spotify», «TikTok»… */
     val site: String get() = Describe.site(url)

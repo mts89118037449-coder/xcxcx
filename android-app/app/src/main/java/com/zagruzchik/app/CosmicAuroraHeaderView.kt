@@ -29,10 +29,11 @@ import kotlin.math.sin
  * Космическая неоновая аврора для верхней части экранов SoundAura:
  * - На API 33+ работает на GPU через [RuntimeShader] (AGSL Domain-Warping Smoke +
  *   SoundAura Ribbons) с плавной 60–120fps анимацией по [Choreographer] и живой реакцией
- *   на аудиоэнергию из [BeatSink.bandsNow] + защитой читаемости текста слева.
+ *   на аудиоэнергию из [BeatSink.bandsNow] + защитой читаемости текста сверху и слева.
  * - На API 24–32 (и при любой ошибке компиляции шейдера) плавно откатывается на
  *   Canvas-аврору с неоновыми шёлковыми лентами и звёздными искрами.
- * - Автоматически останавливается при скрытии/отсоединении и уважает [BatteryEcoMode.isEcoActive].
+ * - Автоматически останавливается при скрытии/отсоединении, а в режиме [BatteryEcoMode]
+ *   плавно снижает частоту кадров (~30fps) вместо заморозки.
  */
 class CosmicAuroraHeaderView @JvmOverloads constructor(
     ctx: Context,
@@ -132,6 +133,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private var smoothHigh = IDLE_HIGH
     private var running = false
     private var lastFrameNanos = 0L
+    private var lastDrawNanos = 0L
 
     private val stars: Array<Star> = Array(22) { i ->
         val seed = (i + 1) * 7919
@@ -160,13 +162,19 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
-            if (!isAttachedToWindow || visibility != VISIBLE || windowVisibility != VISIBLE ||
-                BatteryEcoMode.isEcoActive(context)
-            ) {
+            if (!isAttachedToWindow || visibility != VISIBLE) {
                 stopAnim()
                 invalidate()
                 return
             }
+
+            // В eco-режиме плавно снижаем частоту обновлений (~30fps), не останавливая аврору
+            val isEco = runCatching { BatteryEcoMode.isEcoActive(context) }.getOrDefault(false)
+            if (isEco && lastDrawNanos != 0L && (frameTimeNanos - lastDrawNanos) < ECO_FRAME_INTERVAL_NANOS) {
+                runCatching { Choreographer.getInstance().postFrameCallback(this) }
+                return
+            }
+            lastDrawNanos = frameTimeNanos
 
             val dt = computeDeltaSeconds(lastFrameNanos, frameTimeNanos)
             lastFrameNanos = frameTimeNanos
@@ -198,10 +206,10 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     }
 
     private fun startAnim() {
-        if (running || !isAttachedToWindow || visibility != VISIBLE || windowVisibility != VISIBLE) return
-        if (BatteryEcoMode.isEcoActive(context)) return
+        if (running || !isAttachedToWindow || visibility != VISIBLE) return
         running = true
         lastFrameNanos = 0L
+        lastDrawNanos = 0L
         runCatching {
             val ch = Choreographer.getInstance()
             ch.removeFrameCallback(frameCallback)
@@ -212,6 +220,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private fun stopAnim() {
         running = false
         lastFrameNanos = 0L
+        lastDrawNanos = 0L
         runCatching {
             Choreographer.getInstance().removeFrameCallback(frameCallback)
         }
@@ -219,7 +228,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        startAnim()
+        post { startAnim() }
     }
 
     override fun onDetachedFromWindow() {
@@ -230,7 +239,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
         if (visibility == VISIBLE && this.visibility == VISIBLE && isAttachedToWindow) {
-            startAnim()
+            post { startAnim() }
         } else {
             stopAnim()
         }
@@ -239,7 +248,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility == VISIBLE && this.visibility == VISIBLE && isAttachedToWindow) {
-            startAnim()
+            post { startAnim() }
         } else {
             stopAnim()
         }
@@ -296,6 +305,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             Shader.TileMode.CLAMP
         )
         bottomFadePaint.shader = bottomFadeShader
+
+        post { startAnim() }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -452,6 +463,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         internal const val IDLE_MID = 0.10f
         internal const val IDLE_HIGH = 0.06f
         private const val TIME_WRAP_SEC = 10_000f
+        private const val ECO_FRAME_INTERVAL_NANOS = 33_000_000L
 
         /** Плавный коэффициент затухания по вертикали (1 вверху, 0 внизу). */
         internal fun verticalFade(yFraction: Float): Float {
@@ -476,7 +488,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         /**
          * AGSL-порт шейдера Domain-Warping Smoke + SoundAura Ribbons (API 33+).
          * Координаты `uv` и `p` инвертированы по Y относительно `fragCoord`, чтобы ленты
-         * уходили вверх-вправо и мягко растворялись в `#08070E` к нижней границе (`uv.y -> 0`).
+         * уходили вверх-вправо и мягко растворялись в `#08070E` к нижней границе (`uv.y -> 0`),
+         * а верхняя панель и левые заголовки всегда сохраняли высокую читаемость.
          */
         internal const val AGSL_AURORA_SHADER: String = """
             uniform float2 u_res;
@@ -516,8 +529,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             }
 
             half4 main(float2 fragCoord) {
-                float2 uv = float2(fragCoord.x / u_res.x, 1.0 - fragCoord.y / u_res.y);
-                float2 p = (float2(fragCoord.x, u_res.y - fragCoord.y) - 0.5 * u_res) / min(u_res.x, u_res.y);
+                float2 safeRes = max(u_res, float2(1.0, 1.0));
+                float2 uv = float2(fragCoord.x / safeRes.x, 1.0 - fragCoord.y / safeRes.y);
+                float2 p = (float2(fragCoord.x, safeRes.y - fragCoord.y) - 0.5 * safeRes) / min(safeRes.x, safeRes.y);
 
                 float t = u_time * 0.25;
 
@@ -558,10 +572,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float core = clamp(wave1 * wave2 * 1.6, 0.0, 1.0);
                 col += float3(1.0, 0.92, 1.0) * core * core * (0.35 + u_high * 0.25);
 
-                // Bottom fade into #08070E + left-side headline readability protection
+                // Bottom fade into #08070E + top/left readability protection
                 float fade = smoothstep(0.0, 0.48, uv.y);
-                float textSafe = mix(0.62, 1.0, smoothstep(0.0, 0.68, uv.x));
-                col = mix(baseBg, col, fade * textSafe);
+                float topSafe = smoothstep(0.0, 0.32, fragCoord.y / max(u_res.y, 1.0));
+                float leftSafe = mix(0.45, 0.92, smoothstep(0.0, 0.72, uv.x));
+                col = mix(baseBg, min(col, float3(0.76)), fade * leftSafe * mix(0.55, 1.0, topSafe));
 
                 return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
             }

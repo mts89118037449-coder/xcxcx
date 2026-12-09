@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.InputType
 import android.util.Base64
 import android.view.Gravity
@@ -25,6 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import org.json.JSONArray
@@ -48,7 +50,7 @@ import kotlin.math.max
  */
 object QrSync {
     private const val NTFY_BASE = "https://ntfy.sh/soundaura_qr_"
-    private const val USER_AGENT = "SoundAura/25"
+    private const val USER_AGENT = "SoundAura/26"
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 10_000
     private const val MAX_PAYLOAD_CHARS = 3_500
@@ -960,9 +962,43 @@ object QrSync {
         tabReceive.setOnClickListener { selectTab(false) }
         selectTab(true)
 
-        dlg.makeGlassSheet(root) {
+        val scroll = NestedScrollView(a).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            addView(
+                root,
+                ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+
+        dlg.setContentView(
+            scroll,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        dlg.makeGlassSheet(scroll) {
             dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             dlg.behavior.skipCollapsed = true
+            val animScale = runCatching {
+                Settings.Global.getFloat(a.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+            }.getOrDefault(1f)
+            if (animScale <= 0f) {
+                scroll.animate().cancel()
+                scroll.alpha = 1f
+                scroll.translationY = 0f
+            } else {
+                scroll.postDelayed({
+                    if (scroll.alpha < 0.99f) {
+                        scroll.alpha = 1f
+                        scroll.translationY = 0f
+                    }
+                }, 260L)
+            }
         }
         dlg.show()
 

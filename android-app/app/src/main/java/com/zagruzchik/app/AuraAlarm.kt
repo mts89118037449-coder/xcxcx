@@ -14,7 +14,9 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.ContextThemeWrapper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.TimePicker
@@ -25,8 +27,8 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * Музыкальный будильник SoundAura 11.0 с «Моей волной»:
- * - Будит персональной волной AuraDay (с офлайн-подстраховкой из кэша и любимых)
+ * Музыкальный будильник SoundAura с «Моей аурой»:
+ * - Будит персональной аурой AuraDay (с офлайн-подстраховкой из кэша и любимых)
  * - Плавно наращивает громкость с 5% до 100% за 30 секунд
  * - Безопасно работает на MIUI и Android 12–15 через setAlarmClock без требования SCHEDULE_EXACT_ALARM
  */
@@ -180,8 +182,8 @@ object AuraAlarm {
 
     fun showSheet(a: Activity, snack: (String) -> Unit) {
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFFA8A4B8.toInt()
+        val onSurface = 0xFFF8F7FC.toInt()
+        val muted = 0xFFB8B3C8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMedium = ResourcesCompat.getFont(a, R.font.onest_medium)
@@ -193,7 +195,7 @@ object AuraAlarm {
         root.addView(glassDragHandle(a))
 
         root.addView(TextView(a).apply {
-            text = "Будильник с Моей волной"
+            text = "Будильник с Моей аурой"
             textSize = 21f
             setTextColor(onSurface)
             typeface = fontBold
@@ -205,7 +207,7 @@ object AuraAlarm {
         val initM = savedMinute(a)
 
         val subtitle = TextView(a).apply {
-            textSize = 13f
+            textSize = 13.5f
             setTextColor(muted)
             typeface = fontMedium
             setPadding(0, 0, 0, a.dp(14))
@@ -219,16 +221,49 @@ object AuraAlarm {
         updateSubtitle(initH, initM)
         root.addView(subtitle)
 
-        val pickerHolder = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8))
+        val pickerHolder = FrameLayout(a).apply {
+            setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
-                setColor(0x18FFFFFF)
-                setStroke(a.dp(1), 0x26FFFFFF)
+                cornerRadius = a.dp(20).toFloat()
+                setColor(0xCC120E21.toInt())
+                setStroke(a.dp(1).coerceAtLeast(1), 0x339D4EDD)
             }
         }
+
+        // Светящаяся горизонтальная неоновая полоса выделения за активной строкой выбора времени
+        val highlightBand = FrameLayout(a).apply {
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(12).toFloat()
+                setColor(0x229D4EDD)
+            }
+            addView(
+                View(a).apply { setBackgroundColor(0x55C4B5FD) },
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    a.dp(1).coerceAtLeast(1),
+                    Gravity.TOP,
+                ),
+            )
+            addView(
+                View(a).apply { setBackgroundColor(0x55C4B5FD) },
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    a.dp(1).coerceAtLeast(1),
+                    Gravity.BOTTOM,
+                ),
+            )
+        }
+        pickerHolder.addView(
+            highlightBand,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                a.dp(46),
+                Gravity.CENTER,
+            ).apply {
+                marginStart = a.dp(8)
+                marginEnd = a.dp(8)
+            },
+        )
 
         val picker = runCatching {
             TimePicker(ContextThemeWrapper(a, android.R.style.Theme_Holo_Dialog_NoActionBar))
@@ -240,7 +275,11 @@ object AuraAlarm {
         }
         pickerHolder.addView(
             picker,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER,
+            ),
         )
         root.addView(
             pickerHolder,
@@ -258,8 +297,8 @@ object AuraAlarm {
             setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(16).toFloat() }
+                intArrayOf(0xFF7C3AED.toInt(), 0xFFEC4899.toInt()),
+            ).apply { cornerRadius = a.dp(22).toFloat() }
             setOnClickListener {
                 val h = picker.hour
                 val m = picker.minute
@@ -278,14 +317,14 @@ object AuraAlarm {
             val disableBtn = TextView(a).apply {
                 text = "Выключить"
                 textSize = 14.5f
-                setTextColor(0xFFFF7A9A.toInt())
+                setTextColor(0xFFFCA5A5.toInt())
                 gravity = Gravity.CENTER
                 typeface = fontSemi
                 setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(16).toFloat()
-                    setColor(0x1FFF4D7A)
-                    setStroke(a.dp(1), 0x44FF4D7A)
+                    cornerRadius = a.dp(20).toFloat()
+                    setColor(0x26EF4444)
+                    setStroke(a.dp(1).coerceAtLeast(1), 0x44FF4D7A)
                 }
                 setOnClickListener {
                     cancel(a)

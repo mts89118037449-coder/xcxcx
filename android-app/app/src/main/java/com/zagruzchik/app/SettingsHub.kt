@@ -150,7 +150,7 @@ object SettingsHub {
     ): View {
         val onSurface = 0xFFF8F7FC.toInt()
         val muted = 0xFFB8B3C8.toInt()
-        val valueColor = 0xFFD8B4FE.toInt()
+        val valueColor = 0xFFE9D5FF.toInt()
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
@@ -204,29 +204,29 @@ object SettingsHub {
 
         if (item.value.isNotBlank()) {
             val pillBg = GradientDrawable().apply {
-                cornerRadius = a.dp(10).toFloat()
+                cornerRadius = a.dp(12).toFloat()
                 setColor(
-                    if (active) ColorUtils.setAlphaComponent(neon, 62)
-                    else 0x229D4EDD
+                    if (active) ColorUtils.setAlphaComponent(neon, 0x38)
+                    else 0x18FFFFFF
                 )
                 setStroke(
                     a.dp(1).coerceAtLeast(1),
-                    if (active) ColorUtils.setAlphaComponent(neon, 110)
-                    else 0x2E9D4EDD,
+                    if (active) ColorUtils.setAlphaComponent(neon, 0x7A)
+                    else 0x2EFFFFFF,
                 )
             }
             topLine.addView(TextView(a).apply {
                 text = item.value
                 textSize = 12f
                 setTextColor(
-                    if (active) ColorUtils.blendARGB(neon, Color.WHITE, 0.58f)
+                    if (active) ColorUtils.blendARGB(neon, Color.WHITE, 0.65f)
                     else valueColor
                 )
                 if (fontMed != null) typeface = fontMed
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 background = pillBg
-                setPadding(a.dp(9), a.dp(3), a.dp(9), a.dp(3))
+                setPadding(a.dp(10), a.dp(4), a.dp(10), a.dp(4))
             }, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -295,7 +295,7 @@ object SettingsHub {
         }
         header.addView(TextView(a).apply {
             text = title
-            textSize = 20f
+            textSize = 21f
             setTextColor(onSurface)
             if (fontBold != null) typeface = fontBold
             maxLines = 1
@@ -304,7 +304,7 @@ object SettingsHub {
         if (subtitle.isNotBlank()) {
             header.addView(TextView(a).apply {
                 text = subtitle
-                textSize = 13f
+                textSize = 13.5f
                 setTextColor(muted)
                 if (fontReg != null) typeface = fontReg
                 setPadding(0, a.dp(3), 0, 0)
