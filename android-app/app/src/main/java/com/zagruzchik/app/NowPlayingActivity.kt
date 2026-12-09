@@ -84,11 +84,8 @@ class NowPlayingActivity : AppCompatActivity() {
 
     override fun finish() {
         super.finish()
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out) }
-        } else {
-            @Suppress("DEPRECATION") runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
-        }
+        @Suppress("DEPRECATION")
+        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -909,6 +906,7 @@ class NowPlayingActivity : AppCompatActivity() {
             hsv[2] = 0.95f
             val c3 = android.graphics.Color.HSVToColor(hsv)
             playerAurora?.setCoverPalette(c1, c2, c3)
+            CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
         } else {
             playerAurora?.setCoverPalette(0xFF9D4EDD.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt())
         }

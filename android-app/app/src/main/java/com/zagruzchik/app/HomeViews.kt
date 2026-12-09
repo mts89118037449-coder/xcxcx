@@ -729,8 +729,151 @@ object HomeViews {
         return container
     }
 
+    internal const val ARTIST_AVATAR_DP = 68
+    internal const val GRID_COL_GAP_DP = 8
+
     /**
-     * Вертикальная раскрывающаяся сетка [columns]×N с равными колонками и отступом 10dp:
+     * Карточка исполнителя для сетки на Главной:
+     * фиксированный круглый аватар 68dp с неоновой обводкой, без обрезки и наложения.
+     */
+    fun artistCard(
+        a: Activity,
+        name: String,
+        pictureUrl: String? = null,
+        onClick: () -> Unit,
+    ): View {
+        val density = a.resources.displayMetrics.density
+        val avatarPx = a.dp(ARTIST_AVATAR_DP)
+        val cell = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(a.dp(2), a.dp(8), a.dp(2), a.dp(8))
+            isClickable = true
+            isFocusable = true
+            contentDescription = name
+            applyRippleForeground(a, this)
+            setOnClickListener { onClick() }
+        }
+        val avatar = ShapeableImageView(a).apply {
+            id = R.id.cardImage
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            shapeAppearanceModel = ShapeAppearanceModel.builder()
+                .setAllCornerSizes(ShapeAppearanceModel.PILL)
+                .build()
+            strokeColor = android.content.res.ColorStateList.valueOf(0x66C4B5FD)
+            strokeWidth = density * 1.5f
+            setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(2))
+            if (!pictureUrl.isNullOrBlank()) {
+                Images.into(this, pictureUrl, R.drawable.ph_artist)
+            } else {
+                setImageResource(R.drawable.ph_artist)
+            }
+        }
+        cell.addView(
+            avatar,
+            LinearLayout.LayoutParams(avatarPx, avatarPx).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+            },
+        )
+        cell.addView(
+            text(a, name, 13f, true, Color.WHITE).apply {
+                id = R.id.cardTitle
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_HORIZONTAL
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = a.dp(8)
+            },
+        )
+        return cell
+    }
+
+    /** Псевдоним [artistCard] для совместимости вызовов. */
+    fun artistItem(
+        a: Activity,
+        name: String,
+        pictureUrl: String? = null,
+        onClick: () -> Unit,
+    ): View = artistCard(a, name, pictureUrl, onClick)
+
+    /**
+     * Нормализует ячейку сетки (в том числе карточки из `Rows.card` / `item_card.xml`),
+     * чтобы в 3-колоночной сетке артистов аватары были ровно 68dp с неоновой рамкой
+     * и подписями по центру без обрезки и наложения.
+     */
+    private fun normalizeGridCell(a: Activity, item: View, cols: Int) {
+        if (item is ViewGroup) {
+            item.clipChildren = false
+            item.clipToPadding = false
+        }
+        val img = item.findViewById<ShapeableImageView?>(R.id.cardImage)
+        val title = item.findViewById<TextView?>(R.id.cardTitle)
+        val sub = item.findViewById<TextView?>(R.id.cardSub)
+        if (cols >= 3) {
+            val density = a.resources.displayMetrics.density
+            val avatarPx = a.dp(ARTIST_AVATAR_DP)
+            (item as? LinearLayout)?.apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(a.dp(2), a.dp(8), a.dp(2), a.dp(8))
+            }
+            img?.apply {
+                layoutParams = LinearLayout.LayoutParams(avatarPx, avatarPx).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                shapeAppearanceModel = ShapeAppearanceModel.builder()
+                    .setAllCornerSizes(ShapeAppearanceModel.PILL)
+                    .build()
+                strokeColor = android.content.res.ColorStateList.valueOf(0x66C4B5FD)
+                strokeWidth = density * 1.5f
+                setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(2))
+            }
+            title?.apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_HORIZONTAL
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    topMargin = a.dp(8)
+                }
+            }
+            sub?.apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_HORIZONTAL
+                textAlignment = View.TEXT_ALIGNMENT_CENTER
+            }
+        } else if (cols == 2) {
+            (item as? LinearLayout)?.setPadding(0, a.dp(4), 0, a.dp(6))
+            img?.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    a.dp(152),
+                )
+            }
+            title?.apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            sub?.apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+        }
+    }
+
+    /**
+     * Вертикальная раскрывающаяся сетка [columns]×N с равными колонками и отступом 8dp:
      * сразу показывает [initialRows] рядов, а остальные плавно раскрывает по нажатию стеклянной кнопки.
      */
     fun expandableGrid(
@@ -742,6 +885,9 @@ object HomeViews {
     ): LinearLayout {
         val container = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, a.dp(4), 0, a.dp(4))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -751,28 +897,33 @@ object HomeViews {
 
         val cols = columns.coerceAtLeast(1)
         val initRows = initialRows.coerceAtLeast(1)
-        val gap = a.dp(10)
+        val colGap = a.dp(GRID_COL_GAP_DP)
+        val rowGap = a.dp(8)
         val rows = items.chunked(cols)
 
         fun buildRow(rowItems: List<View>, addBottomGap: Boolean): LinearLayout {
             val row = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL
+                clipChildren = false
+                clipToPadding = false
+                setPadding(0, a.dp(4), 0, a.dp(4))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ).apply {
-                    if (addBottomGap) bottomMargin = gap
+                    if (addBottomGap) bottomMargin = rowGap
                 }
             }
             rowItems.forEachIndexed { colIndex, item ->
+                normalizeGridCell(a, item, cols)
                 val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (colIndex > 0) marginStart = gap
+                    if (colIndex > 0) marginStart = colGap
                 }
                 row.addView(item, lp)
             }
             for (pad in rowItems.size until cols) {
                 val spacerLp = LinearLayout.LayoutParams(0, 1, 1f).apply {
-                    if (pad > 0) marginStart = gap
+                    if (pad > 0) marginStart = colGap
                 }
                 row.addView(View(a).apply { visibility = View.INVISIBLE }, spacerLp)
             }
@@ -791,7 +942,9 @@ object HomeViews {
             val extra = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = View.GONE
-                setPadding(0, gap, 0, 0)
+                clipChildren = false
+                clipToPadding = false
+                setPadding(0, rowGap, 0, 0)
             }
             hiddenPart.forEachIndexed { idx, rowItems ->
                 extra.addView(buildRow(rowItems, addBottomGap = idx < hiddenPart.lastIndex))

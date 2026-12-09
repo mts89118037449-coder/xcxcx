@@ -40,7 +40,7 @@ import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /**
- * Aura Blend (SoundAura 21.0):
+ * Aura Blend (SoundAura 30.0):
  * Совместимость музыкальных вкусов с другом по короткому 6-значному коду (через ntfy.sh на 12 часов)
  * и генерация общего 50/50 микса.
  */
@@ -53,7 +53,7 @@ object AuraBlend {
     )
 
     private const val NTFY_BASE = "https://ntfy.sh/soundaura_blend_"
-    private const val USER_AGENT = "SoundAura/21"
+    private const val USER_AGENT = "SoundAura/30"
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 10_000
     private const val GZ_PREFIX = "GZ:"
@@ -62,6 +62,14 @@ object AuraBlend {
     private const val MAX_TASTE_TRACKS = 40
     private const val MAX_MIX_TRACKS = 40
     private const val MAX_COMMON_ARTISTS = 6
+
+    // Cosmic Neon Aura palette
+    private const val COLOR_TEXT_PRIMARY = 0xFFF8F7FC.toInt()
+    private const val COLOR_TEXT_MUTED = 0xFFB8B3C8.toInt()
+    private const val COLOR_GRAD_START = 0xFF7C3AED.toInt()
+    private const val COLOR_GRAD_END = 0xFFEC4899.toInt()
+    private const val COLOR_CARD_BG = 0x16FFFFFF
+    private const val COLOR_CARD_STROKE = 0x28FFFFFF
 
     private val secureRandom = SecureRandom()
     private val main by lazy { Handler(Looper.getMainLooper()) }
@@ -76,17 +84,22 @@ object AuraBlend {
         return sb.toString()
     }
 
-    private fun compressPayload(text: String): String {
+    internal fun compressPayload(text: String): String {
         val baos = ByteArrayOutputStream()
         GZIPOutputStream(baos).use { gz ->
             gz.write(text.toByteArray(Charsets.UTF_8))
         }
-        return GZ_PREFIX + Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        val bytes = baos.toByteArray()
+        val b64 = runCatching { Base64.encodeToString(bytes, Base64.NO_WRAP) }
+            .getOrElse { java.util.Base64.getEncoder().encodeToString(bytes) }
+        return GZ_PREFIX + b64
     }
 
-    private fun decompressPayload(payload: String): String {
+    internal fun decompressPayload(payload: String): String {
         if (!payload.startsWith(GZ_PREFIX)) return payload
-        val rawBytes = Base64.decode(payload.removePrefix(GZ_PREFIX), Base64.DEFAULT)
+        val encoded = payload.removePrefix(GZ_PREFIX)
+        val rawBytes = runCatching { Base64.decode(encoded, Base64.DEFAULT) }
+            .getOrElse { java.util.Base64.getMimeDecoder().decode(encoded) }
         return GZIPInputStream(ByteArrayInputStream(rawBytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
     }
 
@@ -340,14 +353,20 @@ object AuraBlend {
         else -> "Два разных музыкальных мира"
     }
 
+    private fun neonGradientBg(radiusPx: Float): GradientDrawable = GradientDrawable(
+        GradientDrawable.Orientation.LEFT_RIGHT,
+        intArrayOf(COLOR_GRAD_START, COLOR_GRAD_END),
+    ).apply {
+        cornerRadius = radiusPx
+    }
+
     /**
-     * Стеклянная панель Aura Blend:
-     * 1) Создать мой код Blend (генерация и автокопирование)
-     * 2) Сравнить по коду друга (бейдж %, общие артисты и запуск общего 50/50 микса)
+     * Стеклянная панель Aura Blend (Cosmic Neon Aura):
+     * 1) Автоматически генерирует мой 6-значный код Blend при открытии (с кнопками Копировать / Поделиться / Обновить)
+     * 2) Сравнение по коду друга (с кнопкой «Вставить из буфера», бейджем %, общими артистами и запуском 50/50 микса)
      */
     fun showSheet(a: Activity, snack: (String) -> Unit) {
         val dlg = BottomSheetDialog(a)
-        val muted = 0xFFA8A4B8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
@@ -360,78 +379,136 @@ object AuraBlend {
         root.addView(glassDragHandle(a))
 
         root.addView(TextView(a).apply {
-            text = "Aura Blend"
+            text = "Совместимость · Aura Blend"
             textSize = 22f
-            setTextColor(Color.WHITE)
+            setTextColor(COLOR_TEXT_PRIMARY)
             typeface = fontBold ?: fontSemi
         })
         root.addView(TextView(a).apply {
             text = "Сравните музыкальные вкусы с другом и включите общий микс 50/50"
             textSize = 13f
-            setTextColor(muted)
+            setTextColor(COLOR_TEXT_MUTED)
             typeface = fontReg
-            setPadding(0, a.dp(3), 0, a.dp(16))
+            setPadding(0, a.dp(4), 0, a.dp(16))
         })
 
-        // Блок 1: Мой код Blend
+        // Блок 1: Мой код Blend (автогенерация при открытии)
         val myCodeCard = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14))
+            setPadding(a.dp(15), a.dp(15), a.dp(15), a.dp(15))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
-                setColor(0x14FFFFFF)
-                setStroke(a.dp(1), 0x22FFFFFF)
+                cornerRadius = a.dp(20).toFloat()
+                setColor(COLOR_CARD_BG)
+                setStroke(a.dp(1), COLOR_CARD_STROKE)
             }
         }
+
+        val myHeaderRow = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        myHeaderRow.addView(TextView(a).apply {
+            text = "Мой код совместимости"
+            textSize = 15f
+            setTextColor(COLOR_TEXT_PRIMARY)
+            typeface = fontSemi
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val ttlBadge = TextView(a).apply {
+            text = "12 ч"
+            textSize = 11.5f
+            setTextColor(COLOR_TEXT_MUTED)
+            typeface = fontMed
+            setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3))
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(999).toFloat()
+                setColor(0x1EFFFFFF)
+            }
+        }
+        myHeaderRow.addView(ttlBadge)
+        myCodeCard.addView(myHeaderRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val generatedCodeBox = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
-            setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
-                setColor(ColorUtils.setAlphaComponent(Aura.VIOLET, 48))
-                setStroke(a.dp(1), ColorUtils.setAlphaComponent(Aura.PINK, 90))
+            setPadding(a.dp(14), a.dp(12), a.dp(12), a.dp(12))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    ColorUtils.setAlphaComponent(COLOR_GRAD_START, 58),
+                    ColorUtils.setAlphaComponent(COLOR_GRAD_END, 44),
+                ),
+            ).apply {
+                cornerRadius = a.dp(15).toFloat()
+                setStroke(a.dp(1), ColorUtils.setAlphaComponent(COLOR_GRAD_END, 110))
             }
         }
         val codeLabel = TextView(a).apply {
-            textSize = 18f
-            setTextColor(Color.WHITE)
+            text = "Создаю код…"
+            textSize = 19f
+            setTextColor(COLOR_TEXT_PRIMARY)
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            letterSpacing = 0.12f
+            letterSpacing = 0.14f
+        }
+        val copyCodeBtn = TextView(a).apply {
+            text = "Копировать"
+            textSize = 12f
+            setTextColor(COLOR_TEXT_PRIMARY)
+            typeface = fontSemi
+            setPadding(a.dp(11), a.dp(7), a.dp(11), a.dp(7))
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(12).toFloat()
+                setColor(0x2AFFFFFF)
+            }
+            visibility = View.GONE
         }
         val shareCodeBtn = TextView(a).apply {
             text = "Поделиться"
-            textSize = 12.5f
-            setTextColor(Color.WHITE)
+            textSize = 12f
+            setTextColor(COLOR_TEXT_PRIMARY)
             typeface = fontSemi
-            setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(12).toFloat()
-                setColor(0x28FFFFFF)
-            }
+            setPadding(a.dp(11), a.dp(7), a.dp(11), a.dp(7))
+            background = neonGradientBg(a.dp(12).toFloat())
+            visibility = View.GONE
         }
         generatedCodeBox.addView(codeLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        generatedCodeBox.addView(copyCodeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            marginEnd = a.dp(6)
+        })
         generatedCodeBox.addView(shareCodeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val createBtn = TextView(a).apply {
-            text = "Создать мой код Blend"
-            textSize = 15f
+            text = "Обновить мой код Blend"
+            textSize = 14.5f
             typeface = fontSemi
-            setTextColor(Color.WHITE)
+            setTextColor(COLOR_TEXT_PRIMARY)
             gravity = Gravity.CENTER
-            setPadding(a.dp(18), a.dp(13), a.dp(18), a.dp(13))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply {
-                cornerRadius = a.dp(16).toFloat()
-            }
+            setPadding(a.dp(18), a.dp(12), a.dp(18), a.dp(12))
+            background = neonGradientBg(a.dp(16).toFloat())
         }
 
         var lastCode: String? = null
-        shareCodeBtn.setOnClickListener {
+        var uploading = false
+
+        fun copyCurrentCode(showToast: Boolean = true) {
+            val code = lastCode ?: return
+            val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("SoundAura Blend", code))
+            if (showToast) snack("Код Blend скопирован (действует 12 ч): $code")
+        }
+
+        codeLabel.setOnClickListener { v ->
+            if (lastCode != null) {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                copyCurrentCode(true)
+            }
+        }
+        copyCodeBtn.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            copyCurrentCode(true)
+        }
+        shareCodeBtn.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             val code = lastCode ?: return@setOnClickListener
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -440,38 +517,63 @@ object AuraBlend {
             runCatching { a.startActivity(Intent.createChooser(shareIntent, "Отправить код Blend")) }
         }
 
-        createBtn.setOnClickListener { v ->
-            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        fun triggerUpload(auto: Boolean) {
+            if (uploading) return
             if (collectMyTracks().isEmpty()) {
-                snack("Сначала послушайте или добавьте в избранное пару треков")
-                return@setOnClickListener
+                codeLabel.text = "Нет треков"
+                codeLabel.textSize = 15f
+                copyCodeBtn.visibility = View.GONE
+                shareCodeBtn.visibility = View.GONE
+                if (!auto) snack("Сначала послушайте или добавьте в избранное пару треков")
+                return
             }
+            uploading = true
             createBtn.isEnabled = false
             createBtn.alpha = 0.65f
             createBtn.text = "Создаю код…"
+            if (lastCode == null) {
+                codeLabel.text = "Создаю код…"
+                codeLabel.textSize = 15f
+                copyCodeBtn.visibility = View.GONE
+                shareCodeBtn.visibility = View.GONE
+            }
             thread(name = "sa-blend-upload") {
                 val code = uploadMyTaste()
                 main.post {
+                    uploading = false
                     if (a.isDestroyed || !dlg.isShowing) return@post
                     createBtn.isEnabled = true
                     createBtn.alpha = 1f
-                    createBtn.text = "Создать мой код Blend"
+                    createBtn.text = "Обновить мой код Blend"
                     if (code != null) {
                         lastCode = code
                         codeLabel.text = code
-                        generatedCodeBox.visibility = View.VISIBLE
-                        val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("SoundAura Blend", code))
-                        snack("Код Blend скопирован (действует 12 ч): $code")
+                        codeLabel.textSize = 19f
+                        copyCodeBtn.visibility = View.VISIBLE
+                        shareCodeBtn.visibility = View.VISIBLE
+                        if (!auto) {
+                            copyCurrentCode(true)
+                        }
                     } else {
-                        snack("Не удалось создать код — проверьте интернет")
+                        if (lastCode == null) {
+                            codeLabel.text = "Нет сети"
+                            codeLabel.textSize = 15f
+                        }
+                        if (!auto) snack("Не удалось создать код — проверьте интернет")
                     }
                 }
             }
         }
 
-        myCodeCard.addView(createBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        createBtn.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            triggerUpload(auto = false)
+        }
+
         myCodeCard.addView(generatedCodeBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = a.dp(10)
+        })
+        myCodeCard.addView(createBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = a.dp(10)
         })
         root.addView(myCodeCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -481,20 +583,40 @@ object AuraBlend {
         // Блок 2: Сравнить по коду друга
         val compareCard = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14))
+            setPadding(a.dp(15), a.dp(15), a.dp(15), a.dp(15))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
-                setColor(0x14FFFFFF)
-                setStroke(a.dp(1), 0x22FFFFFF)
+                cornerRadius = a.dp(20).toFloat()
+                setColor(COLOR_CARD_BG)
+                setStroke(a.dp(1), COLOR_CARD_STROKE)
             }
         }
-        compareCard.addView(TextView(a).apply {
-            text = "Сравнить по коду друга"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            typeface = fontSemi
+
+        val compareHeader = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, a.dp(10))
-        })
+        }
+        compareHeader.addView(TextView(a).apply {
+            text = "Код друга"
+            textSize = 15f
+            setTextColor(COLOR_TEXT_PRIMARY)
+            typeface = fontSemi
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val pasteBtn = TextView(a).apply {
+            text = "Вставить из буфера"
+            textSize = 12f
+            setTextColor(0xFFE9DDFF.toInt())
+            typeface = fontMed
+            setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(999).toFloat()
+                setColor(ColorUtils.setAlphaComponent(COLOR_GRAD_START, 64))
+                setStroke(a.dp(1), ColorUtils.setAlphaComponent(COLOR_GRAD_END, 100))
+            }
+        }
+        compareHeader.addView(pasteBtn)
+        compareCard.addView(compareHeader, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val inputRow = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -502,31 +624,44 @@ object AuraBlend {
         }
         val codeInput = EditText(a).apply {
             hint = "Код друга (например, B4X8Q2)"
-            setHintTextColor(0x70FFFFFF)
-            setTextColor(Color.WHITE)
+            setHintTextColor(0x78B8B3C8)
+            setTextColor(COLOR_TEXT_PRIMARY)
             textSize = 14.5f
             typeface = fontMed
             isSingleLine = true
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11))
             background = GradientDrawable().apply {
                 cornerRadius = a.dp(14).toFloat()
-                setColor(0x18FFFFFF)
-                setStroke(a.dp(1), 0x28FFFFFF)
+                setColor(0x1AFFFFFF)
+                setStroke(a.dp(1), 0x30FFFFFF)
             }
         }
         val compareBtn = TextView(a).apply {
             text = "Сравнить"
             textSize = 14f
             typeface = fontSemi
-            setTextColor(Color.WHITE)
+            setTextColor(COLOR_TEXT_PRIMARY)
             gravity = Gravity.CENTER
             setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
-                setColor(Aura.VIOLET)
-            }
+            background = neonGradientBg(a.dp(14).toFloat())
         }
+
+        pasteBtn.setOnClickListener { v ->
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val rawClip = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(a)?.toString().orEmpty().trim()
+            if (rawClip.isEmpty()) {
+                snack("Буфер обмена пуст")
+                return@setOnClickListener
+            }
+            val normalized = QrSync.normalizeCode(rawClip).uppercase()
+            val value = normalized.ifEmpty { rawClip }
+            codeInput.setText(value)
+            codeInput.setSelection(value.length)
+            snack("Вставлен код: $value")
+        }
+
         inputRow.addView(codeInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
             marginEnd = a.dp(8)
         })
@@ -546,8 +681,8 @@ object AuraBlend {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
-                    ColorUtils.setAlphaComponent(Aura.VIOLET, 95),
-                    ColorUtils.setAlphaComponent(Aura.PINK, 95),
+                    ColorUtils.setAlphaComponent(COLOR_GRAD_START, 108),
+                    ColorUtils.setAlphaComponent(COLOR_GRAD_END, 108),
                 ),
             ).apply {
                 cornerRadius = a.dp(20).toFloat()
@@ -556,13 +691,13 @@ object AuraBlend {
         }
         val percentValue = TextView(a).apply {
             textSize = 44f
-            setTextColor(Color.WHITE)
+            setTextColor(COLOR_TEXT_PRIMARY)
             typeface = fontBold ?: fontSemi
             gravity = Gravity.CENTER
         }
         val percentDesc = TextView(a).apply {
             textSize = 13.5f
-            setTextColor(0xE6FFFFFF.toInt())
+            setTextColor(0xEBF8F7FC.toInt())
             typeface = fontMed
             gravity = Gravity.CENTER
         }
@@ -573,7 +708,7 @@ object AuraBlend {
         val commonTitle = TextView(a).apply {
             text = "Общие исполнители"
             textSize = 12.5f
-            setTextColor(muted)
+            setTextColor(COLOR_TEXT_MUTED)
             typeface = fontMed
             setPadding(0, a.dp(12), 0, a.dp(6))
             visibility = View.GONE
@@ -593,15 +728,10 @@ object AuraBlend {
             text = "▶ Слушать Общий микс"
             textSize = 15f
             typeface = fontSemi
-            setTextColor(Color.WHITE)
+            setTextColor(COLOR_TEXT_PRIMARY)
             gravity = Gravity.CENTER
             setPadding(a.dp(18), a.dp(13), a.dp(18), a.dp(13))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply {
-                cornerRadius = a.dp(16).toFloat()
-            }
+            background = neonGradientBg(a.dp(16).toFloat())
         }
         resultBox.addView(playMixBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = a.dp(14)
@@ -655,15 +785,15 @@ object AuraBlend {
                             val pill = TextView(a).apply {
                                 text = artist
                                 textSize = 12.5f
-                                setTextColor(Color.WHITE)
+                                setTextColor(COLOR_TEXT_PRIMARY)
                                 typeface = fontMed
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.END
                                 setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
                                 background = GradientDrawable().apply {
                                     cornerRadius = a.dp(999).toFloat()
-                                    setColor(0x22FFFFFF)
-                                    setStroke(a.dp(1), 0x33FFFFFF)
+                                    setColor(0x24FFFFFF)
+                                    setStroke(a.dp(1), 0x38FFFFFF)
                                 }
                             }
                             artistsRow.addView(
@@ -687,13 +817,21 @@ object AuraBlend {
 
         val scroll = ScrollView(a).apply {
             isFillViewport = true
+            isVerticalScrollBarEnabled = false
             addView(root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
+        dlg.setContentView(
+            scroll,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
         dlg.makeGlassSheet(scroll) {
             dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             dlg.behavior.skipCollapsed = true
         }
         dlg.show()
+
+        // Автоматическая генерация 6-значного кода сразу при открытии панели
+        triggerUpload(auto = true)
     }
 }

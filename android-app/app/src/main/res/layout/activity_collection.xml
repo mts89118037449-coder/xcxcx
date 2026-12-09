@@ -3,20 +3,30 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_aura">
+    android:background="#08070E">
+
+    <!-- Живая Cosmic Neon Aura в верхней части экрана (параллакс + палитра обложки) -->
+    <com.zagruzchik.app.CosmicAuroraHeaderView
+        android:id="@+id/collectionAurora"
+        android:layout_width="match_parent"
+        android:layout_height="280dp"
+        android:layout_gravity="top"
+        android:importantForAccessibility="no" />
 
     <androidx.core.widget.NestedScrollView
         android:id="@+id/colScroll"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:clipToPadding="false"
+        android:overScrollMode="never">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="32dp">
+            android:paddingBottom="36dp">
 
-            <!-- Исполнитель: фото на всю ширину, имя поверх, снизу растворяется в фон -->
+            <!-- Исполнитель: фото на всю ширину, имя поверх, снизу растворяется в космический фон -->
             <FrameLayout
                 android:id="@+id/colHero"
                 android:layout_width="match_parent"
@@ -50,6 +60,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:textAppearance="@style/TA.Headline"
+                        android:textColor="#F8F7FC"
                         android:textSize="36sp" />
 
                     <TextView
@@ -58,7 +69,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="#B8B3C8" />
                 </LinearLayout>
             </FrameLayout>
 
@@ -72,7 +83,7 @@
                     android:id="@+id/colHeadBlur"
                     android:layout_width="match_parent"
                     android:layout_height="340dp"
-                    android:alpha="0.42"
+                    android:alpha="0.38"
                     android:importantForAccessibility="no"
                     android:scaleType="centerCrop" />
 
@@ -87,7 +98,7 @@
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
                     android:paddingHorizontal="20dp"
-                    android:paddingTop="84dp">
+                    android:paddingTop="96dp">
 
                     <com.google.android.material.imageview.ShapeableImageView
                         android:id="@+id/colImage"
@@ -105,6 +116,7 @@
                         android:layout_marginTop="20dp"
                         android:gravity="center"
                         android:textAppearance="@style/TA.HeadlineSmall"
+                        android:textColor="#F8F7FC"
                         android:textSize="24sp" />
 
                     <TextView
@@ -115,7 +127,7 @@
                         android:background="?attr/selectableItemBackground"
                         android:gravity="center"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
-                        android:textColor="?attr/colorOnSurfaceVariant" />
+                        android:textColor="#B8B3C8" />
                 </LinearLayout>
             </FrameLayout>
 
@@ -147,7 +159,7 @@
                     android:background="@drawable/bg_glass_circle"
                     android:contentDescription="Перемешать"
                     android:src="@drawable/ic_shuffle"
-                    app:tint="?attr/colorOnSurface" />
+                    app:tint="#F8F7FC" />
 
                 <ImageButton
                     android:id="@+id/colLike"
@@ -158,7 +170,7 @@
                     android:contentDescription="В медиатеку"
                     android:src="@drawable/ic_favorite_border"
                     android:visibility="gone"
-                    app:tint="?attr/colorOnSurface" />
+                    app:tint="#F8F7FC" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/colRadio"
@@ -170,14 +182,14 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="Радио"
-                    android:textColor="?attr/colorOnSurface"
+                    android:textColor="#F8F7FC"
                     android:textSize="13sp"
                     android:visibility="gone"
                     app:backgroundTint="#22FFFFFF"
                     app:cornerRadius="22dp"
                     app:icon="@drawable/ic_queue_music"
-                    app:iconTint="?attr/colorOnSurface"
-                    app:strokeColor="#1AFFFFFF"
+                    app:iconTint="#F8F7FC"
+                    app:strokeColor="#28FFFFFF"
                     app:strokeWidth="1dp" />
             </LinearLayout>
 
@@ -189,6 +201,7 @@
                 android:layout_marginTop="24dp"
                 android:indeterminate="true"
                 app:indicatorColor="@color/aura2"
+                app:trackColor="#1AFFFFFF"
                 app:trackCornerRadius="4dp" />
 
             <TextView
@@ -199,7 +212,7 @@
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textColor="#B8B3C8"
                 android:visibility="gone" />
 
             <LinearLayout
@@ -211,14 +224,50 @@
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
-    <ImageButton
-        android:id="@+id/colBack"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginStart="12dp"
-        android:layout_marginTop="12dp"
-        android:background="@drawable/bg_glass_circle"
-        android:contentDescription="Назад"
-        android:src="@drawable/ic_arrow_back"
-        app:tint="@android:color/white" />
+    <!-- Закреплённая верхняя стеклянная шапка: треки плавно уходят под неё при скролле -->
+    <LinearLayout
+        android:id="@+id/colTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="#9908070E"
+        android:elevation="8dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
+
+            <ImageButton
+                android:id="@+id/colBack"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_glass_circle"
+                android:contentDescription="Назад"
+                android:src="@drawable/ic_arrow_back"
+                app:tint="@android:color/white" />
+
+            <TextView
+                android:id="@+id/colBarTitle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:layout_weight="1"
+                android:alpha="0"
+                android:ellipsize="end"
+                android:fontFamily="@font/onest_semibold"
+                android:maxLines="1"
+                android:textColor="#F8F7FC"
+                android:textSize="17sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#14FFFFFF" />
+    </LinearLayout>
 </FrameLayout>

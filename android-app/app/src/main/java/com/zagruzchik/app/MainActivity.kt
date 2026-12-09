@@ -779,13 +779,13 @@ class MainActivity : AppCompatActivity() {
                 subtitle = HomeViews.formatQuickSubtitle(c.size, "Топ дня"),
                 coverUrl = c.firstOrNull()?.cover,
                 accentColor = 0xFF3B82F6.toInt(),
-            ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) },
+            ) { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) },
             QuickTile(
                 title = "Новинки",
                 subtitle = HomeViews.formatQuickSubtitle(releases.size, "Свежие релизы"),
                 coverUrl = releases.firstOrNull()?.album?.cover,
                 accentColor = 0xFF10B981.toInt(),
-            ) { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_NEWS)) },
+            ) { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_NEWS)) },
         )
         home.addView(HomeViews.compactQuickPills(this, quickTiles))
 
@@ -821,7 +821,7 @@ class MainActivity : AppCompatActivity() {
 
         // 5. Чарт России — разворачивающийся вертикальный список (сразу топ-5 + кнопка раскрытия)
         if (c.isNotEmpty()) {
-            home.addView(sectionHeader("Чарт России", "Открыть") { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) })
+            home.addView(sectionHeader("Чарт России", "Открыть") { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) })
             val chartQueue = c.map { Playback.QItem(it, Library.localFor(it), it.url) }
             val chartViews = c.take(20).mapIndexed { idx, tr ->
                 trackRow(home, tr, local = Library.localFor(tr), onPlay = {
@@ -850,7 +850,7 @@ class MainActivity : AppCompatActivity() {
 
         // 7. Мировой чарт — разворачивающийся вертикальный список
         if (w.isNotEmpty()) {
-            home.addView(sectionHeader("Мировой чарт", "Открыть") { startActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) })
+            home.addView(sectionHeader("Мировой чарт", "Открыть") { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) })
             val worldQueue = w.map { Playback.QItem(it, Library.localFor(it), it.url) }
             val worldViews = w.take(15).mapIndexed { idx, tr ->
                 trackRow(home, tr, local = Library.localFor(tr), onPlay = {
@@ -1515,7 +1515,7 @@ class MainActivity : AppCompatActivity() {
             stroke = dp(2).toFloat(); knob = false; seekable = false
             trackColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.line))
         }
-        mini.setOnClickListener { startActivity(Intent(this, NowPlayingActivity::class.java)) }
+        mini.setOnClickListener { startFadeActivity(Intent(this, NowPlayingActivity::class.java)) }
         findViewById<View>(R.id.miniPlay).setOnClickListener {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
@@ -1541,6 +1541,12 @@ class MainActivity : AppCompatActivity() {
             getController = { controller },
             restoreArtist = { updateMini() },
         )
+    }
+
+    private fun startFadeActivity(intent: Intent) {
+        startActivity(intent)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
     }
 
     private fun updateMini() {
@@ -1592,11 +1598,20 @@ class MainActivity : AppCompatActivity() {
 
     private var miniCoverKey: String? = null
 
-    /** Слева в мини-плеере — мягкое свечение в цвет обложки. */
+    /** Слева в мини-плеере — мягкое свечение в цвет обложки + синхронизация палитры верхней авроры. */
     private fun miniGlow(b: android.graphics.Bitmap?) {
         val glow = findViewById<View>(R.id.miniGlow)
         if (b == null) { glow.background = null; return }
-        val c = androidx.core.graphics.ColorUtils.setAlphaComponent(Images.dominant(b), 0x80)
+        val c1 = Images.dominant(b)
+        val c2 = Images.accent(b)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(c2, hsv)
+        hsv[0] = (hsv[0] + 55f) % 360f
+        hsv[1] = 0.85f
+        hsv[2] = 0.95f
+        val c3 = android.graphics.Color.HSVToColor(hsv)
+        CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
+        val c = androidx.core.graphics.ColorUtils.setAlphaComponent(c1, 0x80)
         glow.background = android.graphics.drawable.GradientDrawable().apply {
             gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
             gradientRadius = dp(110).toFloat()

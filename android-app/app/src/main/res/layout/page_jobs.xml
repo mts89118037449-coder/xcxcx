@@ -5,143 +5,159 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <!-- Clean commercial top header with compact glass action pills -->
+    <!-- Pinned translucent obsidian header bar so scrolled downloads glide cleanly underneath -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="18dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="4dp">
+        android:background="#9908070E"
+        android:elevation="4dp"
+        android:orientation="vertical"
+        android:paddingBottom="10dp">
 
-        <TextView
-            android:layout_width="0dp"
+        <!-- Clean commercial top header with compact glass action pills -->
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:fontFamily="@font/onest_bold"
-            android:letterSpacing="-0.02"
-            android:text="Загрузки"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="28sp" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="18dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="4dp">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/playAll"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="34dp"
-            android:fontFamily="@font/onest_medium"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:paddingHorizontal="12dp"
-            android:text="Слушать всё"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="12.5sp"
-            android:visibility="gone"
-            app:backgroundTint="#18FFFFFF"
-            app:cornerRadius="17dp"
-            app:icon="@drawable/ic_play_arrow"
-            app:iconPadding="4dp"
-            app:iconSize="15dp"
-            app:iconTint="@color/aura3"
-            app:strokeColor="#20FFFFFF"
-            app:strokeWidth="1dp" />
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:fontFamily="@font/onest_bold"
+                android:letterSpacing="-0.02"
+                android:text="Загрузки"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="28sp" />
 
-        <TextView
-            android:id="@+id/jobsClearBtn"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/playAll"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="34dp"
+                android:fontFamily="@font/onest_medium"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="12dp"
+                android:text="Слушать всё"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="12.5sp"
+                android:visibility="gone"
+                app:backgroundTint="#18FFFFFF"
+                app:cornerRadius="17dp"
+                app:icon="@drawable/ic_play_arrow"
+                app:iconPadding="4dp"
+                app:iconSize="15dp"
+                app:iconTint="@color/aura3"
+                app:strokeColor="#20FFFFFF"
+                app:strokeWidth="1dp" />
+
+            <TextView
+                android:id="@+id/jobsClearBtn"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/bg_glass_pill"
+                android:clickable="true"
+                android:focusable="true"
+                android:fontFamily="@font/onest_medium"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="7dp"
+                android:text="Очистить"
+                android:textColor="#B8FFFFFF"
+                android:textSize="12.5sp"
+                android:visibility="gone" />
+        </LinearLayout>
+
+        <!-- Sleek glass search pill -->
+        <EditText
+            android:id="@+id/jobsQuery"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginHorizontal="18dp"
+            android:layout_marginTop="10dp"
             android:background="@drawable/bg_glass_pill"
-            android:clickable="true"
-            android:focusable="true"
-            android:fontFamily="@font/onest_medium"
-            android:paddingHorizontal="12dp"
-            android:paddingVertical="7dp"
-            android:text="Очистить"
-            android:textColor="#B8FFFFFF"
-            android:textSize="12.5sp"
-            android:visibility="gone" />
+            android:drawableStart="@drawable/ic_search"
+            android:drawablePadding="10dp"
+            android:drawableTint="#88FFFFFF"
+            android:fontFamily="@font/onest_regular"
+            android:hint="Поиск в загрузках"
+            android:imeOptions="actionSearch"
+            android:inputType="text"
+            android:paddingHorizontal="16dp"
+            android:singleLine="true"
+            android:textColor="?attr/colorOnSurface"
+            android:textColorHint="#77FFFFFF"
+            android:textSize="14sp" />
+
+        <!-- High-contrast segmented filter toggle -->
+        <com.google.android.material.button.MaterialButtonToggleGroup
+            android:id="@+id/kinds"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="18dp"
+            android:layout_marginTop="10dp"
+            app:selectionRequired="true"
+            app:singleSelection="true">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/kindAll"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:fontFamily="@font/onest_semibold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Все"
+                android:textColor="#F8F7FC"
+                android:textSize="13.5sp"
+                app:backgroundTint="#1E1832"
+                app:cornerRadius="12dp"
+                app:strokeColor="#48C4B5FD"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/kindMusic"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:fontFamily="@font/onest_semibold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Музыка"
+                android:textColor="#F8F7FC"
+                android:textSize="13.5sp"
+                app:backgroundTint="#1E1832"
+                app:cornerRadius="12dp"
+                app:strokeColor="#48C4B5FD"
+                app:strokeWidth="1dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/kindVideo"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:fontFamily="@font/onest_semibold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:text="Видео"
+                android:textColor="#F8F7FC"
+                android:textSize="13.5sp"
+                app:backgroundTint="#1E1832"
+                app:cornerRadius="12dp"
+                app:strokeColor="#48C4B5FD"
+                app:strokeWidth="1dp" />
+        </com.google.android.material.button.MaterialButtonToggleGroup>
     </LinearLayout>
-
-    <!-- Sleek glass search pill -->
-    <EditText
-        android:id="@+id/jobsQuery"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginHorizontal="18dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_glass_pill"
-        android:drawableStart="@drawable/ic_search"
-        android:drawablePadding="10dp"
-        android:drawableTint="#88FFFFFF"
-        android:fontFamily="@font/onest_regular"
-        android:hint="Поиск в загрузках"
-        android:imeOptions="actionSearch"
-        android:inputType="text"
-        android:paddingHorizontal="16dp"
-        android:singleLine="true"
-        android:textColor="?attr/colorOnSurface"
-        android:textColorHint="#77FFFFFF"
-        android:textSize="14sp" />
-
-    <!-- Clean segmented filter toggle -->
-    <com.google.android.material.button.MaterialButtonToggleGroup
-        android:id="@+id/kinds"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="18dp"
-        android:layout_marginTop="10dp"
-        app:selectionRequired="true"
-        app:singleSelection="true">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/kindAll"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:fontFamily="@font/onest_medium"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="Все"
-            android:textSize="13sp"
-            app:cornerRadius="12dp"
-            app:strokeColor="#14FFFFFF"
-            app:strokeWidth="1dp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/kindMusic"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:fontFamily="@font/onest_medium"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="Музыка"
-            android:textSize="13sp"
-            app:cornerRadius="12dp"
-            app:strokeColor="#14FFFFFF"
-            app:strokeWidth="1dp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/kindVideo"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="0dp"
-            android:layout_height="38dp"
-            android:layout_weight="1"
-            android:fontFamily="@font/onest_medium"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:text="Видео"
-            android:textSize="13sp"
-            app:cornerRadius="12dp"
-            app:strokeColor="#14FFFFFF"
-            app:strokeWidth="1dp" />
-    </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <!-- Hidden legacy domain chip strip kept intact for findViewById + parent.isVisible safety -->
     <FrameLayout
@@ -169,7 +185,6 @@
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="8dp"
         android:layout_weight="1">
 
         <androidx.recyclerview.widget.RecyclerView
@@ -179,7 +194,7 @@
             android:clipToPadding="false"
             android:overScrollMode="never"
             android:paddingHorizontal="16dp"
-            android:paddingTop="4dp"
+            android:paddingTop="8dp"
             android:paddingBottom="28dp" />
 
         <LinearLayout

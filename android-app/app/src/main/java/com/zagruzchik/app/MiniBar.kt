@@ -189,7 +189,11 @@ object MiniBar {
                 addView(next, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(progressLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(2), Gravity.BOTTOM))
-            setOnClickListener { a.startActivity(Intent(a, NowPlayingActivity::class.java)) }
+            setOnClickListener {
+                a.startActivity(Intent(a, NowPlayingActivity::class.java))
+                @Suppress("DEPRECATION")
+                a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+            }
             attachScrub(this, progressLine, artist, null, progressFill, { controller }) { update() }
         }
         private var controller: MediaController? = null
@@ -220,6 +224,8 @@ object MiniBar {
             val go = { id: Int ->
                 a.startActivity(Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_PAGE, id)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                @Suppress("DEPRECATION")
+                a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
             }
             listener = go; onReselect = go
         }

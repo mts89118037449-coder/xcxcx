@@ -27,14 +27,15 @@ import kotlin.math.floor
 import kotlin.math.sin
 
 /**
- * Космическая неоновая аврора для верхней части экранов и полноэкранного плеера SoundAura 29.0:
+ * Космическая неоновая аврора для верхней части экранов и полноэкранного плеера SoundAura 30.0:
  * - На API 33+ работает на GPU через [RuntimeShader] (AGSL Domain-Warping Smoke +
- *   SoundAura Ribbons) с плавной 60–120fps анимацией по [Choreographer], живой реакцией
- *   на аудиоэнергию, удары и ноты из [BeatSink] (`bandsNow`, `beatNow`, `notesAfter`),
- *   переключение вкладок/треков (камера + морфинг палитры), вертикальный скролл (параллакс глубины)
- *   и касания/свайпы без сингулярностей (жидкий шлейф дыма по вектору `u_drag`),
- *   а также бесшовной передачей состояния потока (`sharedElapsedSec`, `sharedCamX`, `sharedCamY`)
- *   между главным экраном и полноэкранным плеером (`playerMode = true`).
+ *   SoundAura Ribbons) с плавной 60–120fps анимацией по [Choreographer], быстрой атакой (`28f`)
+ *   и мягким спадом (`6.5f`) аудиореактивности из [BeatSink] (`bandsNow`, `beatNow`, `notesAfter`),
+ *   переключением вкладок/треков (камера + морфинг палитры с 72% влиянием обложки активного трека
+ *   на всех 5 вкладках), вертикальным скроллом (параллакс глубины) и касаниями/свайпами без
+ *   сингулярностей (жидкий шлейф дыма по вектору `u_drag`), а также полной бесшовной передачей
+ *   состояния потока (`sharedElapsedSec`, `sharedCamX/Y`, `sharedCol*`, `sharedBass/Mid/High`,
+ *   `sharedCoverColors`) между всеми экранами.
  * - На API 24–32 (и при любой ошибке компиляции шейдера) плавно откатывается на
  *   Canvas-аврору с неоновыми шёлковыми лентами, звёздными искрами и тем же интерактивом.
  * - Автоматически останавливается при скрытии/отсоединении, а в режиме [BatteryEcoMode]
@@ -179,12 +180,12 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private var ribbonShader3: Shader? = null
     private var bottomFadeShader: Shader? = null
 
-    // Animation & audio-reactive state (seeded from global AuroraFlowState)
+    // Animation & audio-reactive state (seeded from shared AuroraFlowState)
     private var elapsedSec = sharedElapsedSec
     private var phase = (sharedElapsedSec * 0.55f) % (200f * PI.toFloat())
-    private var smoothBass = IDLE_BASS
-    private var smoothMid = IDLE_MID
-    private var smoothHigh = IDLE_HIGH
+    private var smoothBass = sharedBass
+    private var smoothMid = sharedMid
+    private var smoothHigh = sharedHigh
     private var smoothNote = 0f
     private var beatTimeline = 0L
     private var lastNoteUs = Long.MIN_VALUE
@@ -196,6 +197,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
     // Interactive camera, scroll parallax & singularity-free liquid drag wake state
     private var currentTab = 0
+    private var appliedCoverVersion = -1
     private var activePalette: IntArray = TAB_PALETTES[0]
     private var targetCamX = sharedCamX
     private var targetCamY = sharedCamY
@@ -215,26 +217,26 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private var smoothTouchForce = 0f
     private var touchActive = false
 
-    // Smoothly morphed RGB palette (u_col1, u_col2, u_col3)
-    private var targetCol1R = colorR(TAB_PALETTES[0][0])
-    private var targetCol1G = colorG(TAB_PALETTES[0][0])
-    private var targetCol1B = colorB(TAB_PALETTES[0][0])
-    private var targetCol2R = colorR(TAB_PALETTES[0][1])
-    private var targetCol2G = colorG(TAB_PALETTES[0][1])
-    private var targetCol2B = colorB(TAB_PALETTES[0][1])
-    private var targetCol3R = colorR(TAB_PALETTES[0][2])
-    private var targetCol3G = colorG(TAB_PALETTES[0][2])
-    private var targetCol3B = colorB(TAB_PALETTES[0][2])
+    // Smoothly morphed RGB palette (u_col1, u_col2, u_col3) seeded from shared state
+    private var targetCol1R = sharedCol1R
+    private var targetCol1G = sharedCol1G
+    private var targetCol1B = sharedCol1B
+    private var targetCol2R = sharedCol2R
+    private var targetCol2G = sharedCol2G
+    private var targetCol2B = sharedCol2B
+    private var targetCol3R = sharedCol3R
+    private var targetCol3G = sharedCol3G
+    private var targetCol3B = sharedCol3B
 
-    private var smoothCol1R = targetCol1R
-    private var smoothCol1G = targetCol1G
-    private var smoothCol1B = targetCol1B
-    private var smoothCol2R = targetCol2R
-    private var smoothCol2G = targetCol2G
-    private var smoothCol2B = targetCol2B
-    private var smoothCol3R = targetCol3R
-    private var smoothCol3G = targetCol3G
-    private var smoothCol3B = targetCol3B
+    private var smoothCol1R = sharedCol1R
+    private var smoothCol1G = sharedCol1G
+    private var smoothCol1B = sharedCol1B
+    private var smoothCol2R = sharedCol2R
+    private var smoothCol2G = sharedCol2G
+    private var smoothCol2B = sharedCol2B
+    private var smoothCol3R = sharedCol3R
+    private var smoothCol3G = sharedCol3G
+    private var smoothCol3B = sharedCol3B
 
     private val stars: Array<Star> = Array(22) { i ->
         val seed = (i + 1) * 7919
@@ -260,6 +262,48 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         )
     }
 
+    private fun applyTargetPalette(palette: IntArray) {
+        activePalette = palette
+        targetCol1R = colorR(palette[0])
+        targetCol1G = colorG(palette[0])
+        targetCol1B = colorB(palette[0])
+        targetCol2R = colorR(palette[1])
+        targetCol2G = colorG(palette[1])
+        targetCol2B = colorB(palette[1])
+        targetCol3R = colorR(palette[2])
+        targetCol3G = colorG(palette[2])
+        targetCol3B = colorB(palette[2])
+    }
+
+    private fun resolveTabPalette(tabIndex: Int): IntArray {
+        val tabPal = TAB_PALETTES[tabIndex.coerceIn(0, 4)]
+        val cover = sharedCoverColors
+        return if (!playerMode && cover != null && cover.size >= 3) {
+            blendPalettes(cover, tabPal, COVER_TINT_WEIGHT)
+        } else {
+            tabPal
+        }
+    }
+
+    private fun seedSmoothFromShared() {
+        elapsedSec = sharedElapsedSec
+        phase = (sharedElapsedSec * 0.55f) % (200f * PI.toFloat())
+        smoothCamX = sharedCamX
+        smoothCamY = sharedCamY
+        smoothBass = sharedBass
+        smoothMid = sharedMid
+        smoothHigh = sharedHigh
+        smoothCol1R = sharedCol1R
+        smoothCol1G = sharedCol1G
+        smoothCol1B = sharedCol1B
+        smoothCol2R = sharedCol2R
+        smoothCol2G = sharedCol2G
+        smoothCol2B = sharedCol2B
+        smoothCol3R = sharedCol3R
+        smoothCol3G = sharedCol3G
+        smoothCol3B = sharedCol3B
+    }
+
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
@@ -283,6 +327,22 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             elapsedSec = (elapsedSec + dt) % TIME_WRAP_SEC
             phase = (phase + dt * 0.55f) % (200f * PI.toFloat())
 
+            // On all 5 main tabs, blend 72% active cover colors + 28% tab palette whenever a track is active
+            if (!playerMode) {
+                val cover = sharedCoverColors
+                if (cover != null && cover.size >= 3) {
+                    val tabPal = TAB_PALETTES[currentTab.coerceIn(0, 4)]
+                    val blended = blendPalettes(cover, tabPal, COVER_TINT_WEIGHT)
+                    applyTargetPalette(blended)
+                    if (appliedCoverVersion != sharedCoverVersion) {
+                        appliedCoverVersion = sharedCoverVersion
+                        if (width > 0 && height > 0) {
+                            rebuildFallbackShaders(width.toFloat(), height.toFloat(), blended)
+                        }
+                    }
+                }
+            }
+
             // Smooth playback intensity (1.0 when playing, gentle 0.28 ambient breathing when paused)
             smoothPlaybackIntensity += (playbackIntensityTarget - smoothPlaybackIntensity) * smoothingFactor(dt, 4.5f)
 
@@ -305,10 +365,10 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             val targetMid = IDLE_MID + (rawMid - IDLE_MID) * smoothPlaybackIntensity
             val targetHigh = IDLE_HIGH + (rawHigh - IDLE_HIGH) * smoothPlaybackIntensity
 
-            val audioAlpha = smoothingFactor(dt)
-            smoothBass += (targetBass - smoothBass) * audioAlpha
-            smoothMid += (targetMid - smoothMid) * audioAlpha
-            smoothHigh += (targetHigh - smoothHigh) * audioAlpha
+            // Fast-attack (28f), smooth-release (6.5f) audio physics for punchy kick & vocal response
+            smoothBass = attackReleaseStep(smoothBass, targetBass, dt)
+            smoothMid = attackReleaseStep(smoothMid, targetMid, dt)
+            smoothHigh = attackReleaseStep(smoothHigh, targetHigh, dt)
 
             // Transient crystalline shimmer from BeatSink.notesAfter
             smoothNote *= exp(-dt * 6.5f)
@@ -347,11 +407,6 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             smoothCamX += ((targetCamX + camDragOffsetX) - smoothCamX) * camAlpha
             smoothCamY += (targetCamY - smoothCamY) * camAlpha
 
-            // Sync shared global flow state so transitions between Main & Player are 100% seamless
-            sharedElapsedSec = elapsedSec
-            sharedCamX = smoothCamX
-            sharedCamY = smoothCamY
-
             // Touch position smoothing (1 - exp(-dt * 12f))
             val touchPosAlpha = smoothingFactor(dt, 12f)
             smoothTouchX += (targetTouchX - smoothTouchX) * touchPosAlpha
@@ -382,6 +437,23 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             smoothCol3G += (targetCol3G - smoothCol3G) * colAlpha
             smoothCol3B += (targetCol3B - smoothCol3B) * colAlpha
 
+            // Sync full live flow, RGB & audio state to Companion so transitions have ZERO break
+            sharedElapsedSec = elapsedSec
+            sharedCamX = smoothCamX
+            sharedCamY = smoothCamY
+            sharedBass = smoothBass
+            sharedMid = smoothMid
+            sharedHigh = smoothHigh
+            sharedCol1R = smoothCol1R
+            sharedCol1G = smoothCol1G
+            sharedCol1B = smoothCol1B
+            sharedCol2R = smoothCol2R
+            sharedCol2G = smoothCol2G
+            sharedCol2B = smoothCol2B
+            sharedCol3R = smoothCol3R
+            sharedCol3G = smoothCol3G
+            sharedCol3B = smoothCol3B
+
             invalidate()
             runCatching { Choreographer.getInstance().postFrameCallback(this) }
         }
@@ -390,12 +462,18 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     init {
         isClickable = false
         isFocusable = false
-        elapsedSec = sharedElapsedSec
-        phase = (sharedElapsedSec * 0.55f) % (200f * PI.toFloat())
-        smoothCamX = sharedCamX
+        seedSmoothFromShared()
         targetCamX = sharedCamX
-        smoothCamY = sharedCamY
         targetCamY = sharedCamY
+        targetCol1R = sharedCol1R
+        targetCol1G = sharedCol1G
+        targetCol1B = sharedCol1B
+        targetCol2R = sharedCol2R
+        targetCol2G = sharedCol2G
+        targetCol2B = sharedCol2B
+        targetCol3R = sharedCol3R
+        targetCol3G = sharedCol3G
+        targetCol3B = sharedCol3B
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shaderRenderer = runCatching { AuroraShaderRenderer() }.getOrNull()
         }
@@ -403,24 +481,16 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
     /**
      * Плавно переводит камеру и неоновую палитру авроры на выбранную вкладку (0..4)
-     * с лёгким импульсом для живого отклика.
+     * с лёгким импульсом для живого отклика (если играет трек — 72% цвета его обложки + 28% вкладки).
      */
     fun setTab(tabIndex: Int) {
         val clamped = tabIndex.coerceIn(0, 4)
         currentTab = clamped
         targetCamX = tabCameraX(clamped)
 
-        val palette = TAB_PALETTES[clamped]
-        activePalette = palette
-        targetCol1R = colorR(palette[0])
-        targetCol1G = colorG(palette[0])
-        targetCol1B = colorB(palette[0])
-        targetCol2R = colorR(palette[1])
-        targetCol2G = colorG(palette[1])
-        targetCol2B = colorB(palette[1])
-        targetCol3R = colorR(palette[2])
-        targetCol3G = colorG(palette[2])
-        targetCol3B = colorB(palette[2])
+        val palette = resolveTabPalette(clamped)
+        applyTargetPalette(palette)
+        appliedCoverVersion = sharedCoverVersion
 
         targetTouchForce = maxOf(targetTouchForce, 0.65f)
         smoothTouchForce = maxOf(smoothTouchForce, 0.35f)
@@ -441,17 +511,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         val lush2 = ensureLushColor(c2, defaultHue = 335f)
         val lush3 = ensureLushColor(c3, defaultHue = 172f)
         val palette = intArrayOf(lush1, lush2, lush3)
-        activePalette = palette
-
-        targetCol1R = colorR(lush1)
-        targetCol1G = colorG(lush1)
-        targetCol1B = colorB(lush1)
-        targetCol2R = colorR(lush2)
-        targetCol2G = colorG(lush2)
-        targetCol2B = colorB(lush2)
-        targetCol3R = colorR(lush3)
-        targetCol3G = colorG(lush3)
-        targetCol3B = colorB(lush3)
+        applyTargetPalette(palette)
 
         if (width > 0 && height > 0) {
             rebuildFallbackShaders(width.toFloat(), height.toFloat(), palette)
@@ -516,8 +576,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
     private fun startAnim() {
         if (running || !isAttachedToWindow || visibility != VISIBLE) return
-        elapsedSec = sharedElapsedSec
-        phase = (sharedElapsedSec * 0.55f) % (200f * PI.toFloat())
+        seedSmoothFromShared()
         running = true
         lastFrameNanos = 0L
         lastDrawNanos = 0L
@@ -539,9 +598,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        elapsedSec = sharedElapsedSec
-        phase = (sharedElapsedSec * 0.55f) % (200f * PI.toFloat())
-        smoothCamX = sharedCamX
+        seedSmoothFromShared()
         post { startAnim() }
     }
 
@@ -735,7 +792,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         canvas.drawRect(-w * 0.25f, -h * 0.25f, w * 1.25f, h * 1.25f, glowPoolPaint)
         canvas.restore()
 
-        val audioBoost = 1f + smoothBass * 0.42f + smoothMid * 0.28f + smoothNote * 0.35f + smoothTouchForce * 0.85f
+        val playerBoost = if (playerMode) 1.35f else 1f
+        val audioBoost = 1f + (smoothBass * 0.48f + smoothMid * 0.34f + smoothNote * 0.45f) * playerBoost + smoothTouchForce * 0.85f
         val scrollYFrac = sin((smoothCamY * 0.75f).toDouble()).toFloat() * 0.11f
 
         // 2. Flowing translucent multi-layered neon silk ribbons
@@ -787,7 +845,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             val vFade = verticalFade(sy / h)
             if (vFade <= 0.01f) continue
             val twinkle = (0.35f + 0.65f * (0.5f + 0.5f * sin((t * 1.7f).toDouble()).toFloat())) *
-                (1f + smoothNote * 0.45f)
+                (1f + smoothNote * 0.60f)
             val alpha = (255f * twinkle * vFade).toInt().coerceIn(0, 255)
             val r = s.radiusDp * density
 
@@ -847,15 +905,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         canvas.drawPath(ribbonPath, ribbonCorePaint)
     }
 
-    internal companion object {
-        // Shared global AuroraFlowState for seamless flow between Main screen and Player
-        internal var sharedElapsedSec: Float = 0f
-        internal var sharedCamX: Float = 0f
-        internal var sharedCamY: Float = 0f
-
+    companion object {
         internal const val IDLE_BASS = 0.12f
         internal const val IDLE_MID = 0.10f
         internal const val IDLE_HIGH = 0.06f
+        internal const val COVER_TINT_WEIGHT = 0.72f
         private const val TIME_WRAP_SEC = 10_000f
         private const val ECO_FRAME_INTERVAL_NANOS = 33_000_000L
 
@@ -875,6 +929,56 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         private fun colorR(argb: Int): Float = ((argb ushr 16) and 0xFF) / 255f
         private fun colorG(argb: Int): Float = ((argb ushr 8) and 0xFF) / 255f
         private fun colorB(argb: Int): Float = (argb and 0xFF) / 255f
+
+        // Shared global AuroraFlowState for seamless continuous flow across Main tabs & Player
+        internal var sharedElapsedSec: Float = 0f
+        internal var sharedCamX: Float = 0f
+        internal var sharedCamY: Float = 0f
+        internal var sharedBass: Float = IDLE_BASS
+        internal var sharedMid: Float = IDLE_MID
+        internal var sharedHigh: Float = IDLE_HIGH
+        internal var sharedCol1R: Float = colorR(TAB_PALETTES[0][0])
+        internal var sharedCol1G: Float = colorG(TAB_PALETTES[0][0])
+        internal var sharedCol1B: Float = colorB(TAB_PALETTES[0][0])
+        internal var sharedCol2R: Float = colorR(TAB_PALETTES[0][1])
+        internal var sharedCol2G: Float = colorG(TAB_PALETTES[0][1])
+        internal var sharedCol2B: Float = colorB(TAB_PALETTES[0][1])
+        internal var sharedCol3R: Float = colorR(TAB_PALETTES[0][2])
+        internal var sharedCol3G: Float = colorG(TAB_PALETTES[0][2])
+        internal var sharedCol3B: Float = colorB(TAB_PALETTES[0][2])
+        internal var sharedCoverColors: IntArray? = null
+        internal var sharedCoverVersion: Int = 0
+
+        /**
+         * Обновляет общую палитру активного трека для всех экранов (Главная, Медиатека,
+         * Инструменты, Загрузки, Настройки и Плеер) с гарантией сочности цветов.
+         */
+        fun setActiveCoverColors(c1: Int, c2: Int, c3: Int) {
+            val l1 = ensureLushColor(c1, defaultHue = 275f)
+            val l2 = ensureLushColor(c2, defaultHue = 335f)
+            val l3 = ensureLushColor(c3, defaultHue = 172f)
+            sharedCoverColors = intArrayOf(l1, l2, l3)
+            sharedCoverVersion++
+        }
+
+        /** Смешивает два ARGB-цвета (weightA ∈ [0..1]) без зависимостей от Android-фреймворка. */
+        internal fun blendArgb(cA: Int, cB: Int, weightA: Float): Int {
+            val wA = weightA.coerceIn(0f, 1f)
+            val wB = 1f - wA
+            val r = (((cA ushr 16) and 0xFF) * wA + ((cB ushr 16) and 0xFF) * wB + 0.5f).toInt().coerceIn(0, 255)
+            val g = (((cA ushr 8) and 0xFF) * wA + ((cB ushr 8) and 0xFF) * wB + 0.5f).toInt().coerceIn(0, 255)
+            val b = ((cA and 0xFF) * wA + (cB and 0xFF) * wB + 0.5f).toInt().coerceIn(0, 255)
+            return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        }
+
+        /** Смешивает 3-цветную палитру обложки (72%) и палитру вкладки (28%). */
+        internal fun blendPalettes(cover: IntArray, tab: IntArray, coverWeight: Float = COVER_TINT_WEIGHT): IntArray {
+            return intArrayOf(
+                blendArgb(cover[0], tab[0], coverWeight),
+                blendArgb(cover[1], tab[1], coverWeight),
+                blendArgb(cover[2], tab[2], coverWeight)
+            )
+        }
 
         /**
          * Гарантирует насыщенный неоновый цвет (`S >= minSat`, `V >= minVal`) без зависимости
@@ -947,11 +1051,23 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             return (1f - exp(-safeDt * rate)).coerceIn(0f, 1f)
         }
 
+        /** Физика аудио-огибающей: быстрая атака (`28f`) на ударе и плавный спад (`6.5f`). */
+        internal fun attackReleaseStep(
+            current: Float,
+            target: Float,
+            dt: Float,
+            attackRate: Float = 28f,
+            releaseRate: Float = 6.5f
+        ): Float {
+            val rate = if (target > current) attackRate else releaseRate
+            return current + (target - current) * smoothingFactor(dt, rate)
+        }
+
         /**
          * AGSL-порт шейдера Domain-Warping Smoke + SoundAura Ribbons (API 33+)
          * с поддержкой панорамирования камеры по вкладкам/трекам (`u_cam`), параллакса скролла,
          * 100% безсингулярного жидкого шлейфа от касаний (`u_touch`, `u_touch_force`, `u_drag`),
-         * кристального мерцания нот (`u_note`) и полноэкранного режима плеера (`u_player_mode`).
+         * кристального мерцания нот (`u_note`) и усиленной аудиореактивности плеера (`u_player_mode`).
          */
         internal const val AGSL_AURORA_SHADER: String = """
             uniform float2 u_res;
@@ -1001,8 +1117,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float2 uv = float2(fragCoord.x / safeRes.x, 1.0 - fragCoord.y / safeRes.y);
                 float2 p = (float2(fragCoord.x, safeRes.y - fragCoord.y) - 0.5 * safeRes) / min(safeRes.x, safeRes.y);
 
-                // Subtle breathing depth scale around center in full-screen player mode
-                p *= (1.0 - u_bass * 0.06 * u_player_mode);
+                // Visceral bass kick depth zoom in full-screen player mode
+                p *= (1.0 - u_bass * 0.14 * u_player_mode);
 
                 // Camera pan + scroll parallax
                 p += u_cam;
@@ -1020,8 +1136,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                     fbm(p * 1.4 + float2(5.2, 1.3 - t * 0.5))
                 );
                 float2 r = float2(
-                    fbm(p * 1.6 + 3.2 * q + float2(1.7 + u_bass * 0.45, 9.2 + t * 0.4)),
-                    fbm(p * 1.6 + 3.2 * q + float2(8.3 - t * 0.35, 2.8 + u_mid * 0.35))
+                    fbm(p * 1.6 + 3.2 * q + float2(1.7 + u_bass * (0.45 + 0.35 * u_player_mode), 9.2 + t * 0.4)),
+                    fbm(p * 1.6 + 3.2 * q + float2(8.3 - t * 0.35, 2.8 + u_mid * (0.35 + 0.30 * u_player_mode)))
                 );
                 float f = fbm(p * 1.5 + 2.6 * r);
                 float smoke = smoothstep(0.18, 0.92, f);
@@ -1031,13 +1147,14 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float scrollBreath = sin(u_cam.y * 0.75) * 0.10;
                 float2 pRibbon = p - float2(u_cam.x, u_cam.y - scrollBreath);
                 float diag = pRibbon.y - pRibbon.x * 0.42;
-                float w1 = sin(p.x * 2.4 + t * 1.8 + u_cam.y * 1.25 + q.x * 2.2) * (0.19 + u_bass * 0.16 + u_touch_force * 0.16);
-                float wave1 = exp(-abs(diag - w1 + 0.08) * (7.0 - u_bass * 2.0 - u_touch_force * 1.6));
+                float midSway = u_mid * (0.14 + 0.20 * u_player_mode);
+                float w1 = sin(p.x * 2.4 + t * 1.8 + u_cam.y * 1.25 + q.x * 2.2) * (0.19 + u_bass * (0.16 + 0.14 * u_player_mode) + midSway * 0.45 + u_touch_force * 0.16);
+                float wave1 = exp(-abs(diag - w1 + 0.08) * (7.0 - u_bass * (2.0 + 1.2 * u_player_mode) - u_touch_force * 1.6));
 
-                float w2 = cos(p.x * 3.1 - t * 1.5 - u_cam.y * 1.05 + r.y * 2.5) * (0.16 + u_mid * 0.14 + u_touch_force * 0.14);
-                float wave2 = exp(-abs(diag - w2 - 0.14) * (8.4 - u_high * 2.2 - u_touch_force * 1.8));
+                float w2 = cos(p.x * 3.1 - t * 1.5 - u_cam.y * 1.05 + r.y * 2.5) * (0.16 + midSway + u_touch_force * 0.14);
+                float wave2 = exp(-abs(diag - w2 - 0.14) * (8.4 - u_high * (2.2 + 1.2 * u_player_mode) - u_touch_force * 1.8));
 
-                float ribbons = clamp(wave1 * 0.85 + wave2 * 0.72, 0.0, 1.35);
+                float ribbons = clamp(wave1 * 0.85 + wave2 * 0.72, 0.0, 1.45);
 
                 // Color composition
                 float3 baseBg = float3(0.031, 0.027, 0.055);
@@ -1049,16 +1166,16 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 ribbonCol = mix(u_col1, ribbonCol, 0.65);
 
                 float3 col = baseBg;
-                col += smokeCol * smoke * (0.48 + u_bass * 0.26 + u_touch_force * 0.34 + g * 0.16);
-                col += ribbonCol * ribbons * (0.62 + u_mid * 0.28 + u_high * 0.20 + u_touch_force * 0.48 + g * 0.18);
+                col += smokeCol * smoke * (0.48 + u_bass * (0.26 + 0.36 * u_player_mode) + u_touch_force * 0.38 + g * 0.16);
+                col += ribbonCol * ribbons * (0.62 + u_mid * (0.28 + 0.34 * u_player_mode) + u_high * (0.20 + 0.18 * u_player_mode) + u_touch_force * 0.48 + g * 0.18);
 
                 float core = clamp(wave1 * wave2 * 1.75, 0.0, 1.0);
-                col += float3(1.0, 0.92, 1.0) * core * core * (0.40 + u_high * 0.25 + u_note * 0.65 + u_touch_force * 0.28);
+                col += float3(1.0, 0.92, 1.0) * core * core * (0.40 + u_high * (0.25 + 0.30 * u_player_mode) + u_note * 1.15 + u_touch_force * 0.28);
 
                 // Mode-aware readability & edge dissolve into #08070E
                 if (u_player_mode > 0.5) {
                     float fade = smoothstep(0.0, 0.34, uv.y);
-                    col = mix(baseBg, min(col, float3(0.94)), fade);
+                    col = mix(baseBg, min(col, float3(0.98)), fade);
                 } else {
                     float fade = smoothstep(0.0, 0.48, uv.y);
                     float topSafe = smoothstep(0.0, 0.26, fragCoord.y / safeRes.y);

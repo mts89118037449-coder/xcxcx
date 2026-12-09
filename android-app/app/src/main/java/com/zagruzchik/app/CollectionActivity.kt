@@ -3,21 +3,31 @@ package com.zagruzchik.app
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
+import androidx.core.widget.NestedScrollView
 import com.google.android.material.button.MaterialButton
 import kotlin.concurrent.thread
 
-/** Страница исполнителя (Artist 2.0: популярное, альбомы, похожие, радио по артисту) или альбома/плейлиста. */
+/** Страница исполнителя (Artist 2.0: мгновенный локальный предпросмотр + популярное, альбомы, похожие, радио) или альбома/плейлиста. */
 class CollectionActivity : AppCompatActivity() {
 
     private lateinit var content: LinearLayout
+    private var collectionAurora: CosmicAuroraHeaderView? = null
+    private var barTitleView: TextView? = null
+    private var scrollMoreHandler: ((NestedScrollView, Int) -> Unit)? = null
     private var tracks: List<Track> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,23 +40,46 @@ class CollectionActivity : AppCompatActivity() {
         VisiblePrefetch.install(this)
         setContentView(R.layout.activity_collection)
         content = findViewById(R.id.colContent)
+        collectionAurora = findViewById(R.id.collectionAurora)
+        barTitleView = findViewById(R.id.colBarTitle)
+
+        val topBar = findViewById<View?>(R.id.colTopBar)
         val backBtn = findViewById<View>(R.id.colBack)
-        val baseTop = (backBtn.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(backBtn) { v, insets ->
-            val topInset = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars()).top
-            (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
-                lp.topMargin = baseTop + topInset
-                v.layoutParams = lp
+        if (topBar != null) {
+            val basePadTop = topBar.paddingTop
+            ViewCompat.setOnApplyWindowInsetsListener(topBar) { v, insets ->
+                val topInset = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+                v.setPadding(v.paddingLeft, basePadTop + topInset, v.paddingRight, v.paddingBottom)
+                insets
             }
-            insets
+        } else {
+            val baseTop = (backBtn.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.topMargin ?: 0
+            ViewCompat.setOnApplyWindowInsetsListener(backBtn) { v, insets ->
+                val topInset = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+                (v.layoutParams as? android.view.ViewGroup.MarginLayoutParams)?.let { lp ->
+                    lp.topMargin = baseTop + topInset
+                    v.layoutParams = lp
+                }
+                insets
+            }
         }
         backBtn.setOnClickListener { finish() }
         findViewById<View>(R.id.colPlay).setOnClickListener { playAll(shuffle = false) }
         findViewById<View>(R.id.colShuffle).setOnClickListener { playAll(shuffle = true) }
 
+        val scroll = findViewById<NestedScrollView>(R.id.colScroll)
+        val titleFadeStart = dp(140)
+        val titleFadeSpan = dp(90).coerceAtLeast(1)
+        scroll.setOnScrollChangeListener { v: NestedScrollView, _: Int, y: Int, _: Int, _: Int ->
+            collectionAurora?.setScrollOffset(y)
+            barTitleView?.alpha = ((y - titleFadeStart).toFloat() / titleFadeSpan.toFloat()).coerceIn(0f, 1f)
+            scrollMoreHandler?.invoke(v, y)
+        }
+
         val i = intent
         val title = i.getStringExtra(X_TITLE).orEmpty()
         findViewById<TextView>(R.id.colTitle).text = title
+        barTitleView?.text = title
         setHeadCover(i.getStringExtra(X_IMAGE))
         when (i.getStringExtra(X_KIND)) {
             KIND_LIST -> { AuraSkeleton.fill(content, 6); loadList(i.getStringExtra(X_ID_S).orEmpty()) }
@@ -56,14 +89,17 @@ class CollectionActivity : AppCompatActivity() {
                 loadAlbum(Album(i.getLongExtra(X_ID, 0).takeIf { it > 0 }, title, i.getStringExtra(X_ARTIST).orEmpty(), i.getStringExtra(X_IMAGE)))
             }
             else -> {
-                // Исполнитель — фото на всю ширину, имя поверх.
+                // Исполнитель — фото на всю ширину, имя поверх, и 0ms мгновенный показ локальных треков.
                 findViewById<View>(R.id.colHero).isVisible = true
                 findViewById<View>(R.id.colHead).isVisible = false
                 findViewById<TextView>(R.id.colHeroName).text = title
                 i.getStringExtra(X_IMAGE)?.takeIf { !isBlankArtistAvatar(it) }?.let { url ->
-                    Images.load(url) { findViewById<android.widget.ImageView>(R.id.colHeroImage).setImageBitmap(it) }
+                    Images.load(url) { bmp ->
+                        if (isDestroyed) return@load
+                        findViewById<ImageView>(R.id.colHeroImage).setImageBitmap(bmp)
+                        applyCoverPalette(bmp)
+                    }
                 }
-                AuraSkeleton.fill(content, 6)
                 loadArtist(i.getLongExtra(X_ID, 0).takeIf { it > 0 }, title)
             }
         }
@@ -71,19 +107,37 @@ class CollectionActivity : AppCompatActivity() {
 
     override fun finish() {
         super.finish()
-        if (android.os.Build.VERSION.SDK_INT >= 34) {
-            runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out) }
-        } else {
-            @Suppress("DEPRECATION") runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        @Suppress("DEPRECATION")
+        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+    }
+
+    private fun applyCoverPalette(b: Bitmap?) {
+        val aurora = collectionAurora ?: return
+        if (b == null) return
+        runCatching {
+            val c1 = Images.dominant(b)
+            val c2 = Images.accent(b)
+            val hsv = FloatArray(3)
+            Color.colorToHSV(c2, hsv)
+            hsv[0] = (hsv[0] + 55f) % 360f
+            hsv[1] = 0.85f
+            hsv[2] = 0.95f
+            val c3 = Color.HSVToColor(hsv)
+            aurora.setCoverPalette(c1, c2, c3)
         }
     }
 
     private fun setHeadCover(url: String?) {
         Images.into(findViewById(R.id.colImage), url, R.drawable.ph_cover)
-        val blur = findViewById<android.widget.ImageView>(R.id.colHeadBlur)
+        val blur = findViewById<ImageView>(R.id.colHeadBlur)
         Images.into(blur, url, R.drawable.ph_cover)
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             blur.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(48f, 48f, android.graphics.Shader.TileMode.CLAMP))
+        }
+        if (!url.isNullOrBlank()) {
+            Images.load(url) { bmp ->
+                if (!isDestroyed) applyCoverPalette(bmp)
+            }
         }
     }
 
@@ -97,7 +151,9 @@ class CollectionActivity : AppCompatActivity() {
                 r.onFailure { return@runOnUiThread error(it) }
                 content.removeAllViews()
                 val (full, list) = r.getOrThrow()
-                findViewById<TextView>(R.id.colTitle).text = full.title + if (full.explicit) "  🅴" else ""
+                val displayTitle = full.title + if (full.explicit) "  🅴" else ""
+                findViewById<TextView>(R.id.colTitle).text = displayTitle
+                barTitleView?.text = full.title
                 val total = list.sumOf { it.durationSec }
                 findViewById<TextView>(R.id.colSub).apply {
                     text = listOfNotNull(full.artist, full.year, "${list.size} ${plural(list.size, "трек", "трека", "треков")}",
@@ -105,12 +161,20 @@ class CollectionActivity : AppCompatActivity() {
                     setOnClickListener { Rows.openArtist(this@CollectionActivity, full.artist) }
                 }
                 setHeadCover(full.cover)
-                // ♥ — альбом в медиатеку (вкладка «Альбомы»).
-                findViewById<android.widget.ImageButton>(R.id.colLike).apply {
+                // ♥ — альбом в медиатеку (вкладка «Альбомы») с неоново-розовым акцентом #FF4D94.
+                findViewById<ImageButton>(R.id.colLike).apply {
                     isVisible = true
-                    fun paint() = setImageResource(if (Library.isAlbumSaved(full)) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+                    fun paint() {
+                        val saved = Library.isAlbumSaved(full)
+                        setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+                        imageTintList = ColorStateList.valueOf(if (saved) COLOR_HEART_LIKED else COLOR_ON_SURFACE)
+                    }
                     paint()
-                    setOnClickListener { snack(if (Library.toggleAlbum(full)) "Альбом — в медиатеке" else "Альбом убран из медиатеки"); paint() }
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        snack(if (Library.toggleAlbum(full)) "Альбом — в медиатеке" else "Альбом убран из медиатеки")
+                        paint()
+                    }
                 }
                 tracks = list
                 showTracks(list, numbered = true)
@@ -124,15 +188,17 @@ class CollectionActivity : AppCompatActivity() {
         findViewById<View>(R.id.colProgress).isVisible = false
         val p = Library.playlist(id) ?: return error(UserError("Плейлист удалён"))
         findViewById<TextView>(R.id.colTitle).text = p.name
+        barTitleView?.text = p.name
         findViewById<TextView>(R.id.colSub).text = "${p.tracks.size} песен · из ${p.source}"
         setHeadCover(p.tracks.firstOrNull { it.cover != null }?.cover)
         tracks = p.tracks
         showTracks(p.tracks, numbered = false)
         Streams.prefetchMany(p.tracks, 4)
         // ♥ здесь — удалить плейлист из медиатеки (с подтверждением).
-        findViewById<android.widget.ImageButton>(R.id.colLike).apply {
+        findViewById<ImageButton>(R.id.colLike).apply {
             isVisible = true
             setImageResource(R.drawable.ic_delete_outline)
+            imageTintList = ColorStateList.valueOf(COLOR_ON_SURFACE)
             contentDescription = "Удалить плейлист"
             setOnClickListener {
                 com.google.android.material.dialog.MaterialAlertDialogBuilder(this@CollectionActivity)
@@ -149,6 +215,7 @@ class CollectionActivity : AppCompatActivity() {
     override fun onDestroy() {
         newsListener?.let { News.unlisten(it) }
         newsListener = null
+        scrollMoreHandler = null
         super.onDestroy()
     }
 
@@ -160,8 +227,9 @@ class CollectionActivity : AppCompatActivity() {
             else -> "Новинки для вас" to "Свежие релизы ваших исполнителей"
         }
         findViewById<TextView>(R.id.colTitle).text = name
+        barTitleView?.text = name
         findViewById<TextView>(R.id.colSub).text = sub
-        findViewById<android.widget.ImageView>(R.id.colImage).setImageResource(R.drawable.ic_logo_mark)
+        findViewById<ImageView>(R.id.colImage).setImageResource(R.drawable.ic_logo_mark)
         if (which == LIST_NEWS) {
             loadNewsLive()
             return
@@ -246,6 +314,33 @@ class CollectionActivity : AppCompatActivity() {
 
     private fun loadArtist(id: Long?, name: String) {
         findViewById<TextView>(R.id.colSub).text = "Исполнитель"
+
+        // 0ms МГНОВЕННАЯ ЗАГРУЗКА: сразу показываем треки артиста из «Любимого», скачанного и истории.
+        val instantLocal = gatherLocalArtistTracks(
+            artistName = name,
+            favorites = Library.favorites,
+            downloaded = Library.downloaded().map { it.first },
+            historyTracks = History.all.filter { it.kind == Kind.MUSIC }.map { it.track },
+        )
+        if (instantLocal.isNotEmpty()) {
+            content.removeAllViews()
+            tracks = instantLocal
+            findViewById<TextView>(R.id.colHeroSub).text = "В вашей медиатеке · ${instantLocal.size}"
+            section("В вашей медиатеке · ${instantLocal.size}")
+            showFolded(instantLocal, 5)
+            // Если фото артиста ещё не передано, сразу подбираем палитру авроры по первой локальной обложке.
+            if (isBlankArtistAvatar(intent.getStringExtra(X_IMAGE))) {
+                instantLocal.firstOrNull { !it.cover.isNullOrBlank() }?.cover?.let { coverUrl ->
+                    Images.load(coverUrl) { bmp ->
+                        if (!isDestroyed) applyCoverPalette(bmp)
+                    }
+                }
+            }
+        } else {
+            AuraSkeleton.fill(content, 6)
+        }
+
+        // Параллельно догружаем полную дискографию, популярное и похожих артистов из сети.
         thread {
             val r = runCatching {
                 val artistId = id ?: Catalog.artistByName(name)?.id ?: throw UserError("Исполнитель «$name» не нашёлся в каталоге")
@@ -254,31 +349,46 @@ class CollectionActivity : AppCompatActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 findViewById<View>(R.id.colProgress).isVisible = false
-                r.onFailure { return@runOnUiThread error(it) }
+                r.onFailure { err ->
+                    if (instantLocal.isNotEmpty()) {
+                        snack("Каталог недоступен — показаны ваши треки")
+                        return@runOnUiThread
+                    }
+                    return@runOnUiThread error(err)
+                }
+                scrollMoreHandler = null
                 content.removeAllViews()
                 val p = r.getOrThrow()
                 findViewById<TextView>(R.id.colHeroName).text = p.artist.name
+                barTitleView?.text = p.artist.name
                 findViewById<TextView>(R.id.colHeroSub).text =
                     if (p.artist.fans > 0) "${fans(p.artist.fans)} слушателей" else "Исполнитель"
                 p.artist.picture?.takeIf { !isBlankArtistAvatar(it) }?.let { url ->
-                    Images.load(url) { findViewById<android.widget.ImageView>(R.id.colHeroImage).setImageBitmap(it) }
+                    Images.load(url) { bmp ->
+                        if (isDestroyed) return@load
+                        findViewById<ImageView>(R.id.colHeroImage).setImageBitmap(bmp)
+                        applyCoverPalette(bmp)
+                    }
                 }
 
                 // Artist 2.0: заметная стеклянная пилюля «Радио по артисту» прямо рядом с кнопкой Play.
                 setupArtistRadioButton(p)
 
-                // Песни этого исполнителя, которые уже у вас: любимые и скачанные.
+                // Песни этого исполнителя, которые уже у вас: любимые, скачанные и история.
                 val covers = p.top.associateBy({ Match.base(it.title) }, { it.cover })
                 val artistPhoto = p.artist.picture?.takeIf { !isBlankArtistAvatar(it) }
-                val mine = (Library.favorites + Library.downloaded().map { it.first })
-                    .filter { Library.hasArtist(it, p.artist.name) }
-                    .distinctBy { Library.looseKey(it) }
+                val mine = gatherLocalArtistTracks(
+                    artistName = p.artist.name,
+                    favorites = Library.favorites,
+                    downloaded = Library.downloaded().map { it.first },
+                    historyTracks = History.all.filter { it.kind == Kind.MUSIC }.map { it.track },
+                ).distinctBy { Library.looseKey(it) }
                     .map { t -> if (t.cover == null) t.copy(cover = covers[Match.base(t.title)] ?: artistPhoto) else t }
                 if (mine.isNotEmpty()) {
                     section("В вашей медиатеке · ${mine.size}")
                     showFolded(mine, 5)
                 }
-                tracks = p.top
+                tracks = if (p.top.isNotEmpty()) p.top else mine
                 if (p.top.isNotEmpty()) {
                     section("Популярное")
                     showTracks(p.top, numbered = true)
@@ -353,8 +463,7 @@ class CollectionActivity : AppCompatActivity() {
                     onPlay = { Playback.playQueue(this, items, i) }))
             }
         }
-        val scroll = findViewById<androidx.core.widget.NestedScrollView>(R.id.colScroll)
-        scroll.setOnScrollChangeListener { v: androidx.core.widget.NestedScrollView, _: Int, y: Int, _: Int, _: Int ->
+        scrollMoreHandler = { v, y ->
             if (next < list.size && v.getChildAt(0).bottom - (v.height + y) < dp(1200)) more()
         }
     }
@@ -372,6 +481,7 @@ class CollectionActivity : AppCompatActivity() {
         val more = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Показать все · ${list.size}"
             isAllCaps = false
+            setTextColor(0xFFC4B5FD.toInt())
         }
         more.setOnClickListener {
             val at = content.indexOfChild(more)
@@ -457,6 +567,9 @@ class CollectionActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val COLOR_HEART_LIKED = 0xFFFF4D94.toInt()
+        private const val COLOR_ON_SURFACE = 0xFFF8F7FC.toInt()
+
         private const val X_KIND = "kind"
         private const val X_ID = "id"
         private const val X_TITLE = "title"
@@ -470,6 +583,8 @@ class CollectionActivity : AppCompatActivity() {
         const val LIST_RU = "ru"
         const val LIST_WORLD = "world"
         const val LIST_NEWS = "news"
+
+        private val ARTIST_SPLIT_REGEX = Regex("""\s*(?:,|&|;|/|×|\bfeat\.?|\bft\.?|\bx\b|\bwith\b)\s*""")
 
         fun playlist(ctx: Context, id: String) = Intent(ctx, CollectionActivity::class.java)
             .putExtra(X_KIND, KIND_PLAYLIST).putExtra(X_ID_S, id)
@@ -486,6 +601,38 @@ class CollectionActivity : AppCompatActivity() {
 
         fun artistByName(ctx: Context, name: String) = Intent(ctx, CollectionActivity::class.java)
             .putExtra(X_KIND, KIND_ARTIST).putExtra(X_TITLE, name)
+
+        /** Регистронезависимое сопоставление имени исполнителя (включая фиты и коллаборации). */
+        internal fun matchesArtistName(trackArtist: String, artistName: String): Boolean {
+            val needle = artistName.trim().lowercase()
+            if (needle.isEmpty()) return false
+            val raw = trackArtist.trim().lowercase()
+            if (raw == needle) return true
+            return raw.split(ARTIST_SPLIT_REGEX).any { it.trim() == needle }
+        }
+
+        /** Мгновенно собирает локальные треки исполнителя (любимые + скачанные + история) без дублей. */
+        internal fun gatherLocalArtistTracks(
+            artistName: String,
+            favorites: List<Track>,
+            downloaded: List<Track>,
+            historyTracks: List<Track>,
+        ): List<Track> {
+            if (artistName.isBlank()) return emptyList()
+            val seen = HashSet<String>()
+            val out = ArrayList<Track>()
+            fun accept(list: List<Track>) {
+                for (t in list) {
+                    if (!matchesArtistName(t.artist, artistName)) continue
+                    val key = "${t.title.trim().lowercase()}|${t.artist.trim().lowercase()}"
+                    if (seen.add(key)) out += t
+                }
+            }
+            accept(favorites)
+            accept(downloaded)
+            accept(historyTracks)
+            return out
+        }
 
         /** Проверяет, является ли URL пустой заглушкой аватара Deezer (/artist//). */
         internal fun isBlankArtistAvatar(url: String?): Boolean {

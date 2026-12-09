@@ -200,12 +200,13 @@ class LibraryPage(
     private val snack: (String) -> Unit,
     private val row: (parent: ViewGroup, t: Track, local: SavedFile?, status: String?, video: Boolean, onPlay: () -> Unit) -> View,
 ) {
-    enum class Tab(val label: String) { SONGS("Песни"), ARTISTS("Исполнители"), ALBUMS("Альбомы"), PLAYLISTS("Плейлисты"), DOWNLOADED("Скачано"), HISTORY("История") }
+    enum class Tab(val label: String) { SONGS("Песни"), ARTISTS("Артисты"), ALBUMS("Альбомы"), PLAYLISTS("Плейлисты"), DOWNLOADED("Скачано"), HISTORY("История") }
     enum class Sort(val label: String) { RECENT("Недавние"), ABC("По алфавиту"), OFTEN("Часто") }
 
     private var tab = Tab.SONGS
     private var sort = Sort.RECENT
     private val bar: LinearLayout = a.findViewById(R.id.libTabBar)
+    private val tabChips = LinkedHashMap<Tab, TextView>()
     private val content: LinearLayout = a.findViewById(R.id.libContent)
     private val scroll: androidx.core.widget.NestedScrollView = a.findViewById(R.id.libScroll)
 
@@ -280,10 +281,6 @@ class LibraryPage(
             val items = songs().shuffled()
             if (items.isEmpty()) snack("Медиатека пока пуста — ставьте ♥ песням") else Playback.playQueue(a, items, 0)
         }
-        (bar.parent as? HorizontalScrollView)?.apply {
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(a.dp(28))
-        }
         buildTabs()
         scroll.setOnScrollChangeListener { _: androidx.core.widget.NestedScrollView, _: Int, _: Int, _: Int, _: Int ->
             loadMoreIfNear()
@@ -295,52 +292,79 @@ class LibraryPage(
 
     private fun buildTabs() {
         fun chipBg(on: Boolean) = GradientDrawable().apply {
-            cornerRadius = a.dp(18).toFloat()
+            cornerRadius = a.dp(16).toFloat()
             if (on) {
-                setColor(0x2EA855F7)
-                setStroke(a.dp(1), 0x55C084FC)
+                setColor(TAB_ACTIVE_FILL)
+                setStroke(a.dp(1), TAB_ACTIVE_STROKE)
             } else {
-                setColor(0x10FFFFFF)
-                setStroke(a.dp(1), 0x1AFFFFFF)
+                setColor(TAB_INACTIVE_FILL)
+                setStroke(a.dp(1), TAB_INACTIVE_STROKE)
             }
         }
-        if (bar.childCount > 0) {
-            Tab.entries.forEachIndexed { index, item ->
-                val chip = bar.getChildAt(index) as TextView
+        if (tabChips.isNotEmpty()) {
+            tabChips.forEach { (item, chip) ->
                 val on = item == tab
                 chip.isSelected = on
-                chip.setTextColor(if (on) 0xFFF5F0FF.toInt() else muted)
+                chip.setTextColor(if (on) TAB_ACTIVE_TEXT else TAB_INACTIVE_TEXT)
                 chip.background = chipBg(on)
             }
             return
         }
-        Tab.entries.forEachIndexed { idx, t ->
-            val on = t == tab
-            val chip = TextView(a).apply {
-                text = t.label
-                textSize = 13f
-                includeFontPadding = false
-                maxLines = 1
-                typeface = font(R.font.onest_semibold)
-                setTextColor(if (on) 0xFFF5F0FF.toInt() else muted)
-                background = chipBg(on)
-                setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
-                isClickable = true; isFocusable = true
-                isSelected = on
-                setOnClickListener {
-                    if (tab == t) return@setOnClickListener
-                    tab = t
-                    buildTabs()
-                    refresh(reset = true)
-                    content.animate().cancel()
-                    content.alpha = 0f
-                    content.animate().alpha(1f).setDuration(180L).start()
+
+        bar.orientation = LinearLayout.VERTICAL
+        bar.removeAllViews()
+
+        fun buildTabRow(tabs: List<Tab>, heightDp: Int, topMarginDp: Int): LinearLayout {
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    if (topMarginDp > 0) topMargin = a.dp(topMarginDp)
                 }
             }
-            bar.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (idx > 0) marginStart = a.dp(6)
-            })
+            tabs.forEachIndexed { idx, t ->
+                val on = t == tab
+                val chip = TextView(a).apply {
+                    text = t.label
+                    textSize = 12.5f
+                    includeFontPadding = false
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = font(R.font.onest_semibold)
+                    setTextColor(if (on) TAB_ACTIVE_TEXT else TAB_INACTIVE_TEXT)
+                    background = chipBg(on)
+                    setPadding(a.dp(4), 0, a.dp(4), 0)
+                    isClickable = true
+                    isFocusable = true
+                    isSelected = on
+                    setOnClickListener {
+                        if (tab == t) return@setOnClickListener
+                        tab = t
+                        buildTabs()
+                        refresh(reset = true)
+                        content.animate().cancel()
+                        content.alpha = 0f
+                        content.animate().alpha(1f).setDuration(180L).start()
+                    }
+                }
+                tabChips[t] = chip
+                row.addView(
+                    chip,
+                    LinearLayout.LayoutParams(0, a.dp(heightDp), 1f).apply {
+                        if (idx > 0) marginStart = a.dp(6)
+                    },
+                )
+            }
+            return row
         }
+
+        // Row 1: primary 4 tabs evenly distributed across full width
+        bar.addView(buildTabRow(primaryTabs(), heightDp = 34, topMarginDp = 0))
+        // Row 2: compact 2-pill secondary strip evenly distributed across full width
+        bar.addView(buildTabRow(secondaryTabs(), heightDp = 32, topMarginDp = 6))
     }
 
     /** Любимые песни в выбранном порядке. */
@@ -777,6 +801,15 @@ class LibraryPage(
 
     companion object {
         internal const val LIKED_HEART_COLOR = 0xFFFF4D94.toInt()
+        internal const val TAB_ACTIVE_FILL = 0x2A9D4EDD
+        internal const val TAB_ACTIVE_STROKE = 0x88C4B5FD.toInt()
+        internal const val TAB_ACTIVE_TEXT = 0xFFFFFFFF.toInt()
+        internal const val TAB_INACTIVE_FILL = 0x12FFFFFF
+        internal const val TAB_INACTIVE_STROKE = 0x22FFFFFF
+        internal const val TAB_INACTIVE_TEXT = 0xFFB8B3C8.toInt()
+
+        internal fun primaryTabs(): List<Tab> = listOf(Tab.SONGS, Tab.ARTISTS, Tab.ALBUMS, Tab.PLAYLISTS)
+        internal fun secondaryTabs(): List<Tab> = listOf(Tab.DOWNLOADED, Tab.HISTORY)
         private const val PAGE = 40
         private val pictures = java.util.concurrent.ConcurrentHashMap<String, String>()
         private val photoPool = java.util.concurrent.Executors.newFixedThreadPool(4)
