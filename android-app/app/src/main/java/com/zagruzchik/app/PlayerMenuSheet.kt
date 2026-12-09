@@ -68,6 +68,14 @@ object PlayerMenuSheet {
     internal fun isRepeatActive(repeatMode: Int?): Boolean =
         repeatMode == Player.REPEAT_MODE_ALL || repeatMode == Player.REPEAT_MODE_ONE
 
+    internal fun visualModeSubtitle(mode: VisualMode): String = when (mode) {
+        VisualMode.SMOKE -> "Мягкое свечение ауры трека"
+        VisualMode.SPECTRUM -> "Живой круговой спектр вокруг обложки"
+        VisualMode.BOTH -> "Аура трека и круговой спектр"
+        VisualMode.EDGE_GLOW -> "Пульсирующее свечение по краям экрана"
+        VisualMode.SMOKE_EDGE -> "Аура трека и свечение по краям"
+    }
+
     internal fun liveAuraBadge(enabled: Boolean): String = if (enabled) "Вкл" else "Выкл"
 
     internal fun coverStyleSubtitle(style: CoverStyle): String = when (style) {
