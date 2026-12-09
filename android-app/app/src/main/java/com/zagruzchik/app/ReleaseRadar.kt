@@ -31,7 +31,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * «Радар релизов» — отслеживает свежие альбомы и синглы любимых артистов через Deezer API
+ * «Радар релизов» — отслеживает свежие альбомы и синглы любимых артистов через Deezer и iTunes Search API
  * и присылает аккуратное уведомление при выходе новинок.
  */
 object ReleaseRadar {
@@ -42,6 +42,7 @@ object ReleaseRadar {
     private const val KEY_SEEN = "seen_keys"
     private const val LOOKBACK_DAYS = 30
     private const val EXTENDED_LOOKBACK_DAYS = 180
+    private const val LATEST_FALLBACK_LIMIT = 12
     private const val MAX_ARTISTS = 6
 
     data class ReleaseItem(
@@ -58,6 +59,10 @@ object ReleaseRadar {
     @Volatile private var cached: List<ReleaseItem> = emptyList()
     @Volatile private var lastCheckedAt: Long = 0L
     @Volatile private var usedExtendedWindow: Boolean = false
+    @Volatile private var usedLatestFallback: Boolean = false
+
+    private fun dedupeKey(artist: String, title: String): String =
+        "${artist.trim().lowercase()}|${title.trim().lowercase()}"
 
     /**
      * Парсит JSON-ответ Deezer (`/artist/{id}/albums` или `/search/album?q=`)
@@ -79,7 +84,7 @@ object ReleaseRadar {
                 val releaseDate = o.optString("release_date", "").trim()
                 if (title.isEmpty() || releaseDate.length < 10) continue
                 val isoDate = releaseDate.take(10)
-                if (isoDate < cutoffIso) continue
+                if (cutoffIso.isNotEmpty() && isoDate < cutoffIso) continue
 
                 val resolvedArtist = o.optJSONObject("artist")
                     ?.optString("name", "")
@@ -87,7 +92,7 @@ object ReleaseRadar {
                     ?.takeIf { it.isNotEmpty() }
                     ?: artistName.trim().ifEmpty { "Неизвестный исполнитель" }
 
-                val key = "${title.lowercase()}|${resolvedArtist.lowercase()}"
+                val key = dedupeKey(resolvedArtist, title)
                 if (!seen.add(key)) continue
 
                 val cover = listOf(
@@ -113,6 +118,73 @@ object ReleaseRadar {
             }
             out.sortedByDescending { it.releaseDate }
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Парсит JSON-ответ iTunes Search API (`entity=album`) в список [ReleaseItem].
+     * Чистая функция без сетевых вызовов — легко покрывается JVM-тестами.
+     */
+    internal fun parseItunesAlbums(
+        rawJson: String,
+        artistName: String,
+        cutoffIso: String = "",
+    ): List<ReleaseItem> {
+        if (rawJson.isBlank()) return emptyList()
+        return runCatching {
+            val results = JSONObject(rawJson).optJSONArray("results") ?: return emptyList()
+            val artistNorm = artistName.trim().lowercase()
+            val out = ArrayList<ReleaseItem>()
+            val seen = HashSet<String>()
+            for (i in 0 until results.length()) {
+                val o = results.optJSONObject(i) ?: continue
+                val title = o.optString("collectionName", "").trim()
+                val releaseDate = o.optString("releaseDate", "").trim()
+                if (title.isEmpty() || releaseDate.length < 10) continue
+                val isoDate = releaseDate.take(10)
+                if (cutoffIso.isNotEmpty() && isoDate < cutoffIso) continue
+
+                val resolvedArtist = o.optString("artistName", "").trim()
+                    .ifEmpty { artistName.trim().ifEmpty { "Неизвестный исполнитель" } }
+
+                if (artistNorm.isNotEmpty()) {
+                    val resNorm = resolvedArtist.lowercase()
+                    if (!resNorm.contains(artistNorm) && !artistNorm.contains(resNorm)) continue
+                }
+
+                val key = dedupeKey(resolvedArtist, title)
+                if (!seen.add(key)) continue
+
+                val cover = listOf(
+                    o.optString("artworkUrl100", "").takeIf { it.isNotBlank() }?.replace("100x100bb", "600x600bb"),
+                    o.optString("artworkUrl60", "").takeIf { it.isNotBlank() }?.replace("60x60bb", "600x600bb"),
+                ).firstOrNull { !it.isNullOrBlank() && it != "null" }
+
+                val url = o.optString("collectionViewUrl", "").trim().takeIf { it.isNotEmpty() }
+                val track = Track(
+                    title = title,
+                    artist = resolvedArtist,
+                    durationSec = 0,
+                    cover = cover,
+                    url = url,
+                )
+                out += ReleaseItem(
+                    title = title,
+                    artist = resolvedArtist,
+                    cover = cover,
+                    releaseDate = isoDate,
+                    track = track,
+                )
+            }
+            out.sortedByDescending { it.releaseDate }
+        }.getOrDefault(emptyList())
+    }
+
+    internal fun fetchArtistAlbumsItunes(artist: String): List<ReleaseItem> {
+        val encoded = Http.enc(artist)
+        val raw = runCatching {
+            Http.get("https://itunes.apple.com/search?entity=album&limit=15&term=$encoded", timeoutMs = 8000)
+        }.getOrNull() ?: return emptyList()
+        return parseItunesAlbums(raw, artist, cutoffIso = "")
     }
 
     private fun cutoffIso(daysAgo: Int = LOOKBACK_DAYS): String {
@@ -199,27 +271,37 @@ object ReleaseRadar {
 
         io.execute {
             val artists = topFavoriteArtists(MAX_ARTISTS)
-            val rawByArtist = ArrayList<Pair<String, String>>()
+            val allArtistReleases = ArrayList<ReleaseItem>()
             artists.forEach { artist ->
                 val rawAlbums = fetchArtistAlbumsJson(artist)
                 if (!rawAlbums.isNullOrBlank()) {
-                    rawByArtist += artist to rawAlbums
+                    allArtistReleases.addAll(parseRecentDeezerAlbums(rawAlbums, artist, cutoffIso = ""))
+                }
+                val itunesAlbums = fetchArtistAlbumsItunes(artist)
+                if (itunesAlbums.isNotEmpty()) {
+                    allArtistReleases.addAll(itunesAlbums)
                 }
             }
+
+            val mergedArtistReleases = allArtistReleases
+                .distinctBy { dedupeKey(it.artist, it.title) }
+                .sortedByDescending { it.releaseDate }
 
             val cutoff30 = cutoffIso(LOOKBACK_DAYS)
             val collected = ArrayList<ReleaseItem>()
-            rawByArtist.forEach { (artist, raw) ->
-                collected.addAll(parseRecentDeezerAlbums(raw, artist, cutoff30))
-            }
+            collected.addAll(mergedArtistReleases.filter { it.releaseDate >= cutoff30 })
 
             var widened = false
-            if (collected.isEmpty() && rawByArtist.isNotEmpty()) {
+            var latestFallback = false
+            if (collected.isEmpty() && mergedArtistReleases.isNotEmpty()) {
                 val cutoff180 = cutoffIso(EXTENDED_LOOKBACK_DAYS)
-                rawByArtist.forEach { (artist, raw) ->
-                    collected.addAll(parseRecentDeezerAlbums(raw, artist, cutoff180))
-                }
+                collected.addAll(mergedArtistReleases.filter { it.releaseDate >= cutoff180 })
                 if (collected.isNotEmpty()) widened = true
+            }
+
+            if (collected.isEmpty() && mergedArtistReleases.isNotEmpty()) {
+                collected.addAll(mergedArtistReleases.take(LATEST_FALLBACK_LIMIT))
+                latestFallback = true
             }
 
             if (collected.isEmpty()) {
@@ -227,10 +309,11 @@ object ReleaseRadar {
             }
 
             val deduped = collected
-                .distinctBy { "${it.title.lowercase()}|${it.artist.lowercase()}" }
+                .distinctBy { dedupeKey(it.artist, it.title) }
                 .sortedByDescending { it.releaseDate }
 
             usedExtendedWindow = widened
+            usedLatestFallback = latestFallback
             cached = deduped
             lastCheckedAt = System.currentTimeMillis()
 
@@ -254,12 +337,12 @@ object ReleaseRadar {
 
         if (artistId > 0L) {
             val raw = runCatching {
-                Http.get("https://api.deezer.com/artist/$artistId/albums?limit=12", timeoutMs = 8000)
+                Http.get("https://api.deezer.com/artist/$artistId/albums?limit=30", timeoutMs = 8000)
             }.getOrNull()
             if (!raw.isNullOrBlank()) return raw
         }
         return runCatching {
-            Http.get("https://api.deezer.com/search/album?limit=10&q=$encoded", timeoutMs = 8000)
+            Http.get("https://api.deezer.com/search/album?limit=15&q=$encoded", timeoutMs = 8000)
         }.getOrNull()
     }
 
@@ -390,10 +473,13 @@ object ReleaseRadar {
         fun renderItems(items: List<ReleaseItem>) {
             loadingBox.visibility = View.GONE
             listHost.removeAllViews()
-            subtitleView.text = if (usedExtendedWindow && items.isNotEmpty()) {
-                "Релизы ваших любимых исполнителей за последние 6 месяцев"
-            } else {
-                "Свежие синглы и альбомы ваших любимых исполнителей"
+            subtitleView.text = when {
+                usedLatestFallback && items.isNotEmpty() ->
+                    "Последние релизы ваших любимых исполнителей"
+                usedExtendedWindow && items.isNotEmpty() ->
+                    "Релизы ваших любимых исполнителей за последние 6 месяцев"
+                else ->
+                    "Свежие синглы и альбомы ваших любимых исполнителей"
             }
 
             if (items.isEmpty()) {
@@ -401,7 +487,7 @@ object ReleaseRadar {
                 statusView.text = if (Library.favorites.isEmpty() && History.all.isEmpty()) {
                     "Добавьте любимые треки или послушайте музыку, чтобы радар отслеживал ваших артистов"
                 } else {
-                    "Новинок ваших артистов за последние 6 месяцев пока не найдено"
+                    "Новинок ваших артистов пока не найдено"
                 }
                 listScroll.visibility = View.GONE
                 return

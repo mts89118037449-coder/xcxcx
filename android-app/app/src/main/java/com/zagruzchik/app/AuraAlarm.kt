@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -27,7 +28,7 @@ import kotlin.concurrent.thread
  * Музыкальный будильник SoundAura 11.0 с «Моей волной»:
  * - Будит персональной волной AuraDay (с офлайн-подстраховкой из кэша и любимых)
  * - Плавно наращивает громкость с 5% до 100% за 30 секунд
- * - Безопасно работает на Android 12+/13+ без падений при отсутствии SCHEDULE_EXACT_ALARM
+ * - Безопасно работает на MIUI и Android 12–15 через setAlarmClock без требования SCHEDULE_EXACT_ALARM
  */
 object AuraAlarm {
     private const val PREFS = "aura_alarm"
@@ -110,11 +111,29 @@ object AuraAlarm {
         val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val pi = pendingIntent(appCtx)
 
+        val scheduledWithAlarmClock = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            runCatching {
+                am.setAlarmClock(AlarmManager.AlarmClockInfo(triggerAt, pi), pi)
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (scheduledWithAlarmClock) return
+
         runCatching {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
         }.onFailure {
             runCatching {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                } else {
+                    am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
             }.onFailure {
                 runCatching { am.set(AlarmManager.RTC_WAKEUP, triggerAt, pi) }
             }

@@ -39,13 +39,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
  * «Что играет рядом?» — распознавание музыки вокруг (Shazam-стиль).
- * Записывает 6 секунд 16 kHz mono PCM в память, сначала распознаёт через встроенный
- * Shazam v3 фингерпринтинг ([ShazamSignature]), а при отсутствии совпадения пробует AudD API
- * и при неудаче мягко предлагает перейти к голосовому поиску / напеванию строчки.
+ * Записывает 6 секунд 16 kHz mono PCM в память, нормализует уровень сигнала,
+ * сначала распознаёт через встроенный Shazam v3 фингерпринтинг ([ShazamSignature]),
+ * а при отсутствии совпадения пробует AudD API и при неудаче мягко предлагает
+ * перейти к голосовому поиску / напеванию строчки.
  */
 object MusicRecognizer {
     const val REQ_RECORD_AUDIO = 4411
@@ -55,6 +57,44 @@ object MusicRecognizer {
     private const val TIMEOUT_MS = 12_000
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
+
+    /**
+     * Нормализует 16-bit little-endian PCM для оптимальной амплитуды Shazam/AudD.
+     * Если пиковый уровень в диапазоне 150..22000 (тихий звук с колонок/в комнате),
+     * масштабирует все сэмплы с коэффициентом `(24000.0 / maxAbs).coerceAtMost(14.0)`.
+     * Чистая функция без зависимостей от Android — легко тестируется на JVM.
+     */
+    internal fun normalizePcm16(pcm: ByteArray): ByteArray {
+        if (pcm.size < 2) return pcm
+        var maxAbs = 0
+        var i = 0
+        while (i + 1 < pcm.size) {
+            val lo = pcm[i].toInt() and 0xFF
+            val hi = pcm[i + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val amp = abs(sample)
+            if (amp > maxAbs) maxAbs = amp
+            i += 2
+        }
+        if (maxAbs !in 150..22000) return pcm
+
+        val gain = (24000.0 / maxAbs).coerceAtMost(14.0)
+        val out = ByteArray(pcm.size)
+        var j = 0
+        while (j + 1 < pcm.size) {
+            val lo = pcm[j].toInt() and 0xFF
+            val hi = pcm[j + 1].toInt()
+            val sample = (hi shl 8) or lo
+            val scaled = (sample * gain).roundToInt().coerceIn(-32768, 32767)
+            out[j] = (scaled and 0xFF).toByte()
+            out[j + 1] = ((scaled shr 8) and 0xFF).toByte()
+            j += 2
+        }
+        if (pcm.size % 2 == 1) {
+            out[pcm.size - 1] = pcm[pcm.size - 1]
+        }
+        return out
+    }
 
     /**
      * Кодирует сырые 16-bit mono PCM-байты в стандартный WAV-контейнер (44-байтовый RIFF/WAVE заголовок).
@@ -482,8 +522,10 @@ object MusicRecognizer {
                         }
                     }
 
+                    val normalized = normalizePcm16(pcm)
+
                     // 1. Primary engine: native pure-Kotlin Shazam v3 fingerprinting (unlimited & free)
-                    val shazamTrack = runCatching { ShazamSignature.recognize(pcm) }.getOrNull()
+                    val shazamTrack = runCatching { ShazamSignature.recognize(normalized) }.getOrNull()
                     if (cancelled.get()) return@thread
                     if (shazamTrack != null) {
                         main.post {
@@ -495,7 +537,7 @@ object MusicRecognizer {
                     }
 
                     // 2. Fallback: AudD API
-                    val wav = encodeWav(pcm, SAMPLE_RATE)
+                    val wav = encodeWav(normalized, SAMPLE_RATE)
                     val raw = runCatching { uploadToAudd(wav) }.getOrNull()
                     if (cancelled.get()) return@thread
 
@@ -534,9 +576,16 @@ object MusicRecognizer {
 
     private fun createAudioRecord(bufSize: Int): AudioRecord? {
         val sources = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            intArrayOf(MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.MIC)
+            intArrayOf(
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.UNPROCESSED,
+            )
         } else {
-            intArrayOf(MediaRecorder.AudioSource.MIC)
+            intArrayOf(
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            )
         }
         for (src in sources) {
             val rec = runCatching {

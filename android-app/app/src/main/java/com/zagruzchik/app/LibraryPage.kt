@@ -86,10 +86,10 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
         val startX = wf * 0.34f
 
         glowPaint.shader = RadialGradient(
-            wf * 0.68f,
+            wf * 0.58f,
             midY,
-            wf * 0.42f,
-            intArrayOf(0x528B5CF6, 0x36EC4899, 0x00120F20),
+            wf * 0.44f,
+            intArrayOf(0x488B5CF6, 0x34EC4899, 0x00000000),
             floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -99,7 +99,7 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf,
             0f,
-            intArrayOf(0x007C3AED, 0x558B5CF6, 0x66EC4899, 0x30C084FC),
+            intArrayOf(0x007C3AED, 0x5C8B5CF6, 0x70EC4899, 0x00C084FC),
             floatArrayOf(0f, 0.25f, 0.68f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -109,38 +109,30 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf,
             0f,
-            intArrayOf(0x00A855F7, 0xCCC084FC.toInt(), 0xFFF472B6.toInt(), 0x88E879F9.toInt()),
+            intArrayOf(0x00A855F7, 0xD8C084FC.toInt(), 0xFFFF4D94.toInt(), 0x00E879F9),
             floatArrayOf(0f, 0.24f, 0.66f, 1f),
             Shader.TileMode.CLAMP,
         )
 
         barCorePaint.shader = LinearGradient(
-            wf * 0.42f,
+            wf * 0.40f,
             0f,
-            wf * 0.86f,
+            wf * 0.80f,
             0f,
-            intArrayOf(0x408B5CF6, 0xE6C084FC.toInt(), 0xFFF472B6.toInt(), 0x60A855F7),
+            intArrayOf(0x308B5CF6, 0xE6C084FC.toInt(), 0xFFFF4D94.toInt(), 0x40A855F7),
             floatArrayOf(0f, 0.35f, 0.72f, 1f),
             Shader.TileMode.CLAMP,
         )
 
-        leftScrimPaint.shader = LinearGradient(
-            0f,
-            0f,
-            wf * 0.50f,
-            0f,
-            intArrayOf(0xE8120F20.toInt(), 0x99120F20.toInt(), 0x00120F20),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP,
-        )
+        leftScrimPaint.shader = null
 
-        // Предрасчёт плавных звуковых волн вдоль правой половины карточки
+        // Предрасчёт плавных звуковых волн вдоль средней/правой части баннера
         primaryWavePath.reset()
         secondaryWavePath.reset()
         val steps = 44
         val spanX = wf - startX
-        val maxAmp1 = hf * 0.26f
-        val maxAmp2 = hf * 0.17f
+        val maxAmp1 = hf * 0.28f
+        val maxAmp2 = hf * 0.18f
         for (i in 0..steps) {
             val u = i.toFloat() / steps
             val x = startX + spanX * u
@@ -163,7 +155,7 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // 1. Мягкое фиолетово-маджентовое свечение справа
+        // 1. Мягкое фиолетово-маджентовое неоновое свечение в центре-справа
         canvas.drawRect(0f, 0f, w, h, glowPaint)
 
         // 2. Двойная неоновая звуковая волна
@@ -171,10 +163,10 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
         canvas.drawPath(secondaryWavePath, waveSecondaryPaint)
         canvas.drawPath(primaryWavePath, waveCorePaint)
 
-        // 3. Вертикальные полосы эквалайзера вдоль правой части (до кнопки воспроизведения)
+        // 3. Вертикальные полосы эквалайзера вдоль средней части (до белой кнопки ▶)
         val midY = h * 0.50f
-        val barStart = w * 0.42f
-        val barEnd = w * 0.80f
+        val barStart = w * 0.40f
+        val barEnd = w * 0.78f
         val maxHalfH = h * 0.30f
         val stepX = if (BAR_COUNT > 1) (barEnd - barStart) / (BAR_COUNT - 1) else 0f
         for (i in 0 until BAR_COUNT) {
@@ -185,9 +177,6 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             canvas.drawLine(x, yTop, x, yBot, barGlowPaint)
             canvas.drawLine(x, yTop, x, yBot, barCorePaint)
         }
-
-        // 4. Лёгкое затемнение слева для идеальной читаемости текста
-        canvas.drawRect(0f, 0f, w * 0.50f, h, leftScrimPaint)
     }
 
     companion object {
@@ -391,15 +380,16 @@ class LibraryPage(
         scroll.removeCallbacks(prefetchVisible); scroll.postDelayed(prefetchVisible, 600)
     }
 
-    /** «Умный микс» — фирменная неоновая карточка со звуковой волной, эквалайзером и белой кнопкой ▶. */
+    /** Подкрашивает сердечко любимых треков в яркий неоново-розовый #FF4D94. */
+    private fun tintLikedHeart(rowView: View): View = rowView.apply {
+        findViewById<ImageView?>(R.id.srLiked)?.imageTintList =
+            android.content.res.ColorStateList.valueOf(LIKED_HEART_COLOR)
+    }
+
+    /** «Умный микс» — безрамочный неоновый ряд со звуковой волной в центре и контрастной белой кнопкой ▶ 46dp. */
     private fun mixCard(title: String, sub: String, onPlay: () -> Unit): View {
         val card = FrameLayout(a).apply {
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
-                setColor(0xFF120F20.toInt())
-                setStroke(a.dp(1), 0x388B5CF6)
-            }
-            clipToOutline = true
+            setBackgroundColor(Color.TRANSPARENT)
             isClickable = true
             isFocusable = true
             contentDescription = "$title, $sub"
@@ -417,7 +407,7 @@ class LibraryPage(
         val rowV = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(a.dp(16), 0, a.dp(14), 0)
+            setPadding(a.dp(4), 0, a.dp(4), 0)
         }
         val col = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -425,7 +415,7 @@ class LibraryPage(
         }
         col.addView(TextView(a).apply {
             text = title
-            textSize = 17f
+            textSize = 18f
             includeFontPadding = false
             typeface = font(R.font.onest_bold)
             setTextColor(Color.WHITE)
@@ -434,10 +424,10 @@ class LibraryPage(
         })
         col.addView(TextView(a).apply {
             text = sub
-            textSize = 12.5f
+            textSize = 13f
             includeFontPadding = false
             typeface = font(R.font.onest_regular)
-            setTextColor(0xB8D4D0E8.toInt())
+            setTextColor(0xFF9895A8.toInt())
             setPadding(0, a.dp(3), 0, 0)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -445,16 +435,16 @@ class LibraryPage(
         rowV.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         rowV.addView(ImageView(a).apply {
             setImageResource(R.drawable.ic_play_arrow)
-            setColorFilter(0xFF0B0A0F.toInt())
+            setColorFilter(0xFF120E1E.toInt())
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.WHITE)
             }
-            elevation = a.dp(3).toFloat()
-            setPadding(a.dp(10), a.dp(10), a.dp(10), a.dp(10))
+            elevation = a.dp(4).toFloat()
+            setPadding(a.dp(11), a.dp(11), a.dp(11), a.dp(11))
             contentDescription = "Слушать"
             setOnClickListener { onPlay() }
-        }, LinearLayout.LayoutParams(a.dp(42), a.dp(42)))
+        }, LinearLayout.LayoutParams(a.dp(46), a.dp(46)))
 
         card.addView(
             rowV,
@@ -465,7 +455,7 @@ class LibraryPage(
         )
         card.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            a.dp(72),
+            a.dp(76),
         ).apply {
             bottomMargin = a.dp(10)
         }
@@ -507,8 +497,9 @@ class LibraryPage(
         sortScroll.addView(chips)
         content.addView(sortScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })
         pagedChunked(items) { i, q ->
-            row(content, q.track, q.local, Rows.statusOf(q.track, q.local), false) { Playback.playQueue(a, items, i) }
-                .also { v -> if (q.local == null) v.setTag(R.id.libContent, q.track) }
+            tintLikedHeart(
+                row(content, q.track, q.local, Rows.statusOf(q.track, q.local), false) { Playback.playQueue(a, items, i) }
+            ).also { v -> if (q.local == null) v.setTag(R.id.libContent, q.track) }
         }
     }
 
@@ -735,7 +726,7 @@ class LibraryPage(
             }
             if (items.isNotEmpty()) content.addView(TextView(a, null, 0, R.style.SectionTitle).apply { text = "Музыка" })
         }
-        pagedChunked(items) { i, q -> row(content, q.track, q.local, "на телефоне", false) { Playback.playQueue(a, items, i) } }
+        pagedChunked(items) { i, q -> tintLikedHeart(row(content, q.track, q.local, "на телефоне", false) { Playback.playQueue(a, items, i) }) }
     }
 
     private fun historyTab() {
@@ -762,13 +753,15 @@ class LibraryPage(
         pagedChunked(all) { _, e ->
             val local = e.local ?: if (e.kind == Kind.MUSIC) Library.localFor(e.track) else null
             val video = e.kind == Kind.VIDEO
-            row(content, e.track, local, listOfNotNull(if (video) "видео" else Rows.statusOf(e.track, local), ago(e.time)).joinToString(" · "), video) {
-                when {
-                    local != null -> Playback.play(a, listOf(local to null), 0)
-                    video && e.pageUrl != null -> Playback.playVideoPage(a, e.pageUrl, e.track.title)
-                    else -> Playback.playQueue(a, listOf(Playback.QItem(e.track, null, e.sourceUrl, e.pageUrl)), 0)
+            tintLikedHeart(
+                row(content, e.track, local, listOfNotNull(if (video) "видео" else Rows.statusOf(e.track, local), ago(e.time)).joinToString(" · "), video) {
+                    when {
+                        local != null -> Playback.play(a, listOf(local to null), 0)
+                        video && e.pageUrl != null -> Playback.playVideoPage(a, e.pageUrl, e.track.title)
+                        else -> Playback.playQueue(a, listOf(Playback.QItem(e.track, null, e.sourceUrl, e.pageUrl)), 0)
+                    }
                 }
-            }
+            )
         }
     }
 
@@ -783,6 +776,7 @@ class LibraryPage(
     }
 
     companion object {
+        internal const val LIKED_HEART_COLOR = 0xFFFF4D94.toInt()
         private const val PAGE = 40
         private val pictures = java.util.concurrent.ConcurrentHashMap<String, String>()
         private val photoPool = java.util.concurrent.Executors.newFixedThreadPool(4)

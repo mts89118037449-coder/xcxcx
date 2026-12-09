@@ -316,7 +316,7 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_library -> "Медиатека"
             R.id.nav_jobs -> "Загрузки"
             R.id.nav_settings -> "Настройки"
-            R.id.nav_download -> "Скачать по ссылке"
+            R.id.nav_download -> "Инструменты"
             else -> "SoundAura"
         }
         toolbar.menu.clear()
@@ -1836,21 +1836,20 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (box.childCount > 0) {
             box.addView(View(this).apply {
-                setBackgroundColor(0x12FFFFFF)
+                setBackgroundColor(0x16FFFFFF)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)).apply {
                 marginStart = dp(62)
                 marginEnd = dp(14)
             })
         }
         val v = layoutInflater.inflate(R.layout.item_setting, box, false)
-        v.findViewById<View?>(R.id.iconBadge)?.background = android.graphics.drawable.GradientDrawable().apply {
-            shape = android.graphics.drawable.GradientDrawable.OVAL
-            setColor(0x288B5CF6)
-        }
-        v.findViewById<ImageView>(R.id.icon).apply {
-            setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(0xFFC4B5FD.toInt())
-        }
+        SettingsHub.applyNeonBadge(
+            this,
+            v.findViewById(R.id.iconBadge),
+            v.findViewById(R.id.icon),
+            icon,
+            title,
+        )
         v.findViewById<TextView>(R.id.title).text = title
         v.findViewById<TextView>(R.id.value).text = value
         v.findViewById<TextView>(R.id.hint).text = hint
@@ -1957,7 +1956,7 @@ class MainActivity : AppCompatActivity() {
         fun navItems() = listOf(
             PillNav.Item(R.id.nav_music, "Музыка", R.drawable.ic_headphones),
             PillNav.Item(R.id.nav_library, "Медиатека", R.drawable.ic_library_music),
-            PillNav.Item(R.id.nav_download, "Ссылка", R.drawable.ic_download),
+            PillNav.Item(R.id.nav_download, "Инструменты", R.drawable.ic_download),
             PillNav.Item(R.id.nav_jobs, "Загрузки", R.drawable.ic_folder_open),
             PillNav.Item(R.id.nav_settings, "Настройки", R.drawable.ic_settings),
         )

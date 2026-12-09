@@ -87,6 +87,182 @@ object SettingsHub {
         showDynamicCategorySheet(a, title, subtitle) { _, _ -> items }
     }
 
+    /** Подбирает фирменный неоновый оттенок для иконки настройки по иконке и названию. */
+    internal fun neonColorFor(icon: Int, title: String): Int {
+        val t = title.trim().lowercase()
+        return when {
+            "telegram" in t || "телеграм" in t -> 0xFF22D3EE.toInt()
+            "вк" in t || "vk" in t -> 0xFF818CF8.toInt()
+            "звук" in t || "эквалайзер" in t || icon == R.drawable.ic_equalizer -> 0xFFA855F7.toInt()
+            "воспроизведение" in t || icon == R.drawable.ic_play_arrow -> 0xFFE040FB.toInt()
+            "оформление" in t || icon == R.drawable.ic_headphones -> 0xFF22D3EE.toInt()
+            "умные" in t || "вкус" in t || "любим" in t || icon == R.drawable.ic_favorite || icon == R.drawable.ic_favorite_border -> 0xFFFF4D94.toInt()
+            "офлайн" in t || "память" in t || "запас" in t || "резервн" in t || icon == R.drawable.ic_download -> 0xFF38BDF8.toInt()
+            "профиль" in t || "перенос" in t || icon == R.drawable.ic_send -> 0xFF6366F1.toInt()
+            "аккаунт" in t || icon == R.drawable.ic_person_outline || icon == R.drawable.ic_check_circle -> 0xFF818CF8.toInt()
+            "discord" in t || icon == R.drawable.ic_share -> 0xFF60A5FA.toInt()
+            "сеть" in t || "источник" in t || icon == R.drawable.ic_link -> 0xFF2DD4BF.toInt()
+            "будильник" in t || "эко" in t || icon == R.drawable.ic_ringtone || icon == R.drawable.ic_schedule -> 0xFFF59E0B.toInt()
+            "выйти" in t || icon == R.drawable.ic_logout -> 0xFFF43F5E.toInt()
+            icon == R.drawable.ic_search -> 0xFF22D3EE.toInt()
+            icon == R.drawable.ic_music_note || icon == R.drawable.ic_queue_music || icon == R.drawable.ic_lyrics -> 0xFFC084FC.toInt()
+            icon == R.drawable.ic_upload_file || icon == R.drawable.ic_folder_open -> 0xFF38BDF8.toInt()
+            icon == R.drawable.ic_refresh || icon == R.drawable.ic_skip_next -> 0xFFE040FB.toInt()
+            else -> 0xFFA855F7.toInt()
+        }
+    }
+
+    /** Светящийся радиальный неоновый ореол для иконок настроек (Cosmic Neon Aura). */
+    fun neonBadgeDrawable(a: Activity, neonColor: Int, sizeDp: Int = 40): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            gradientRadius = a.dp(sizeDp) * 0.56f
+            colors = intArrayOf(
+                ColorUtils.setAlphaComponent(neonColor, 0x9E),
+                ColorUtils.setAlphaComponent(neonColor, 0x36),
+                Color.TRANSPARENT,
+            )
+        }
+
+    /** Применяет неоновый радиальный ореол и яркий тинт к бейджу и иконке строки настроек. */
+    fun applyNeonBadge(
+        a: Activity,
+        badgeView: View?,
+        iconView: ImageView?,
+        icon: Int,
+        title: String,
+    ) {
+        val neon = neonColorFor(icon, title)
+        badgeView?.background = neonBadgeDrawable(a, neon, 40)
+        iconView?.apply {
+            setImageResource(icon)
+            imageTintList = ColorStateList.valueOf(ColorUtils.blendARGB(neon, Color.WHITE, 0.48f))
+        }
+    }
+
+    /** Создаёт строку категории настроек с неоновым радиальным бейджем и опциональным тонким разделителем. */
+    fun categoryRow(
+        a: Activity,
+        item: RowItem,
+        showBottomDivider: Boolean = false,
+        selectableBg: Int = 0,
+    ): View {
+        val onSurface = 0xFFF4F4F5.toInt()
+        val muted = 0xFF9895A8.toInt()
+        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
+        val neon = neonColorFor(item.icon, item.title)
+        val active = isActiveValue(item.value)
+
+        val wrapper = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+
+        val row = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = a.dp(62)
+            setPadding(a.dp(4), a.dp(11), a.dp(6), a.dp(11))
+            isClickable = true
+            isFocusable = true
+            if (selectableBg != 0) setBackgroundResource(selectableBg)
+            setOnClickListener { item.onClick() }
+        }
+
+        val badge = LinearLayout(a).apply {
+            gravity = Gravity.CENTER
+            background = neonBadgeDrawable(a, neon, 40)
+            addView(ImageView(a).apply {
+                setImageResource(item.icon)
+                imageTintList = ColorStateList.valueOf(
+                    ColorUtils.blendARGB(neon, Color.WHITE, if (active) 0.35f else 0.50f)
+                )
+            }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
+        }
+        row.addView(badge, LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
+
+        val textCol = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(12), 0, 0, 0)
+        }
+
+        val topLine = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        topLine.addView(TextView(a).apply {
+            text = item.title
+            textSize = 15.5f
+            setTextColor(onSurface)
+            if (fontSemi != null) typeface = fontSemi
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        if (item.value.isNotBlank()) {
+            val pillBg = GradientDrawable().apply {
+                cornerRadius = a.dp(10).toFloat()
+                setColor(
+                    if (active) ColorUtils.setAlphaComponent(neon, 54)
+                    else 0x14FFFFFF
+                )
+            }
+            topLine.addView(TextView(a).apply {
+                text = item.value
+                textSize = 12f
+                setTextColor(
+                    if (active) ColorUtils.blendARGB(neon, Color.WHITE, 0.58f)
+                    else 0xFFD4D0E2.toInt()
+                )
+                if (fontMed != null) typeface = fontMed
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                background = pillBg
+                setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3))
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                leftMargin = a.dp(8)
+            })
+        }
+
+        textCol.addView(topLine)
+
+        if (item.hint.isNotBlank()) {
+            textCol.addView(TextView(a).apply {
+                text = item.hint
+                textSize = 12.5f
+                setTextColor(muted)
+                if (fontReg != null) typeface = fontReg
+                setPadding(0, a.dp(3), 0, 0)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }
+
+        row.addView(
+            textCol,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        wrapper.addView(row)
+
+        if (showBottomDivider) {
+            wrapper.addView(View(a).apply {
+                setBackgroundColor(0x16FFFFFF)
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                a.dp(1).coerceAtLeast(1),
+            ).apply {
+                leftMargin = a.dp(56)
+                rightMargin = a.dp(6)
+            })
+        }
+        return wrapper
+    }
+
     private fun showDynamicCategorySheet(
         a: Activity,
         title: String,
@@ -97,11 +273,8 @@ object SettingsHub {
 
         val dlg = BottomSheetDialog(a)
         val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFF9B97AC.toInt()
-        val accent = runCatching { AuraColors.c1(a) }.getOrDefault(Aura.VIOLET)
+        val muted = 0xFF9895A8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
-        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
-        val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
 
         val root = LinearLayout(a).apply {
@@ -150,120 +323,14 @@ object SettingsHub {
             listBox.removeAllViews()
             val rows = buildItems({ renderRows() }, { if (dlg.isShowing) dlg.dismiss() })
             rows.forEachIndexed { idx, item ->
-                if (idx > 0) {
-                    listBox.addView(View(a).apply {
-                        setBackgroundColor(0x14FFFFFF)
-                    }, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        a.dp(1).coerceAtLeast(1),
-                    ).apply {
-                        leftMargin = a.dp(54)
-                        rightMargin = a.dp(6)
-                    })
-                }
-
-                val row = LinearLayout(a).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    minimumHeight = a.dp(62)
-                    setPadding(a.dp(6), a.dp(11), a.dp(6), a.dp(11))
-                    isClickable = true
-                    isFocusable = true
-                    if (selectableBg != 0) setBackgroundResource(selectableBg)
-                    setOnClickListener { item.onClick() }
-                }
-
-                val active = isActiveValue(item.value)
-                val badgeBg = GradientDrawable().apply {
-                    cornerRadius = a.dp(11).toFloat()
-                    setColor(
-                        if (active) ColorUtils.setAlphaComponent(accent, 52)
-                        else ColorUtils.setAlphaComponent(accent, 28)
+                listBox.addView(
+                    categoryRow(
+                        a = a,
+                        item = item,
+                        showBottomDivider = idx < rows.lastIndex,
+                        selectableBg = selectableBg,
                     )
-                    setStroke(
-                        a.dp(1).coerceAtLeast(1),
-                        if (active) ColorUtils.setAlphaComponent(accent, 110)
-                        else 0x1AFFFFFF
-                    )
-                }
-                val badge = LinearLayout(a).apply {
-                    gravity = Gravity.CENTER
-                    background = badgeBg
-                    addView(ImageView(a).apply {
-                        setImageResource(item.icon)
-                        imageTintList = ColorStateList.valueOf(
-                            if (active) ColorUtils.blendARGB(accent, Color.WHITE, 0.45f)
-                            else ColorUtils.blendARGB(accent, Color.WHITE, 0.65f)
-                        )
-                    }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
-                }
-                row.addView(badge, LinearLayout.LayoutParams(a.dp(36), a.dp(36)))
-
-                val textCol = LinearLayout(a).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(a.dp(12), 0, 0, 0)
-                }
-
-                val topLine = LinearLayout(a).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                topLine.addView(TextView(a).apply {
-                    text = item.title
-                    textSize = 15.5f
-                    setTextColor(onSurface)
-                    if (fontSemi != null) typeface = fontSemi
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-                if (item.value.isNotBlank()) {
-                    val pillBg = GradientDrawable().apply {
-                        cornerRadius = a.dp(10).toFloat()
-                        setColor(
-                            if (active) ColorUtils.setAlphaComponent(accent, 54)
-                            else 0x14FFFFFF
-                        )
-                    }
-                    topLine.addView(TextView(a).apply {
-                        text = item.value
-                        textSize = 12f
-                        setTextColor(
-                            if (active) ColorUtils.blendARGB(accent, Color.WHITE, 0.6f)
-                            else 0xFFD4D0E2.toInt()
-                        )
-                        if (fontMed != null) typeface = fontMed
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        background = pillBg
-                        setPadding(a.dp(8), a.dp(3), a.dp(8), a.dp(3))
-                    }, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply {
-                        leftMargin = a.dp(8)
-                    })
-                }
-
-                textCol.addView(topLine)
-
-                if (item.hint.isNotBlank()) {
-                    textCol.addView(TextView(a).apply {
-                        text = item.hint
-                        textSize = 12.5f
-                        setTextColor(muted)
-                        if (fontReg != null) typeface = fontReg
-                        setPadding(0, a.dp(3), 0, 0)
-                        maxLines = 2
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                }
-
-                row.addView(
-                    textCol,
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
                 )
-                listBox.addView(row)
             }
         }
 

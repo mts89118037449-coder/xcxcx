@@ -20,40 +20,40 @@
             android:fontFamily="@font/onest_bold"
             android:letterSpacing="-0.02"
             android:text="Инструменты"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="26sp" />
+            android:textColor="#F4F4F5"
+            android:textSize="28sp" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:layout_marginBottom="16dp"
+            android:layout_marginBottom="18dp"
             android:ellipsize="end"
             android:fontFamily="@font/onest_regular"
             android:maxLines="1"
             android:text="Загрузка по ссылке и умные функции SoundAura"
-            android:textColor="#99FFFFFF"
-            android:textSize="13sp" />
+            android:textColor="#9E98B3"
+            android:textSize="13.5sp" />
 
-        <!-- Sleek glass URL input container -->
+        <!-- Frosted glass pill URL input -->
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/inputLayout"
             style="?attr/textInputOutlinedStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            app:boxBackgroundColor="#14FFFFFF"
-            app:boxCornerRadiusBottomEnd="16dp"
-            app:boxCornerRadiusBottomStart="16dp"
-            app:boxCornerRadiusTopEnd="16dp"
-            app:boxCornerRadiusTopStart="16dp"
-            app:boxStrokeColor="@color/aura2"
-            app:boxStrokeWidth="0dp"
-            app:boxStrokeWidthFocused="1dp"
+            app:boxBackgroundColor="#18FFFFFF"
+            app:boxCornerRadiusBottomEnd="26dp"
+            app:boxCornerRadiusBottomStart="26dp"
+            app:boxCornerRadiusTopEnd="26dp"
+            app:boxCornerRadiusTopStart="26dp"
+            app:boxStrokeColor="#30C4B5FD"
+            app:boxStrokeWidth="1dp"
+            app:boxStrokeWidthFocused="1.5dp"
             app:endIconMode="clear_text"
-            app:endIconTint="#99FFFFFF"
+            app:endIconTint="#A8A1BC"
             app:hintEnabled="false"
             app:startIconDrawable="@drawable/ic_search"
-            app:startIconTint="#99FFFFFF">
+            app:startIconTint="#C4B5FD">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/input"
@@ -65,11 +65,12 @@
                 android:inputType="text"
                 android:maxLines="1"
                 android:minHeight="52dp"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="#77FFFFFF"
+                android:textColor="#F4F4F5"
+                android:textColorHint="#85FFFFFF"
                 android:textSize="15sp" />
         </com.google.android.material.textfield.TextInputLayout>
 
+        <!-- Frosted glass pill Paste button -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/paste"
             style="@style/Widget.Material3.Button.TonalButton"
@@ -80,17 +81,17 @@
             android:insetTop="0dp"
             android:insetBottom="0dp"
             android:minHeight="0dp"
-            android:paddingHorizontal="16dp"
+            android:paddingHorizontal="18dp"
             android:text="Вставить из буфера"
-            android:textColor="?attr/colorOnSurface"
+            android:textColor="#F4F4F5"
             android:textSize="13sp"
-            app:backgroundTint="#18FFFFFF"
-            app:cornerRadius="14dp"
+            app:backgroundTint="#1AFFFFFF"
+            app:cornerRadius="22dp"
             app:icon="@drawable/ic_content_paste"
             app:iconPadding="8dp"
             app:iconSize="16dp"
-            app:iconTint="@color/aura3"
-            app:strokeColor="#22FFFFFF"
+            app:iconTint="#E879F9"
+            app:strokeColor="#28FFFFFF"
             app:strokeWidth="1dp" />
 
         <!-- Результаты поиска по названию -->
@@ -107,7 +108,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:indeterminate="true"
-                app:indicatorColor="@color/aura2"
+                app:indicatorColor="#E040FB"
                 app:trackColor="#1AFFFFFF"
                 app:trackCornerRadius="4dp"
                 app:trackThickness="4dp" />
@@ -137,109 +138,112 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Компактная glass-карточка выбора формата и качества -->
-            <com.google.android.material.card.MaterialCardView
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:layout_marginBottom="10dp"
+                android:fontFamily="@font/onest_semibold"
+                android:letterSpacing="0.08"
+                android:text="ФОРМАТ И КАЧЕСТВО"
+                android:textColor="#9895A8"
+                android:textSize="11.5sp" />
+
+            <com.google.android.material.button.MaterialButtonToggleGroup
+                android:id="@+id/formats"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                app:cardBackgroundColor="#14FFFFFF"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
-                app:strokeColor="#1AFFFFFF"
-                app:strokeWidth="1dp">
+                app:selectionRequired="true"
+                app:singleSelection="true">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="14dp">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/fmtVideo"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/onest_medium"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Видео"
+                    android:textColor="#F4F4F5"
+                    android:textSize="13sp"
+                    app:backgroundTint="#14FFFFFF"
+                    app:cornerRadius="18dp"
+                    app:icon="@drawable/ic_movie"
+                    app:iconPadding="6dp"
+                    app:iconSize="16dp"
+                    app:iconTint="#C4B5FD"
+                    app:strokeColor="#2AFFFFFF" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:fontFamily="@font/onest_semibold"
-                        android:letterSpacing="0.03"
-                        android:text="Формат и качество"
-                        android:textColor="#99FFFFFF"
-                        android:textSize="12sp" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/fmt720"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/onest_medium"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="720p"
+                    android:textColor="#F4F4F5"
+                    android:textSize="13sp"
+                    app:backgroundTint="#14FFFFFF"
+                    app:cornerRadius="18dp"
+                    app:strokeColor="#2AFFFFFF" />
 
-                    <com.google.android.material.button.MaterialButtonToggleGroup
-                        android:id="@+id/formats"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        app:selectionRequired="true"
-                        app:singleSelection="true">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/fmtMp3"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:fontFamily="@font/onest_medium"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="MP3"
+                    android:textColor="#F4F4F5"
+                    android:textSize="13sp"
+                    app:backgroundTint="#14FFFFFF"
+                    app:cornerRadius="18dp"
+                    app:icon="@drawable/ic_music_note"
+                    app:iconPadding="6dp"
+                    app:iconSize="16dp"
+                    app:iconTint="#FF4D94"
+                    app:strokeColor="#2AFFFFFF" />
+            </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/fmtVideo"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="42dp"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/onest_medium"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:text="Видео"
-                            android:textSize="13sp"
-                            app:cornerRadius="12dp"
-                            app:icon="@drawable/ic_movie"
-                            app:iconPadding="6dp"
-                            app:iconSize="16dp"
-                            app:strokeColor="#24FFFFFF" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/fmt720"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="42dp"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/onest_medium"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:text="720p"
-                            android:textSize="13sp"
-                            app:cornerRadius="12dp"
-                            app:strokeColor="#24FFFFFF" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/fmtMp3"
-                            style="?attr/materialButtonOutlinedStyle"
-                            android:layout_width="0dp"
-                            android:layout_height="42dp"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/onest_medium"
-                            android:insetTop="0dp"
-                            android:insetBottom="0dp"
-                            android:text="MP3"
-                            android:textSize="13sp"
-                            app:cornerRadius="12dp"
-                            app:icon="@drawable/ic_music_note"
-                            app:iconPadding="6dp"
-                            app:iconSize="16dp"
-                            app:strokeColor="#24FFFFFF" />
-                    </com.google.android.material.button.MaterialButtonToggleGroup>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/download"
+            <!-- Full-width vibrant purple-magenta gradient Download CTA (#7C3AED -> #C026D3) -->
+            <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="50dp"
-                android:layout_marginTop="14dp"
-                android:fontFamily="@font/onest_semibold"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="Скачать"
-                android:textColor="@android:color/white"
-                android:textSize="15sp"
-                app:backgroundTint="@color/aura2"
-                app:cornerRadius="16dp"
-                app:icon="@drawable/ic_download"
-                app:iconGravity="textStart"
-                app:iconPadding="8dp"
-                app:iconSize="20dp"
-                app:iconTint="@android:color/white" />
+                android:layout_height="52dp"
+                android:layout_marginTop="14dp">
+
+                <com.zagruzchik.app.CosmicGradientPillView
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/download"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:fontFamily="@font/onest_semibold"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:text="Скачать"
+                    android:textColor="@android:color/white"
+                    android:textSize="15.5sp"
+                    app:backgroundTint="@android:color/transparent"
+                    app:cornerRadius="26dp"
+                    app:icon="@drawable/ic_download"
+                    app:iconGravity="textStart"
+                    app:iconPadding="8dp"
+                    app:iconSize="20dp"
+                    app:iconTint="@android:color/white"
+                    app:rippleColor="#33FFFFFF" />
+            </FrameLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/listen"
@@ -251,15 +255,15 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:text="Слушать сразу"
-                android:textColor="?attr/colorOnSurface"
+                android:textColor="#F4F4F5"
                 android:textSize="14sp"
                 android:visibility="gone"
                 app:backgroundTint="#18FFFFFF"
-                app:cornerRadius="16dp"
+                app:cornerRadius="22dp"
                 app:icon="@drawable/ic_play_arrow"
                 app:iconGravity="textStart"
                 app:iconPadding="8dp"
-                app:iconTint="@color/aura3"
+                app:iconTint="#FF4D94"
                 app:strokeColor="#22FFFFFF"
                 app:strokeWidth="1dp" />
 
@@ -273,29 +277,28 @@
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
                 android:text="Где послушать"
-                android:textColor="?attr/colorOnSurface"
+                android:textColor="#F4F4F5"
                 android:textSize="14sp"
                 android:visibility="gone"
                 app:backgroundTint="#18FFFFFF"
-                app:cornerRadius="16dp"
+                app:cornerRadius="22dp"
                 app:icon="@drawable/ic_link"
                 app:iconGravity="textStart"
                 app:iconPadding="8dp"
-                app:iconTint="@color/aura3"
+                app:iconTint="#C4B5FD"
                 app:strokeColor="#22FFFFFF"
                 app:strokeWidth="1dp" />
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/activeCard"
-                style="@style/AuraGlassCard"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="#CC241848"
-                app:cardCornerRadius="16dp"
+                app:cardBackgroundColor="#AA181132"
+                app:cardCornerRadius="18dp"
                 app:cardElevation="0dp"
-                app:strokeColor="#556A3DF0"
+                app:strokeColor="#388B5CF6"
                 app:strokeWidth="1dp">
 
                 <LinearLayout
@@ -320,7 +323,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:max="1000"
-                        app:indicatorColor="@color/aura3"
+                        app:indicatorColor="#FF4D94"
                         app:trackColor="#26FFFFFF"
                         app:trackCornerRadius="4dp"
                         app:trackThickness="5dp" />
@@ -331,23 +334,22 @@
                         android:layout_marginTop="8dp"
                         android:fontFamily="@font/onest_medium"
                         android:text="Открыть загрузки →"
-                        android:textColor="@color/aura3"
+                        android:textColor="#C4B5FD"
                         android:textSize="13sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Функции SoundAura: 2×4 lavender-glass tools grid -->
+            <!-- Функции SoundAura: 2-column borderless translucent tiles with glowing neon icons -->
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="22dp"
+                android:layout_marginTop="24dp"
                 android:layout_marginBottom="10dp"
                 android:fontFamily="@font/onest_semibold"
                 android:letterSpacing="0.08"
-                android:text="Функции SoundAura"
-                android:textAllCaps="true"
-                android:textColor="#80FFFFFF"
-                android:textSize="12sp" />
+                android:text="ФУНКЦИИ SOUNDAURA"
+                android:textColor="#9895A8"
+                android:textSize="11.5sp" />
 
             <!-- Row 1: Shazam & Release Radar -->
             <LinearLayout
@@ -363,34 +365,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#26E040FB"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#E040FB" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_headphones"
-                                app:tint="#C4B5FD" />
+                                app:tint="#F5D0FE" />
                         </FrameLayout>
 
                         <TextView
@@ -402,7 +407,7 @@
                             android:maxLines="1"
                             android:text="Что играет?"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -418,7 +423,7 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <Space
-                    android:layout_width="8dp"
+                    android:layout_width="10dp"
                     android:layout_height="1dp" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -428,34 +433,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#2622D3EE"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#22D3EE" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_ringtone"
-                                app:tint="#C4B5FD" />
+                                app:tint="#A5F3FC" />
                         </FrameLayout>
 
                         <TextView
@@ -467,7 +475,7 @@
                             android:maxLines="1"
                             android:text="Радар новинок"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -487,7 +495,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:baselineAligned="false"
                 android:orientation="horizontal">
 
@@ -498,34 +506,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#26FF4D94"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#FF4D94" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_favorite_border"
-                                app:tint="#C4B5FD" />
+                                app:tint="#FBCFE8" />
                         </FrameLayout>
 
                         <TextView
@@ -537,7 +548,7 @@
                             android:maxLines="1"
                             android:text="Совместимость"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -553,7 +564,7 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <Space
-                    android:layout_width="8dp"
+                    android:layout_width="10dp"
                     android:layout_height="1dp" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -563,34 +574,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#268B5CF6"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#8B5CF6" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_queue_music"
-                                app:tint="#C4B5FD" />
+                                app:tint="#DDD6FE" />
                         </FrameLayout>
 
                         <TextView
@@ -602,7 +616,7 @@
                             android:maxLines="1"
                             android:text="Совместный зал"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -622,7 +636,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:baselineAligned="false"
                 android:orientation="horizontal">
 
@@ -633,34 +647,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#26F472B6"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#F472B6" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_favorite"
-                                app:tint="#C4B5FD" />
+                                app:tint="#FCE7F3" />
                         </FrameLayout>
 
                         <TextView
@@ -672,7 +689,7 @@
                             android:maxLines="1"
                             android:text="Карта вкуса"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -688,7 +705,7 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <Space
-                    android:layout_width="8dp"
+                    android:layout_width="10dp"
                     android:layout_height="1dp" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -698,34 +715,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#2634D399"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#34D399" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_send"
-                                app:tint="#C4B5FD" />
+                                app:tint="#A7F3D0" />
                         </FrameLayout>
 
                         <TextView
@@ -737,7 +757,7 @@
                             android:maxLines="1"
                             android:text="Перенос по QR"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -757,7 +777,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:baselineAligned="false"
                 android:orientation="horizontal">
 
@@ -768,34 +788,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#26F59E0B"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#F59E0B" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_schedule"
-                                app:tint="#C4B5FD" />
+                                app:tint="#FDE68A" />
                         </FrameLayout>
 
                         <TextView
@@ -807,7 +830,7 @@
                             android:maxLines="1"
                             android:text="Будильник"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -823,7 +846,7 @@
                 </com.google.android.material.card.MaterialCardView>
 
                 <Space
-                    android:layout_width="8dp"
+                    android:layout_width="10dp"
                     android:layout_height="1dp" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -833,34 +856,37 @@
                     android:layout_weight="1"
                     android:clickable="true"
                     android:focusable="true"
-                    android:minHeight="76dp"
-                    app:cardBackgroundColor="#CC131120"
-                    app:cardCornerRadius="18dp"
+                    android:minHeight="84dp"
+                    app:cardBackgroundColor="#0DFFFFFF"
+                    app:cardCornerRadius="20dp"
                     app:cardElevation="0dp"
-                    app:rippleColor="#288B5CF6"
-                    app:strokeColor="#388B5CF6"
-                    app:strokeWidth="1dp">
+                    app:rippleColor="#2638BDF8"
+                    app:strokeWidth="0dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:orientation="vertical"
-                        android:paddingHorizontal="12dp"
-                        android:paddingVertical="12dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="13dp">
 
                         <FrameLayout
-                            android:layout_width="32dp"
-                            android:layout_height="32dp"
-                            android:background="@drawable/bg_setting_badge">
+                            android:layout_width="40dp"
+                            android:layout_height="40dp">
+
+                            <com.zagruzchik.app.NeonHaloView
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:tag="#38BDF8" />
 
                             <ImageView
-                                android:layout_width="16dp"
-                                android:layout_height="16dp"
+                                android:layout_width="21dp"
+                                android:layout_height="21dp"
                                 android:layout_gravity="center"
                                 android:contentDescription="@null"
                                 android:src="@drawable/ic_download"
-                                app:tint="#C4B5FD" />
+                                app:tint="#BAE6FD" />
                         </FrameLayout>
 
                         <TextView
@@ -872,7 +898,7 @@
                             android:maxLines="1"
                             android:text="Запас в дорогу"
                             android:textColor="#F4F4F5"
-                            android:textSize="14sp" />
+                            android:textSize="14.5sp" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -892,11 +918,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                app:cardBackgroundColor="#10FFFFFF"
+                app:cardBackgroundColor="#0AFFFFFF"
                 app:cardCornerRadius="16dp"
                 app:cardElevation="0dp"
-                app:strokeColor="#16FFFFFF"
-                app:strokeWidth="1dp">
+                app:strokeWidth="0dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -909,7 +934,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/onest_semibold"
                         android:text="Быстрее — через «Поделиться»"
-                        android:textColor="?attr/colorOnSurface"
+                        android:textColor="#F4F4F5"
                         android:textSize="13sp" />
 
                     <TextView
@@ -919,7 +944,7 @@
                         android:fontFamily="@font/onest_regular"
                         android:lineSpacingExtra="2dp"
                         android:text="В YouTube, TikTok, VK, Spotify, Яндекс Музыке и других приложениях нажмите «Поделиться» → «SoundAura»."
-                        android:textColor="#99FFFFFF"
+                        android:textColor="#9895A8"
                         android:textSize="12sp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -931,7 +956,7 @@
                 android:fontFamily="@font/onest_regular"
                 android:lineSpacingExtra="3dp"
                 android:text="Видео: YouTube, TikTok, VK, X, Instagram, Snapchat, Яндекс, Дзен, Rutube, файлы Discord.\nМузыка: Spotify, Яндекс Музыка, Apple Music, Deezer, VK, SoundCloud.\nИ ещё ~1800 сайтов."
-                android:textColor="#73FFFFFF"
+                android:textColor="#6E6A80"
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>

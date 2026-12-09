@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
@@ -272,8 +273,10 @@ class EqBarsView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
 }
 
 /**
- * Нижнее меню — плавающая «таблетка»: у активной вкладки — градиент ауры и подпись,
- * у остальных — только значок. Счётчик (активные загрузки) — точкой с числом.
+ * Полноширинная космическая нижняя панель навигации SoundAura:
+ * обсидиановый фон (#EB080612), тонкая верхняя линия (#1FFFFFFF),
+ * мягкое радиальное лавандовое свечение за активной иконкой,
+ * активная вкладка — #C4B5FD, неактивная — #7C748F.
  */
 class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : LinearLayout(ctx, attrs) {
     class Item(val id: Int, val label: String, val icon: Int)
@@ -281,6 +284,18 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     private val items = mutableListOf<Item>()
     private val views = mutableMapOf<Int, LinearLayout>()
     private val badges = mutableMapOf<Int, TextView>()
+    private val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x1FFFFFFF
+        strokeWidth = (ctx.resources.displayMetrics.density * 0.75f).coerceAtLeast(1f)
+    }
+    private val activeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val activeAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xAAC4B5FD.toInt()
+    }
+    private var glowCx = -1f
+    private var glowCy = -1f
+    private var glowR = -1f
+
     var selectedItemId: Int = 0
         set(v) { if (field != v) { field = v; paint(); listener?.invoke(v) } else { paint(); onReselect?.invoke(v) } }
     var listener: ((Int) -> Unit)? = null
@@ -290,15 +305,10 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        val padH = ctx.dp(6)
-        val padV = ctx.dp(5)
-        setPadding(padH, padV, padH, padV)
-        background = GradientDrawable().apply {
-            cornerRadius = ctx.dp(26).toFloat()
-            setColor(0xEC12121D.toInt())
-            setStroke(ctx.dp(1), 0x24FFFFFF)
-        }
-        elevation = ctx.dp(10).toFloat()
+        setWillNotDraw(false)
+        setPadding(0, ctx.dp(4), 0, ctx.dp(4))
+        setBackgroundColor(0xEB080612.toInt())
+        elevation = ctx.dp(8).toFloat()
     }
 
     fun setItems(list: List<Item>) {
@@ -310,10 +320,10 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                 orientation = VERTICAL; gravity = Gravity.CENTER
                 list.getOrNull(index - 1)?.let { item -> nextFocusLeftId = item.id }
                 list.getOrNull(index + 1)?.let { item -> nextFocusRightId = item.id }
-                setPadding(context.dp(4), context.dp(4), context.dp(4), context.dp(4))
+                setPadding(context.dp(2), context.dp(4), context.dp(2), context.dp(4))
                 setOnFocusChangeListener { v, focused ->
                     v.foreground = if (focused) GradientDrawable().apply {
-                        cornerRadius = context.dp(18).toFloat()
+                        cornerRadius = context.dp(14).toFloat()
                         setColor(Color.TRANSPARENT)
                         setStroke(context.dp(2), Color.WHITE)
                     } else null
@@ -330,27 +340,27 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                         .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
                         .start()
                 }
-                addView(ImageView(context).apply { setImageResource(it.icon); layoutParams = LayoutParams(context.dp(21), context.dp(21)) })
+                addView(ImageView(context).apply {
+                    setImageResource(it.icon)
+                    layoutParams = LayoutParams(context.dp(22), context.dp(22))
+                })
                 addView(TextView(context).apply {
-                    text = it.label; setTextColor(Color.WHITE); maxLines = 1
+                    text = it.label; setTextColor(0xFF7C748F.toInt()); maxLines = 1
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.section_nav_label))
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
                     typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                    setPadding(0, context.dp(2), 0, 0)
+                    setPadding(0, context.dp(3), 0, 0)
                 })
             }
-            box.addView(cell, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER).apply {
-                marginStart = context.dp(2)
-                marginEnd = context.dp(2)
-            })
+            box.addView(cell, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER))
             val badge = TextView(context).apply {
                 textSize = 10f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; visibility = GONE
                 background = AuraColors.drawable(context, context.dp(9).toFloat())
                 setPadding(context.dp(4), 0, context.dp(4), 0)
             }
             box.addView(badge, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, context.dp(18), Gravity.TOP or Gravity.END).apply {
-                marginEnd = context.dp(8); topMargin = context.dp(4)
+                marginEnd = context.dp(10); topMargin = context.dp(3)
             })
             addView(box, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
             views[it.id] = cell; badges[it.id] = badge
@@ -369,20 +379,53 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     fun focusSelected() { views[selectedItemId]?.requestFocus() }
 
     private fun paint() {
-        val idle = 0x8CA4A4B8.toInt()
+        val active = 0xFFC4B5FD.toInt()
+        val idle = 0xFF7C748F.toInt()
         for (it in items) {
             val cell = views[it.id] ?: continue
             val on = it.id == selectedItemId
             val icon = cell.getChildAt(0) as ImageView
             val label = cell.getChildAt(1) as TextView
             cell.isSelected = on
-            label.setTextColor(if (on) 0xFFF4F0FF.toInt() else idle)
-            icon.setColorFilter(if (on) 0xFFE2C8FF.toInt() else idle)
-            cell.background = if (on) GradientDrawable().apply {
-                cornerRadius = context.dp(18).toFloat()
-                setColor(0x28A855F7)
-                setStroke(context.dp(1), 0x4AC084FC)
-            } else null
+            label.setTextColor(if (on) active else idle)
+            icon.setColorFilter(if (on) active else idle)
+            cell.background = null
+        }
+        glowCx = -1f
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+
+        // Subtle top hairline
+        canvas.drawLine(0f, hairlinePaint.strokeWidth / 2f, w, hairlinePaint.strokeWidth / 2f, hairlinePaint)
+
+        // Soft radial lavender top-glow behind the active tab icon
+        val activeIndex = items.indexOfFirst { it.id == selectedItemId }
+        if (activeIndex >= 0 && items.isNotEmpty()) {
+            val slotW = w / items.size
+            val cx = slotW * (activeIndex + 0.5f)
+            val cy = h * 0.34f
+            val r = maxOf(slotW * 0.56f, context.dp(34).toFloat())
+            if (cx != glowCx || cy != glowCy || r != glowR) {
+                glowCx = cx; glowCy = cy; glowR = r
+                activeGlowPaint.shader = RadialGradient(
+                    cx, cy, r,
+                    intArrayOf(0x528B5CF6, 0x24A855F7, 0x008B5CF6),
+                    floatArrayOf(0f, 0.48f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            canvas.drawCircle(cx, cy, r, activeGlowPaint)
+
+            // Crisp soft top indicator shimmer centered over active tab
+            val barHalf = (slotW * 0.22f).coerceAtMost(context.dp(18).toFloat())
+            val barH = context.dp(2).toFloat()
+            canvas.drawRoundRect(cx - barHalf, 0f, cx + barHalf, barH, barH, barH, activeAccentPaint)
         }
     }
 }

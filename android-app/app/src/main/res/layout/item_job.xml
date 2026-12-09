@@ -4,9 +4,9 @@
     android:id="@+id/card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="6dp"
-    app:cardBackgroundColor="#0DFFFFFF"
-    app:cardCornerRadius="14dp"
+    android:layout_marginBottom="2dp"
+    app:cardBackgroundColor="@android:color/transparent"
+    app:cardCornerRadius="12dp"
     app:cardElevation="0dp"
     app:strokeWidth="0dp">
 
@@ -14,7 +14,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="10dp"
+        android:paddingHorizontal="6dp"
         android:paddingVertical="8dp">
 
         <LinearLayout
@@ -112,7 +112,7 @@
                     app:iconGravity="textStart"
                     app:iconPadding="0dp"
                     app:iconSize="20dp"
-                    app:iconTint="@color/aura3" />
+                    app:iconTint="#FF4D94" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnRetry"
@@ -229,10 +229,18 @@
             android:layout_marginTop="8dp"
             android:max="1000"
             android:visibility="gone"
-            app:indicatorColor="@color/aura3"
+            app:indicatorColor="#FF4D94"
             app:trackColor="#1AFFFFFF"
             app:trackCornerRadius="3dp"
             app:trackThickness="3dp" />
+
+        <!-- Subtle flat divider -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0.75dp"
+            android:layout_marginTop="8dp"
+            android:background="#12FFFFFF"
+            android:importantForAccessibility="no" />
 
         <!-- Hidden legacy streaming-services row kept intact for findViewById + isVisible safety -->
         <FrameLayout

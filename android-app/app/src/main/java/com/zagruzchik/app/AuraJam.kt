@@ -45,9 +45,7 @@ object AuraJam {
     private const val HOST_PUSH_MS = 2_500L
     private const val POLL_INTERVAL_MS = 2_500L
     private const val SEEK_DRIFT_MS = 4_500L
-    private const val INITIAL_LOOKBACK_SEC = 120L
-    private const val POLL_LOOKBACK_SEC = 15L
-    private const val MAX_SEEN_IDS = 250
+    private const val MAX_SEEN_IDS = 200
 
     private val REACTIONS = listOf("🔥", "♥", "🤯", "🕺")
 
@@ -113,7 +111,6 @@ object AuraJam {
     @Volatile private var lastSyncedTrackKey: String? = null
     @Volatile private var lastSyncedPlaying: Boolean? = null
     @Volatile private var lastKnownState: JamState? = null
-    @Volatile private var hasPolledOnce: Boolean = false
     @Volatile private var generation: Int = 0
 
     fun isActive(): Boolean = role != Role.NONE && !currentCode.isNullOrBlank()
@@ -130,7 +127,6 @@ object AuraJam {
         lastSyncedTrackKey = null
         lastSyncedPlaying = null
         lastKnownState = null
-        hasPolledOnce = false
         synchronized(seenIds) { seenIds.clear() }
         runCatching {
             main.removeCallbacks(hostTick)
@@ -248,13 +244,11 @@ object AuraJam {
             val activeRole = role
             if (activeRole == Role.NONE) return
 
-            val lookback = if (hasPolledOnce) POLL_LOOKBACK_SEC else INITIAL_LOOKBACK_SEC
             io.execute {
-                val raw = pollNtfy(code, lookback)
+                val raw = pollNtfy(code)
                 val events = parseNtfyEvents(raw)
                 main.post {
                     if (generation != gen || role == Role.NONE) return@post
-                    hasPolledOnce = true
                     var latestGuestState: JamState? = null
                     events.forEach { (id, message) ->
                         if (!markSeen(id)) return@forEach
@@ -315,11 +309,13 @@ object AuraJam {
     private fun markSeen(id: String): Boolean = synchronized(seenIds) {
         if (seenIds.contains(id)) return false
         seenIds.add(id)
-        if (seenIds.size > MAX_SEEN_IDS) {
+        while (seenIds.size > MAX_SEEN_IDS) {
             val it = seenIds.iterator()
             if (it.hasNext()) {
                 it.next()
                 it.remove()
+            } else {
+                break
             }
         }
         true
@@ -446,8 +442,8 @@ object AuraJam {
         }
     }.getOrDefault(false)
 
-    private fun pollNtfy(code: String, lastPollSec: Long): String? = runCatching {
-        val url = "${topicUrl(code)}/json?poll=1&since=${lastPollSec}s"
+    private fun pollNtfy(code: String): String? = runCatching {
+        val url = "${topicUrl(code)}/json?poll=1&since=5m"
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = TIMEOUT_MS
@@ -697,7 +693,6 @@ object AuraJam {
         appCtx = app
         role = Role.HOST
         currentCode = code
-        hasPolledOnce = false
 
         snapshotPlayback(app) { initial ->
             if (generation != gen || role != Role.HOST) return@snapshotPlayback
@@ -728,7 +723,6 @@ object AuraJam {
         appCtx = app
         role = Role.GUEST
         currentCode = code
-        hasPolledOnce = false
 
         snack("Подключение к $code…")
         main.post(pollTick)

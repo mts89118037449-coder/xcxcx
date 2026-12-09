@@ -818,23 +818,102 @@ object HomeViews {
         return container
     }
 
-    private fun mixGradientColors(mode: PersonalMixes.Mode): IntArray = when (mode) {
-        PersonalMixes.Mode.MOOD -> intArrayOf(0xFF8B5CF6.toInt(), 0xFFEC4899.toInt())
-        PersonalMixes.Mode.REDISCOVER -> intArrayOf(0xFF06B6D4.toInt(), 0xFF3B82F6.toInt())
-        PersonalMixes.Mode.DISCOVER -> intArrayOf(0xFF10B981.toInt(), 0xFF0EA5E9.toInt())
-        PersonalMixes.Mode.LIKES -> intArrayOf(0xFFF43F5E.toInt(), 0xFFF97316.toInt())
+    /** Чистая JVM-тестируемая функция подписи для пилюли потока в баннере «Моя AURA». */
+    internal fun flowPillLabel(tunerSummary: String?, hourOfDay: Int): String {
+        val custom = tunerSummary?.trim().orEmpty()
+        if (custom.isNotEmpty()) return "● $custom"
+        val flow = when (hourOfDay) {
+            in 5..11 -> "Утренний поток"
+            in 12..17 -> "Дневной поток"
+            in 18..22 -> "Вечерний поток"
+            else -> "Ночной поток"
+        }
+        return "● $flow"
+    }
+
+    /** Чистая JVM-тестируемая палитра неонового свечения для быстрых плиток 2×2. */
+    internal fun neonQuickColor(title: String, fallback: Int): Int {
+        val t = title.trim().lowercase()
+        return when {
+            "любим" in t -> 0xFFFF4D94.toInt()
+            "недавн" in t -> 0xFFF59E0B.toInt()
+            "чарт" in t -> 0xFFEF4444.toInt()
+            "новинк" in t -> 0xFFFBBF24.toInt()
+            else -> fallback
+        }
+    }
+
+    private fun neonQuickIcon(title: String): Int {
+        val t = title.trim().lowercase()
+        return when {
+            "любим" in t -> R.drawable.ic_favorite
+            "недавн" in t -> R.drawable.ic_schedule
+            "чарт" in t -> R.drawable.ic_equalizer
+            "новинк" in t -> R.drawable.ic_ringtone
+            else -> R.drawable.ic_play_arrow
+        }
+    }
+
+    private fun mixNeonColor(mode: PersonalMixes.Mode): Int = when (mode) {
+        PersonalMixes.Mode.MOOD -> 0xFFE040FB.toInt()
+        PersonalMixes.Mode.REDISCOVER -> 0xFF22D3EE.toInt()
+        PersonalMixes.Mode.DISCOVER -> 0xFF2DD4BF.toInt()
+        PersonalMixes.Mode.LIKES -> 0xFFFF4D94.toInt()
+    }
+
+    private fun mixNeonIcon(mode: PersonalMixes.Mode): Int = when (mode) {
+        PersonalMixes.Mode.MOOD -> R.drawable.ic_music_note
+        PersonalMixes.Mode.REDISCOVER -> R.drawable.ic_refresh
+        PersonalMixes.Mode.DISCOVER -> R.drawable.ic_headphones
+        PersonalMixes.Mode.LIKES -> R.drawable.ic_favorite
+    }
+
+    /** Светящийся радиальный неоновый бейдж без рамки (Cosmic Neon Aura). */
+    private fun buildNeonIconBadge(
+        a: Activity,
+        iconRes: Int,
+        neonColor: Int,
+        sizeDp: Int = 44,
+        iconDp: Int = 20,
+    ): FrameLayout {
+        val sizePx = a.dp(sizeDp)
+        val badge = FrameLayout(a).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = sizePx * 0.56f
+                colors = intArrayOf(
+                    withAlpha(neonColor, 0xA8),
+                    withAlpha(neonColor, 0x3A),
+                    Color.TRANSPARENT,
+                )
+            }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        val iconTint = androidx.core.graphics.ColorUtils.blendARGB(neonColor, Color.WHITE, 0.52f)
+        badge.addView(
+            ImageView(a).apply {
+                setImageResource(iconRes)
+                setColorFilter(iconTint)
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },
+            FrameLayout.LayoutParams(a.dp(iconDp), a.dp(iconDp), Gravity.CENTER),
+        )
+        return badge
     }
 
     /**
-     * Коммерческая однострочная строка персонального микса (высота 60dp, без обрезанных карточек):
-     * слева 46dp градиентный бейдж с иконкой, по центру заголовок + подпись, справа кнопка воспроизведения.
+     * Чистая безрамочная строка персонального микса («Подборки дня»):
+     * слева светящийся радиальный неоновый бейдж, по центру белый заголовок и приглушённая подпись,
+     * справа матовая стеклянная круглая кнопка ▶.
      */
     fun mixRow(a: Activity, mode: PersonalMixes.Mode, onClick: () -> Unit): View {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = a.dp(60)
-            setPadding(a.dp(4), a.dp(7), a.dp(4), a.dp(7))
+            minimumHeight = a.dp(62)
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(a.dp(2), a.dp(7), a.dp(2), a.dp(7))
             isClickable = true
             isFocusable = true
             contentDescription = "${mode.title}. ${mode.description}"
@@ -842,28 +921,12 @@ object HomeViews {
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                a.dp(60),
+                a.dp(62),
             )
         }
 
         val badgeSize = a.dp(46)
-        val badge = FrameLayout(a).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                mixGradientColors(mode),
-            ).apply {
-                cornerRadius = a.dp(12).toFloat()
-            }
-            clipToOutline = true
-        }
-        badge.addView(
-            ImageView(a).apply {
-                setImageResource(R.drawable.ic_music_note)
-                setColorFilter(0xF2FFFFFF.toInt())
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            },
-            FrameLayout.LayoutParams(a.dp(22), a.dp(22), Gravity.CENTER),
-        )
+        val badge = buildNeonIconBadge(a, mixNeonIcon(mode), mixNeonColor(mode), sizeDp = 46, iconDp = 21)
         row.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
 
         val labels = LinearLayout(a).apply {
@@ -871,13 +934,13 @@ object HomeViews {
             gravity = Gravity.CENTER_VERTICAL
         }
         labels.addView(
-            text(a, mode.title, 15f, true, Color.WHITE).apply {
+            text(a, mode.title, 15.5f, true, Color.WHITE).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             },
         )
         labels.addView(
-            regularText(a, mode.description, 13f, 0xFF9B97AC.toInt()).apply {
+            regularText(a, mode.description, 13f, 0xFF9895A8.toInt()).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, a.dp(2), 0, 0)
@@ -891,19 +954,19 @@ object HomeViews {
             },
         )
 
-        val playCircleSize = a.dp(34)
+        val playCircleSize = a.dp(36)
         val playCircle = FrameLayout(a).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0x16FFFFFF)
-                setStroke(a.dp(1), 0x22FFFFFF)
+                setColor(0x20FFFFFF)
+                setStroke(a.dp(1), 0x32FFFFFF)
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         playCircle.addView(
             ImageView(a).apply {
                 setImageResource(R.drawable.ic_play_arrow)
-                setColorFilter(0xE8FFFFFF.toInt())
+                setColorFilter(0xF2FFFFFF.toInt())
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             },
             FrameLayout.LayoutParams(a.dp(16), a.dp(16), Gravity.CENTER),
@@ -914,9 +977,8 @@ object HomeViews {
     }
 
     /**
-     * Компактная 2×2 сетка быстрого доступа:
-     * тёмно-стеклянные карточки (#141222, тонкая 1dp рамка #268B5CF6, 14dp радиус, высота 52dp)
-     * с аккуратной 40×40dp обложкой внутри (отступ 6dp).
+     * Безрамочная 2×2 сетка быстрого доступа (Cosmic Neon Aura):
+     * прозрачный фон, светящиеся радиальные неоновые иконки, белый заголовок и подпись #9895A8.
      */
     fun compactQuickPills(a: Activity, items: List<QuickTile>): View {
         val visible = items.take(4)
@@ -932,8 +994,8 @@ object HomeViews {
                 bottomMargin = a.dp(14)
             }
         }
-        val gapHalf = a.dp(4)
-        val pillHeight = a.dp(52)
+        val gapHalf = a.dp(6)
+        val pillHeight = a.dp(56)
         val rows = visible.chunked(2)
         rows.forEachIndexed { rowIndex, pair ->
             val row = LinearLayout(a).apply {
@@ -966,24 +1028,11 @@ object HomeViews {
     }
 
     private fun buildCompactQuickPill(a: Activity, item: QuickTile): View {
-        val onSurface = com.google.android.material.color.MaterialColors.getColor(
-            a, com.google.android.material.R.attr.colorOnSurface, Color.WHITE,
-        )
-        val muted = com.google.android.material.color.MaterialColors.getColor(
-            a, com.google.android.material.R.attr.colorOnSurfaceVariant, 0x9EFFFFFF.toInt(),
-        )
-        val cardRadius = a.dp(14).toFloat()
-        val thumbRadius = a.dp(10).toFloat()
         val pill = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = cardRadius
-                setColor(0xFF141222.toInt())
-                setStroke(a.dp(1), 0x268B5CF6)
-            }
-            clipToOutline = true
-            setPadding(a.dp(6), a.dp(6), a.dp(10), a.dp(6))
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(a.dp(2), a.dp(6), a.dp(6), a.dp(6))
             isClickable = true
             isFocusable = true
             contentDescription = if (item.subtitle.isNotBlank()) "${item.title}, ${item.subtitle}" else item.title
@@ -991,58 +1040,27 @@ object HomeViews {
             setOnClickListener { item.onClick() }
         }
 
-        val thumbSize = a.dp(40)
-        val opaqueAccent = withAlpha(item.accentColor, 0xFF)
-        val badgeBg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(opaqueAccent, darken(opaqueAccent, 0.55f)),
-        ).apply {
-            cornerRadius = thumbRadius
-        }
-
-        if (!item.coverUrl.isNullOrBlank()) {
-            val img = ShapeableImageView(a).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = badgeBg
-                shapeAppearanceModel = ShapeAppearanceModel.builder()
-                    .setAllCornerSizes(thumbRadius)
-                    .build()
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            Images.into(img, item.coverUrl, R.drawable.ph_cover)
-            pill.addView(img, LinearLayout.LayoutParams(thumbSize, thumbSize))
-        } else {
-            val badge = FrameLayout(a).apply {
-                background = badgeBg
-                clipToOutline = true
-            }
-            badge.addView(
-                ImageView(a).apply {
-                    setImageResource(R.drawable.ic_play_arrow)
-                    setColorFilter(0xF0FFFFFF.toInt())
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                },
-                FrameLayout.LayoutParams(a.dp(16), a.dp(16), Gravity.CENTER),
-            )
-            pill.addView(badge, LinearLayout.LayoutParams(thumbSize, thumbSize))
-        }
+        val neon = neonQuickColor(item.title, item.accentColor)
+        val badgeSize = a.dp(44)
+        val badge = buildNeonIconBadge(a, neonQuickIcon(item.title), neon, sizeDp = 44, iconDp = 20)
+        pill.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
 
         val labels = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
         }
         labels.addView(
-            text(a, item.title, 13.5f, true, onSurface).apply {
+            boldText(a, item.title, 14.5f, Color.WHITE).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             },
         )
         if (item.subtitle.isNotBlank()) {
             labels.addView(
-                regularText(a, item.subtitle, 11f, muted).apply {
+                regularText(a, item.subtitle, 12f, 0xFF9895A8.toInt()).apply {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, a.dp(1), 0, 0)
+                    setPadding(0, a.dp(2), 0, 0)
                 },
             )
         }
@@ -1058,197 +1076,38 @@ object HomeViews {
     /**
      * Компактная сетка 2×2 быстрого доступа (сохранена для обратной совместимости).
      */
-    fun quickAccessGrid(a: Activity, items: List<QuickTile>): View {
-        val visible = items.take(4)
-        if (visible.isEmpty()) {
-            return LinearLayout(a).apply { visibility = View.GONE }
-        }
-        val col = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                bottomMargin = a.dp(12)
-            }
-        }
-        val gapHalf = a.dp(4)
-        val cardHeight = a.dp(54)
-        val rows = visible.chunked(2)
-        rows.forEachIndexed { rowIndex, pair ->
-            val row = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            pair.forEachIndexed { colIndex, item ->
-                val card = buildQuickCard(a, item)
-                val lp = LinearLayout.LayoutParams(0, cardHeight, 1f).apply {
-                    if (colIndex == 0) marginEnd = gapHalf else marginStart = gapHalf
-                }
-                row.addView(card, lp)
-            }
-            if (pair.size == 1) {
-                row.addView(
-                    View(a),
-                    LinearLayout.LayoutParams(0, cardHeight, 1f).apply { marginStart = gapHalf },
-                )
-            }
-            col.addView(
-                row,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    if (rowIndex < rows.lastIndex) bottomMargin = a.dp(8)
-                },
-            )
-        }
-        return col
-    }
+    fun quickAccessGrid(a: Activity, items: List<QuickTile>): View =
+        compactQuickPills(a, items)
 
-    private fun buildQuickCard(a: Activity, item: QuickTile): View {
-        val onSurface = com.google.android.material.color.MaterialColors.getColor(
-            a, com.google.android.material.R.attr.colorOnSurface, Color.WHITE,
-        )
-        val muted = com.google.android.material.color.MaterialColors.getColor(
-            a, com.google.android.material.R.attr.colorOnSurfaceVariant, 0x9EFFFFFF.toInt(),
-        )
-        val cardRadius = a.dp(12).toFloat()
-        val card = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = cardRadius
-                setColor(0x14FFFFFF)
-            }
-            clipToOutline = true
-            setPadding(0, 0, a.dp(10), 0)
-            isClickable = true
-            isFocusable = true
-            contentDescription = if (item.subtitle.isNotBlank()) "${item.title}, ${item.subtitle}" else item.title
-            applyRippleForeground(a, this)
-            setOnClickListener { item.onClick() }
-        }
-
-        val coverSize = a.dp(54)
-        val opaqueAccent = withAlpha(item.accentColor, 0xFF)
-        val badgeBg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(opaqueAccent, darken(opaqueAccent, 0.52f)),
-        ).apply {
-            cornerRadii = floatArrayOf(cardRadius, cardRadius, 0f, 0f, 0f, 0f, cardRadius, cardRadius)
-        }
-
-        if (!item.coverUrl.isNullOrBlank()) {
-            val img = ShapeableImageView(a).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                background = badgeBg
-                shapeAppearanceModel = ShapeAppearanceModel.builder()
-                    .setTopLeftCornerSize(cardRadius)
-                    .setBottomLeftCornerSize(cardRadius)
-                    .setTopRightCornerSize(0f)
-                    .setBottomRightCornerSize(0f)
-                    .build()
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-            Images.into(img, item.coverUrl, R.drawable.ph_cover)
-            card.addView(img, LinearLayout.LayoutParams(coverSize, coverSize))
-        } else {
-            val badge = FrameLayout(a).apply {
-                background = badgeBg
-                clipToOutline = true
-            }
-            badge.addView(
-                ImageView(a).apply {
-                    setImageResource(R.drawable.ic_play_arrow)
-                    setColorFilter(0xF0FFFFFF.toInt())
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                },
-                FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.CENTER),
-            )
-            card.addView(badge, LinearLayout.LayoutParams(coverSize, coverSize))
-        }
-
-        val labels = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        labels.addView(
-            text(a, item.title, 13.5f, true, onSurface).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            },
-        )
-        if (item.subtitle.isNotBlank()) {
-            labels.addView(
-                text(a, item.subtitle, 11f, false, muted).apply {
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, a.dp(2), 0, 0)
-                },
-            )
-        }
-        card.addView(
-            labels,
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = a.dp(10)
-            },
-        )
-        return card
-    }
-
-    /** Флагманская карточка «Моя аура»: бесконечный адаптивный поток по вашему вкусу. */
+    /** Флагманская безрамочная секция «Моя AURA»: бесконечный адаптивный поток по вашему вкусу. */
     fun hero(a: Activity, subtitle: String, onPlay: () -> Unit): View =
         hero(a, subtitle, null, onPlay)
 
-    /** Флагманская карточка «Моя аура» с живым неоновым потоком ауры. */
-    @Suppress("UNUSED_PARAMETER")
+    /** Флагманский безрамочный баннер «Моя AURA», парящий над шёлковыми лентами Cosmic Aurora. */
     fun hero(
         a: Activity,
         subtitle: String,
         onCreateStation: (() -> Unit)?,
         onPlay: () -> Unit,
     ): View {
-        val cardRadius = a.dp(24).toFloat()
-        val cardHeight = a.dp(184)
-
-        val card = FrameLayout(a).apply {
-            minimumHeight = cardHeight
-            background = GradientDrawable().apply {
-                cornerRadius = cardRadius
-                setColor(0xFF0B0915.toInt())
-                setStroke(a.dp(1), 0x388B5CF6)
-            }
-            clipToOutline = true
-            elevation = a.dp(8).toFloat()
-            isClickable = true
-            isFocusable = true
-            contentDescription = if (subtitle.isNotBlank()) "Моя аура. $subtitle" else "Моя аура"
-            applyRippleForeground(a, this)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                cardHeight,
-            ).apply {
-                bottomMargin = a.dp(16)
-            }
-        }
-
-        // Живой органический поток неонового дыма / духа ауры на Canvas
-        card.addView(
-            AuraRingBannerView(a),
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
-
-        val col = LinearLayout(a).apply {
+        val container = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(a.dp(20), a.dp(18), a.dp(18), a.dp(18))
+            setBackgroundColor(Color.TRANSPARENT)
+            setPadding(a.dp(4), a.dp(14), a.dp(4), a.dp(18))
+            isClickable = true
+            isFocusable = true
+            contentDescription = if (subtitle.isNotBlank()) "Моя AURA. $subtitle" else "Моя AURA"
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                bottomMargin = a.dp(10)
+            }
         }
 
-        col.addView(
-            boldText(a, "Моя аура", 26f, Color.WHITE).apply {
+        container.addView(
+            boldText(a, "Моя AURA", 28f, Color.WHITE).apply {
                 letterSpacing = -0.025f
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1259,15 +1118,51 @@ object HomeViews {
             ),
         )
 
+        fun buildFlowText(): CharSequence {
+            val summary = if (AuraTuner.current.isDefault()) null else AuraTuner.current.summary()
+            val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            val raw = flowPillLabel(summary, hour)
+            return android.text.SpannableString(raw).apply {
+                setSpan(
+                    android.text.style.ForegroundColorSpan(0xFFE040FB.toInt()),
+                    0,
+                    1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+        }
+
+        // Матовая стеклянная пилюля текущего потока («● Вечерний поток»)
+        val flowPill = text(a, "", 12.5f, false, 0xF2F5F0FF.toInt()).apply {
+            text = buildFlowText()
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(14).toFloat()
+                setColor(0x24FFFFFF)
+                setStroke(a.dp(1), 0x34FFFFFF)
+            }
+            setPadding(a.dp(12), a.dp(6), a.dp(13), a.dp(6))
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        container.addView(
+            flowPill,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = a.dp(10)
+            },
+        )
+
         val actionsRow = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        val pillHeight = a.dp(42)
-        val pillRadius = a.dp(21).toFloat()
+        val pillHeight = a.dp(44)
+        val pillRadius = a.dp(22).toFloat()
 
-        // 1) Основная белая пилюля «▶ Слушать»
+        // 1) Контрастная белая пилюля «▶ Слушать» (#FFFFFF fill, #120E1E dark text)
         val cta = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -1277,49 +1172,56 @@ object HomeViews {
             }
             clipToOutline = true
             elevation = a.dp(4).toFloat()
-            setPadding(a.dp(16), 0, a.dp(18), 0)
+            setPadding(a.dp(18), 0, a.dp(20), 0)
             isClickable = true
             isFocusable = true
-            contentDescription = "Слушать «Мою ауру»"
+            contentDescription = "Слушать «Мою AURA»"
             applyRippleForeground(a, this)
             addView(
                 ImageView(a).apply {
                     setImageResource(R.drawable.ic_play_arrow)
-                    setColorFilter(0xFF111118.toInt())
+                    setColorFilter(0xFF120E1E.toInt())
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 },
-                LinearLayout.LayoutParams(a.dp(17), a.dp(17)),
+                LinearLayout.LayoutParams(a.dp(18), a.dp(18)),
             )
             addView(
-                boldText(a, "Слушать", 14f, 0xFF111118.toInt()).apply {
-                    setPadding(a.dp(6), 0, 0, 0)
+                boldText(a, "Слушать", 14.5f, 0xFF120E1E.toInt()).apply {
+                    setPadding(a.dp(7), 0, 0, 0)
                 },
             )
             setOnClickListener { onPlay() }
         }
 
-        fun tunerLabel(): String =
-            if (AuraTuner.current.isDefault()) "Настроить" else AuraTuner.current.summary()
-
-        // 2) Дымчато-стеклянная пилюля «Настроить»
-        val tuneBtn = text(a, tunerLabel(), 13.5f, true, 0xFFF4F4F5.toInt()).apply {
-            gravity = Gravity.CENTER
+        // 2) Матовая стеклянная круглая кнопка ⚙ для настройки потока
+        val tuneBtn = FrameLayout(a).apply {
             background = GradientDrawable().apply {
-                cornerRadius = pillRadius
-                setColor(0x55161326)
-                setStroke(a.dp(1), 0x44FFFFFF)
+                shape = GradientDrawable.OVAL
+                setColor(0x26FFFFFF)
+                setStroke(a.dp(1), 0x42FFFFFF)
             }
             clipToOutline = true
             isClickable = true
             isFocusable = true
+            contentDescription = "Настроить «Мою AURA»"
             applyRippleForeground(a, this)
-            setPadding(a.dp(16), 0, a.dp(16), 0)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            contentDescription = "Настроить «Мою ауру»"
+            addView(
+                ImageView(a).apply {
+                    setImageResource(R.drawable.ic_settings)
+                    setColorFilter(Color.WHITE)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER),
+            )
             setOnClickListener {
                 AuraTuner.show(a, { msg -> a.auraSnack(msg) }) {
-                    text = tunerLabel()
+                    flowPill.text = buildFlowText()
+                }
+            }
+            if (onCreateStation != null) {
+                setOnLongClickListener {
+                    onCreateStation()
+                    true
                 }
             }
         }
@@ -1333,15 +1235,12 @@ object HomeViews {
         )
         actionsRow.addView(
             tuneBtn,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                pillHeight,
-            ).apply {
-                marginStart = a.dp(10)
+            LinearLayout.LayoutParams(pillHeight, pillHeight).apply {
+                marginStart = a.dp(12)
             },
         )
 
-        col.addView(
+        container.addView(
             actionsRow,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1350,15 +1249,8 @@ object HomeViews {
                 topMargin = a.dp(16)
             },
         )
-        card.addView(
-            col,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
-        card.setOnClickListener { onPlay() }
-        return card
+        container.setOnClickListener { onPlay() }
+        return container
     }
 
     /** Плитка раздела: заголовок, подпись, обложки-превью, необязательная плашка («3 новых»). */
