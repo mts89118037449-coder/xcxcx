@@ -28,10 +28,12 @@ import kotlin.math.sin
 /**
  * Космическая неоновая аврора для верхней части экранов SoundAura:
  * - На API 33+ работает на GPU через [RuntimeShader] (AGSL Domain-Warping Smoke +
- *   SoundAura Ribbons) с плавной 60–120fps анимацией по [Choreographer] и живой реакцией
- *   на аудиоэнергию из [BeatSink.bandsNow] + защитой читаемости текста сверху и слева.
+ *   SoundAura Ribbons) с плавной 60–120fps анимацией по [Choreographer], живой реакцией
+ *   на аудиоэнергию из [BeatSink.bandsNow], переключение вкладок (камера + морфинг палитры),
+ *   вертикальный скролл (параллакс глубины) и касания/свайпы (неоновый вихрь и рябь),
+ *   а также защитой читаемости текста сверху и слева.
  * - На API 24–32 (и при любой ошибке компиляции шейдера) плавно откатывается на
- *   Canvas-аврору с неоновыми шёлковыми лентами и звёздными искрами.
+ *   Canvas-аврору с неоновыми шёлковыми лентами, звёздными искрами и тем же интерактивом.
  * - Автоматически останавливается при скрытии/отсоединении, а в режиме [BatteryEcoMode]
  *   плавно снижает частоту кадров (~30fps) вместо заморозки.
  */
@@ -58,6 +60,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 setFloatUniform("u_col1", 0.616f, 0.306f, 0.867f) // #9D4EDD
                 setFloatUniform("u_col2", 0.878f, 0.067f, 0.373f) // #E0115F
                 setFloatUniform("u_col3", 0.000f, 0.961f, 0.831f) // #00F5D4
+                setFloatUniform("u_cam", 0f, 0f)
+                setFloatUniform("u_touch", 0.5f, 0.5f)
+                setFloatUniform("u_touch_force", 0f)
             }
         }.getOrNull()
 
@@ -70,7 +75,21 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             timeSec: Float,
             bass: Float,
             mid: Float,
-            high: Float
+            high: Float,
+            camX: Float,
+            camY: Float,
+            touchX: Float,
+            touchY: Float,
+            touchForce: Float,
+            col1R: Float,
+            col1G: Float,
+            col1B: Float,
+            col2R: Float,
+            col2G: Float,
+            col2B: Float,
+            col3R: Float,
+            col3G: Float,
+            col3B: Float
         ): Shader? {
             val s = shader ?: return null
             if (failed) return null
@@ -80,6 +99,12 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 s.setFloatUniform("u_bass", bass)
                 s.setFloatUniform("u_mid", mid)
                 s.setFloatUniform("u_high", high)
+                s.setFloatUniform("u_cam", camX, camY)
+                s.setFloatUniform("u_touch", touchX, touchY)
+                s.setFloatUniform("u_touch_force", touchForce)
+                s.setFloatUniform("u_col1", col1R, col1G, col1B)
+                s.setFloatUniform("u_col2", col2R, col2G, col2B)
+                s.setFloatUniform("u_col3", col3R, col3G, col3B)
                 s
             }.onFailure {
                 failed = true
@@ -87,7 +112,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         }
     }
 
-    private val density = resources.displayMetrics.density
+    private val density = resources.displayMetrics.density.coerceAtLeast(1f)
     private val shaderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var shaderRenderer: AuroraShaderRenderer? = null
 
@@ -115,6 +140,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private val starHaloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
+    private val touchBloomPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
     private val bottomFadePaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private var poolVioletShader: Shader? = null
@@ -134,6 +162,44 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private var running = false
     private var lastFrameNanos = 0L
     private var lastDrawNanos = 0L
+
+    // Interactive camera, scroll parallax & touch swirl state
+    private var currentTab = 0
+    private var targetCamX = 0f
+    private var targetCamY = 0f
+    private var smoothCamX = 0f
+    private var smoothCamY = 0f
+    private var dragVelX = 0f
+    private var camDragOffsetX = 0f
+
+    private var targetTouchX = 0.5f
+    private var targetTouchY = 0.5f
+    private var smoothTouchX = 0.5f
+    private var smoothTouchY = 0.5f
+    private var targetTouchForce = 0f
+    private var smoothTouchForce = 0f
+    private var touchActive = false
+
+    // Smoothly morphed RGB palette (u_col1, u_col2, u_col3)
+    private var targetCol1R = colorR(TAB_PALETTES[0][0])
+    private var targetCol1G = colorG(TAB_PALETTES[0][0])
+    private var targetCol1B = colorB(TAB_PALETTES[0][0])
+    private var targetCol2R = colorR(TAB_PALETTES[0][1])
+    private var targetCol2G = colorG(TAB_PALETTES[0][1])
+    private var targetCol2B = colorB(TAB_PALETTES[0][1])
+    private var targetCol3R = colorR(TAB_PALETTES[0][2])
+    private var targetCol3G = colorG(TAB_PALETTES[0][2])
+    private var targetCol3B = colorB(TAB_PALETTES[0][2])
+
+    private var smoothCol1R = targetCol1R
+    private var smoothCol1G = targetCol1G
+    private var smoothCol1B = targetCol1B
+    private var smoothCol2R = targetCol2R
+    private var smoothCol2G = targetCol2G
+    private var smoothCol2B = targetCol2B
+    private var smoothCol3R = targetCol3R
+    private var smoothCol3G = targetCol3G
+    private var smoothCol3B = targetCol3B
 
     private val stars: Array<Star> = Array(22) { i ->
         val seed = (i + 1) * 7919
@@ -187,10 +253,52 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             val targetMid = if (bands != null && bands.size >= 3) bands[1].coerceIn(0f, 1f) else IDLE_MID
             val targetHigh = if (bands != null && bands.size >= 3) bands[2].coerceIn(0f, 1f) else IDLE_HIGH
 
-            val alpha = smoothingFactor(dt)
-            smoothBass += (targetBass - smoothBass) * alpha
-            smoothMid += (targetMid - smoothMid) * alpha
-            smoothHigh += (targetHigh - smoothHigh) * alpha
+            val audioAlpha = smoothingFactor(dt)
+            smoothBass += (targetBass - smoothBass) * audioAlpha
+            smoothMid += (targetMid - smoothMid) * audioAlpha
+            smoothHigh += (targetHigh - smoothHigh) * audioAlpha
+
+            // Smooth horizontal drag momentum + elastic return to tab camera anchor
+            camDragOffsetX = (camDragOffsetX + dragVelX * dt * 2.2f).coerceIn(-0.32f, 0.32f)
+            dragVelX *= exp(-dt * 6.5f)
+            if (!touchActive) {
+                camDragOffsetX *= exp(-dt * 4.0f)
+            }
+
+            // Camera pan & scroll parallax smoothing (1 - exp(-dt * 5.5f))
+            val camAlpha = smoothingFactor(dt, 5.5f)
+            smoothCamX += ((targetCamX + camDragOffsetX) - smoothCamX) * camAlpha
+            smoothCamY += (targetCamY - smoothCamY) * camAlpha
+
+            // Touch position smoothing (1 - exp(-dt * 12f))
+            val touchPosAlpha = smoothingFactor(dt, 12f)
+            smoothTouchX += (targetTouchX - smoothTouchX) * touchPosAlpha
+            smoothTouchY += (targetTouchY - smoothTouchY) * touchPosAlpha
+
+            // Touch force: rises fast while active, decays gracefully with exp(-dt * 3.8f) when lifted
+            if (touchActive) {
+                val riseAlpha = smoothingFactor(dt, 16f)
+                smoothTouchForce += (targetTouchForce - smoothTouchForce) * riseAlpha
+                targetTouchForce *= exp(-dt * 1.6f)
+            } else {
+                val decay = exp(-dt * 3.8f)
+                smoothTouchForce *= decay
+                targetTouchForce *= decay
+                if (smoothTouchForce < 0.001f) smoothTouchForce = 0f
+                if (targetTouchForce < 0.001f) targetTouchForce = 0f
+            }
+
+            // Palette RGB morphing (1 - exp(-dt * 3.2f))
+            val colAlpha = smoothingFactor(dt, 3.2f)
+            smoothCol1R += (targetCol1R - smoothCol1R) * colAlpha
+            smoothCol1G += (targetCol1G - smoothCol1G) * colAlpha
+            smoothCol1B += (targetCol1B - smoothCol1B) * colAlpha
+            smoothCol2R += (targetCol2R - smoothCol2R) * colAlpha
+            smoothCol2G += (targetCol2G - smoothCol2G) * colAlpha
+            smoothCol2B += (targetCol2B - smoothCol2B) * colAlpha
+            smoothCol3R += (targetCol3R - smoothCol3R) * colAlpha
+            smoothCol3G += (targetCol3G - smoothCol3G) * colAlpha
+            smoothCol3B += (targetCol3B - smoothCol3B) * colAlpha
 
             invalidate()
             runCatching { Choreographer.getInstance().postFrameCallback(this) }
@@ -203,6 +311,69 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             shaderRenderer = runCatching { AuroraShaderRenderer() }.getOrNull()
         }
+    }
+
+    /**
+     * Плавно переводит камеру и неоновую палитру авроры на выбранную вкладку (0..4)
+     * с лёгким импульсом для живого отклика.
+     */
+    fun setTab(tabIndex: Int) {
+        val clamped = tabIndex.coerceIn(0, 4)
+        currentTab = clamped
+        targetCamX = tabCameraX(clamped)
+
+        val palette = TAB_PALETTES[clamped]
+        targetCol1R = colorR(palette[0])
+        targetCol1G = colorG(palette[0])
+        targetCol1B = colorB(palette[0])
+        targetCol2R = colorR(palette[1])
+        targetCol2G = colorG(palette[1])
+        targetCol2B = colorB(palette[1])
+        targetCol3R = colorR(palette[2])
+        targetCol3G = colorG(palette[2])
+        targetCol3B = colorB(palette[2])
+
+        targetTouchForce = maxOf(targetTouchForce, 0.35f)
+        smoothTouchForce = maxOf(smoothTouchForce, 0.35f)
+
+        if (width > 0 && height > 0) {
+            rebuildFallbackShaders(width.toFloat(), height.toFloat(), palette)
+        }
+        if (!running) invalidate()
+    }
+
+    /**
+     * Передаёт вертикальное смещение скролла в пикселях для плавного параллакса глубины и лент.
+     */
+    fun setScrollOffset(scrollYPx: Int) {
+        targetCamY = (scrollYPx / (density * 260f)).coerceIn(-0.4f, 1.8f)
+        if (!running) invalidate()
+    }
+
+    /**
+     * Реакция на касания и перетягивания пальцем: создаёт органический неоновый вихрь,
+     * световую рябь и лёгкий горизонтальный импульс камеры.
+     *
+     * @param normX нормализованная X-координата в диапазоне `0f..1f` (слева направо)
+     * @param normY нормализованная Y-координата в диапазоне `0f..1f` (сверху вниз)
+     * @param force сила импульса в диапазоне `0f..1f`
+     * @param active `true`, пока палец касается экрана; `false` при отпускании/отмене
+     */
+    fun onTouchImpulse(normX: Float, normY: Float, force: Float, active: Boolean) {
+        val nx = normX.coerceIn(0f, 1f)
+        val ny = (1f - normY.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+        val clampedForce = force.coerceIn(0f, 1f)
+
+        if (touchActive && active) {
+            val dx = nx - targetTouchX
+            dragVelX = (dragVelX + dx * 0.65f).coerceIn(-0.45f, 0.45f)
+        }
+
+        targetTouchX = nx
+        targetTouchY = ny
+        touchActive = active
+        targetTouchForce = maxOf(targetTouchForce, clampedForce)
+        if (!running) invalidate()
     }
 
     private fun startAnim() {
@@ -260,43 +431,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         val wf = w.toFloat()
         val hf = h.toFloat()
 
-        poolVioletShader = RadialGradient(
-            wf * 0.78f, hf * 0.14f, maxOf(wf * 0.62f, hf * 0.85f),
-            intArrayOf(0x529D4EDD, 0x229D4EDD, 0x009D4EDD),
-            floatArrayOf(0f, 0.48f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        poolMagentaShader = RadialGradient(
-            wf * 0.92f, hf * 0.24f, maxOf(wf * 0.50f, hf * 0.72f),
-            intArrayOf(0x4AE0115F, 0x1AE0115F, 0x00E0115F),
-            floatArrayOf(0f, 0.50f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        poolCyanShader = RadialGradient(
-            wf * 0.48f, hf * 0.06f, maxOf(wf * 0.42f, hf * 0.62f),
-            intArrayOf(0x3600F5D4, 0x1200F5D4, 0x0000F5D4),
-            floatArrayOf(0f, 0.52f, 1f),
-            Shader.TileMode.CLAMP
-        )
-
-        ribbonShader1 = LinearGradient(
-            wf * 0.08f, hf * 0.48f, wf * 1.05f, hf * 0.02f,
-            intArrayOf(0x0000F5D4, 0xAA00F5D4.toInt(), 0xCC9D4EDD.toInt(), 0xCCE0115F.toInt(), 0x00E0115F),
-            floatArrayOf(0f, 0.24f, 0.55f, 0.84f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        ribbonShader2 = LinearGradient(
-            wf * 0.22f, hf * 0.62f, wf * 1.08f, hf * 0.12f,
-            intArrayOf(0x009D4EDD, 0x999D4EDD.toInt(), 0xDCE0115F.toInt(), 0xBB00F5D4.toInt(), 0x0000F5D4),
-            floatArrayOf(0f, 0.28f, 0.60f, 0.85f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        ribbonShader3 = LinearGradient(
-            wf * 0.34f, hf * 0.34f, wf * 1.02f, hf * 0.04f,
-            intArrayOf(0x00E0115F, 0x88E0115F.toInt(), 0xB800F5D4.toInt(), 0x009D4EDD),
-            floatArrayOf(0f, 0.35f, 0.72f, 1f),
-            Shader.TileMode.CLAMP
-        )
+        rebuildFallbackShaders(wf, hf, TAB_PALETTES[currentTab])
 
         bottomFadeShader = LinearGradient(
             0f, hf * 0.56f, 0f, hf,
@@ -307,6 +442,79 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         bottomFadePaint.shader = bottomFadeShader
 
         post { startAnim() }
+    }
+
+    private fun rebuildFallbackShaders(wf: Float, hf: Float, palette: IntArray) {
+        val c1 = palette[0]
+        val c2 = palette[1]
+        val c3 = palette[2]
+
+        poolVioletShader = RadialGradient(
+            wf * 0.78f, hf * 0.14f, maxOf(wf * 0.62f, hf * 0.85f),
+            intArrayOf(
+                ColorUtils.setAlphaComponent(c1, 0x52),
+                ColorUtils.setAlphaComponent(c1, 0x22),
+                ColorUtils.setAlphaComponent(c1, 0x00)
+            ),
+            floatArrayOf(0f, 0.48f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        poolMagentaShader = RadialGradient(
+            wf * 0.92f, hf * 0.24f, maxOf(wf * 0.50f, hf * 0.72f),
+            intArrayOf(
+                ColorUtils.setAlphaComponent(c2, 0x4A),
+                ColorUtils.setAlphaComponent(c2, 0x1A),
+                ColorUtils.setAlphaComponent(c2, 0x00)
+            ),
+            floatArrayOf(0f, 0.50f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        poolCyanShader = RadialGradient(
+            wf * 0.48f, hf * 0.06f, maxOf(wf * 0.42f, hf * 0.62f),
+            intArrayOf(
+                ColorUtils.setAlphaComponent(c3, 0x36),
+                ColorUtils.setAlphaComponent(c3, 0x12),
+                ColorUtils.setAlphaComponent(c3, 0x00)
+            ),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+
+        ribbonShader1 = LinearGradient(
+            wf * 0.08f, hf * 0.48f, wf * 1.05f, hf * 0.02f,
+            intArrayOf(
+                ColorUtils.setAlphaComponent(c3, 0x00),
+                ColorUtils.setAlphaComponent(c3, 0xAA),
+                ColorUtils.setAlphaComponent(c1, 0xCC),
+                ColorUtils.setAlphaComponent(c2, 0xCC),
+                ColorUtils.setAlphaComponent(c2, 0x00)
+            ),
+            floatArrayOf(0f, 0.24f, 0.55f, 0.84f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        ribbonShader2 = LinearGradient(
+            wf * 0.22f, hf * 0.62f, wf * 1.08f, hf * 0.12f,
+            intArrayOf(
+                ColorUtils.setAlphaComponent(c1, 0x00),
+                ColorUtils.setAlphaComponent(c1, 0x99),
+                ColorUtils.setAlphaComponent(c2, 0xDC),
+                ColorUtils.setAlphaComponent(c3, 0xBB),
+                ColorUtils.setAlphaComponent(c3, 0x00)
+            ),
+            floatArrayOf(0f, 0.28f, 0.60f, 0.85f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        ribbonShader3 = LinearGradient(
+            wf * 0.34f, hf * 0.34f, wf * 1.02f, hf * 0.04f,
+            intArrayOf(
+                ColorUtils.setAlphaComponent(c2, 0x00),
+                ColorUtils.setAlphaComponent(c2, 0x88),
+                ColorUtils.setAlphaComponent(c3, 0xB8),
+                ColorUtils.setAlphaComponent(c1, 0x00)
+            ),
+            floatArrayOf(0f, 0.35f, 0.72f, 1f),
+            Shader.TileMode.CLAMP
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -324,7 +532,21 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                     timeSec = elapsedSec,
                     bass = smoothBass,
                     mid = smoothMid,
-                    high = smoothHigh
+                    high = smoothHigh,
+                    camX = smoothCamX,
+                    camY = smoothCamY,
+                    touchX = smoothTouchX,
+                    touchY = smoothTouchY,
+                    touchForce = smoothTouchForce,
+                    col1R = smoothCol1R,
+                    col1G = smoothCol1G,
+                    col1B = smoothCol1B,
+                    col2R = smoothCol2R,
+                    col2G = smoothCol2G,
+                    col2B = smoothCol2B,
+                    col3R = smoothCol3R,
+                    col3G = smoothCol3G,
+                    col3B = smoothCol3B
                 )
                 if (activeShader != null) {
                     shaderPaint.shader = activeShader
@@ -339,17 +561,31 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     }
 
     private fun drawCanvasFallback(canvas: Canvas, w: Float, h: Float) {
-        // 1. Soft atmospheric radial aura pools in the top-right cosmic sky
+        val camShiftX = sin(smoothCamX.toDouble()).toFloat() * w * 0.09f
+        val camShiftY = -smoothCamY * h * 0.08f
+        val touchPulse = smoothTouchForce * 14f * density
+
+        // 1. Soft atmospheric radial aura pools shifted smoothly by camera pan & scroll parallax
+        canvas.save()
+        canvas.translate(-camShiftX * 0.9f, camShiftY * 0.75f + touchPulse * 0.25f)
         glowPoolPaint.shader = poolVioletShader
-        canvas.drawRect(0f, 0f, w, h, glowPoolPaint)
+        canvas.drawRect(-w * 0.25f, -h * 0.25f, w * 1.25f, h * 1.25f, glowPoolPaint)
+        canvas.restore()
 
+        canvas.save()
+        canvas.translate(camShiftX * 0.7f, camShiftY * 1.05f - touchPulse * 0.2f)
         glowPoolPaint.shader = poolMagentaShader
-        canvas.drawRect(0f, 0f, w, h, glowPoolPaint)
+        canvas.drawRect(-w * 0.25f, -h * 0.25f, w * 1.25f, h * 1.25f, glowPoolPaint)
+        canvas.restore()
 
+        canvas.save()
+        canvas.translate(-camShiftX * 1.15f, camShiftY * 0.55f)
         glowPoolPaint.shader = poolCyanShader
-        canvas.drawRect(0f, 0f, w, h, glowPoolPaint)
+        canvas.drawRect(-w * 0.25f, -h * 0.25f, w * 1.25f, h * 1.25f, glowPoolPaint)
+        canvas.restore()
 
-        val audioBoost = 1f + smoothBass * 0.38f + smoothMid * 0.22f
+        val audioBoost = 1f + smoothBass * 0.38f + smoothMid * 0.22f + smoothTouchForce * 0.35f
+        val scrollYFrac = (-smoothCamY * 0.075f).coerceIn(-0.14f, 0.14f)
 
         // 2. Flowing translucent multi-layered neon silk ribbons
         drawSilkRibbon(
@@ -357,11 +593,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             w = w,
             h = h,
             shader = ribbonShader1,
-            yStart = 0.44f,
-            yCtrl1 = 0.20f,
-            yCtrl2 = 0.52f,
-            yEnd = 0.08f,
-            phaseOffset = 0f,
+            yStart = 0.44f + scrollYFrac,
+            yCtrl1 = 0.20f + scrollYFrac * 0.8f,
+            yCtrl2 = 0.52f + scrollYFrac * 1.1f,
+            yEnd = 0.08f + scrollYFrac * 0.6f,
+            phaseOffset = 0f + smoothCamX * 1.15f,
             ampDp = 12f * audioBoost,
             baseWidthDp = 15f
         )
@@ -370,11 +606,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             w = w,
             h = h,
             shader = ribbonShader2,
-            yStart = 0.58f,
-            yCtrl1 = 0.36f,
-            yCtrl2 = 0.14f,
-            yEnd = 0.24f,
-            phaseOffset = 1.9f,
+            yStart = 0.58f + scrollYFrac * 1.1f,
+            yCtrl1 = 0.36f + scrollYFrac,
+            yCtrl2 = 0.14f + scrollYFrac * 0.7f,
+            yEnd = 0.24f + scrollYFrac * 0.9f,
+            phaseOffset = 1.9f + smoothCamX * 1.45f,
             ampDp = 14f * audioBoost,
             baseWidthDp = 18f
         )
@@ -383,20 +619,37 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             w = w,
             h = h,
             shader = ribbonShader3,
-            yStart = 0.30f,
-            yCtrl1 = 0.48f,
-            yCtrl2 = 0.08f,
-            yEnd = 0.14f,
-            phaseOffset = 3.6f,
+            yStart = 0.30f + scrollYFrac * 0.7f,
+            yCtrl1 = 0.48f + scrollYFrac * 0.9f,
+            yCtrl2 = 0.08f + scrollYFrac * 0.5f,
+            yEnd = 0.14f + scrollYFrac * 0.6f,
+            phaseOffset = 3.6f + smoothCamX * 0.9f,
             ampDp = 9f * audioBoost,
             baseWidthDp = 10f
         )
 
-        // 3. Gentle drifting stardust sparkles
+        // 2b. Subtle luminous finger bloom when touch impulse is active
+        if (smoothTouchForce > 0.01f) {
+            val tx = smoothTouchX * w
+            val ty = (1f - smoothTouchY) * h
+            val baseR = minOf(w, h) * (0.20f + smoothTouchForce * 0.14f)
+            val bloomColor = Color.rgb(
+                ((smoothCol3R * 0.65f + smoothCol2R * 0.35f) * 255f).toInt().coerceIn(0, 255),
+                ((smoothCol3G * 0.65f + smoothCol2G * 0.35f) * 255f).toInt().coerceIn(0, 255),
+                ((smoothCol3B * 0.65f + smoothCol2B * 0.35f) * 255f).toInt().coerceIn(0, 255)
+            )
+            val maxAlpha = (smoothTouchForce * 64f).toInt().coerceIn(0, 80)
+            touchBloomPaint.color = ColorUtils.setAlphaComponent(bloomColor, (maxAlpha * 0.35f).toInt())
+            canvas.drawCircle(tx, ty, baseR, touchBloomPaint)
+            touchBloomPaint.color = ColorUtils.setAlphaComponent(bloomColor, maxAlpha)
+            canvas.drawCircle(tx, ty, baseR * 0.52f, touchBloomPaint)
+        }
+
+        // 3. Gentle drifting stardust sparkles with subtle parallax
         for (s in stars) {
             val t = phase * s.speed + s.phase
-            val sx = w * s.xFrac + sin(t.toDouble()).toFloat() * s.driftX * density
-            val sy = h * s.yFrac + cos((t * 0.85f).toDouble()).toFloat() * s.driftY * density
+            val sx = w * s.xFrac + sin(t.toDouble()).toFloat() * s.driftX * density - camShiftX * 0.35f
+            val sy = h * s.yFrac + cos((t * 0.85f).toDouble()).toFloat() * s.driftY * density + camShiftY * 0.45f
             val vFade = verticalFade(sy / h)
             if (vFade <= 0.01f) continue
             val twinkle = 0.35f + 0.65f * (0.5f + 0.5f * sin((t * 1.7f).toDouble()).toFloat())
@@ -465,6 +718,26 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         private const val TIME_WRAP_SEC = 10_000f
         private const val ECO_FRAME_INTERVAL_NANOS = 33_000_000L
 
+        private val TAB_PALETTES: Array<IntArray> = arrayOf(
+            // 0 (Музыка): #9D4EDD, #E0115F, #00F5D4
+            intArrayOf(0xFF9D4EDD.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt()),
+            // 1 (Медиатека): #8B5CF6, #FF4D94, #38BDF8
+            intArrayOf(0xFF8B5CF6.toInt(), 0xFFFF4D94.toInt(), 0xFF38BDF8.toInt()),
+            // 2 (Инструменты): #6366F1, #D946EF, #2DD4BF
+            intArrayOf(0xFF6366F1.toInt(), 0xFFD946EF.toInt(), 0xFF2DD4BF.toInt()),
+            // 3 (Загрузки): #7C3AED, #F43F5E, #22D3EE
+            intArrayOf(0xFF7C3AED.toInt(), 0xFFF43F5E.toInt(), 0xFF22D3EE.toInt()),
+            // 4 (Настройки): #A855F7, #EC4899, #14B8A6
+            intArrayOf(0xFFA855F7.toInt(), 0xFFEC4899.toInt(), 0xFF14B8A6.toInt())
+        )
+
+        private fun colorR(argb: Int): Float = ((argb ushr 16) and 0xFF) / 255f
+        private fun colorG(argb: Int): Float = ((argb ushr 8) and 0xFF) / 255f
+        private fun colorB(argb: Int): Float = (argb and 0xFF) / 255f
+
+        /** Целевая X-позиция камеры авроры для указанной вкладки (0..4). */
+        internal fun tabCameraX(tabIndex: Int): Float = tabIndex.coerceIn(0, 4) * 0.58f
+
         /** Плавный коэффициент затухания по вертикали (1 вверху, 0 внизу). */
         internal fun verticalFade(yFraction: Float): Float {
             if (yFraction <= 0.52f) return 1f
@@ -486,10 +759,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         }
 
         /**
-         * AGSL-порт шейдера Domain-Warping Smoke + SoundAura Ribbons (API 33+).
-         * Координаты `uv` и `p` инвертированы по Y относительно `fragCoord`, чтобы ленты
-         * уходили вверх-вправо и мягко растворялись в `#08070E` к нижней границе (`uv.y -> 0`),
-         * а верхняя панель и левые заголовки всегда сохраняли высокую читаемость.
+         * AGSL-порт шейдера Domain-Warping Smoke + SoundAura Ribbons (API 33+)
+         * с поддержкой панорамирования камеры по вкладкам (`u_cam`), параллакса скролла
+         * и интерактивной световой ряби/вихря от касаний (`u_touch`, `u_touch_force`).
          */
         internal const val AGSL_AURORA_SHADER: String = """
             uniform float2 u_res;
@@ -497,6 +769,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             uniform float u_bass;
             uniform float u_mid;
             uniform float u_high;
+            uniform float2 u_cam;
+            uniform float2 u_touch;
+            uniform float u_touch_force;
             uniform float3 u_col1;
             uniform float3 u_col2;
             uniform float3 u_col3;
@@ -533,6 +808,15 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float2 uv = float2(fragCoord.x / safeRes.x, 1.0 - fragCoord.y / safeRes.y);
                 float2 p = (float2(fragCoord.x, safeRes.y - fragCoord.y) - 0.5 * safeRes) / min(safeRes.x, safeRes.y);
 
+                // Camera pan + scroll parallax
+                p += u_cam;
+
+                // Finger swirl & ripple displacement
+                float2 toTouch = uv - u_touch;
+                float distTouch = length(toTouch);
+                float ripple = exp(-distTouch * 4.2) * u_touch_force;
+                p -= normalize(toTouch + float2(0.0001, 0.0001)) * ripple * 0.24;
+
                 float t = u_time * 0.25;
 
                 // Domain-warping smoke
@@ -547,8 +831,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float f = fbm(p * 1.5 + 2.6 * r);
                 float smoke = smoothstep(0.18, 0.92, f);
 
-                // SoundAura silk ribbons sweeping upward-right
-                float diag = p.y - p.x * 0.42;
+                // SoundAura silk ribbons sweeping upward-right (anchored in viewport across tabs + parallax + finger swirl)
+                float2 pRibbon = p - float2(u_cam.x, u_cam.y * 0.72);
+                float diag = pRibbon.y - pRibbon.x * 0.42;
                 float w1 = sin(p.x * 2.4 + t * 1.8 + q.x * 2.2) * (0.18 + u_bass * 0.14);
                 float wave1 = exp(-abs(diag - w1 + 0.08) * (7.5 - u_bass * 2.0));
 
@@ -562,7 +847,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float3 smokeCol = mix(u_col1, u_col2, clamp(length(q) * 0.85, 0.0, 1.0));
                 smokeCol = mix(smokeCol, u_col3, clamp(r.x * r.y * 1.15 + u_high * 0.25, 0.0, 1.0));
 
-                float3 ribbonCol = mix(u_col2, u_col3, smoothstep(-0.6, 0.8, p.x + wave2 * 0.5));
+                float3 ribbonCol = mix(u_col2, u_col3, smoothstep(-0.6, 0.8, pRibbon.x + wave2 * 0.5));
                 ribbonCol = mix(u_col1, ribbonCol, 0.65);
 
                 float3 col = baseBg;
@@ -571,6 +856,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
                 float core = clamp(wave1 * wave2 * 1.6, 0.0, 1.0);
                 col += float3(1.0, 0.92, 1.0) * core * core * (0.35 + u_high * 0.25);
+
+                // Subtle luminous finger bloom BEFORE readability clamp
+                col += (u_col3 * 0.65 + u_col2 * 0.35) * ripple * 0.32;
 
                 // Bottom fade into #08070E + top/left readability protection
                 float fade = smoothstep(0.0, 0.48, uv.y);

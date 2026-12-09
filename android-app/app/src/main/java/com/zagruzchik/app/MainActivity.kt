@@ -41,6 +41,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var toolbar: MaterialToolbar
     private lateinit var nav: PillNav
     private lateinit var pages: Map<Int, View>
+    private var auroraHeader: CosmicAuroraHeaderView? = null
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
 
     // Вкладка «Скачать»
     private lateinit var inputLayout: TextInputLayout
@@ -159,6 +162,20 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_jobs to findViewById(R.id.pageJobs),
             R.id.nav_settings to findViewById(R.id.pageSettings),
         )
+        auroraHeader = findViewById(R.id.cosmicAuroraHeader)
+        findViewById<androidx.core.widget.NestedScrollView>(R.id.libScroll)?.setOnScrollChangeListener(
+            androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, _ ->
+                auroraHeader?.setScrollOffset(scrollY)
+            }
+        )
+        findViewById<RecyclerView>(R.id.jobsList)?.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                auroraHeader?.setScrollOffset(rv.computeVerticalScrollOffset())
+            }
+        })
+        attachScrollParallax(pages[R.id.nav_music])
+        attachScrollParallax(pages[R.id.nav_download])
+        attachScrollParallax(pages[R.id.nav_settings])
         nav.setItems(navItems())
         nav.listener = { id ->
             applyPage(id)
@@ -182,6 +199,53 @@ class MainActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt("page", nav.selectedItemId)
+    }
+
+    private fun attachScrollParallax(container: View?): Boolean {
+        if (container == null) return false
+        if (container is androidx.core.widget.NestedScrollView) {
+            container.setOnScrollChangeListener(
+                androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, _ ->
+                    auroraHeader?.setScrollOffset(scrollY)
+                }
+            )
+            return true
+        }
+        if (container is ViewGroup) {
+            for (i in 0 until container.childCount) {
+                if (attachScrollParallax(container.getChildAt(i))) return true
+            }
+        }
+        return false
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        val header = auroraHeader
+        if (header != null) {
+            val w = window.decorView.width.coerceAtLeast(1).toFloat()
+            val h = window.decorView.height.coerceAtLeast(1).toFloat()
+            val normX = (ev.rawX / w).coerceIn(0f, 1f)
+            val normY = (ev.rawY / h).coerceIn(0f, 1f)
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    lastTouchX = ev.rawX
+                    lastTouchY = ev.rawY
+                    header.onTouchImpulse(normX, normY, 0.45f, true)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dist = kotlin.math.hypot(ev.rawX - lastTouchX, ev.rawY - lastTouchY)
+                    val force = (0.35f + dist / 45f).coerceIn(0.35f, 1f)
+                    lastTouchX = ev.rawX
+                    lastTouchY = ev.rawY
+                    header.onTouchImpulse(normX, normY, force, true)
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    header.onTouchImpulse(normX, normY, 0.2f, false)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     /** Вкладки строим по первому требованию: при запуске собирается только видимая. */
@@ -280,6 +344,16 @@ class MainActivity : AppCompatActivity() {
         val outgoing = previous?.let(pages::get)
         shownPage = id
         currentPage = id
+        val tabIdx = when (id) {
+            R.id.nav_music -> 0
+            R.id.nav_library -> 1
+            R.id.nav_download -> 2
+            R.id.nav_jobs -> 3
+            R.id.nav_settings -> 4
+            else -> 0
+        }
+        auroraHeader?.setTab(tabIdx)
+        auroraHeader?.setScrollOffset(0)
         ensurePage(id)
         if (id == R.id.nav_library && libraryDirty) refreshLibrary()
 

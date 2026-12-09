@@ -8,6 +8,7 @@
     android:fitsSystemWindows="true">
 
     <com.zagruzchik.app.CosmicAuroraHeaderView
+        android:id="@+id/cosmicAuroraHeader"
         android:layout_width="match_parent"
         android:layout_height="270dp"
         android:layout_gravity="top"
