@@ -6,6 +6,12 @@
     android:layout_height="match_parent"
     android:background="?attr/colorSurface">
 
+    <com.zagruzchik.app.CosmicAuroraHeaderView
+        android:id="@+id/playerAurora"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
     <View
         android:id="@+id/npBackground"
         android:layout_width="match_parent"

@@ -140,6 +140,7 @@ class NowPlayingActivity : AppCompatActivity() {
         dur = findViewById(R.id.npDur)
         play = findViewById(R.id.npPlay)
         glow = Aura.Glow(findViewById(R.id.npAura))
+        playerAurora = findViewById<CosmicAuroraHeaderView?>(R.id.playerAurora)?.apply { playerMode = true }
         loading = findViewById(R.id.npLoading)
         status = findViewById(R.id.npStatus)
         retry = findViewById(R.id.npRetry)
@@ -196,6 +197,7 @@ class NowPlayingActivity : AppCompatActivity() {
                 )
             }
         }
+        applyVisualMode()
         box.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val side = minOf(r - l, b - t).coerceAtLeast(0)
             if (frame.layoutParams.width != side) frame.post {
@@ -240,6 +242,7 @@ class NowPlayingActivity : AppCompatActivity() {
             positionSecond = -1L
             val d = controller?.let { Playback.duration(it) } ?: 0
             if (d > 0) pos.text = time((f * d).toLong())
+            playerAurora?.setScrollOffset((f * 1800f).toInt())
         }
         seek.onSeek = { f ->
             controller?.let { c -> val d = Playback.duration(c); if (d > 0) Playback.seek(c, (f * d).toLong()) }
@@ -341,6 +344,38 @@ class NowPlayingActivity : AppCompatActivity() {
         } else {
             c.pause()
         }
+    }
+
+    private var lastAuroraTouchX = 0f
+    private var lastAuroraTouchY = 0f
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        val aurora = playerAurora
+        if (aurora != null && aurora.isVisible) {
+            val w = window.decorView.width.coerceAtLeast(1).toFloat()
+            val h = window.decorView.height.coerceAtLeast(1).toFloat()
+            val normX = (ev.rawX / w).coerceIn(0f, 1f)
+            val normY = (ev.rawY / h).coerceIn(0f, 1f)
+            when (ev.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    lastAuroraTouchX = ev.rawX
+                    lastAuroraTouchY = ev.rawY
+                    aurora.onTouchImpulse(normX, normY, 0.45f, true)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dist = kotlin.math.hypot(ev.rawX - lastAuroraTouchX, ev.rawY - lastAuroraTouchY)
+                    val force = (0.35f + dist / 45f).coerceIn(0.35f, 1f)
+                    lastAuroraTouchX = ev.rawX
+                    lastAuroraTouchY = ev.rawY
+                    aurora.onTouchImpulse(normX, normY, force, true)
+                }
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    aurora.onTouchImpulse(normX, normY, 0.2f, false)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
@@ -468,6 +503,7 @@ class NowPlayingActivity : AppCompatActivity() {
         smoke?.playing = false
         spectrum?.setPlaying(false)
         edgeGlow?.setPlaying(false)
+        playerAurora?.setPlaybackIntensity(false)
         coverStyleOverlay?.setPlaying(false)
         discBack.playing = false
         findViewById<EqBarsView>(R.id.npEq).playing(false)
@@ -635,7 +671,11 @@ class NowPlayingActivity : AppCompatActivity() {
         // Сменилась песня — название, исполнитель и обложка мягко проявляются, а не подменяются рывком.
         val nowKey = if (pending) p.track?.let { it.title + "|" + it.artist } else c?.mediaMetadata?.let { "${it.title}|${it.artist}" }
         val changed = nowKey != null && nowKey != shownKey
-        if (changed) { shownKey = nowKey; fadeIn(title, 0); fadeIn(artist, 40); fadeIn(source, 80); coverFade = true }
+        if (changed) {
+            shownKey = nowKey
+            fadeIn(title, 0); fadeIn(artist, 40); fadeIn(source, 80); coverFade = true
+            playerAurora?.nudgeCamera(0.95f)
+        }
         if (pending) {
             val t = p.track!!
             title.text = t.title
@@ -693,10 +733,11 @@ class NowPlayingActivity : AppCompatActivity() {
         play.setImageResource(if (playRequested) R.drawable.ic_pause else R.drawable.ic_play_arrow)
         val eco = BatteryEcoMode.isEcoActive(this)
         val visualPlaying = playing && !eco
-        glow.playing(visualPlaying && !isTv && smoke == null)
+        glow.playing(visualPlaying && !isTv && smoke == null && playerAurora?.isVisible != true)
         smoke?.playing = visualPlaying
         spectrum?.setPlaying(visualPlaying)
         edgeGlow?.setPlaying(visualPlaying)
+        playerAurora?.setPlaybackIntensity(visualPlaying)
         coverStyleOverlay?.setPlaying(visualPlaying)
         discBack.playing = visualPlaying
         updateDiscSpin(playing && !discFlipped && CoverStyle.current(this).rotatesDisc)
@@ -771,17 +812,23 @@ class NowPlayingActivity : AppCompatActivity() {
         }
     }
 
+    private var playerAurora: CosmicAuroraHeaderView? = null
     private var smoke: SmokeView? = null
     private var spectrum: SpectrumView? = null
     private var edgeGlow: EdgeGlowView? = null
     private var coverStyleOverlay: CoverStyleOverlayView? = null
 
     private fun applyVisualMode() {
-        val eco = BatteryEcoMode.isEcoActive(this)
         val m = VisualMode.currentMode(this)
-        smoke?.visibility = if (!eco && (m == VisualMode.SMOKE || m == VisualMode.BOTH || m == VisualMode.SMOKE_EDGE)) View.VISIBLE else View.GONE
-        spectrum?.visibility = if (!eco && (m == VisualMode.SPECTRUM || m == VisualMode.BOTH)) View.VISIBLE else View.GONE
-        edgeGlow?.visibility = if (!eco && (m == VisualMode.EDGE_GLOW || m == VisualMode.SMOKE_EDGE)) View.VISIBLE else View.GONE
+        smoke?.visibility = View.GONE
+        spectrum?.visibility = View.GONE
+        edgeGlow?.visibility = View.GONE
+        val showAurora = !isTv && m != VisualMode.OFF
+        playerAurora?.visibility = if (showAurora) View.VISIBLE else View.GONE
+        if (playerAurora != null) {
+            findViewById<View?>(R.id.npBackground)?.visibility = if (showAurora) View.GONE else View.VISIBLE
+            findViewById<View?>(R.id.npAura)?.visibility = if (showAurora) View.INVISIBLE else View.VISIBLE
+        }
     }
 
     // ---- Диск переворачивается по нажатию ----
@@ -851,10 +898,23 @@ class NowPlayingActivity : AppCompatActivity() {
     private fun paintBackground(b: Bitmap?) {
         val surface = MaterialColors.getColor(cover, M.attr.colorSurface)
         // Бегунок — цвета основного акцента обложки; без обложки — фирменные цвета.
-        seek.accent = b?.let { Images.accent(it) } ?: NO_COVER_ACCENT
+        val c1 = b?.let { Images.dominant(it) }
+        val c2 = b?.let { Images.accent(it) }
+        seek.accent = c2 ?: NO_COVER_ACCENT
+        if (c1 != null && c2 != null) {
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(c2, hsv)
+            hsv[0] = (hsv[0] + 55f) % 360f
+            hsv[1] = 0.85f
+            hsv[2] = 0.95f
+            val c3 = android.graphics.Color.HSVToColor(hsv)
+            playerAurora?.setCoverPalette(c1, c2, c3)
+        } else {
+            playerAurora?.setCoverPalette(0xFF9D4EDD.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt())
+        }
         // Цвет обложки с оттенком ауры — сверху, плавно уходит в фон; вокруг обложки — свечение того же цвета.
         // С дымом — чистый цвет обложки, без подмешивания цвета приложения.
-        val tone = b?.let { if (smoke != null) Images.dominant(it) else ColorUtils.blendARGB(Images.dominant(it), Aura.VIOLET, 0.25f) } ?: NO_COVER_TONE // обложки нет — спокойный нейтральный фон, а не яркий цвет приложения
+        val tone = c1?.let { if (smoke != null) it else ColorUtils.blendARGB(it, Aura.VIOLET, 0.25f) } ?: NO_COVER_TONE // обложки нет — спокойный нейтральный фон, а не яркий цвет приложения
         glow.color(tone)
         val top = ColorUtils.blendARGB(tone, surface, 0.45f)
         findViewById<View>(R.id.npBackground).background =
