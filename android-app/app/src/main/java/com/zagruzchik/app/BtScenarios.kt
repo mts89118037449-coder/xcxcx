@@ -11,7 +11,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -550,9 +549,10 @@ object BtScenarios {
         }
         eqCard.addView(eqLabel)
 
-        val chipRow = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val chipGroup = com.google.android.material.chip.ChipGroup(a).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = a.dp(8)
+            chipSpacingVertical = a.dp(8)
         }
         val chipViews = ArrayList<Pair<String, TextView>>()
 
@@ -587,24 +587,18 @@ object BtScenarios {
                 }
             }
             chipViews.add(preset.name to chip)
-            chipRow.addView(
+            chipGroup.addView(
                 chip,
-                LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    rightMargin = a.dp(8)
-                },
+                ),
             )
         }
         updateChipStyles()
 
         eqCard.addView(
-            HorizontalScrollView(a).apply {
-                isHorizontalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                addView(chipRow)
-            },
+            chipGroup,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,

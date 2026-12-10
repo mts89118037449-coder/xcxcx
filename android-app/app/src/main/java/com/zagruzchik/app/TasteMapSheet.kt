@@ -16,7 +16,6 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -1025,13 +1024,13 @@ object TasteMapSheet {
                 typeface = fontSemi
                 setPadding(a.dp(2), a.dp(10), 0, a.dp(8))
             })
-            val tagRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-            val tagScroll = HorizontalScrollView(a).apply {
-                isHorizontalScrollBarEnabled = false
-                addView(tagRow)
+            val tagGroup = com.google.android.material.chip.ChipGroup(a).apply {
+                isSingleLine = false
+                chipSpacingHorizontal = a.dp(8)
+                chipSpacingVertical = a.dp(8)
             }
-            chips.take(8).forEachIndexed { idx, (label, color) ->
-                tagRow.addView(TextView(a).apply {
+            chips.take(8).forEach { (label, color) ->
+                tagGroup.addView(TextView(a).apply {
                     text = label
                     textSize = 12.5f
                     setTextColor(COLOR_TEXT_PRIMARY)
@@ -1042,11 +1041,9 @@ object TasteMapSheet {
                         setColor(ColorUtils.setAlphaComponent(color, 56))
                         setStroke(a.dp(1), ColorUtils.setAlphaComponent(color, 130))
                     }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) marginStart = a.dp(8)
-                })
+                }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            content.addView(tagScroll)
+            content.addView(tagGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         val maxH = (a.resources.displayMetrics.heightPixels * 0.76f).toInt()

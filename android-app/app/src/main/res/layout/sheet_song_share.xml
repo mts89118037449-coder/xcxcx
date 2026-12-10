@@ -3,14 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_glass_sheet"
+    android:background="@android:color/transparent"
     android:orientation="vertical"
-    android:paddingBottom="12dp">
+    android:paddingBottom="20dp">
 
     <com.google.android.material.bottomsheet.BottomSheetDragHandleView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:tint="#48FFFFFF" />
+        app:tint="#58C4B5FD" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -39,17 +39,20 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:fontFamily="@font/onest_semibold"
                 android:maxLines="1"
-                android:textAppearance="?attr/textAppearanceTitleMedium" />
+                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="#F8F7FC" />
 
             <TextView
                 android:id="@+id/shArtist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
+                android:fontFamily="@font/onest_regular"
                 android:maxLines="1"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:textColor="#B8B3C8" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -64,6 +67,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="6dp"
                     android:indeterminate="true"
+                    app:indicatorColor="#C4B5FD"
                     app:indicatorSize="14dp"
                     app:trackThickness="2dp" />
 
@@ -71,8 +75,9 @@
                     android:id="@+id/shStatus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:fontFamily="@font/onest_medium"
                     android:textAppearance="?attr/textAppearanceLabelMedium"
-                    android:textColor="?attr/colorPrimary" />
+                    android:textColor="#C4B5FD" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
@@ -82,15 +87,17 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="20dp"
         android:layout_marginTop="20dp"
+        android:fontFamily="@font/onest_medium"
         android:text="Отправить карточку со ссылками"
         android:textAppearance="?attr/textAppearanceTitleSmall"
-        android:textColor="?attr/colorOnSurfaceVariant" />
+        android:textColor="#B8B3C8" />
 
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="10dp"
         android:clipToPadding="false"
+        android:overScrollMode="never"
         android:paddingHorizontal="12dp"
         android:scrollbars="none">
 
@@ -106,7 +113,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
         android:layout_marginBottom="4dp"
-        app:dividerColor="#18FFFFFF" />
+        app:dividerColor="#1CFFFFFF" />
 
     <LinearLayout
         android:id="@+id/shActions"

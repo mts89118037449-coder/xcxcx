@@ -67,6 +67,15 @@ class ImportActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; fitsSystemWindows = true
             setPadding(dp(20), dp(8), dp(20), dp(32))
@@ -145,6 +154,12 @@ class ImportActivity : AppCompatActivity() {
 
         intent.getStringExtra(EXTRA_URL)?.let { prefill(it) } ?: clipboardLink()?.let { prefill(it) }
         renderSource()
+    }
+
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION")
+        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
     }
 
     private fun prefill(url: String) {
@@ -344,7 +359,13 @@ class ImportActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_URL = "url"
         const val EXTRA_FROM_SCREEN = "fromScreen"
-        fun open(ctx: Context, url: String? = null) = ctx.startActivity(Intent(ctx, ImportActivity::class.java).apply { url?.let { putExtra(EXTRA_URL, it) } })
+        fun open(ctx: Context, url: String? = null) {
+            ctx.startActivity(Intent(ctx, ImportActivity::class.java).apply { url?.let { putExtra(EXTRA_URL, it) } })
+            (ctx as? android.app.Activity)?.let {
+                @Suppress("DEPRECATION")
+                runCatching { it.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+            }
+        }
     }
 
     @Suppress("unused") private fun noop(v: View) = Unit

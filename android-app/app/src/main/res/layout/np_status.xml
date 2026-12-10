@@ -28,6 +28,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:maxLines="4"
+        android:shadowColor="#F006040D"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="5"
         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
     <com.google.android.material.button.MaterialButton

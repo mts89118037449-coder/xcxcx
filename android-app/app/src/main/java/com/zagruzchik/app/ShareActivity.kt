@@ -44,8 +44,11 @@ class ShareActivity : AppCompatActivity() {
         this.sheet = sheet
         val view = layoutInflater.inflate(R.layout.sheet_share, null)
         sheet.setContentView(view)
-        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         sheet.behavior.skipCollapsed = true
+        sheet.makeGlassSheet(view) {
+            sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            sheet.behavior.skipCollapsed = true
+        }
 
         view.findViewById<TextView>(R.id.service).text = Describe.of(url)
         view.findViewById<TextView>(R.id.url).text = url

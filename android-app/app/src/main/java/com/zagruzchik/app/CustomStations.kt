@@ -12,7 +12,6 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
@@ -246,9 +245,12 @@ object CustomStations {
                 setTextColor(muted)
                 setPadding(a.dp(2), a.dp(10), 0, a.dp(6))
             })
-            val pickScroll = HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false }
-            val pickRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-            topArtists.forEachIndexed { idx, artist ->
+            val pickGroup = com.google.android.material.chip.ChipGroup(a).apply {
+                isSingleLine = false
+                chipSpacingHorizontal = a.dp(8)
+                chipSpacingVertical = a.dp(8)
+            }
+            topArtists.forEach { artist ->
                 val chip = TextView(a).apply {
                     text = "+ $artist"
                     textSize = 12.5f
@@ -274,12 +276,9 @@ object CustomStations {
                         }
                     }
                 }
-                pickRow.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) marginStart = a.dp(7)
-                })
+                pickGroup.addView(chip, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            pickScroll.addView(pickRow)
-            root.addView(pickScroll)
+            root.addView(pickGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         fun styleChip(tv: TextView, active: Boolean) {
@@ -303,19 +302,20 @@ object CustomStations {
                 setTextColor(muted)
                 setPadding(a.dp(2), a.dp(12), 0, a.dp(7))
             })
-            val scroll = HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false }
-            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            val chipGroup = com.google.android.material.chip.ChipGroup(a).apply {
+                isSingleLine = false
+                chipSpacingHorizontal = a.dp(8)
+                chipSpacingVertical = a.dp(8)
+            }
             val views = mutableListOf<Pair<T, TextView>>()
-            items.forEachIndexed { idx, item ->
+            items.forEach { item ->
                 val chip = TextView(a).apply {
                     text = labelOf(item)
                     textSize = 13.5f
                     typeface = fontMed
                     setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
                 }
-                row.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) marginStart = a.dp(8)
-                })
+                chipGroup.addView(chip, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 views += item to chip
                 chip.setOnClickListener {
                     it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -324,8 +324,7 @@ object CustomStations {
                 }
             }
             views.forEach { (k, v) -> styleChip(v, k == get()) }
-            scroll.addView(row)
-            root.addView(scroll)
+            root.addView(chipGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         addChips("Настроение", AuraTuner.Mood.values(), { it.label }, { mood }, { mood = it })
@@ -389,14 +388,12 @@ object CustomStations {
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val muted = 0xFFA8A4B8.toInt()
 
-        val scroll = HorizontalScrollView(a).apply {
-            isHorizontalScrollBarEnabled = false
+        val chipGroup = com.google.android.material.chip.ChipGroup(a).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = a.dp(8)
+            chipSpacingVertical = a.dp(8)
             clipToPadding = false
             setPadding(a.dp(16), a.dp(4), a.dp(16), a.dp(4))
-        }
-        val row = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
         }
 
         val stations = all(a)
@@ -452,9 +449,7 @@ object CustomStations {
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(0, a.dp(3), 0, 0)
             })
-            row.addView(card, LinearLayout.LayoutParams(a.dp(168), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (idx > 0) marginStart = a.dp(10)
-            })
+            chipGroup.addView(card, ViewGroup.LayoutParams(a.dp(168), ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         val addCard = LinearLayout(a).apply {
@@ -484,11 +479,8 @@ object CustomStations {
             typeface = fontMed
             setPadding(0, a.dp(3), 0, 0)
         })
-        row.addView(addCard, LinearLayout.LayoutParams(a.dp(142), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (stations.isNotEmpty()) marginStart = a.dp(10)
-        })
+        chipGroup.addView(addCard, ViewGroup.LayoutParams(a.dp(142), ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        scroll.addView(row)
-        return scroll
+        return chipGroup
     }
 }

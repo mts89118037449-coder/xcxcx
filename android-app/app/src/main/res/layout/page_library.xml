@@ -38,6 +38,10 @@
             android:fontFamily="@font/onest_medium"
             android:gravity="center"
             android:includeFontPadding="false"
+            android:shadowColor="#E606040D"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="5"
             android:text="+"
             android:textColor="?attr/colorOnSurface"
             android:textSize="22sp" />

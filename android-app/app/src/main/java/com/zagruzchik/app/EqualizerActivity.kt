@@ -17,6 +17,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -29,6 +30,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.round
 
 /** Кривая эквалайзера: 5 точек, тянутся пальцем вверх-вниз; линия и заливка — аурой. */
@@ -98,6 +100,9 @@ class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
  * пресеты, бас/3D, плавные переходы (кроссфейд) и системные улучшения звука.
  */
 class EqualizerActivity : AppCompatActivity() {
+    private var auroraHeader: CosmicAuroraHeaderView? = null
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
     private lateinit var curve: EqCurveView
     private lateinit var soundModeRow: ChipGroup
     private lateinit var tuneCard: LinearLayout
@@ -116,6 +121,15 @@ class EqualizerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        }
         val onSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
         val muted = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
         val fontSemibold = ResourcesCompat.getFont(this, R.font.onest_semibold)
@@ -127,7 +141,7 @@ class EqualizerActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; fitsSystemWindows = true
             setPadding(dp(20), dp(8), dp(20), dp(28))
-            setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface, Color.BLACK))
+            setBackgroundColor(Color.TRANSPARENT)
         }
 
         fun toggle(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -161,6 +175,7 @@ class EqualizerActivity : AppCompatActivity() {
         head.addView(TextView(this).apply {
             text = "Эквалайзер"; textSize = 24f; setTextColor(onSurface)
             typeface = ResourcesCompat.getFont(this@EqualizerActivity, R.font.onest_bold)
+            setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), 0xF006040D.toInt())
             setPadding(dp(14), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         sw = MaterialSwitch(this).apply { contentDescription = "Включить эквалайзер" }
@@ -432,7 +447,48 @@ class EqualizerActivity : AppCompatActivity() {
             text = "Работает для музыки в приложении. При трансляции на ТВ звук настраивается на самом устройстве."
             textSize = 13f; setTextColor(muted); setPadding(0, dp(16), 0, 0)
         })
-        setContentView(androidx.core.widget.NestedScrollView(this).apply { addView(root) })
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(0xFF08070E.toInt())
+        }
+        val aurora = CosmicAuroraHeaderView(this).also { auroraHeader = it }
+        val activeCover = CosmicAuroraHeaderView.sharedCoverColors
+        if (activeCover != null && activeCover.size >= 3) {
+            aurora.setCoverPalette(activeCover[0], activeCover[1], activeCover[2])
+        } else {
+            Playback.currentItem()?.track?.cover?.takeIf { it.isNotBlank() }?.let { url ->
+                Images.load(url) { bmp ->
+                    if (isDestroyed || isFinishing) return@load
+                    runCatching {
+                        val c1 = Images.dominant(bmp)
+                        val c2 = Images.accent(bmp)
+                        val hsv = FloatArray(3)
+                        Color.colorToHSV(c2, hsv)
+                        hsv[0] = (hsv[0] + 55f) % 360f
+                        hsv[1] = 0.85f
+                        hsv[2] = 0.95f
+                        val c3 = Color.HSVToColor(hsv)
+                        aurora.setCoverPalette(c1, c2, c3)
+                        CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
+                    }
+                }
+            }
+        }
+        container.addView(
+            aurora,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260), Gravity.TOP)
+        )
+        val scrollView = androidx.core.widget.NestedScrollView(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+            addView(root)
+            setOnScrollChangeListener { _, _, scrollY, _, _ ->
+                auroraHeader?.setScrollOffset(scrollY)
+            }
+        }
+        container.addView(
+            scrollView,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        setContentView(container)
 
         sw.setOnCheckedChangeListener { _, on -> AudioFx.setEnabled(this, on); render() }
         curve.onChange = { g, done -> if (done) { AudioFx.setGains(this, g); render() } else AudioFx.setGains(this, g) }
@@ -448,6 +504,41 @@ class EqualizerActivity : AppCompatActivity() {
         renderEffectTuning()
         drawCrossfade()
         render()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val header = auroraHeader
+        if (header != null) {
+            val w = window.decorView.width.coerceAtLeast(1).toFloat()
+            val h = window.decorView.height.coerceAtLeast(1).toFloat()
+            val normX = (ev.rawX / w).coerceIn(0f, 1f)
+            val normY = (ev.rawY / h).coerceIn(0f, 1f)
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchX = ev.rawX
+                    lastTouchY = ev.rawY
+                    header.onTouchImpulse(normX, normY, 0.45f, true)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dist = hypot(ev.rawX - lastTouchX, ev.rawY - lastTouchY)
+                    val force = (0.35f + dist / 45f).coerceIn(0.35f, 1f)
+                    lastTouchX = ev.rawX
+                    lastTouchY = ev.rawY
+                    header.onTouchImpulse(normX, normY, force, true)
+                }
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> {
+                    header.onTouchImpulse(normX, normY, 0.2f, false)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION")
+        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
     }
 
     private fun activeTuneMode(): SoundModes.Mode =

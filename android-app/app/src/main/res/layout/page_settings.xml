@@ -58,6 +58,10 @@
                 android:paddingStart="6dp"
                 android:paddingTop="12dp"
                 android:paddingBottom="6dp"
+                android:shadowColor="#E606040D"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="5"
                 android:text="ЗВУК И ПЛЕЕР"
                 android:textColor="#9895A8"
                 android:textSize="11.5sp" />
@@ -87,6 +91,10 @@
                 android:paddingStart="6dp"
                 android:paddingTop="18dp"
                 android:paddingBottom="6dp"
+                android:shadowColor="#E606040D"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="5"
                 android:text="МЕДИАТЕКА И ОФЛАЙН"
                 android:textColor="#9895A8"
                 android:textSize="11.5sp" />
@@ -116,6 +124,10 @@
                 android:paddingStart="6dp"
                 android:paddingTop="18dp"
                 android:paddingBottom="6dp"
+                android:shadowColor="#E606040D"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="5"
                 android:text="ИСТОЧНИКИ И СИСТЕМА"
                 android:textColor="#9895A8"
                 android:textSize="11.5sp" />

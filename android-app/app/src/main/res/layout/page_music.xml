@@ -49,6 +49,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="SoundAura"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:textAppearance="@style/TA.HeadlineSmall"
                     android:visibility="gone" />
             </LinearLayout>
@@ -172,12 +176,20 @@
                 <TextView
                     android:id="@+id/catalogTitle"
                     style="@style/SectionTitle"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:text="Песни" />
 
                 <TextView
                     android:id="@+id/catalogEmpty"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:text="В каталогах ничего не нашлось — смотрите ниже"
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     android:textColor="?attr/colorOnSurfaceVariant"
@@ -197,6 +209,10 @@
 
                     <TextView
                         style="@style/SectionTitle"
+                        android:shadowColor="#E606040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
                         android:text="Открытые источники" />
 
                     <com.google.android.material.progressindicator.CircularProgressIndicator
@@ -214,6 +230,10 @@
                     android:id="@+id/webHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:text="SoundCloud, Hitmotop, YouTube и другие"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />

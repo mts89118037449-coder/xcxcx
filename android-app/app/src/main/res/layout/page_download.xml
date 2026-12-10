@@ -41,10 +41,10 @@
                 android:fontFamily="@font/onest_regular"
                 android:maxLines="1"
                 android:text="Загрузка по ссылке и умные функции SoundAura"
-            android:shadowColor="#F006040D"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="7"
+                android:shadowColor="#E606040D"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="5"
                 android:textColor="#9E98B3"
                 android:textSize="13.5sp" />
         </LinearLayout>
@@ -150,6 +150,10 @@
 
                 <TextView
                     android:id="@+id/searchEmpty"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
@@ -180,6 +184,10 @@
                     android:layout_marginBottom="10dp"
                     android:fontFamily="@font/onest_semibold"
                     android:letterSpacing="0.08"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:text="ФОРМАТ И КАЧЕСТВО"
                     android:textColor="#9895A8"
                     android:textSize="11.5sp" />
@@ -382,6 +390,10 @@
                     android:layout_marginBottom="10dp"
                     android:fontFamily="@font/onest_semibold"
                     android:letterSpacing="0.08"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:text="ФУНКЦИИ SOUNDAURA"
                     android:textColor="#9895A8"
                     android:textSize="11.5sp" />

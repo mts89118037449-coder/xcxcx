@@ -496,16 +496,14 @@ class LibraryPage(
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
         // Порядок: недавние, по алфавиту, часто слушаемые.
-        val sortScroll = HorizontalScrollView(a).apply {
-            isHorizontalScrollBarEnabled = false
-            isHorizontalFadingEdgeEnabled = true
-            setFadingEdgeLength(a.dp(24))
-            overScrollMode = View.OVER_SCROLL_NEVER
+        val sortChips = com.google.android.material.chip.ChipGroup(a).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = a.dp(6)
+            chipSpacingVertical = a.dp(6)
         }
-        val chips = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         Sort.entries.forEach { s ->
             val on = s == sort
-            chips.addView(TextView(a).apply {
+            sortChips.addView(TextView(a).apply {
                 text = s.label; textSize = 13f; typeface = font(if (on) R.font.onest_semibold else R.font.onest_regular)
                 includeFontPadding = false
                 setTextColor(if (on) onSurface else muted)
@@ -516,10 +514,9 @@ class LibraryPage(
                     else setStroke(a.dp(1), androidx.core.content.ContextCompat.getColor(a, R.color.line))
                 }
                 setOnClickListener { sort = s; refresh(reset = true) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = a.dp(6) })
+            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        sortScroll.addView(chips)
-        content.addView(sortScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })
+        content.addView(sortChips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })
         pagedChunked(items) { i, q ->
             tintLikedHeart(
                 row(content, q.track, q.local, Rows.statusOf(q.track, q.local), false) { Playback.playQueue(a, items, i) }

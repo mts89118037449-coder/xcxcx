@@ -81,7 +81,7 @@ object LyricsSheet {
         val fontMedium = ResourcesCompat.getFont(act, R.font.onest_medium) ?: Typeface.DEFAULT
         val fontRegular = ResourcesCompat.getFont(act, R.font.onest_regular) ?: Typeface.DEFAULT
 
-        val topCornerRadius = act.dp(26).toFloat()
+        val topCornerRadius = act.dp(28).toFloat()
         fun makeAtmosphericBg(topAccent: Int, bottomAccent: Int): GradientDrawable {
             val colors = buildAtmosphericColors(topAccent, bottomAccent)
             return GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, colors).apply {
@@ -91,6 +91,8 @@ object LyricsSheet {
                     0f, 0f,
                     0f, 0f,
                 )
+                setStroke(act.dp(1).coerceAtLeast(1), 0x389D4EDD)
+                alpha = 0xEB
             }
         }
 
@@ -99,7 +101,7 @@ object LyricsSheet {
 
         val root = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
-            background = makeAtmosphericBg(initialC1, initialC2)
+            setBackgroundColor(Color.TRANSPARENT)
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)
         }
 
@@ -111,16 +113,16 @@ object LyricsSheet {
             false
         }
 
-        // 1. Subtle centered drag pill (36dp × 4dp, #44FFFFFF) in generous touch zone
+        // 1. Subtle centered drag pill (40dp × 4dp, cosmic glass tint) in generous touch zone
         val dragPillZone = FrameLayout(act).apply {
             setPadding(0, act.dp(10), 0, act.dp(10))
             setOnTouchListener(enableDragOnTouch)
             addView(View(act).apply {
                 background = GradientDrawable().apply {
                     cornerRadius = act.dp(2).toFloat()
-                    setColor(0x44FFFFFF)
+                    setColor(0x58C4B5FD)
                 }
-            }, FrameLayout.LayoutParams(act.dp(36), act.dp(4), Gravity.CENTER))
+            }, FrameLayout.LayoutParams(act.dp(40), act.dp(4), Gravity.CENTER))
         }
         root.addView(dragPillZone, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -954,10 +956,9 @@ object LyricsSheet {
 
         root.minimumHeight = sheetHeight
         dlg.setContentView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight))
-        dlg.setOnShowListener {
+        dlg.makeGlassSheet(root) {
             val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             if (sheet != null) {
-                sheet.setBackgroundColor(Color.TRANSPARENT)
                 sheet.layoutParams = sheet.layoutParams.apply { height = sheetHeight }
             }
             root.layoutParams = (root.layoutParams ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)).apply {

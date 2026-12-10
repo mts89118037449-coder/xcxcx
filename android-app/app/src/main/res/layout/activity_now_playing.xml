@@ -93,6 +93,10 @@
                         android:layout_height="wrap_content"
                         android:text="0:00"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:shadowColor="#F006040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
                         android:textColor="#D6FFFFFF" />
 
                     <TextView
@@ -101,6 +105,10 @@
                         android:paddingHorizontal="6dp"
                         android:text="/"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:shadowColor="#F006040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
                         android:textColor="#66FFFFFF" />
 
                     <TextView
@@ -109,6 +117,10 @@
                         android:layout_height="wrap_content"
                         android:text="0:00"
                         android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:shadowColor="#F006040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
                         android:textColor="#88FFFFFF" />
                 </LinearLayout>
 
@@ -121,6 +133,10 @@
                     android:gravity="center"
                     android:maxLines="1"
                     android:textAppearance="@style/TA.Headline"
+                    android:shadowColor="#F006040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1.5"
+                    android:shadowRadius="7"
                     android:textColor="#FFFFFFFF"
                     android:textSize="24sp" />
 
@@ -134,6 +150,10 @@
                     android:gravity="center"
                     android:maxLines="1"
                     android:textAppearance="?attr/textAppearanceBodyLarge"
+                    android:shadowColor="#F006040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:textColor="#B8FFFFFF" />
 
                 <TextView
@@ -145,6 +165,10 @@
                     android:gravity="center"
                     android:maxLines="1"
                     android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:shadowColor="#F006040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:visibility="gone" />
             </LinearLayout>

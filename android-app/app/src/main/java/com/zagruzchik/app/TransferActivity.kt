@@ -47,6 +47,15 @@ class TransferActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        }
         setContentView(R.layout.activity_transfer)
         url = intent.getStringExtra(EXTRA_URL)
         hint = intent.getStringExtra(EXTRA_HINT)
@@ -87,6 +96,12 @@ class TransferActivity : AppCompatActivity() {
             finish()
         }
         load()
+    }
+
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION")
+        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
     }
 
     private fun load() {
@@ -217,6 +232,10 @@ class TransferActivity : AppCompatActivity() {
                     .putExtra(EXTRA_TITLE, t.title).putExtra(EXTRA_ARTIST, t.artist).putExtra(EXTRA_URL, url)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+            (ctx as? Activity)?.let {
+                @Suppress("DEPRECATION")
+                runCatching { it.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+            }
         }
 
         fun open(activity: Activity, url: String, hint: String?) {
@@ -224,6 +243,8 @@ class TransferActivity : AppCompatActivity() {
                 Intent(activity, TransferActivity::class.java).putExtra(EXTRA_URL, url).putExtra(EXTRA_HINT, hint)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
+            @Suppress("DEPRECATION")
+            runCatching { activity.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
         }
     }
 }

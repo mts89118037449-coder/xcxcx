@@ -38,8 +38,11 @@ object SongShareSheet {
         val sheet = BottomSheetDialog(activity)
         val v = activity.layoutInflater.inflate(R.layout.sheet_song_share, null)
         sheet.setContentView(v)
-        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
         sheet.behavior.skipCollapsed = true
+        sheet.makeGlassSheet(v) {
+            sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            sheet.behavior.skipCollapsed = true
+        }
 
         v.findViewById<TextView>(R.id.shTitle).text = track.title
         v.findViewById<TextView>(R.id.shArtist).text = track.artist

@@ -25,6 +25,10 @@
         app:autoSizeMinTextSize="12sp"
         app:autoSizeMaxTextSize="14sp"
         app:autoSizeStepGranularity="1sp"
+        android:shadowColor="#F006040D"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="5"
         android:textColor="#78FFFFFF" />
 
     <androidx.appcompat.widget.AppCompatTextView
@@ -36,6 +40,10 @@
         android:fontFamily="@font/onest"
         android:gravity="center_vertical"
         android:maxLines="2"
+        android:shadowColor="#F006040D"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="5"
         android:textColor="@android:color/white"
         android:textFontWeight="700"
         android:textSize="19sp"
@@ -55,5 +63,9 @@
         app:autoSizeMinTextSize="12sp"
         app:autoSizeMaxTextSize="14sp"
         app:autoSizeStepGranularity="1sp"
+        android:shadowColor="#F006040D"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="5"
         android:textColor="#78FFFFFF" />
 </LinearLayout>

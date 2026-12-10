@@ -18,7 +18,6 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -713,16 +712,14 @@ object AuraBlend {
             setPadding(0, a.dp(12), 0, a.dp(6))
             visibility = View.GONE
         }
-        val artistsScroll = HorizontalScrollView(a).apply {
-            isHorizontalScrollBarEnabled = false
+        val artistsGroup = com.google.android.material.chip.ChipGroup(a).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = a.dp(8)
+            chipSpacingVertical = a.dp(8)
             visibility = View.GONE
         }
-        val artistsRow = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-        }
-        artistsScroll.addView(artistsRow)
         resultBox.addView(commonTitle)
-        resultBox.addView(artistsScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        resultBox.addView(artistsGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val playMixBtn = TextView(a).apply {
             text = "▶ Слушать Общий микс"
@@ -777,10 +774,10 @@ object AuraBlend {
                     percentValue.text = "${result.percent}%"
                     percentDesc.text = "${compatibilityCaption(result.percent)} · ${result.mixedTracks.size} треков"
 
-                    artistsRow.removeAllViews()
+                    artistsGroup.removeAllViews()
                     if (result.commonArtists.isNotEmpty()) {
                         commonTitle.visibility = View.VISIBLE
-                        artistsScroll.visibility = View.VISIBLE
+                        artistsGroup.visibility = View.VISIBLE
                         for (artist in result.commonArtists) {
                             val pill = TextView(a).apply {
                                 text = artist
@@ -796,16 +793,14 @@ object AuraBlend {
                                     setStroke(a.dp(1), 0x38FFFFFF)
                                 }
                             }
-                            artistsRow.addView(
+                            artistsGroup.addView(
                                 pill,
-                                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    marginEnd = a.dp(8)
-                                },
+                                ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
                             )
                         }
                     } else {
                         commonTitle.visibility = View.GONE
-                        artistsScroll.visibility = View.GONE
+                        artistsGroup.visibility = View.GONE
                     }
                     resultBox.visibility = View.VISIBLE
                 }

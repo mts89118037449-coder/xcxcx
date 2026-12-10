@@ -7,7 +7,6 @@ import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -437,9 +436,10 @@ object PlayerMenuSheet {
         root.addView(buildRow(row2, topGapDp = 8))
 
         // 3) Нижняя компактная горизонтальная полоса пилюль
-        val pillsRow = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val pillsGroup = com.google.android.material.chip.ChipGroup(a).apply {
+            isSingleLine = false
+            chipSpacingHorizontal = a.dp(8)
+            chipSpacingVertical = a.dp(8)
             setPadding(a.dp(2), a.dp(12), a.dp(2), a.dp(2))
         }
 
@@ -489,10 +489,8 @@ object PlayerMenuSheet {
                     }
                 }
             }
-            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, a.dp(36)).apply {
-                if (pillsRow.childCount > 0) leftMargin = a.dp(8)
-            }
-            pillsRow.addView(pill, lp)
+            val lp = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            pillsGroup.addView(pill, lp)
         }
 
         cb.onTrackRadio?.let { trackRadioAction ->
@@ -589,12 +587,7 @@ object PlayerMenuSheet {
             )
         }
 
-        val hScroll = HorizontalScrollView(a).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-            addView(pillsRow)
-        }
-        root.addView(hScroll)
+        root.addView(pillsGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         dlg.setContentView(root)
         dlg.makeGlassSheet(root) {

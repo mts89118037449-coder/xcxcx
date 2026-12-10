@@ -30,6 +30,15 @@ class TelegramActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; setPadding(dp(20), dp(8), dp(20), dp(32)) }
         root.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_arrow_back); setColorFilter(onSurface); background = getDrawable(R.drawable.bg_round_button)
@@ -68,6 +77,12 @@ class TelegramActivity : AppCompatActivity() {
         root.addView(box)
         setContentView(ScrollView(this).apply { addView(root) })
         Telegram.start(this)
+    }
+
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION")
+        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
     }
 
     override fun onResume() { super.onResume(); Telegram.listen(listener); shown = null; render() }
@@ -159,7 +174,13 @@ class TelegramActivity : AppCompatActivity() {
     private fun toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
 
     companion object {
-        fun open(ctx: Context) = ctx.startActivity(Intent(ctx, TelegramActivity::class.java))
+        fun open(ctx: Context) {
+            ctx.startActivity(Intent(ctx, TelegramActivity::class.java))
+            (ctx as? android.app.Activity)?.let {
+                @Suppress("DEPRECATION")
+                runCatching { it.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+            }
+        }
     }
 
     @Suppress("unused") private fun g() = Gravity.CENTER

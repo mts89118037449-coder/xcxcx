@@ -3,30 +3,33 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_glass_sheet"
+    android:background="@android:color/transparent"
     android:orientation="vertical"
     android:paddingHorizontal="20dp"
-    android:paddingBottom="20dp">
+    android:paddingBottom="24dp">
 
     <com.google.android.material.bottomsheet.BottomSheetDragHandleView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:tint="#48FFFFFF" />
+        app:tint="#58C4B5FD" />
 
     <TextView
         android:id="@+id/service"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:fontFamily="@font/onest_semibold"
         android:textAppearance="?attr/textAppearanceLabelLarge"
-        android:textColor="?attr/colorPrimary" />
+        android:textColor="#C4B5FD" />
 
     <TextView
         android:id="@+id/headline"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
+        android:fontFamily="@font/onest_bold"
         android:text="Скачать"
-        android:textAppearance="?attr/textAppearanceHeadlineSmall" />
+        android:textAppearance="?attr/textAppearanceHeadlineSmall"
+        android:textColor="#F8F7FC" />
 
     <TextView
         android:id="@+id/url"
@@ -34,9 +37,10 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:ellipsize="middle"
+        android:fontFamily="@font/onest_regular"
         android:singleLine="true"
         android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant" />
+        android:textColor="#B8B3C8" />
 
     <com.google.android.material.button.MaterialButtonToggleGroup
         android:id="@+id/formats"

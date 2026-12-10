@@ -67,6 +67,10 @@
                         android:id="@+id/colHeroName"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:shadowColor="#F006040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1.5"
+                        android:shadowRadius="7"
                         android:textAppearance="@style/TA.Headline"
                         android:textColor="#F8F7FC"
                         android:textSize="36sp" />
@@ -76,6 +80,10 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
+                        android:shadowColor="#F006040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="#B8B3C8" />
                 </LinearLayout>
@@ -123,6 +131,10 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="20dp"
                         android:gravity="center"
+                        android:shadowColor="#F006040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1.5"
+                        android:shadowRadius="7"
                         android:textAppearance="@style/TA.HeadlineSmall"
                         android:textColor="#F8F7FC"
                         android:textSize="24sp" />
@@ -134,6 +146,10 @@
                         android:layout_marginTop="6dp"
                         android:background="?attr/selectableItemBackground"
                         android:gravity="center"
+                        android:shadowColor="#F006040D"
+                        android:shadowDx="0"
+                        android:shadowDy="1"
+                        android:shadowRadius="5"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="#B8B3C8" />
                 </LinearLayout>
@@ -260,6 +276,10 @@
 
             <TextView
                 android:id="@+id/colBarTitle"
+                android:shadowColor="#F006040D"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="5"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"
