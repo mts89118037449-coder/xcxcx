@@ -25,7 +25,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.google.android.material.chip.ChipGroup
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import java.util.Locale
@@ -121,6 +120,10 @@ class EqualizerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             runCatching {
                 overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
@@ -130,8 +133,8 @@ class EqualizerActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
         }
-        val onSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
-        val muted = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, Color.GRAY)
+        val onSurface = COSMIC_ON_SURFACE
+        val muted = COSMIC_MUTED
         val fontSemibold = ResourcesCompat.getFont(this, R.font.onest_semibold)
         val fontMedium = ResourcesCompat.getFont(this, R.font.onest_medium)
         val fontRegular = ResourcesCompat.getFont(this, R.font.onest_regular)
@@ -561,7 +564,7 @@ class EqualizerActivity : AppCompatActivity() {
     }
 
     private fun drawSoundModes() {
-        val onSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
+        val onSurface = COSMIC_ON_SURFACE
         val lineColor = ContextCompat.getColor(this, R.color.line)
         val fontSemibold = ResourcesCompat.getFont(this, R.font.onest_semibold)
         val fontRegular = ResourcesCompat.getFont(this, R.font.onest_regular)
@@ -601,7 +604,7 @@ class EqualizerActivity : AppCompatActivity() {
     }
 
     private fun drawCrossfade() {
-        val onSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
+        val onSurface = COSMIC_ON_SURFACE
         val lineColor = ContextCompat.getColor(this, R.color.line)
         val fontSemibold = ResourcesCompat.getFont(this, R.font.onest_semibold)
         val fontRegular = ResourcesCompat.getFont(this, R.font.onest_regular)
@@ -651,7 +654,7 @@ class EqualizerActivity : AppCompatActivity() {
             presets.addView(TextView(this).apply {
                 text = name; textSize = 14f
                 typeface = ResourcesCompat.getFont(this@EqualizerActivity, if (sel) R.font.onest_semibold else R.font.onest_regular)
-                setTextColor(if (sel) Color.WHITE else MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE))
+                setTextColor(if (sel) Color.WHITE else COSMIC_ON_SURFACE)
                 setPadding(dp(16), dp(9), dp(16), dp(9))
                 background = if (sel) AuraColors.drawable(this@EqualizerActivity, dp(18).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
                 else GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), ContextCompat.getColor(this@EqualizerActivity, R.color.line)) }
@@ -665,6 +668,8 @@ class EqualizerActivity : AppCompatActivity() {
     }
 
     companion object {
+        internal const val COSMIC_ON_SURFACE = 0xFFF8F7FC.toInt()
+        internal const val COSMIC_MUTED = 0xFFB8B3C8.toInt()
         /** Чистое форматирование длительности кроссфейда для пилюль и юнит-тестов. */
         internal fun formatCrossfadeOption(sec: Int): String = if (sec <= 0) "Выкл" else "$sec с"
 

@@ -4,7 +4,8 @@ import org.json.JSONObject
 
 /**
  * Audius — открытая музыкальная платформа (API v1 без ключа):
- * возвращает прямую ссылку на MP3-поток 320 kbps, длительность и обложку.
+ * возвращает прямую ссылку на аудиопоток, длительность и обложку.
+ * Реальная доступность потока проверяется отдельно перед воспроизведением.
  */
 object AudiusSource {
     const val NAME = "Audius"
@@ -16,9 +17,7 @@ object AudiusSource {
         if (q.isEmpty()) return emptyList()
         SourceTelemetry.recordSearched(NAME)
         val raw = Http.get("$BASE/tracks/search?query=${Http.enc(q)}&app_name=$APP_NAME", timeoutMs = 5500)
-        val results = parseSearchJson(raw)
-        if (results.isNotEmpty()) SourceTelemetry.recordStreamFound(NAME)
-        return results
+        return parseSearchJson(raw)
     }
 
     internal fun parseSearchJson(rawJson: String): List<MusicSearch.Option> {
@@ -49,7 +48,7 @@ object AudiusSource {
                 url = streamUrl,
                 cover = cover,
                 source = NAME,
-                bitrateKbps = 320,
+                bitrateKbps = o.optInt("bitrate", 0).coerceAtLeast(0),
             )
         }
         return out

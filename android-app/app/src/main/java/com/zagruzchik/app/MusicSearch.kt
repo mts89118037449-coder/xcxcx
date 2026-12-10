@@ -895,9 +895,10 @@ object Streams {
             log += "Audius [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += AudiusSource.NAME
             ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+                SourceTelemetry.recordStreamFound(AudiusSource.NAME)
                 picked[AudiusSource.NAME] = "direct:${c.url}"
-                val kbps = c.bitrateKbps.takeIf { it > 0 } ?: 320
-                StreamInfo(c.url, c.url, "${AudiusSource.NAME} · MP3 $kbps", t.cover ?: c.cover, c.title)
+                val label = if (c.bitrateKbps > 0) "${AudiusSource.NAME} · ${c.bitrateKbps} kbps" else AudiusSource.NAME
+                StreamInfo(c.url, c.url, label, t.cover ?: c.cover, c.title)
             }.also {
                 val dt = System.currentTimeMillis() - t0
                 if (it != null) recordVpnSuccess(vpnOn, AudiusSource.NAME, dt)

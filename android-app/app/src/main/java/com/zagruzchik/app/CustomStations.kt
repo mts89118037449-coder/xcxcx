@@ -202,6 +202,22 @@ object CustomStations {
             setStroke(a.dp(1), 0x24FFFFFF)
         }
 
+        val form = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 0, 0, a.dp(8))
+        }
+        val formScroll = object : androidx.core.widget.NestedScrollView(a) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val maxH = (a.resources.displayMetrics.heightPixels * 0.54f).toInt()
+                val capped = MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, capped)
+            }
+        }.apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = true
+            addView(form, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
         val nameInput = EditText(a).apply {
             hint = "Название станции (например: Ночной драйв)"
             setHintTextColor(0x70A8A4B8)
@@ -212,7 +228,7 @@ object CustomStations {
             setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
             background = inputBg()
         }
-        root.addView(nameInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        form.addView(nameInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val artistsInput = EditText(a).apply {
             hint = "Артисты через запятую (например: Miyagi, Скриптонит)"
@@ -224,7 +240,7 @@ object CustomStations {
             setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
             background = inputBg()
         }
-        root.addView(artistsInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        form.addView(artistsInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = a.dp(10)
         })
 
@@ -239,7 +255,7 @@ object CustomStations {
             .take(10)
 
         if (topArtists.isNotEmpty()) {
-            root.addView(TextView(a).apply {
+            form.addView(TextView(a).apply {
                 text = "Быстрый выбор из любимых"
                 textSize = 12.5f
                 setTextColor(muted)
@@ -278,7 +294,7 @@ object CustomStations {
                 }
                 pickGroup.addView(chip, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
-            root.addView(pickGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            form.addView(pickGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         fun styleChip(tv: TextView, active: Boolean) {
@@ -296,7 +312,7 @@ object CustomStations {
         }
 
         fun <T> addChips(title: String, items: Array<T>, labelOf: (T) -> String, get: () -> T, set: (T) -> Unit) {
-            root.addView(TextView(a).apply {
+            form.addView(TextView(a).apply {
                 text = title
                 textSize = 13f
                 setTextColor(muted)
@@ -324,7 +340,7 @@ object CustomStations {
                 }
             }
             views.forEach { (k, v) -> styleChip(v, k == get()) }
-            root.addView(chipGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            form.addView(chipGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
 
         addChips("Настроение", AuraTuner.Mood.values(), { it.label }, { mood }, { mood = it })
@@ -371,14 +387,20 @@ object CustomStations {
                 onSaved()
             }
         }
+        root.addView(formScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(createBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = a.dp(20)
+            topMargin = a.dp(14)
         })
 
         dlg.setContentView(root)
         dlg.makeGlassSheet(root) {
             val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            if (sheet != null) BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
+            if (sheet != null) {
+                BottomSheetBehavior.from(sheet).apply {
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
         }
         dlg.show()
     }
