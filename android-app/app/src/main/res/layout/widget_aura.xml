@@ -6,12 +6,63 @@
     android:background="@drawable/bg_widget_aura"
     android:clipToOutline="true">
 
-    <ImageView
-        android:id="@+id/widgetAurora"
+    <ViewFlipper
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:importantForAccessibility="no"
-        android:scaleType="fitXY" />
+        android:autoStart="true"
+        android:flipInterval="280"
+        android:importantForAccessibility="noHideDescendants"
+        android:inAnimation="@anim/widget_aurora_in"
+        android:outAnimation="@anim/widget_aurora_out">
+
+        <ImageView
+            android:id="@+id/widgetAurora1"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/widgetAurora2"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/widgetAurora3"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/widgetAurora4"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/widgetAurora5"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/widgetAurora6"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/widgetAurora7"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+
+        <ImageView
+            android:id="@+id/widgetAurora8"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:scaleType="fitXY" />
+    </ViewFlipper>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -62,6 +113,18 @@
                 android:textColor="#B3FFFFFF"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/widgetPrevious"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Предыдущий трек"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_previous"
+            android:tint="#FFFFFFFF"
+            android:visibility="gone" />
 
         <ImageButton
             android:id="@+id/widgetPlayPause"

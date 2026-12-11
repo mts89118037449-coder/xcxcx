@@ -1136,11 +1136,13 @@ object Playback {
         return History.all.any { it.kind == Kind.MUSIC && (curKey == null || Library.key(it.track) != curKey) }
     }
 
-    fun previous(ctx: Context) {
+    fun previous(ctx: Context) = previous(ctx, restartCurrent = true)
+
+    fun previous(ctx: Context, restartCurrent: Boolean) {
         val app = ctx.applicationContext
         controller(app) { c ->
             requestedIndex = null
-            if (c.currentPosition > 4_000L) {
+            if (restartCurrent && c.currentPosition > 4_000L) {
                 c.seekTo(0L)
                 return@controller
             }

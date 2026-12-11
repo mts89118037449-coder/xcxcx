@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:initialLayout="@layout/widget_aura"
-    android:minWidth="230dp"
+    android:minWidth="280dp"
     android:minHeight="68dp"
-    android:minResizeWidth="230dp"
+    android:minResizeWidth="250dp"
     android:minResizeHeight="64dp"
     android:resizeMode="horizontal"
-    android:targetCellWidth="4"
+    android:targetCellWidth="5"
     android:targetCellHeight="1"
     android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />

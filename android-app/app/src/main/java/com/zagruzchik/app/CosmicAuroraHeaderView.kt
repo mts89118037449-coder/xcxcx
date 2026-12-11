@@ -902,20 +902,28 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     }
 
     companion object {
-        /** Кадр той же авроры для RemoteViews, который рисует лаунчер. */
-        internal fun widgetFrame(context: Context, cover: Bitmap?): Bitmap {
-            val frame = Bitmap.createBitmap(320, 88, Bitmap.Config.ARGB_8888)
+        /** Небольшой цикл авроры, который лаунчер проигрывает локально. */
+        internal fun widgetFrames(context: Context, cover: Bitmap?, frameCount: Int): List<Bitmap> {
             val renderer = CosmicAuroraHeaderView(context).apply { playerMode = true }
             val colors = cover?.let { Images.auroraPalette(it) } ?: TAB_PALETTES[0]
             val palette = visibleCoverPalette(colors[0], colors[1], colors[2])
-            val w = frame.width * renderer.density
-            val h = frame.height * renderer.density
+            val width = 256
+            val height = 64
+            val w = width * renderer.density
+            val h = height * renderer.density
             renderer.rebuildFallbackShaders(w, h, palette)
             renderer.rebuildBottomFadeShader(h)
-            val canvas = Canvas(frame)
-            canvas.scale(1f / renderer.density, 1f / renderer.density)
-            renderer.drawCanvasFallback(canvas, w, h)
-            return frame
+            return List(frameCount) { index ->
+                val angle = 2.0 * PI * index / frameCount
+                renderer.phase = 1.4f + 1.25f * sin(angle).toFloat()
+                renderer.smoothCamX = 0.6f * cos(angle).toFloat()
+                val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(frame)
+                canvas.drawColor(0xFF100D18.toInt())
+                canvas.scale(1f / renderer.density, 1f / renderer.density)
+                renderer.drawCanvasFallback(canvas, w, h)
+                frame
+            }
         }
 
         internal const val IDLE_BASS = 0.12f

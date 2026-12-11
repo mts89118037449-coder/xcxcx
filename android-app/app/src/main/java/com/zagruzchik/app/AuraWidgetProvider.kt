@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 
 /**
  * Стеклянный виджет на рабочий стол SoundAura:
- * обложка, название, артист, ▶/⏸ (запускает «Мою волну», если плеер ещё не играл) и «Следующий».
+ * обложка, название, артист, ▶/⏸ (запускает «Мою волну», если плеер ещё не играл) и переключение треков.
  */
 class AuraWidgetProvider : AppWidgetProvider() {
 
@@ -46,6 +46,9 @@ class AuraWidgetProvider : AppWidgetProvider() {
                     }
                 }
             }
+            ACTION_PREVIOUS -> {
+                if (Playback.currentItem() != null) Playback.previous(ctx, restartCurrent = false)
+            }
             ACTION_NEXT -> {
                 if (Playback.currentItem() != null) Playback.next(ctx)
             }
@@ -54,6 +57,7 @@ class AuraWidgetProvider : AppWidgetProvider() {
 
     companion object {
         private const val ACTION_PLAY_PAUSE = "com.zagruzchik.app.WIDGET_PLAY_PAUSE"
+        private const val ACTION_PREVIOUS = "com.zagruzchik.app.WIDGET_PREVIOUS"
         private const val ACTION_NEXT = "com.zagruzchik.app.WIDGET_NEXT"
 
         @Volatile private var lastTitle: String? = null
@@ -63,7 +67,11 @@ class AuraWidgetProvider : AppWidgetProvider() {
 
         private var loadingCover: String? = null
         private var auroraCoverUrl: String? = null
-        private var auroraFrame: Bitmap? = null
+        private var auroraFrames: List<Bitmap> = emptyList()
+        private val auroraFrameIds = intArrayOf(
+            R.id.widgetAurora1, R.id.widgetAurora2, R.id.widgetAurora3, R.id.widgetAurora4,
+            R.id.widgetAurora5, R.id.widgetAurora6, R.id.widgetAurora7, R.id.widgetAurora8,
+        )
 
         @Synchronized
         fun updateAll(ctx: Context, title: String?, artist: String?, playing: Boolean, coverUrl: String? = null) {
@@ -79,14 +87,20 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widgetTitle, title?.takeIf { it.isNotBlank() } ?: "Моя волна")
                 views.setTextViewText(R.id.widgetArtist, artist?.takeIf { it.isNotBlank() } ?: "Начать воспроизведение")
                 views.setImageViewResource(R.id.widgetPlayPause, if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow)
-                views.setViewVisibility(R.id.widgetNext, if (title.isNullOrBlank()) View.GONE else View.VISIBLE)
+                val navigationVisibility = if (title.isNullOrBlank()) View.GONE else View.VISIBLE
+                views.setViewVisibility(R.id.widgetPrevious, navigationVisibility)
+                views.setViewVisibility(R.id.widgetNext, navigationVisibility)
                 val bmp = Images.cached(coverUrl)
                 val frameCoverUrl = coverUrl.takeIf { bmp != null }
-                if (auroraFrame == null || auroraCoverUrl != frameCoverUrl) {
-                    auroraFrame = runCatching { CosmicAuroraHeaderView.widgetFrame(ctx, bmp) }.getOrNull()
+                if (auroraFrames.isEmpty() || auroraCoverUrl != frameCoverUrl) {
+                    auroraFrames = runCatching {
+                        CosmicAuroraHeaderView.widgetFrames(ctx, bmp, auroraFrameIds.size)
+                    }.getOrDefault(emptyList())
                     auroraCoverUrl = frameCoverUrl
                 }
-                auroraFrame?.let { views.setImageViewBitmap(R.id.widgetAurora, it) }
+                auroraFrameIds.forEachIndexed { index, id ->
+                    views.setImageViewBitmap(id, auroraFrames.getOrNull(index))
+                }
                 if (bmp != null) {
                     val maxSide = maxOf(bmp.width, bmp.height)
                     val thumbnail = if (maxSide > 144) {
@@ -111,6 +125,9 @@ class AuraWidgetProvider : AppWidgetProvider() {
 
                 val nextIntent = Intent(ctx, AuraWidgetProvider::class.java).setAction(ACTION_NEXT)
                 views.setOnClickPendingIntent(R.id.widgetNext, PendingIntent.getBroadcast(ctx, 3, nextIntent, flags))
+
+                val previousIntent = Intent(ctx, AuraWidgetProvider::class.java).setAction(ACTION_PREVIOUS)
+                views.setOnClickPendingIntent(R.id.widgetPrevious, PendingIntent.getBroadcast(ctx, 4, previousIntent, flags))
 
                 mgr.updateAppWidget(ids, views)
                 if (bmp == null && !coverUrl.isNullOrBlank() && coverUrl != loadingCover) {
