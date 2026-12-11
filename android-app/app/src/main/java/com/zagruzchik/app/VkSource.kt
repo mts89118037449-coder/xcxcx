@@ -22,6 +22,11 @@ object VkSource {
     private const val VK_ANDROID_CLIENT_SECRET = "hHbZxrka2uZ6jB1inYsH"
     const val TOKEN_TYPE_KATE = "kate"
     const val TOKEN_TYPE_VK_ANDROID = "vk_android"
+    internal const val SOURCE_NAME = "VK Музыка"
+
+    internal fun isSourceKey(value: String): Boolean =
+        value.startsWith("vk:") || value.startsWith("vkapi:")
+
     private val HOSTS = listOf("vk.ru", "m.vk.ru", "vk.com", "m.vk.com")
 
     private lateinit var app: Context
@@ -116,7 +121,9 @@ object VkSource {
     class Found(val id: String, val ownerId: String, val h1: String, val h2: String,
                 val title: String, val artist: String, val durationSec: Int, val cover: String?,
                 val directUrl: String = "", val accessKey: String = "") {
-        val key: String get() = if (directUrl.isNotBlank() || (h1.isEmpty() && h2.isEmpty())) "vkapi:${ownerId}_${id}" else "vk:${ownerId}_${id}_${h1}_${h2}"
+        private val usesApi: Boolean get() = h1.isEmpty() && h2.isEmpty()
+        val apiId: String get() = "${ownerId}_${id}" + accessKey.takeIf { it.isNotBlank() }?.let { "_$it" }.orEmpty()
+        val key: String get() = if (usesApi) "vkapi:$apiId" else "vk:${ownerId}_${id}_${h1}_${h2}"
     }
 
     sealed class VkAndroidAuthResult {
@@ -400,7 +407,8 @@ object VkSource {
         val raw = apiRequest(url)
         val json = JSONObject(raw)
         checkApiError(json)
-        val arr = json.optJSONArray("response") ?: return emptyMap()
+        val arr = json.optJSONArray("response") ?: json.optJSONObject("response")?.optJSONArray("items")
+            ?: return emptyMap()
         val out = HashMap<String, String>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
@@ -562,9 +570,11 @@ object VkSource {
                 if (list.isEmpty()) {
                     lastSearchNote = "$mode · uid=${userId != 0L} · ${apiResponseSummary(raw)}"
                 }
-                return list
+                if (list.isNotEmpty() || !hasCookies) return list
             } catch (_: ApiMethodUnavailableError) {
-                // Автоматический переход на веб-поиск al_audio.php по сохранённым кукам
+                // Повтор через веб-сессию ниже.
+            } catch (e: UserError) {
+                if (isApiUsable || !hasCookies) throw e
             }
         }
         val uid = runCatching { ensureUserId() }.getOrElse { e ->
@@ -586,44 +596,46 @@ object VkSource {
 
     /** Свежая ссылка на звук для запомненного ключа «vkapi:owner_id» или «vk:owner_id_h1_h2». */
     fun streamOf(t: Track, where: String): StreamInfo? {
-        if (!available) throw UserError("ВК не подключён")
+        if (!available || !isSourceKey(where)) throw UserError("Музыка ВК сейчас недоступна")
         if (where.startsWith("vkapi:")) {
             if (!isApiUsable) return null
             val oidId = where.removePrefix("vkapi:")
-            val u = try { apiGetById(listOf(oidId), accessToken)[oidId] } catch (_: ApiMethodUnavailableError) { null } ?: return null
-            return StreamInfo(u, "https://vk.ru/audio", "VK Музыка · MP3", t.cover, t.title)
+            val parts = oidId.split('_', limit = 3)
+            if (parts.size < 2 || parts[0].toLongOrNull() == null || parts[1].toLongOrNull() == null) return null
+            val trackId = "${parts[0]}_${parts[1]}"
+            val u = try { apiGetById(listOf(oidId), accessToken)[trackId] } catch (_: ApiMethodUnavailableError) { null } ?: return null
+            return StreamInfo(u, "https://vk.ru/audio", SOURCE_NAME, t.cover, t.title)
         }
         ensureUserId()
         val p = where.removePrefix("vk:").split('_')
         if (p.size < 4) return null
         val urls = reload(listOf(Found(p[1], p[0], p[2], p[3], t.title, t.artist, t.durationSec, null)))
         val u = urls[p[0] + "_" + p[1]] ?: return null
-        return StreamInfo(u, "https://vk.ru/audio", "VK Музыка · MP3", t.cover, t.title)
+        return StreamInfo(u, "https://vk.ru/audio", SOURCE_NAME, t.cover, t.title)
     }
 
     /** Из подходящих вариантов — первый, для которого ВК отдал играющую ссылку. */
     fun streamOf(t: Track, candidates: List<Found>): Pair<String, StreamInfo>? {
-        if (isApiUsable) {
-            for (c in candidates) {
-                if (c.directUrl.startsWith("http")) {
-                    return c.key to StreamInfo(c.directUrl, "https://vk.ru/audio", "VK Музыка · MP3", t.cover ?: c.cover, c.title)
-                }
+        if (candidates.isEmpty()) return null
+        val api = candidates.filter { it.key.startsWith("vkapi:") }
+        val web = candidates.filter { it.key.startsWith("vk:") }
+        if (isApiUsable && api.isNotEmpty()) {
+            api.firstOrNull { it.directUrl.startsWith("https://") }?.let { c ->
+                return c.key to StreamInfo(c.directUrl, "https://vk.ru/audio", SOURCE_NAME, t.cover ?: c.cover, c.title)
             }
-            val ids = candidates.take(10).map {
-                if (it.accessKey.isNotBlank()) "${it.ownerId}_${it.id}_${it.accessKey}" else "${it.ownerId}_${it.id}"
+            val urls = try { apiGetById(api.take(10).map(Found::apiId), accessToken) }
+                catch (_: ApiMethodUnavailableError) { emptyMap() }
+            for (c in api) {
+                val url = urls["${c.ownerId}_${c.id}"] ?: continue
+                return c.key to StreamInfo(url, "https://vk.ru/audio", SOURCE_NAME, t.cover ?: c.cover, c.title)
             }
-            val urls = try { apiGetById(ids, accessToken) } catch (_: ApiMethodUnavailableError) { emptyMap() }
-            for (c in candidates) {
-                val u = urls["${c.ownerId}_${c.id}"] ?: continue
-                return c.key to StreamInfo(u, "https://vk.ru/audio", "VK Музыка · MP3", t.cover ?: c.cover, c.title)
-            }
-            return null
         }
+        if (web.isEmpty()) return null
         ensureUserId()
-        val urls = reload(candidates.take(10))
-        for (c in candidates) {
-            val u = urls[c.ownerId + "_" + c.id] ?: continue
-            return c.key to StreamInfo(u, "https://vk.ru/audio", "VK Музыка · MP3", t.cover ?: c.cover, c.title)
+        val urls = reload(web.take(10))
+        for (c in web) {
+            val url = urls["${c.ownerId}_${c.id}"] ?: continue
+            return c.key to StreamInfo(url, "https://vk.ru/audio", SOURCE_NAME, t.cover ?: c.cover, c.title)
         }
         return null
     }

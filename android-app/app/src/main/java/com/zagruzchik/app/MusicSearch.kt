@@ -449,7 +449,7 @@ object Streams {
             val u = Telegram.streamUrl(id)
             return StreamInfo(u, u, where.substringAfter('|', "Telegram"), t.cover, t.title)
         }
-        if (where.startsWith("vk:")) {
+        if (VkSource.isSourceKey(where)) {
             // Ссылка ВК недолговечна — каждый раз берём свежую (как сайт при нажатии «играть»).
             if (!VkSource.available) throw UserError("ВК не подключён")
             return VkSource.streamOf(t, where) ?: throw UserError("ВК не отдал ссылку")
@@ -607,7 +607,7 @@ object Streams {
     private fun nameOf(where: String) = when {
         where.startsWith("zaycev:") -> "Zaycev · MP3 ${where.split(':').getOrNull(2).orEmpty()}".trim()
         where.startsWith("tg:") -> where.substringAfter('|', "Telegram")
-        where.startsWith("vk:") -> "VK Музыка · MP3"
+        VkSource.isSourceKey(where) -> VkSource.SOURCE_NAME
         else -> Describe.site(where.removePrefix("direct:"))
     }
 
@@ -982,7 +982,7 @@ object Streams {
             val best = runCatching { VkSource.streamOf(t, ok.take(5)) }.getOrNull() ?: return@submit null
             if (isBlacklisted(best.second.url, best.second.pageUrl)) return@submit null
             foundOn += "ВК"
-            picked["VK"] = best.first
+            picked[VkSource.SOURCE_NAME] = best.first
             recordVpnSuccess(vpnOn, "VK", System.currentTimeMillis() - t0)
             best.second
         }

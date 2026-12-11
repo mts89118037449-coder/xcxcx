@@ -36,6 +36,9 @@ class VkLoginActivity : Activity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var mirrorBtn: Button
     private lateinit var out: Button
+    private lateinit var checkAudio: Button
+    private var checkingAudio = false
+    private var audioResult: String? = null
     private var web: WebView? = null
     private var useMirror = false
 
@@ -133,6 +136,11 @@ class VkLoginActivity : Activity() {
                 setMargins(dp(14), dp(8), dp(14), dp(12))
             }
         }
+        checkAudio = styledButton("Проверить трек ВК") { showAudioCheck() }.apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(14), dp(4), dp(14), dp(4))
+            }
+        }
         val webView = WebView(this).apply {
             setBackgroundColor(Color.rgb(18, 18, 22))
             settings.apply {
@@ -194,11 +202,12 @@ class VkLoginActivity : Activity() {
         root.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
         root.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(checkAudio)
         root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(out, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
         render()
-        webView.loadUrl(currentOAuthUrl())
+        if (!VkSource.loggedIn) webView.loadUrl(currentOAuthUrl())
     }
 
     private fun currentOAuthUrl(): String = if (useMirror) OAUTH_URL_MIRROR else OAUTH_URL
@@ -353,12 +362,80 @@ class VkLoginActivity : Activity() {
                 else -> "Web"
             }
             status.text = "Подключён" + (VkSource.userId.takeIf { it != 0L }?.let { " · id$it" } ?: "") + " · $mode" +
-                "\nПоиск и музыка ВК работают."
+                "\n" + (audioResult ?: "Доступ к музыке ещё не проверен.")
             out.visibility = View.VISIBLE
         } else {
             status.text = "Войдите через «Логин ВК (API)» или «Сайт m.vk.ru» (классический вход по кукам). Приложение не хранит пароль."
             out.visibility = View.GONE
         }
+        checkAudio.visibility = if (VkSource.loggedIn || audioResult != null) View.VISIBLE else View.GONE
+        checkAudio.isEnabled = !checkingAudio && VkSource.loggedIn
+        if (!VkSource.loggedIn && !audioResult.isNullOrBlank()) {
+            status.append("\n" + audioResult.orEmpty())
+        }
+    }
+
+    private fun showAudioCheck() {
+        val field = EditText(this).apply {
+            hint = "Исполнитель и название"
+            setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_FLAG_CAP_SENTENCES
+        }
+        val form = LinearLayout(this).apply {
+            setPadding(dp(22), dp(8), dp(22), 0)
+            addView(field, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Проверить трек ВК")
+            .setView(form)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Проверить") { _, _ ->
+                field.text.toString().trim().takeIf { it.isNotBlank() }?.let(::checkVkAudio)
+            }
+            .show()
+    }
+
+    private fun checkVkAudio(query: String) {
+        if (checkingAudio) return
+        if (!VkSource.available) {
+            audioResult = "ВК временно приостановил запросы к музыке. Повторите проверку позже."
+            render()
+            return
+        }
+        checkingAudio = true
+        audioResult = "Проверяю поиск и загрузку аудио…"
+        render()
+        Thread {
+            val result = runCatching {
+                val found = VkSource.search(query)
+                if (found.isEmpty()) return@runCatching "ВК не вернул треки по этому запросу." to null
+                for (candidate in found.take(3)) {
+                    val track = Track(candidate.title, candidate.artist, candidate.durationSec, cover = candidate.cover)
+                    val stream = VkSource.streamOf(track, listOf(candidate))?.second ?: continue
+                    if (Http.canReadAudio(stream.url)) {
+                        val message = "Аудио доступно: ${track.label}"
+                        return@runCatching message to Playback.QItem(track, directUrl = stream.url, directSource = stream.source)
+                    }
+                }
+                "ВК нашёл записи, но проверенные ссылки не отдали аудио." to null
+            }.getOrElse { error ->
+                ((error as? UserError)?.message ?: "ВК не ответил на проверку музыки.") to null
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                checkingAudio = false
+                audioResult = result.first
+                render()
+                result.second?.let { item ->
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle("Трек из ВК")
+                        .setMessage(result.first)
+                        .setNegativeButton("Закрыть", null)
+                        .setPositiveButton("Включить") { _, _ -> Playback.playQueue(this, listOf(item), 0) }
+                        .show()
+                }
+            }
+        }.start()
     }
 
     override fun onDestroy() {

@@ -255,7 +255,11 @@ class CoreLogicTest {
         """.trimIndent()
         val list = VkSource.parseApiSearch(okJson)
         assertEquals(1, list.size)
-        assertEquals("vkapi:12345_999", list[0].key)
+        assertEquals("vkapi:12345_999_abc", list[0].key)
+        assertTrue(VkSource.isSourceKey(list[0].key))
+        assertTrue(VkSource.isSourceKey("vk:12345_999_hash1_hash2"))
+        assertTrue(VkSource.isSourceKey("vkapi:12345_999"))
+        assertTrue(!VkSource.isSourceKey("https://vk.ru/audio"))
         assertEquals("https://cs9.vkuseraudio.net/p1/test.mp3", list[0].directUrl)
         assertEquals("https://sun9.userapi.com/600.jpg", list[0].cover)
 

@@ -272,7 +272,8 @@ object Http {
         executeWithBypass(url, 2500, request, fallbackClient = probeClient) { response ->
             val type = response.header("Content-Type").orEmpty().substringBefore(';').lowercase()
             val ok = response.isSuccessful && (type.startsWith("audio/") || type.startsWith("video/") ||
-                type.isEmpty() || type == "application/octet-stream" || type == "application/ogg") && response.body?.source()?.exhausted() == false
+                type.isEmpty() || type == "application/octet-stream" || type == "application/ogg" ||
+                type == "application/vnd.apple.mpegurl" || type == "application/x-mpegurl") && response.body?.source()?.exhausted() == false
             if (!ok) return@executeWithBypass null
             val totalBytes = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { response.code == 200 }
