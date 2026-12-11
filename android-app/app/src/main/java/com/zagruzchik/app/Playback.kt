@@ -160,6 +160,10 @@ object Playback {
     private var retainHistoryGen = -1
     private var activeQueueGen = -1
     private var requestedIndex: Int? = null
+    private var skipTarget: Int? = null
+    private var skipDispatch: Runnable? = null
+    private var resolvingStart: java.util.concurrent.Future<StreamInfo>? = null
+    private var fillingTrack: java.util.concurrent.Future<*>? = null
     private var preparedNext: Pair<Int, java.util.concurrent.Future<MediaItem?>>? = null
     private var nextToAdd = 0
     private var filling = false
@@ -345,6 +349,7 @@ object Playback {
         keepAura: Boolean = false,
     ) {
         if (given.isEmpty()) return
+        cancelPendingQueueWork()
         // Источник, выбранный человеком для песни, главнее страницы, запомненной в истории.
         val items = given.map { if (it.pageUrl != null && it.directUrl == null && Streams.chosen(it.track) != null) QItem(it.track, it.local, it.sourceUrl) else it }
         val clampedStart = start.coerceIn(0, items.lastIndex)
@@ -449,6 +454,7 @@ object Playback {
         // бесшовно подхватывает его с того же места. Ждать полную в тишине больше не будем.
         // Нажал человек (не авто-переход) — недавняя неудача поиска не в счёт: площадки флапают, ищем заново.
         val fullSoon = worker.submit<StreamInfo> { resolve(first, force = !auto) }
+        resolvingStart = fullSoon
         // Конкретная страница/файл (результат «Везде в интернете») — фрагмента у неё нет, просто ждём.
         val canPreview = first.pageUrl == null && first.directUrl == null
         // «Сразу полная»: источник известен или найдётся за пару секунд — ждём её и начинаем с начала, без фрагмента.
@@ -519,6 +525,7 @@ object Playback {
         worker.execute {
             try {
                 val stream = try { fullSoon.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+                if (gen != queueGen) return@execute
                 val full = streamItem(first, stream)
                 val align = previewPcm?.let { f ->
                     runCatching {
@@ -536,6 +543,7 @@ object Playback {
                 // В память — уже после стыка, чтобы скачивание не мешало искать место.
                 cacheAndUpgrade(app, first, stream) // в следующий раз — мгновенно, а неперематываемый поток сразу переведём на локальный файл
             } catch (e: Exception) {
+                if (gen != queueGen) return@execute
                 val msg = (e as? UserError)?.message ?: "Не получилось включить: ${e.message}"
                 main.post {
                     if (gen != queueGen) return@post
@@ -1112,16 +1120,45 @@ object Playback {
     /** Есть ли следующая песня: уже в проигрывателе, в очереди или бесконечная Аура/радио. */
     fun hasNext(c: MediaController) = c.hasNextMediaItem() || nextToAdd < queue.size || radioGen == queueGen || auraGen == queueGen
 
+    private fun cancelPendingSkip() {
+        skipDispatch?.let(main::removeCallbacks)
+        skipDispatch = null
+        skipTarget = null
+    }
+
+    private fun cancelPendingQueueWork() {
+        cancelPendingSkip()
+        resolvingStart?.cancel(true)
+        resolvingStart = null
+        fillingTrack?.cancel(true)
+        fillingTrack = null
+    }
+
+    internal fun nextUnpreparedIndex(next: Int, pending: Int?, last: Int): Int? =
+        if (pending != null) (pending + 1).coerceAtMost(last).takeIf { it >= 0 } else next.takeIf { it in 0..last }
+
     fun next(ctx: Context) {
         val app = ctx.applicationContext
         controller(app) { c ->
-            if (activeQueueGen != queueGen && nextToAdd < queue.size) {
-                playQueue(app, queue, nextToAdd, openScreen = false, auto = false, retainHistory = retainHistoryGen == queueGen, keepAura = true)
-            } else if (requestedIndex == null && c.hasNextMediaItem()) {
+            if (skipTarget == null && activeQueueGen == queueGen && requestedIndex == null && c.hasNextMediaItem()) {
                 c.seekToNextMediaItem()
-            } else if (nextToAdd < queue.size) {
-                requestedIndex = requestedIndex?.let { (it + 1).coerceIn(nextToAdd, queue.lastIndex) } ?: nextToAdd
-                fill(app, queueGen)
+                return@controller
+            }
+
+            val target = nextUnpreparedIndex(nextToAdd, skipTarget, queue.lastIndex)
+            if (target != null) {
+                val gen = queueGen
+                skipDispatch?.let(main::removeCallbacks)
+                skipTarget = target
+                Streams.busy()
+                val dispatch = Runnable {
+                    if (gen == queueGen && skipTarget == target && target in queue.indices) {
+                        playQueue(app, queue, target, openScreen = false, auto = false,
+                            retainHistory = retainHistoryGen == gen, keepAura = true)
+                    } else cancelPendingSkip()
+                }
+                skipDispatch = dispatch
+                main.postDelayed(dispatch, 90L)
             } else if (radioGen == queueGen || auraGen == queueGen) {
                 requestedIndex = nextToAdd
                 if (auraGen == queueGen) maybeRefillAura(app, queueGen, force = true)
@@ -1141,6 +1178,7 @@ object Playback {
     fun previous(ctx: Context, restartCurrent: Boolean) {
         val app = ctx.applicationContext
         controller(app) { c ->
+            cancelPendingSkip()
             requestedIndex = null
             if (restartCurrent && c.currentPosition > 4_000L) {
                 c.seekTo(0L)
@@ -1188,6 +1226,7 @@ object Playback {
 
     /** Другая очередь (файлы, видео): старая больше не продолжается и не включает радио. */
     private fun resetQueue() {
+        cancelPendingQueueWork()
         queueGen++
         auraGen = -1
         auraSession = null
@@ -1396,7 +1435,7 @@ object Playback {
     }
 
     private fun fill(app: Context, gen: Int) {
-        if (sourceSwap != null || filling || gen != queueGen || gen != activeQueueGen) return
+        if (skipTarget != null || sourceSwap != null || filling || gen != queueGen || gen != activeQueueGen) return
         val c = hooked ?: return
         if (requestedIndex == null && c.playbackState in setOf(
                 androidx.media3.common.Player.STATE_IDLE, androidx.media3.common.Player.STATE_BUFFERING,
@@ -1414,12 +1453,13 @@ object Playback {
         val q = queue[index]
         val prepared = preparedNext?.takeIf { it.first == index }?.second
         filling = true
-        queueWorker.execute {
-            if (gen != queueGen) return@execute
+        fillingTrack = queueWorker.submit {
+            if (gen != queueGen) return@submit
             val item = if (prepared != null) runCatching { prepared.get() }.getOrNull()
                 else queueItem(q, app)
             main.post {
                 if (gen != queueGen) return@post
+                fillingTrack = null
                 filling = false
                 if (sourceSwap != null) return@post
                 if (prepared != null) preparedNext = null
@@ -1430,7 +1470,7 @@ object Playback {
                     val elapsedTap = if (tapAt > 0L) System.currentTimeMillis() - tapAt else Long.MAX_VALUE
                     // Автопереход на добавленный трек — ТОЛЬКО если прошлый реально доиграл (STATE_ENDED),
                     // но никогда на STATE_IDLE и не в первые 2 с после нажатия на новую песню!
-                    val stalled = shouldAutoAdvanceOnFill(c.playbackState, c.currentMediaItemIndex, c.mediaItemCount, elapsedTap)
+                    val stalled = skipTarget == null && shouldAutoAdvanceOnFill(c.playbackState, c.currentMediaItemIndex, c.mediaItemCount, elapsedTap)
                     val selected = requestedIndex?.let { index >= it } == true
                     if (selected) requestedIndex = null
                     if (selected || stalled) c.seekToDefaultPosition(c.mediaItemCount - 1)

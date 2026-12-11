@@ -9,6 +9,17 @@ import org.junit.Test
 class CoreLogicTest {
 
     @Test
+    fun consecutiveSkipsMovePastUnpreparedTracks() {
+        val first = Playback.nextUnpreparedIndex(3, null, 8)
+        val second = Playback.nextUnpreparedIndex(3, first, 8)
+        assertEquals(3, first)
+        assertEquals(4, second)
+        assertEquals(5, Playback.nextUnpreparedIndex(3, second, 8))
+        assertEquals(8, Playback.nextUnpreparedIndex(7, 8, 8))
+        assertNull(Playback.nextUnpreparedIndex(9, null, 8))
+    }
+
+    @Test
     fun requestedRecordingKeepsItsEditionAndCacheKey() {
         val original = Track("Northern Lights", "Artist", 180)
         val remix = original.copy(title = "Northern Lights (Remix)")

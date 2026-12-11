@@ -1284,68 +1284,70 @@ object Streams {
         var fallbackStream: StreamInfo? = null
         var fallbackScore = Int.MIN_VALUE
         var firstReadyAt: Long? = null
-        while (true) {
-            val elapsed = System.currentTimeMillis() - started
-            if (!slowStarted && (elapsed >= 650 || priority.all { it.isDone })) {
-                slowStarted = true
-                priority = (priority + startSlow!!.invoke()).distinct()
-            }
-            var bestPriority: StreamInfo? = null
-            var bestPriorityScore = Int.MIN_VALUE
-            for (f in priority) {
-                if (!f.isDone) continue
-                val stream = runCatching { f.get() }.getOrNull() ?: continue
-                val sc = streamScore(stream)
-                if (bestPriority == null || sc > bestPriorityScore) {
-                    bestPriority = stream
-                    bestPriorityScore = sc
+        try {
+            while (true) {
+                val elapsed = System.currentTimeMillis() - started
+                if (!slowStarted && (elapsed >= 650 || priority.all { it.isDone })) {
+                    slowStarted = true
+                    priority = (priority + startSlow!!.invoke()).distinct()
                 }
-            }
-            if (fallback.isNotEmpty()) {
-                for (f in fallback) {
+                var bestPriority: StreamInfo? = null
+                var bestPriorityScore = Int.MIN_VALUE
+                for (f in priority) {
                     if (!f.isDone) continue
                     val stream = runCatching { f.get() }.getOrNull() ?: continue
                     val sc = streamScore(stream)
-                    if (fallbackStream == null || sc > fallbackScore) {
-                        fallbackStream = stream
-                        fallbackScore = sc
+                    if (bestPriority == null || sc > bestPriorityScore) {
+                        bestPriority = stream
+                        bestPriorityScore = sc
                     }
                 }
-            }
-            val alternate = fallbackStream
-            val preferred = bestPriority
-            val winner = if (preferred == null) {
-                alternate
-            } else if (alternate != null && wantedTags != null) {
-                val preferredMatches = TrackMatcher.extractVersionTags(preferred.title) == wantedTags
-                val alternateMatches = TrackMatcher.extractVersionTags(alternate.title) == wantedTags
-                when {
-                    !preferredMatches && alternateMatches -> alternate
-                    preferredMatches && alternateMatches && alternate.confirmedFlac && !preferred.confirmedFlac -> alternate
-                    else -> preferred
+                if (fallback.isNotEmpty()) {
+                    for (f in fallback) {
+                        if (!f.isDone) continue
+                        val stream = runCatching { f.get() }.getOrNull() ?: continue
+                        val sc = streamScore(stream)
+                        if (fallbackStream == null || sc > fallbackScore) {
+                            fallbackStream = stream
+                            fallbackScore = sc
+                        }
+                    }
                 }
-            } else preferred
+                val alternate = fallbackStream
+                val preferred = bestPriority
+                val winner = if (preferred == null) {
+                    alternate
+                } else if (alternate != null && wantedTags != null) {
+                    val preferredMatches = TrackMatcher.extractVersionTags(preferred.title) == wantedTags
+                    val alternateMatches = TrackMatcher.extractVersionTags(alternate.title) == wantedTags
+                    when {
+                        !preferredMatches && alternateMatches -> alternate
+                        preferredMatches && alternateMatches && alternate.confirmedFlac && !preferred.confirmedFlac -> alternate
+                        else -> preferred
+                    }
+                } else preferred
 
-            val readyToPlay = preferred != null ||
-                (alternate != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 110))
-            if (winner != null && readyToPlay) {
-                val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
-                val lookForFlac = wanted != null && !winner.confirmedFlac &&
-                    elapsed < totalMs && elapsed - readyAt < 140L && (priority + fallback).any { !it.isDone }
-                if (!lookForFlac) {
-                    (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
-                    return winner
+                val readyToPlay = preferred != null ||
+                    (alternate != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 110))
+                if (winner != null && readyToPlay) {
+                    val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
+                    val lookForFlac = wanted != null && !winner.confirmedFlac &&
+                        elapsed < totalMs && elapsed - readyAt < 140L && (priority + fallback).any { !it.isDone }
+                    if (!lookForFlac) {
+                        return winner
+                    }
                 }
+                if (slowStarted && priority.all { it.isDone } && fallback.all { it.isDone }) break
+                if (elapsed > totalMs) {
+                    onTimeout()
+                    break
+                }
+                Thread.sleep(20)
             }
-            if (slowStarted && priority.all { it.isDone } && fallback.all { it.isDone }) break
-            if (elapsed > totalMs) {
-                onTimeout()
-                break
-            }
-            Thread.sleep(20)
+            return fallbackStream
+        } finally {
+            (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
         }
-        (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
-        return fallbackStream
     }
 }
 
