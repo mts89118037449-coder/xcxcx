@@ -379,7 +379,7 @@ class VkLoginActivity : Activity() {
         val field = EditText(this).apply {
             hint = "Исполнитель и название"
             setSingleLine()
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_FLAG_CAP_SENTENCES
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
         val form = LinearLayout(this).apply {
             setPadding(dp(22), dp(8), dp(22), 0)
