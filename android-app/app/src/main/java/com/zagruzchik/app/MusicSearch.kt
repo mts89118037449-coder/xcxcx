@@ -489,13 +489,6 @@ object Streams {
         val remembered = known?.let { where ->
             searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) { fromKnown(t, where) } }
         }
-        if (remembered != null) {
-            // Дать быстрой сохранённой ссылке фору, затем искать параллельно.
-            runCatching { remembered.get(300, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()?.let {
-                SourceTelemetry.recordStreamFound(it.source)
-                return it
-            }
-        }
         val log = java.util.concurrent.ConcurrentLinkedQueue<String>()
         live[k] = log
         val picked = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -619,7 +612,7 @@ object Streams {
 
         // 1. Формат / кодек
         when {
-            "flac" in s || ".flac" in u || "alac" in s || "lossless" in s || ".wav" in u -> score += 100
+            "flac" in s || ".flac" in u || "alac" in s || "lossless" in s || ".wav" in u || s.endsWith(" · wav") -> score += 100
             "opus" in s || ".opus" in u || ("webm" in u && "audio" in u) -> score += 78
             "aac" in s || "m4a" in s || ".m4a" in u || ".aac" in u -> score += 72
             "ogg" in s || ".ogg" in u -> score += 68
@@ -1084,11 +1077,19 @@ object Streams {
                 for (query in WebSearch.playbackQueries(t)) {
                     val results = runCatching { lookup(query) }.getOrDefault(emptyList())
                     val matches = WebSearch.rankCandidates(t, results)
+                        .filter { !it.source.startsWith("Openverse") || TrackMatcher.matchScore(t, it.title, it.artist, it.duration) >= 70 }
+                        .sortedWith(compareByDescending<WebResult> {
+                            TrackMatcher.matchScore(t, it.title, it.artist, it.duration)
+                        }.thenByDescending { qualityScore(it.url, it.source) })
                     var found = false
                     for (w in matches.filter { candidates.add(it.url) && !isBlacklisted(it.url) }.take(3)) {
                         if (Thread.currentThread().isInterrupted) return@withBackground null
                         val stream = if (w.direct) {
-                            if (Http.canReadAudio(w.url)) StreamInfo(w.url, w.url, w.source, w.cover, w.title) else null
+                            if (Http.canReadAudio(w.url)) {
+                                val sourceKey = w.source.substringBefore(" ·")
+                                picked.putIfAbsent(sourceKey, "direct:${w.url}")
+                                StreamInfo(w.url, w.pageUrl ?: w.url, w.source, t.cover ?: w.cover, w.title)
+                            } else null
                         } else Downloader.streamOf(w.url, w.source, w.title, problems)
                             ?.takeUnless { isBlacklisted(it.url, it.pageUrl) }
                         if (stream != null) {
@@ -1189,7 +1190,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Internet Archive.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Internet Archive.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }
@@ -1218,9 +1219,9 @@ object Streams {
         var fallbackScore = Int.MIN_VALUE
         while (true) {
             val elapsed = System.currentTimeMillis() - started
-            if (!slowStarted && (elapsed >= 1200 || priority.all { it.isDone })) {
+            if (!slowStarted && (elapsed >= 650 || priority.all { it.isDone })) {
                 slowStarted = true
-                priority = startSlow!!.invoke()
+                priority = (priority + startSlow!!.invoke()).distinct()
             }
             var bestPriority: StreamInfo? = null
             var bestPriorityScore = Int.MIN_VALUE
@@ -1233,10 +1234,6 @@ object Streams {
                     bestPriorityScore = sc
                 }
             }
-            if (bestPriority != null) {
-                (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
-                return bestPriority
-            }
             if (fallback.isNotEmpty()) {
                 for (f in fallback) {
                     if (!f.isDone) continue
@@ -1248,7 +1245,17 @@ object Streams {
                     }
                 }
             }
-            if (fallbackStream != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 72)) {
+            val preferred = bestPriority
+            if (preferred != null) {
+                val alternate = fallbackStream
+                val winner = if (alternate != null && wantedTags != null &&
+                    TrackMatcher.extractVersionTags(preferred.title) != wantedTags &&
+                    TrackMatcher.extractVersionTags(alternate.title) == wantedTags
+                ) alternate else preferred
+                (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
+                return winner
+            }
+            if (fallbackStream != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 110)) {
                 (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
                 return fallbackStream
             }

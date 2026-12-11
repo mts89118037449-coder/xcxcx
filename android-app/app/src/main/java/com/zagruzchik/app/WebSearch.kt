@@ -20,13 +20,13 @@ data class WebResult(
     val direct: Boolean = false,
     /** Прослушивания/просмотры — официальная загрузка обычно популярнее перезаливов. */
     val views: Long = 0,
+    val pageUrl: String? = null,
 ) {
     fun track() = Track(title, artist, duration, cover = cover)
 }
 
 object WebSearch {
     private val pool = Executors.newFixedThreadPool(6)
-    private const val APP = "SoundAura"
 
     /** Источник: название и функция поиска. */
     private class Source(val name: String, val search: (String) -> List<WebResult>)
@@ -55,6 +55,7 @@ object WebSearch {
         Source("Wikimedia Commons", ::commons),
         Source("Dailymotion", ::dailymotion),
         Source("Audius", ::audius),
+        Source("Openverse", ::openverse),
         Source("Mixcloud", ::mixcloud),
         Source("KUTX", kutx),
         Source("KPSU", kpsu),
@@ -129,7 +130,7 @@ object WebSearch {
      * Дополнительные источники для «Слушать»/«Скачать» песни из каталога (Hitmotop/Muzofond/LightAudio/JioSaavn
      * идут отдельными быстрыми задачами в MusicSearch.kt без дублирования запросов).
      */
-    val playbackSources = listOf(::rutube, ::dailymotion, ::audius, ::archive, ::commons, ::mixcloud, kutx, kpsu)
+    val playbackSources = listOf(::rutube, ::dailymotion, ::openverse, ::archive, ::commons, ::mixcloud, kutx, kpsu)
 
     internal fun playbackQueries(track: Track): List<String> =
         listOf(track.query, listOf(track.artist, Match.base(track.title)).filter(String::isNotBlank).joinToString(" "))
@@ -140,7 +141,7 @@ object WebSearch {
 
     fun extraCandidates(t: Track): List<WebResult> {
         val q = t.query
-        val jobs = listOf(::yandex, ::muzofond, ::lightaudio, ::jiosaavn, ::rutube, ::dailymotion, ::audius, ::archive, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
+        val jobs = listOf(::yandex, ::muzofond, ::lightaudio, ::jiosaavn, ::rutube, ::dailymotion, ::audius, ::openverse, ::archive, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
         // Ждём все площадки не дольше 6 с суммарно: медленная не задерживает остальных.
         val deadline = System.currentTimeMillis() + 6000
         val all = jobs.flatMap { j ->
@@ -267,15 +268,59 @@ object WebSearch {
         return results.sortedByDescending { relevance(q, it) }.take(3).filter { relevance(q, it) > 0.3 }
     }
 
-    private fun audius(q: String): List<WebResult> {
-        val d = Http.json("https://api.audius.co/v1/tracks/search?app_name=$APP&query=" + Http.enc(q)).optJSONArray("data") ?: return emptyList()
-        return (0 until minOf(d.length(), 8)).map { i ->
-            val t = d.getJSONObject(i)
-            WebResult(
-                "https://api.audius.co/v1/tracks/${t.optString("id")}/stream?app_name=$APP",
-                t.optString("title"), t.optJSONObject("user")?.optString("name").orEmpty(), t.optInt("duration"),
-                "Audius", t.optJSONObject("artwork")?.optString("480x480")?.ifEmpty { null }, direct = true,
-            )
+    private fun audius(q: String): List<WebResult> =
+        AudiusSource.search(q).map {
+            WebResult(it.url, it.title, it.artist, it.durationSec, it.source, it.cover, direct = true)
+        }
+
+    private fun openverse(q: String): List<WebResult> = parseOpenverse(
+        Http.get(
+            "https://api.openverse.org/v1/audio/?category=music&mature=false&page_size=10&q=" + Http.enc(q),
+            timeoutMs = 3500,
+        )
+    )
+
+    internal fun parseOpenverse(raw: String): List<WebResult> {
+        val results = JSONObject(raw).optJSONArray("results") ?: return emptyList()
+        return (0 until results.length()).flatMap { index ->
+            val item = results.optJSONObject(index) ?: return@flatMap emptyList()
+            val title = item.optString("title", "").trim()
+            val page = item.optString("foreign_landing_url", "").takeIf { it.startsWith("https://") }
+            if (title.isBlank() || page == null || item.optString("license", "") in setOf("", "null")) {
+                return@flatMap emptyList()
+            }
+            val provider = when (item.optString("provider")) {
+                "jamendo" -> "Openverse / Jamendo"
+                "wikimedia" -> "Openverse / Wikimedia"
+                else -> "Openverse"
+            }
+            val alternatives = item.optJSONArray("alt_files")
+            val files = listOf(item) + (0 until (alternatives?.length() ?: 0)).mapNotNull {
+                alternatives?.optJSONObject(it)
+            }
+            files.mapNotNull { file ->
+                val url = file.optString("url", "")
+                val codec = when (file.optString("filetype", "").lowercase()) {
+                    "flac" -> "FLAC"
+                    "wav" -> "WAV"
+                    "opus" -> "Opus"
+                    "ogg", "oga" -> "Ogg"
+                    "m4a", "aac" -> "AAC"
+                    "mp3" -> "MP3"
+                    else -> ""
+                }
+                if (!url.startsWith("https://") || codec.isEmpty()) return@mapNotNull null
+                WebResult(
+                    url = url,
+                    title = title,
+                    artist = item.optString("creator", "").takeUnless { it == "null" }.orEmpty(),
+                    duration = (item.optLong("duration").coerceAtLeast(0) / 1000).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    source = "$provider · $codec",
+                    cover = item.optString("thumbnail").takeIf { it.startsWith("https://") },
+                    direct = true,
+                    pageUrl = page,
+                )
+            }.distinctBy { it.url }
         }
     }
 

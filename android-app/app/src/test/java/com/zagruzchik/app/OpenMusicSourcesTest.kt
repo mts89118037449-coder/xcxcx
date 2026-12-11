@@ -1,0 +1,43 @@
+package com.zagruzchik.app
+
+import java.util.concurrent.CompletableFuture
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class OpenMusicSourcesTest {
+    @Test
+    fun openverseKeepsOriginalRecordingAndLosslessAlternative() {
+        val results = WebSearch.parseOpenverse(
+            """
+            {"results":[
+                {"title":"Song","creator":"Artist","provider":"jamendo","license":"by",
+                 "foreign_landing_url":"https://www.jamendo.com/track/1",
+                 "url":"https://example.org/song.mp3","filetype":"mp3","duration":175000,
+                 "alt_files":[{"url":"https://example.org/song.flac","filetype":"flac"}]},
+                {"title":"Missing license","foreign_landing_url":"https://example.org/track/2",
+                 "url":"https://example.org/other.mp3","filetype":"mp3"}
+            ]}
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("Openverse / Jamendo · MP3", "Openverse / Jamendo · FLAC"), results.map { it.source })
+        assertEquals(175, results.first().duration)
+        assertEquals("https://www.jamendo.com/track/1", results.last().pageUrl)
+    }
+
+    @Test
+    fun matchingVersionBeatsPriorityRemix() {
+        val remix = StreamInfo("https://example.org/remix.flac", "", "Preferred", null, "Song (Remix)")
+        val original = StreamInfo("https://example.org/song.mp3", "", "Openverse", null, "Song")
+
+        val selected = Streams.awaitStream(
+            started = System.currentTimeMillis(),
+            graceMs = 0,
+            fastPriority = listOf(CompletableFuture.completedFuture<StreamInfo?>(remix)),
+            fallback = listOf(CompletableFuture.completedFuture<StreamInfo?>(original)),
+            wanted = Track("Song", "Artist"),
+        )
+
+        assertEquals(original, selected)
+    }
+}
