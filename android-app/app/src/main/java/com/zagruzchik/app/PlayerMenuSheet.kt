@@ -21,8 +21,7 @@ import com.google.android.material.shape.ShapeAppearanceModel
 
 /**
  * Компактное стеклянное меню плеера SoundAura.
- * Шапка трека + сетка 2×4 быстрых действий (включая живой переключатель «Живая аура») + нижний ряд пилюль,
- * а также визуальный лист выбора стиля обложки.
+ * Быстрый доступ к очереди и источнику, разделы настроек трека и плеера.
  */
 object PlayerMenuSheet {
 
@@ -300,132 +299,203 @@ object PlayerMenuSheet {
         root.addView(head)
         root.addView(glassDivider(a))
 
-        // 2) Сетка 2×4 быстрых действий
-        data class TileSpec(
+        data class Action(
             val icon: Int,
-            val label: String,
-            val badge: String? = null,
+            val title: String,
+            val value: String? = null,
             val active: Boolean = false,
             val enabled: Boolean = true,
             val onClick: () -> Unit,
         )
 
-        val auraOn = Settings.coverSmoke(a)
+        data class Subgroup(val title: String, val actions: List<Action>)
 
-        fun actionRow(spec: TileSpec, dismiss: Boolean = true): LinearLayout = LinearLayout(a).apply {
+        fun text(label: String, size: Float, color: Int, bold: Boolean = false): TextView = TextView(a).apply {
+            this.text = label
+            textSize = size
+            setTextColor(color)
+            typeface = if (bold) fontSemi else fontMed
+        }
+
+        fun surface(color: Int, highlighted: Boolean, section: Boolean = false) = GradientDrawable().apply {
+            cornerRadius = a.dp(if (section) 18 else 14).toFloat()
+            setColor(ColorUtils.blendARGB(
+                0xFF141123.toInt(), color,
+                if (highlighted) 0.22f else if (section) 0.12f else 0.045f,
+            ))
+            setStroke(a.dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(color, if (highlighted) 0xC0 else 0x48))
+        }
+
+        fun addRow(parent: LinearLayout, view: View, gap: Int) {
+            parent.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = a.dp(gap)
+            })
+        }
+
+        fun badge(icon: Int, color: Int) = android.widget.FrameLayout(a).apply {
+            background = SettingsHub.neonBadgeDrawable(a, color, 40)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(ImageView(a).apply {
+                setImageResource(icon)
+                setColorFilter(ColorUtils.blendARGB(color, Color.WHITE, 0.46f))
+            }, android.widget.FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER))
+        }
+
+        fun actionRow(action: Action, prominent: Boolean = false) = LinearLayout(a).apply {
+            val color = SettingsHub.neonColorFor(action.icon, action.title)
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = a.dp(48)
-            setPadding(a.dp(12), a.dp(8), a.dp(10), a.dp(8))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(13).toFloat()
-                setColor(CARD_BG)
-            }
-            addView(ImageView(a).apply {
-                setImageResource(spec.icon)
-                setColorFilter(if (spec.active) ACCENT_PINK else ACCENT_LAVENDER)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
+            minimumHeight = a.dp(56)
+            setPadding(a.dp(9), a.dp(6), a.dp(13), a.dp(6))
+            background = surface(color, prominent || action.active)
+            addView(badge(action.icon, color), LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
             val labels = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(a.dp(12), 0, 0, 0)
-                addView(TextView(a).apply {
-                    text = spec.label
-                    textSize = 15f
-                    typeface = fontMed
-                    setTextColor(ON_SURFACE)
-                })
-                spec.badge?.takeIf { it.isNotBlank() }?.let { badge ->
-                    addView(TextView(a).apply { text = badge; textSize = 13f; setTextColor(MUTED) })
+                setPadding(a.dp(10), 0, a.dp(8), 0)
+                addView(text(action.title, 15.5f, ON_SURFACE, prominent || action.active))
+                action.value?.takeIf { it.isNotBlank() }?.let {
+                    addView(text(it, 13f, if (action.active) ColorUtils.blendARGB(color, Color.WHITE, 0.62f) else 0xFFD2CCE1.toInt()))
                 }
             }
             addView(labels, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(text(if (action.active) "✓" else "›", 19f, ColorUtils.blendARGB(color, Color.WHITE, 0.49f)).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            })
+            contentDescription = listOfNotNull(action.title, action.value?.takeIf { it.isNotBlank() }).joinToString(", ")
+            isSelected = action.active
             isFocusable = true
-            setOnClickListener {
-                if (dismiss) dlg.dismiss()
-                spec.onClick()
-            }
+            setOnClickListener { dlg.dismiss(); action.onClick() }
         }
 
-        fun section(label: String, icon: Int, actions: List<TileSpec>, expanded: Boolean = false) {
-            val available = actions.filter { it.enabled }
-            if (available.isEmpty()) return
-            val items = LinearLayout(a).apply {
+        var closeSection: (() -> Unit)? = null
+        fun section(title: String, summary: String, icon: Int, color: Int, groups: List<Subgroup>) {
+            val sections = groups.map { it.copy(actions = it.actions.filter(Action::enabled)) }.filter { it.actions.isNotEmpty() }
+            if (sections.isEmpty()) return
+            val body = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
-                visibility = if (expanded) View.VISIBLE else View.GONE
+                visibility = View.GONE
+                setPadding(a.dp(8), 0, a.dp(2), a.dp(2))
+                sections.forEach { group ->
+                    addRow(this, text(group.title, 13f, ColorUtils.blendARGB(color, Color.WHITE, 0.46f), true).apply {
+                        setPadding(a.dp(8), a.dp(3), 0, a.dp(2))
+                    }, 8)
+                    group.actions.forEach { addRow(this, actionRow(it), 4) }
+                }
             }
-            val indicator = TextView(a).apply {
-                textSize = 18f
-                setTextColor(ACCENT_LAVENDER)
+            val indicator = text("+", 22f, ColorUtils.blendARGB(color, Color.WHITE, 0.47f)).apply {
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            val header = actionRow(TileSpec(icon, label, onClick = {}), dismiss = false)
-            header.addView(indicator)
-            fun updateHeader() {
-                val open = items.visibility == View.VISIBLE
+            val header = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = a.dp(62)
+                setPadding(a.dp(9), a.dp(7), a.dp(13), a.dp(7))
+                isFocusable = true
+                addView(badge(icon, color), LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
+                addView(LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(a.dp(10), 0, a.dp(8), 0)
+                    addView(text(title, 16f, ON_SURFACE, true))
+                    addView(text(summary, 13f, 0xFFCBC5DB.toInt()))
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(indicator)
+            }
+
+            fun update(open: Boolean) {
+                body.visibility = if (open) View.VISIBLE else View.GONE
                 indicator.text = if (open) "−" else "+"
-                header.contentDescription = if (open) "$label, развёрнуто" else "$label, свёрнуто"
+                header.background = surface(color, highlighted = open, section = true)
+                header.isSelected = open
+                header.contentDescription = "$title, $summary, ${if (open) "развёрнуто" else "свёрнуто"}"
             }
-            updateHeader()
+            update(false)
             header.setOnClickListener {
-                items.visibility = if (items.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-                updateHeader()
+                val wasOpen = body.visibility == View.VISIBLE
+                closeSection?.invoke()
+                closeSection = null
+                if (!wasOpen) {
+                    update(true)
+                    closeSection = { update(false) }
+                    header.post { header.requestRectangleOnScreen(android.graphics.Rect(0, 0, header.width, header.height + a.dp(54))) }
+                }
             }
-            root.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = a.dp(10)
-            })
-            available.forEach { spec ->
-                items.addView(actionRow(spec), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = a.dp(4)
-                })
-            }
-            root.addView(items)
+            addRow(root, header, 8)
+            addRow(root, body, 0)
         }
 
-        section("Воспроизведение", R.drawable.ic_queue_music, listOf(
-            TileSpec(R.drawable.ic_queue_music, "Очередь", enabled = c != null, onClick = cb.onQueue),
-            TileSpec(R.drawable.ic_music_note, "Волна", enabled = track != null, onClick = cb.onTuner),
-            TileSpec(R.drawable.ic_shuffle, "Перемешать", if (c?.shuffleModeEnabled == true) "Включено" else "Выключено", enabled = c != null, onClick = cb.onShuffle),
-            TileSpec(R.drawable.ic_refresh, repeatPillLabel(c?.repeatMode), enabled = c != null, onClick = cb.onRepeat),
-            TileSpec(R.drawable.ic_schedule, "Таймер сна", sleepLabel, onClick = cb.onSleep),
-        ), expanded = true)
+        val auraOn = Settings.coverSmoke(a)
+        val shuffleOn = c?.shuffleModeEnabled == true
+        val repeatMode = c?.repeatMode
+        val coverStyle = CoverStyle.current(a)
 
-        section("Трек", R.drawable.ic_music_note, buildList {
-            add(TileSpec(R.drawable.ic_lyrics, "Текст песни", enabled = track != null, onClick = cb.onLyrics))
-            add(TileSpec(R.drawable.ic_headphones, "Источник", enabled = track != null, onClick = cb.onSource))
-            add(TileSpec(R.drawable.ic_download, "Скачать", enabled = canDownload, onClick = cb.onDownload))
-            add(TileSpec(R.drawable.ic_share, "Поделиться", enabled = track != null, onClick = cb.onShare))
-            cb.onTrackRadio?.let { add(TileSpec(R.drawable.ic_play_arrow, "Радио трека", enabled = track != null, onClick = it)) }
-            cb.onNotFound?.let { add(TileSpec(R.drawable.ic_link, "Найти в другом сервисе", enabled = track != null, onClick = it)) }
-        })
+        val quick = listOf(
+            Action(R.drawable.ic_queue_music, "Очередь", enabled = c != null, onClick = cb.onQueue),
+            Action(R.drawable.ic_link, "Источник", enabled = track != null, onClick = cb.onSource),
+        ).filter(Action::enabled)
+        quick.forEach { addRow(root, actionRow(it, prominent = true), 6) }
 
-        section("Звук и оформление", R.drawable.ic_equalizer, buildList {
-            add(TileSpec(R.drawable.ic_equalizer, "Эквалайзер", eqSubtitle, onClick = cb.onEqualizer))
-            add(TileSpec(R.drawable.ic_movie, "Живая аура", liveAuraBadge(auraOn), active = auraOn) {
-                Settings.setCoverSmoke(a, !auraOn)
-                when {
-                    cb.onVisualChanged != null -> cb.onVisualChanged.invoke()
-                    cb.onVisualSelected != null -> cb.onVisualSelected.invoke(VisualMode.currentMode(a))
-                    else -> cb.onVisual()
+        val playbackSummary = listOfNotNull(
+            "Перемешивание".takeIf { shuffleOn },
+            "Повтор".takeIf { isRepeatActive(repeatMode) },
+            "Таймер".takeIf { !sleepLabel.isNullOrBlank() },
+        ).joinToString(" · ").ifBlank { "Порядок треков, волна и таймер" }
+        section("Воспроизведение", playbackSummary, R.drawable.ic_queue_music, 0xFFC084FC.toInt(), listOf(
+            Subgroup("Порядок треков", listOf(
+                Action(R.drawable.ic_shuffle, "Перемешать", if (shuffleOn) "Включено" else "Выключено", shuffleOn, c != null, cb.onShuffle),
+                Action(R.drawable.ic_refresh, "Повтор", when (repeatMode) {
+                    Player.REPEAT_MODE_ALL -> "Вся очередь"
+                    Player.REPEAT_MODE_ONE -> "Один трек"
+                    else -> "Выключен"
+                }, isRepeatActive(repeatMode), c != null, cb.onRepeat),
+            )),
+            Subgroup("Продолжение и таймер", buildList {
+                add(Action(R.drawable.ic_music_note, "Волна", enabled = track != null, onClick = cb.onTuner))
+                cb.onTrackRadio?.let { add(Action(R.drawable.ic_play_arrow, "Радио трека", enabled = track != null, onClick = it)) }
+                add(Action(R.drawable.ic_schedule, "Таймер сна", sleepLabel ?: "Выключен", !sleepLabel.isNullOrBlank(), onClick = cb.onSleep))
+            }),
+        ))
+
+        section("Трек", "Текст, закладки, скачивание и отправка", R.drawable.ic_lyrics, 0xFF2DD4BF.toInt(), listOf(
+            Subgroup("Во время прослушивания", buildList {
+                add(Action(R.drawable.ic_lyrics, "Текст песни", enabled = track != null, onClick = cb.onLyrics))
+                cb.onBookmarks?.let { add(Action(R.drawable.ic_favorite_border, "Закладки", enabled = track != null, onClick = it)) }
+                cb.onAbLoop?.let {
+                    val key = track?.let(Library::key)
+                    add(Action(R.drawable.ic_refresh, "Повтор фрагмента A–B", AbLoopController.statusLabel(key), AbLoopController.isActiveFor(key), track != null, it))
                 }
-            })
-            if (cb.onCoverStyleSelected != null || cb.onCoverStyle != null) {
-                add(TileSpec(R.drawable.ic_headphones, "Стиль обложки", CoverStyle.current(a).label) {
-                    if (cb.onCoverStyleSelected != null) showCoverStylePicker(a, cb.onCoverStyleSelected)
-                    else showCoverStylePicker(a) { cb.onCoverStyle?.invoke() }
-                })
-            }
-        })
+            }),
+            Subgroup("Файлы и ссылки", buildList {
+                add(Action(R.drawable.ic_download, "Скачать", enabled = canDownload, onClick = cb.onDownload))
+                add(Action(R.drawable.ic_share, "Поделиться", enabled = track != null, onClick = cb.onShare))
+                cb.onNotFound?.let { add(Action(R.drawable.ic_search, "Найти в другом сервисе", enabled = track != null, onClick = it)) }
+                add(Action(R.drawable.ic_ringtone, "Сделать рингтон", enabled = track != null, onClick = cb.onRingtone))
+            }),
+        ))
 
-        section("Дополнительно", R.drawable.ic_link, buildList {
-            cb.onBookmarks?.let { add(TileSpec(R.drawable.ic_favorite_border, "Закладки", enabled = track != null, onClick = it)) }
-            cb.onAbLoop?.let {
-                add(TileSpec(R.drawable.ic_refresh, AbLoopController.statusLabel(track?.let(Library::key)) ?: "Петля A–B", enabled = track != null, onClick = it))
-            }
-            add(TileSpec(R.drawable.ic_ringtone, "Сделать рингтон", enabled = track != null, onClick = cb.onRingtone))
-            add(TileSpec(R.drawable.ic_play_arrow, "За рулём", enabled = c != null, onClick = cb.onCarMode))
-            add(TileSpec(R.drawable.ic_person_outline, "Зал Jam", jamCode, onClick = cb.onJam))
-        })
+        section("Звук и оформление", "Эквалайзер, дым и обложка", R.drawable.ic_equalizer, 0xFFF472B6.toInt(), listOf(
+            Subgroup("Звук", listOf(Action(R.drawable.ic_equalizer, "Эквалайзер", eqSubtitle ?: "Выключен", !eqSubtitle.isNullOrBlank(), onClick = cb.onEqualizer))),
+            Subgroup("Внешний вид плеера", buildList {
+                add(Action(R.drawable.ic_movie, "Живая аура", if (auraOn) "Включена" else "Выключена", auraOn) {
+                    Settings.setCoverSmoke(a, !auraOn)
+                    when {
+                        cb.onVisualChanged != null -> cb.onVisualChanged.invoke()
+                        cb.onVisualSelected != null -> cb.onVisualSelected.invoke(VisualMode.currentMode(a))
+                        else -> cb.onVisual()
+                    }
+                })
+                if (cb.onCoverStyleSelected != null || cb.onCoverStyle != null) {
+                    add(Action(R.drawable.ic_headphones, "Стиль обложки", coverStyle.label, coverStyle != CoverStyle.CLEAN) {
+                        if (cb.onCoverStyleSelected != null) showCoverStylePicker(a, cb.onCoverStyleSelected)
+                        else showCoverStylePicker(a) { cb.onCoverStyle?.invoke() }
+                    })
+                }
+            }),
+        ))
+
+        section("Режимы", "За рулём и вместе с друзьями", R.drawable.ic_person_outline, 0xFFFBBF24.toInt(), listOf(
+            Subgroup("Режим плеера", listOf(Action(R.drawable.ic_play_arrow, "За рулём", enabled = c != null, onClick = cb.onCarMode))),
+            Subgroup("Совместное прослушивание", listOf(Action(R.drawable.ic_person_outline, "Зал Jam", jamCode, !jamCode.isNullOrBlank(), onClick = cb.onJam))),
+        ))
 
         val scroll = androidx.core.widget.NestedScrollView(a).apply {
             isFillViewport = true
