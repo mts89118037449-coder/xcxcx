@@ -6,6 +6,25 @@ import org.junit.Test
 
 class OpenMusicSourcesTest {
     @Test
+    fun unresolvedFirstCandidateDoesNotHoldUpReadyStream() {
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val waiter = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val ready = StreamInfo("https://example.org/song.mp3", "", "Openverse", null, "Song")
+        try {
+            val completed = java.util.concurrent.ExecutorCompletionService<StreamInfo?>(workers)
+            completed.submit(java.util.concurrent.Callable<StreamInfo?> { gate.await(); null })
+            completed.submit(java.util.concurrent.Callable<StreamInfo?> { ready })
+            val selected = waiter.submit(java.util.concurrent.Callable { Streams.firstReadyStream(completed, 2) })
+            assertEquals(ready, selected.get(2, java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            gate.countDown()
+            waiter.shutdownNow()
+            workers.shutdownNow()
+        }
+    }
+
+    @Test
     fun confirmedFlacWinsForTheSameVersion() {
         val lossy = StreamInfo("https://example.org/song.mp3", "", "Preferred", null, "Song")
         val flac = StreamInfo("https://example.org/opaque", "", "Openverse · FLAC", null, "Song",

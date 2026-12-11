@@ -69,8 +69,12 @@ object SourcePicker {
                     choose(latest.where, latest.label, latest)
                 }
             }
-            foot.text = if (!live.done) "Ищу на остальных площадках…"
-                else if (live.list.isEmpty()) "Площадки сейчас ничего не отдали" else "Найдено вариантов: ${live.list.size}"
+            foot.text = when {
+                !live.done && live.list.isEmpty() -> "Ищу источники…"
+                !live.done -> "Можно выбрать найденный источник. Ищу остальные…"
+                live.list.isEmpty() -> "Площадки сейчас ничего не отдали"
+                else -> "Найдено вариантов: ${live.list.size}"
+            }
             if (live.done && !retryShown) {
                 retryShown = true
                 row("Искать ещё раз", null, false) { dialog.dismiss(); show(a, t, onChosen, fresh = true) }

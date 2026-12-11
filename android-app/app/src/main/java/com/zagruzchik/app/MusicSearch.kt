@@ -241,7 +241,13 @@ object Streams {
             // Ещё в очереди подготовки — не ждём её, ищем сами сразу; уже ищется — ждём (так быстрее).
             if (f.cancel(false)) pending.remove(k, f)
             // Подготовка была лёгкой (без SoundCloud и YouTube): её неудача — не приговор, ищем полностью.
-            else try { return f.get() } catch (_: java.util.concurrent.ExecutionException) {} catch (_: java.util.concurrent.CancellationException) {}
+            else try {
+                return if (force) f.get(450, java.util.concurrent.TimeUnit.MILLISECONDS) else f.get()
+            } catch (_: java.util.concurrent.TimeoutException) {
+                // Ручное нажатие больше не ждёт полного фонового поиска.
+            } catch (_: java.util.concurrent.ExecutionException) {
+            } catch (_: java.util.concurrent.CancellationException) {
+            }
         }
         fgStart()
         return try { find(t).also { done[k] = System.currentTimeMillis() to it } }
@@ -549,7 +555,7 @@ object Streams {
         internal fun finish() { done = true; listeners.forEach { it() } }
     }
 
-    private val lives = java.util.concurrent.ConcurrentHashMap<String, Live>()
+    private val lives = java.util.concurrent.ConcurrentHashMap<Pair<String, Boolean>, Live>()
     private val optionPool = java.util.concurrent.Executors.newFixedThreadPool(2)
 
     /**
@@ -557,7 +563,8 @@ object Streams {
      * возвращает тот же список — уже с тем, что успело найтись. [urgent] — человек открыл окно: опрос идёт вне очереди.
      */
     fun live(t: Track, urgent: Boolean = false, fresh: Boolean = false): Live {
-        val k = key(t)
+        val trackKey = key(t)
+        val k = trackKey to Net.vpnActive()
         // Готовый список берём, только если в нём что-то есть: пустой мог получиться, когда фоновый опрос уступил сеть
         // самой песне (журнал 17.11: песня находилась, а окно писало «нигде не нашлась»).
         // Окно открыто человеком — это главный приоритет: фоновый опрос (низкий приоритет, YouTube мог быть пропущен после
@@ -567,7 +574,12 @@ object Streams {
         val live = Live(urgent)
         lives[k] = live
         // То, откуда песня играет сейчас, известно сразу.
-        whereOf(t)?.let { w -> live.add(Option(nameOf(w), t.title, w)) }
+        val ready = cached(trackKey)
+        val known = whereOf(t) ?: ready?.let { stream ->
+            stream.pageUrl.takeIf { it != stream.url && it.startsWith("https://") }
+                ?: stream.url.takeIf { it.startsWith("https://") }?.let { "direct:$it" }
+        }
+        if (known != null) live.add(Option(ready?.source ?: nameOf(known), ready?.title ?: t.title, known, ready))
         // Окно, открытое человеком, — в своём потоке и сразу: раньше оно стояло в очереди за фоновыми опросами (они ждут,
         // пока человек что-то включает, — до 3 минут) и за запуском yt-dlp, хотя большинство площадок без него.
         val exec: (Runnable) -> Unit = if (urgent) { r -> Thread(r, "sources-now").start() } else optionPool::execute
@@ -1022,7 +1034,8 @@ object Streams {
             val fresh = candidates.filter { it.url !in drmSeen && it.url !in unavailableSeen && !isBlacklisted(it.url) }
             if (fresh.size < candidates.size) log += "$name: платных/недоступных знаем заранее — ${candidates.size - fresh.size} пропущено, не тратя время"
             return fresh.take(4).chunked(2).firstNotNullOfOrNull { pair ->
-                val tasks = pair.map { c -> searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) {
+                val completed = java.util.concurrent.ExecutorCompletionService<StreamInfo?>(searchPool)
+                val tasks = pair.map { c -> completed.submit(java.util.concurrent.Callable { Ytdlp.withBackground(bg) {
                     val t0 = System.currentTimeMillis()
                     if (Service.of(c.url).let { it != Service.YOUTUBE && it != Service.YOUTUBE_MUSIC && it != Service.SOUNDCLOUD }) App.awaitReady() // YouTube и SoundCloud берёт и телефон — движок не ждём
                     val errs = java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -1033,9 +1046,9 @@ object Streams {
                         if (it == null && isUnavailableError(errs)) unavailableSeen += c.url
                         log += "$name звук «${c.title.take(40)}»: ${if (it != null) "готов" else "не играет — " + (errs.joinToString("; ").ifBlank { "без объяснения" }).take(400)} за ${(System.currentTimeMillis() - t0) / 100 / 10.0} с"
                     }
-                } } }
+                } }) }
                 try {
-                    tasks.firstNotNullOfOrNull { runCatching { it.get() }.getOrNull() }
+                    firstReadyStream(completed, tasks.size)
                 } finally {
                     tasks.forEach { if (!it.isDone) it.cancel(true) }
                 }
@@ -1157,7 +1170,7 @@ object Streams {
                     val where = picked[s.source.substringBefore(" ·")] ?: s.pageUrl.takeIf { it != s.url && it.startsWith("http") } ?: s.url.takeIf { f in spare && it.startsWith("https://") }?.let { "direct:$it" } ?: continue
                     collect(Option(s.source, s.title, where, s))
                 }
-                if (jobs.all { it.isDone } || System.currentTimeMillis() - started > 25_000) break
+                if (jobs.all { it.isDone } || System.currentTimeMillis() - started >= 16_000) break
                 Thread.sleep(50)
             }
             jobs.forEach { if (!it.isDone) it.cancel(true) }
@@ -1231,6 +1244,21 @@ object Streams {
             append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
+    }
+
+    internal fun firstReadyStream(
+        completed: java.util.concurrent.CompletionService<StreamInfo?>,
+        count: Int,
+    ): StreamInfo? {
+        repeat(count) {
+            val task = completed.take()
+            try {
+                task.get()?.let { return it }
+            } catch (_: java.util.concurrent.ExecutionException) {
+            } catch (_: java.util.concurrent.CancellationException) {
+            }
+        }
+        return null
     }
 
     internal fun awaitStream(
