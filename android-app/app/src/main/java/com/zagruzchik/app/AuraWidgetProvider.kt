@@ -67,6 +67,8 @@ class AuraWidgetProvider : AppWidgetProvider() {
 
         private var loadingCover: String? = null
         private var auroraCoverUrl: String? = null
+        private var auroraGeneration = 0
+        private val auroraWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
         private var auroraFrames: List<Bitmap> = emptyList()
         private val auroraFrameIds = intArrayOf(
             R.id.widgetAurora1, R.id.widgetAurora2, R.id.widgetAurora3, R.id.widgetAurora4,
@@ -92,11 +94,23 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widgetNext, navigationVisibility)
                 val bmp = Images.cached(coverUrl)
                 val frameCoverUrl = coverUrl.takeIf { bmp != null }
-                if (auroraFrames.isEmpty() || auroraCoverUrl != frameCoverUrl) {
-                    auroraFrames = runCatching {
-                        CosmicAuroraHeaderView.widgetFrames(ctx, bmp, auroraFrameIds.size)
-                    }.getOrDefault(emptyList())
+                if (auroraGeneration == 0 || auroraCoverUrl != frameCoverUrl) {
                     auroraCoverUrl = frameCoverUrl
+                    val generation = ++auroraGeneration
+                    val app = ctx.applicationContext
+                    auroraWorker.execute {
+                        synchronized(this) {
+                            if (generation != auroraGeneration) return@execute
+                        }
+                        val frames = runCatching {
+                            CosmicAuroraHeaderView.widgetFrames(app, bmp, auroraFrameIds.size)
+                        }.getOrDefault(emptyList())
+                        synchronized(this) {
+                            if (generation != auroraGeneration) return@execute
+                            auroraFrames = frames
+                            updateAll(app, lastTitle, lastArtist, lastPlaying, lastCover)
+                        }
+                    }
                 }
                 auroraFrameIds.forEachIndexed { index, id ->
                     views.setImageViewBitmap(id, auroraFrames.getOrNull(index))

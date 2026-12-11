@@ -50,7 +50,7 @@ object PersonalMixes {
                             .map { (track, _) -> track }
                     }
                     Mode.REDISCOVER -> Taste.forgottenFavorites(35)
-                    Mode.DISCOVER -> Recs.today(ctx).shuffled()
+                    Mode.DISCOVER -> Recs.today(ctx)
                     Mode.LIKES -> Taste.smart(favorites.shuffled()) { it }
                 }.take(35)
             }.getOrDefault(emptyList())

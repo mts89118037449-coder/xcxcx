@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Picture
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -905,11 +906,14 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     companion object {
         /** Небольшой цикл авроры, который лаунчер проигрывает локально. */
         internal fun widgetFrames(context: Context, cover: Bitmap?, frameCount: Int): List<Bitmap> {
-            val renderer = CosmicAuroraHeaderView(context).apply { playerMode = true }
             val colors = cover?.let { Images.auroraPalette(it) } ?: TAB_PALETTES[0]
             val palette = visibleCoverPalette(colors[0], colors[1], colors[2])
             val width = 256
             val height = 64
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { shaderWidgetFrames(palette, width, height, frameCount) }.getOrNull()?.let { return it }
+            }
+            val renderer = CosmicAuroraHeaderView(context).apply { playerMode = true }
             val w = width * renderer.density
             val h = height * renderer.density
             renderer.rebuildFallbackShaders(w, h, palette)
@@ -924,6 +928,34 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 canvas.scale(1f / renderer.density, 1f / renderer.density)
                 renderer.drawCanvasFallback(canvas, w, h)
                 frame
+            }
+        }
+
+        @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+        private fun shaderWidgetFrames(palette: IntArray, width: Int, height: Int, count: Int): List<Bitmap> {
+            val renderer = AuroraShaderRenderer()
+            return List(count) { index ->
+                val phase = 2.0 * PI * index / count
+                val shader = checkNotNull(renderer.prepare(
+                    w = width.toFloat(), h = height.toFloat(), timeSec = 12f + 1.6f * sin(phase).toFloat(),
+                    bass = 0.28f, mid = 0.18f, high = 0.12f,
+                    camX = 0.55f * cos(phase).toFloat(), camY = 0f,
+                    touchX = 0.5f, touchY = 0.5f, touchForce = 0f, dragX = 0f, dragY = 0f,
+                    playerMode = true, note = 0f,
+                    col1R = colorR(palette[0]), col1G = colorG(palette[0]), col1B = colorB(palette[0]),
+                    col2R = colorR(palette[1]), col2G = colorG(palette[1]), col2B = colorB(palette[1]),
+                    col3R = colorR(palette[2]), col3G = colorG(palette[2]), col3B = colorB(palette[2]),
+                ))
+                val picture = Picture()
+                val canvas = picture.beginRecording(width, height)
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), Paint().apply { this.shader = shader })
+                picture.endRecording()
+                val gpu = Bitmap.createBitmap(picture)
+                try {
+                    checkNotNull(gpu.copy(Bitmap.Config.ARGB_8888, false))
+                } finally {
+                    gpu.recycle()
+                }
             }
         }
 

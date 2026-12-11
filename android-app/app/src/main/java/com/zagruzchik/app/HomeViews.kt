@@ -818,10 +818,11 @@ object HomeViews {
         val sub = item.findViewById<TextView?>(R.id.cardSub)
         if (cols >= 3) {
             val density = a.resources.displayMetrics.density
-            val avatarPx = a.dp(ARTIST_AVATAR_DP)
+            val cellWidth = (a.resources.configuration.screenWidthDp - 44) / cols
+            val avatarPx = a.dp(cellWidth.coerceIn(56, 88))
             (item as? LinearLayout)?.apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(a.dp(2), a.dp(8), a.dp(2), a.dp(8))
+                setPadding(a.dp(2), a.dp(3), a.dp(2), a.dp(3))
             }
             img?.apply {
                 layoutParams = LinearLayout.LayoutParams(avatarPx, avatarPx).apply {
@@ -836,7 +837,7 @@ object HomeViews {
                 setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(2))
             }
             title?.apply {
-                maxLines = 1
+                maxLines = if (sub == null || sub.visibility == View.GONE) 2 else 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER_HORIZONTAL
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
@@ -844,7 +845,7 @@ object HomeViews {
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                 ).apply {
-                    topMargin = a.dp(8)
+                    topMargin = a.dp(4)
                 }
             }
             sub?.apply {
@@ -897,8 +898,8 @@ object HomeViews {
 
         val cols = columns.coerceAtLeast(1)
         val initRows = initialRows.coerceAtLeast(1)
-        val colGap = a.dp(GRID_COL_GAP_DP)
-        val rowGap = a.dp(8)
+        val colGap = a.dp(if (cols == 3) 4 else GRID_COL_GAP_DP)
+        val rowGap = a.dp(if (cols == 3) 3 else 8)
         val rows = items.chunked(cols)
 
         fun buildRow(rowItems: List<View>, addBottomGap: Boolean): LinearLayout {

@@ -215,28 +215,33 @@ object Recs {
 
     /** Подборка на сегодня (из файла, если уже собрана). Звать не из главного потока. */
     fun today(ctx: Context, n: Int = 30): List<Track> {
+        val favoriteArtists = Taste.favoriteArtists(8)
+        val profileKey = listOf(
+            favoriteArtists.map(Match::norm),
+            Library.favorites.map(Library::key).sorted(),
+        ).hashCode()
         runCatching {
             val o = JSONObject(file(ctx).readText())
-            if (o.optLong("day") == day()) {
+            if (o.optLong("day") == day() && o.optInt("profile", Int.MIN_VALUE) == profileKey) {
                 val a = o.getJSONArray("t")
-                return (0 until a.length()).map { trackFrom(a.getJSONObject(it)) }.filter { !Taste.disliked(it) }
+                return (0 until a.length()).map { trackFrom(a.getJSONObject(it)) }.filterNot(Taste::disliked).take(n)
             }
         }
-        return build(n).also { list ->
+        return build(maxOf(n, 30), favoriteArtists).also { list ->
             if (list.isNotEmpty()) runCatching {
-                file(ctx).writeText(JSONObject().put("day", day()).put("t", JSONArray(list.map(::trackTo))).toString())
+                val payload = JSONObject().put("day", day()).put("profile", profileKey)
+                    .put("t", JSONArray(list.map(::trackTo)))
+                file(ctx).writeText(payload.toString())
             }
-        }
+        }.take(n)
     }
 
-    private fun build(n: Int): List<Track> {
-        val profile = Tags.profile()
+    private fun build(n: Int, favArtists: List<String>): List<Track> {
+        val profile = Tags.profile().filterKeys { it != "иностранный" }
         val known = HashSet<String>()
         Library.favorites.forEach { known += Library.key(it) }
         History.all.forEach { known += Library.key(it.track) }
-        val favArtists = Taste.favoriteArtists(8)
         val favKeys = favArtists.map { Match.norm(it) }.toSet()
-        val rnd = java.util.Random(day())
 
         val pool = Executors.newFixedThreadPool(5)
         try {
@@ -246,71 +251,84 @@ object Recs {
                 pool.submit<List<Pair<Track, Double>>> {
                     val d = runCatching { Http.cachedJson("https://api.deezer.com/chart/${GENRE_ID[g]}/tracks?limit=40").optJSONArray("data") }.getOrNull()
                         ?: return@submit emptyList()
-                    (0 until d.length()).map { DeezerSource.track(d.getJSONObject(it)) to 0.6 }
+                    (0 until d.length()).map { DeezerSource.track(d.getJSONObject(it)) to 0.35 }
                 }
             }
 
             // Похожие исполнители: чем к большему числу любимых они «похожи», тем выше.
-            val relatedFutures = favArtists.map { name ->
-                pool.submit<List<Artist>> {
-                    val a = runCatching { Catalog.artistByName(name) }.getOrNull() ?: return@submit emptyList()
-                    val page = runCatching { Catalog.artist(a.id) }.getOrNull() ?: return@submit emptyList()
-                    page.related.filter { Match.norm(it.name) !in favKeys && !Taste.artistDisliked(it.name) }
+            val seedFutures = favArtists.map { name ->
+                pool.submit<ArtistPage?> {
+                    val artist = runCatching { Catalog.artistByName(name) }.getOrNull() ?: return@submit null
+                    runCatching { Catalog.artist(artist.id) }.getOrNull()
                 }
             }
             val related = HashMap<Long, Pair<Artist, Int>>()
-            relatedFutures.forEach { f ->
-                val list = runCatching { f.get(10, TimeUnit.SECONDS) }.getOrDefault(emptyList())
-                list.forEach { r -> related[r.id] = r to ((related[r.id]?.second ?: 0) + 1) }
+            val candidates = ArrayList<Pair<Track, Double>>()
+            val seedDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(9)
+            seedFutures.forEachIndexed { index, future ->
+                val remaining = maxOf(1L, seedDeadline - System.nanoTime())
+                val page = runCatching { future.get(remaining, TimeUnit.NANOSECONDS) }.getOrNull() ?: return@forEachIndexed
+                page.top.filter { Library.key(it) !in known && !Taste.disliked(it) }.take(3).forEach { track ->
+                    candidates += track to (3.5 - index * 0.19)
+                }
+                page.related.filter { Match.norm(it.name) !in favKeys && !Taste.artistDisliked(it.name) }.forEach { artist ->
+                    related[artist.id] = artist to ((related[artist.id]?.second ?: 0) + 1)
+                }
             }
+            seedFutures.filterNot { it.isDone }.forEach { it.cancel(true) }
 
             val topFutures = related.values
                 .sortedByDescending { (artist, votes) ->
                     // Гасим «гравитацию» мейнстрим-хабов Deezer (вроде Макса Коржа), которые приклеены ко всем русским артистам.
                     val cappedVotes = minOf(votes, 3)
                     val hubPenalty = if (artist.fans > 50_000) 0.45 * kotlin.math.ln(artist.fans / 50_000.0).coerceAtMost(2.5) else 0.0
-                    cappedVotes - hubPenalty + rnd.nextDouble() * 0.9
+                    cappedVotes - hubPenalty
                 }
                 .take(14)
                 .map { (artist, votes) ->
                     pool.submit<List<Pair<Track, Double>>> {
-                        val top = runCatching { Catalog.artist(artist.id).top }.getOrDefault(emptyList()).shuffled(rnd).take(3)
+                        val top = runCatching { Catalog.artist(artist.id).top }.getOrDefault(emptyList()).filter { Library.key(it) !in known }.take(3)
                         val hubPenalty = if (artist.fans > 50_000) 0.35 * kotlin.math.ln(artist.fans / 50_000.0).coerceAtMost(2.0) else 0.0
                         top.map { it to (1.0 + 0.35 * minOf(votes, 3) - hubPenalty) }
                     }
                 }
-            val candidates = ArrayList<Pair<Track, Double>>()
+            val relatedDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(9)
             topFutures.forEach { f ->
-                candidates += runCatching { f.get(10, TimeUnit.SECONDS) }.getOrDefault(emptyList())
+                val remaining = maxOf(1L, relatedDeadline - System.nanoTime())
+                candidates += runCatching { f.get(remaining, TimeUnit.NANOSECONDS) }.getOrDefault(emptyList())
             }
             chartFuture?.let { f ->
-                candidates += runCatching { f.get(10, TimeUnit.SECONDS) }.getOrDefault(emptyList())
+                val remaining = maxOf(1L, relatedDeadline - System.nanoTime())
+                val chart = runCatching { f.get(remaining, TimeUnit.NANOSECONDS) }.getOrDefault(emptyList())
+                candidates += chart.filter { (track, _) -> Tags.cosineScore(profile, Tags.of(track)) >= 0.35 }.take(5)
             }
 
-            val seen = HashSet<String>()
-            val scored = candidates.filter { (t, _) -> val k = Library.key(t); k !in known && seen.add(k) && !Taste.disliked(t) && t.title.isNotBlank() }
+            val scored = candidates.sortedByDescending { it.second }.distinctBy { Library.key(it.first) }
+                .filter { (track, _) -> Library.key(track) !in known && !Taste.disliked(track) && track.title.isNotBlank() }
                 .map { (t, base) ->
                     val cos = Tags.cosineScore(profile, Tags.of(t))
-                    t to (base + 2.5 * cos + rnd.nextDouble() * 0.6)
+                    t to (base + 2.8 * cos)
                 }
                 .toMutableList()
 
             val picked = ArrayList<Track>(minOf(n, scored.size))
             val artistCount = HashMap<String, Int>()
             while (picked.size < n && scored.isNotEmpty()) {
-                var bestIdx = 0
+                var bestIdx = -1
                 var bestScore = Double.NEGATIVE_INFINITY
                 for (i in scored.indices) {
                     val (track, sc) = scored[i]
                     val ak = Match.sound(Match.norm(Library.mainArtist(track.artist)))
                     val cnt = if (ak.isNotEmpty()) (artistCount[ak] ?: 0) else 0
                     // Жёсткий штраф за повтор артиста в одной подборке: максимум разнообразия, никто не залипает пачками.
-                    val adj = sc - 2.2 * cnt
+                    if (cnt >= 2) continue
+                    val adj = sc - 2.8 * cnt
                     if (adj > bestScore) {
                         bestScore = adj
                         bestIdx = i
                     }
                 }
+                if (bestIdx < 0) break
                 val chosen = scored.removeAt(bestIdx).first
                 picked += chosen
                 val ak = Match.sound(Match.norm(Library.mainArtist(chosen.artist)))

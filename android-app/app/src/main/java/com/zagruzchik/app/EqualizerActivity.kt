@@ -24,7 +24,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
-import com.google.android.material.chip.ChipGroup
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.slider.Slider
 import java.util.Locale
@@ -103,14 +102,14 @@ class EqualizerActivity : AppCompatActivity() {
     private var lastTouchX = 0f
     private var lastTouchY = 0f
     private lateinit var curve: EqCurveView
-    private lateinit var soundModeRow: ChipGroup
+    private lateinit var soundModeRow: TextView
     private lateinit var tuneCard: LinearLayout
     private lateinit var speedValueText: TextView
     private lateinit var pitchValueText: TextView
     private lateinit var speedSlider: Slider
     private lateinit var pitchSlider: Slider
-    private lateinit var presets: ChipGroup
-    private lateinit var crossfadeRow: ChipGroup
+    private lateinit var presets: TextView
+    private lateinit var crossfadeRow: TextView
     private lateinit var bass: Slider
     private lateinit var virt: Slider
     private lateinit var sw: MaterialSwitch
@@ -199,11 +198,7 @@ class EqualizerActivity : AppCompatActivity() {
             text = "Эффекты звучания"
             setPadding(0, dp(14), 0, dp(8))
         })
-        soundModeRow = ChipGroup(this).apply {
-            isSingleLine = false
-            chipSpacingHorizontal = dp(8)
-            chipSpacingVertical = dp(8)
-        }
+        soundModeRow = choiceRow()
         root.addView(soundModeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // ---- Карточка «Тонкая настройка эффекта» (видима при режиме != NORMAL) ----
@@ -343,11 +338,7 @@ class EqualizerActivity : AppCompatActivity() {
             text = "Пресеты"
             setPadding(0, dp(6), 0, dp(8))
         })
-        presets = ChipGroup(this).apply {
-            isSingleLine = false
-            chipSpacingHorizontal = dp(8)
-            chipSpacingVertical = dp(8)
-        }
+        presets = choiceRow()
         root.addView(presets, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         fun slider(title: String): Slider {
@@ -362,6 +353,7 @@ class EqualizerActivity : AppCompatActivity() {
         bass = slider("Усиление баса")
         virt = slider("Объём (3D-звук)")
 
+        val advancedStart = root.childCount
         // ---- Звук: кроссфейд, Smart Gapless, громкость, верхи ----
         root.addView(TextView(this, null, 0, R.style.SectionTitle).apply { text = "Звук" })
 
@@ -379,11 +371,7 @@ class EqualizerActivity : AppCompatActivity() {
             typeface = fontRegular
             setPadding(0, dp(2), 0, dp(8))
         })
-        crossfadeRow = ChipGroup(this).apply {
-            isSingleLine = false
-            chipSpacingHorizontal = dp(8)
-            chipSpacingVertical = dp(8)
-        }
+        crossfadeRow = choiceRow()
         root.addView(crossfadeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         })
@@ -429,19 +417,12 @@ class EqualizerActivity : AppCompatActivity() {
             textSize = 13f; setTextColor(muted); setPadding(0, dp(2), 0, dp(6))
         })
         val exLevels = listOf("Выключено", "Легко", "Сильнее")
-        val exRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val exRow = choiceRow()
         fun drawEx() {
-            exRow.removeAllViews()
-            exLevels.forEachIndexed { i, name ->
-                val sel = AudioFx.exciter(this) == i
-                exRow.addView(TextView(this).apply {
-                    text = name; textSize = 14f; setTextColor(if (sel) Color.WHITE else onSurface)
-                    typeface = if (sel) fontSemibold else fontRegular
-                    setPadding(dp(16), dp(9), dp(16), dp(9))
-                    background = if (sel) AuraColors.drawable(this@EqualizerActivity, dp(18).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
-                    else GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), ContextCompat.getColor(this@EqualizerActivity, R.color.line)) }
-                    setOnClickListener { AudioFx.setExciter(this@EqualizerActivity, i); drawEx() }
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8) })
+            val active = AudioFx.exciter(this).coerceIn(exLevels.indices)
+            bindChoice(exRow, "Высокие частоты", exLevels, active) { index ->
+                AudioFx.setExciter(this, index)
+                drawEx()
             }
         }
         drawEx()
@@ -450,6 +431,25 @@ class EqualizerActivity : AppCompatActivity() {
             text = "Работает для музыки в приложении. При трансляции на ТВ звук настраивается на самом устройстве."
             textSize = 13f; setTextColor(muted); setPadding(0, dp(16), 0, 0)
         })
+        val advanced = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        while (root.childCount > advancedStart) {
+            val item = root.getChildAt(advancedStart)
+            root.removeViewAt(advancedStart)
+            advanced.addView(item)
+        }
+        val advancedButton = choiceRow().apply {
+            text = "Дополнительные настройки  +"
+            setOnClickListener {
+                val open = advanced.visibility == View.VISIBLE
+                advanced.visibility = if (open) View.GONE else View.VISIBLE
+                text = if (open) "Дополнительные настройки  +" else "Дополнительные настройки  −"
+            }
+        }
+        root.addView(advancedButton)
+        root.addView(advanced)
         val container = FrameLayout(this).apply {
             setBackgroundColor(0xFF08070E.toInt())
         }
@@ -556,77 +556,49 @@ class EqualizerActivity : AppCompatActivity() {
         updatingTuneSliders = false
     }
 
-    private fun drawSoundModes() {
-        val onSurface = COSMIC_ON_SURFACE
-        val lineColor = ContextCompat.getColor(this, R.color.line)
-        val fontSemibold = ResourcesCompat.getFont(this, R.font.onest_semibold)
-        val fontRegular = ResourcesCompat.getFont(this, R.font.onest_regular)
+    private fun choiceRow() = TextView(this).apply {
+        minimumHeight = dp(48)
+        textSize = 16f
+        setTextColor(COSMIC_ON_SURFACE)
+        typeface = ResourcesCompat.getFont(this@EqualizerActivity, R.font.onest_medium)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        background = getDrawable(R.drawable.bg_glass_pill)
+        isFocusable = true
+    }
 
-        soundModeRow.removeAllViews()
-        SoundModes.Mode.entries.forEach { mode ->
-            val sel = mode == selectedSoundMode
-            soundModeRow.addView(TextView(this).apply {
-                text = mode.label
-                textSize = 14f
-                typeface = if (sel) fontSemibold else fontRegular
-                setTextColor(if (sel) Color.WHITE else onSurface)
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-                background = if (sel) {
-                    AuraColors.drawable(this@EqualizerActivity, dp(18).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
-                } else {
-                    GradientDrawable().apply {
-                        cornerRadius = dp(18).toFloat()
-                        setColor(0x14FFFFFF)
-                        setStroke(dp(1), lineColor)
-                    }
-                }
-                setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    selectedSoundMode = mode
-                    drawSoundModes()
-                    renderEffectTuning()
-                    Playback.controller(this@EqualizerActivity) { c ->
-                        SoundModes.apply(this@EqualizerActivity, c, mode)
-                        selectedSoundMode = SoundModes.current()
-                        drawSoundModes()
-                        renderEffectTuning()
-                    }
-                }
-            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    private fun bindChoice(row: TextView, title: String, options: List<String>, selected: Int, apply: (Int) -> Unit) {
+        val current = options[selected]
+        row.text = "$title · $current  ›"
+        row.setOnClickListener {
+            showChoiceSheet(this, title, options.mapIndexed { i, option ->
+                option to if (i == selected) "Выбрано" else ""
+            }, selected, apply)
+        }
+    }
+
+    private fun drawSoundModes() {
+        val options = SoundModes.Mode.entries
+        bindChoice(soundModeRow, "Эффект звучания", options.map { it.label }, options.indexOf(selectedSoundMode)) { index ->
+            val mode = options[index]
+            selectedSoundMode = mode
+            drawSoundModes()
+            renderEffectTuning()
+            Playback.controller(this) { c ->
+                SoundModes.apply(this, c, mode)
+                selectedSoundMode = SoundModes.current()
+                drawSoundModes()
+                renderEffectTuning()
+            }
         }
     }
 
     private fun drawCrossfade() {
-        val onSurface = COSMIC_ON_SURFACE
-        val lineColor = ContextCompat.getColor(this, R.color.line)
-        val fontSemibold = ResourcesCompat.getFont(this, R.font.onest_semibold)
-        val fontRegular = ResourcesCompat.getFont(this, R.font.onest_regular)
-        val options = Settings.CROSSFADE_OPTIONS
-        val activeSec = nearestCrossfadeOption(Settings.crossfadeSec(this), options)
-
-        crossfadeRow.removeAllViews()
-        options.forEach { sec ->
-            val sel = sec == activeSec
-            crossfadeRow.addView(TextView(this).apply {
-                text = formatCrossfadeOption(sec)
-                textSize = 14f
-                typeface = if (sel) fontSemibold else fontRegular
-                setTextColor(if (sel) Color.WHITE else onSurface)
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-                background = if (sel) {
-                    AuraColors.drawable(this@EqualizerActivity, dp(18).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
-                } else {
-                    GradientDrawable().apply {
-                        cornerRadius = dp(18).toFloat()
-                        setStroke(dp(1), lineColor)
-                    }
-                }
-                setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    Settings.setCrossfadeSec(this@EqualizerActivity, sec)
-                    drawCrossfade()
-                }
-            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val options = Settings.CROSSFADE_OPTIONS.toList()
+        val active = nearestCrossfadeOption(Settings.crossfadeSec(this), options)
+        bindChoice(crossfadeRow, "Плавные переходы", options.map(::formatCrossfadeOption), options.indexOf(active)) { index ->
+            Settings.setCrossfadeSec(this, options[index])
+            drawCrossfade()
         }
     }
 
@@ -641,22 +613,11 @@ class EqualizerActivity : AppCompatActivity() {
         val dev = AudioFx.currentOutputDevice(this)
         presetName.text = if (on) "Пресет: $current · $dev (профиль сохраняется автоматически)"
             else "Выключен · $dev"
-        presets.removeAllViews()
-        (AudioFx.PRESETS.map { it.name } + AudioFx.CUSTOM).forEach { name ->
-            val sel = on && name == current
-            presets.addView(TextView(this).apply {
-                text = name; textSize = 14f
-                typeface = ResourcesCompat.getFont(this@EqualizerActivity, if (sel) R.font.onest_semibold else R.font.onest_regular)
-                setTextColor(if (sel) Color.WHITE else COSMIC_ON_SURFACE)
-                setPadding(dp(16), dp(9), dp(16), dp(9))
-                background = if (sel) AuraColors.drawable(this@EqualizerActivity, dp(18).toFloat(), GradientDrawable.Orientation.LEFT_RIGHT)
-                else GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setStroke(dp(1), ContextCompat.getColor(this@EqualizerActivity, R.color.line)) }
-                setOnClickListener {
-                    AudioFx.PRESETS.firstOrNull { it.name == name }?.let { AudioFx.applyPreset(this@EqualizerActivity, it) }
-                        ?: AudioFx.setEnabled(this@EqualizerActivity, true)
-                    render()
-                }
-            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val options = AudioFx.PRESETS.map { it.name } + AudioFx.CUSTOM
+        bindChoice(presets, "Пресет эквалайзера", options, options.indexOf(current).coerceAtLeast(0)) { index ->
+            AudioFx.PRESETS.firstOrNull { it.name == options[index] }?.let { AudioFx.applyPreset(this, it) }
+                ?: AudioFx.setEnabled(this, true)
+            render()
         }
     }
 
