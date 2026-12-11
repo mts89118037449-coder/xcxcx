@@ -163,12 +163,16 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_settings to findViewById(R.id.pageSettings),
         )
         auroraHeader = findViewById(R.id.cosmicAuroraHeader)
-        findViewById<androidx.core.widget.NestedScrollView>(R.id.libScroll)?.setOnScrollChangeListener(
+        val libraryScroll = findViewById<androidx.core.widget.NestedScrollView>(R.id.libScroll)
+        libraryScroll?.let(::clipListViewport)
+        libraryScroll?.setOnScrollChangeListener(
             androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, _ ->
                 auroraHeader?.setScrollOffset(scrollY)
             }
         )
-        findViewById<RecyclerView>(R.id.jobsList)?.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+        val jobsList = findViewById<RecyclerView>(R.id.jobsList)
+        jobsList?.let(::clipListViewport)
+        jobsList?.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 auroraHeader?.setScrollOffset(rv.computeVerticalScrollOffset())
             }
@@ -201,9 +205,18 @@ class MainActivity : AppCompatActivity() {
         outState.putInt("page", nav.selectedItemId)
     }
 
+    private fun clipListViewport(view: ViewGroup) {
+        view.clipChildren = true
+        view.clipToPadding = true
+        view.addOnLayoutChangeListener { v, left, top, right, bottom, _, _, _, _ ->
+            v.clipBounds = android.graphics.Rect(0, 0, right - left, bottom - top)
+        }
+    }
+
     private fun attachScrollParallax(container: View?): Boolean {
         if (container == null) return false
         if (container is androidx.core.widget.NestedScrollView) {
+            clipListViewport(container)
             container.setOnScrollChangeListener(
                 androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, _ ->
                     auroraHeader?.setScrollOffset(scrollY)
@@ -2049,8 +2062,8 @@ class MainActivity : AppCompatActivity() {
         fun navItems() = listOf(
             PillNav.Item(R.id.nav_music, "Музыка", R.drawable.ic_headphones),
             PillNav.Item(R.id.nav_library, "Медиатека", R.drawable.ic_library_music),
-            PillNav.Item(R.id.nav_download, "Инструменты", R.drawable.ic_download),
-            PillNav.Item(R.id.nav_jobs, "Загрузки", R.drawable.ic_folder_open),
+            PillNav.Item(R.id.nav_download, "Инструменты", R.drawable.ic_equalizer),
+            PillNav.Item(R.id.nav_jobs, "Загрузки", R.drawable.ic_download),
             PillNav.Item(R.id.nav_settings, "Настройки", R.drawable.ic_settings),
         )
         const val EXTRA_PAGE = "page_tab"

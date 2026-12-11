@@ -386,10 +386,10 @@ object PlayerMenuSheet {
 
             tile.addView(TextView(a).apply {
                 text = spec.label
-                textSize = 11.5f
+                textSize = 12f
                 setTextColor(if (spec.active) Color.WHITE else ON_SURFACE)
                 if (fontMed != null) typeface = fontMed
-                maxLines = 1
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -419,21 +419,27 @@ object PlayerMenuSheet {
             return tile
         }
 
+        val columns = if (a.resources.configuration.screenWidthDp >= 400 &&
+            a.resources.configuration.fontScale <= 1.1f
+        ) 4 else 3
+
         fun buildRow(items: List<TileSpec>, topGapDp: Int): LinearLayout = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
+            weightSum = columns.toFloat()
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = a.dp(topGapDp)
             }
             items.forEachIndexed { idx, spec ->
-                val lp = LinearLayout.LayoutParams(0, a.dp(74), 1f).apply {
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
                     if (idx > 0) leftMargin = a.dp(8)
                 }
-                addView(buildTile(spec), lp)
+                addView(buildTile(spec).apply { minimumHeight = a.dp(74) }, lp)
             }
         }
 
-        root.addView(buildRow(row1, topGapDp = 6))
-        root.addView(buildRow(row2, topGapDp = 8))
+        (row1 + row2).chunked(columns).forEachIndexed { index, items ->
+            root.addView(buildRow(items, topGapDp = if (index == 0) 6 else 8))
+        }
 
         // 3) Нижняя компактная горизонтальная полоса пилюль
         val pillsGroup = com.google.android.material.chip.ChipGroup(a).apply {

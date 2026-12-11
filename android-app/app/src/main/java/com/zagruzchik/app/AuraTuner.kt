@@ -145,7 +145,7 @@ object AuraTuner {
         addSection("Характер", Mood.values(), { it.label }, { mood }, { mood = it })
         addSection("Новизна", Novelty.values(), { it.label }, { novelty }, { novelty = it })
         addSection("Язык", Lang.values(), { it.label }, { lang }, { lang = it })
-        addSection("Эпоха (Машина времени)", Era.values(), { it.label }, { era }, { era = it })
+        addSection("Эпоха", Era.values(), { it.label }, { era }, { era = it })
 
         val applyBtn = TextView(a).apply {
             text = "Применить к ауре"
@@ -171,8 +171,9 @@ object AuraTuner {
             topMargin = a.dp(20)
         })
 
-        dlg.setContentView(root)
-        dlg.makeGlassSheet(root) {
+        val scroll = androidx.core.widget.NestedScrollView(a).apply { addView(root) }
+        dlg.setContentView(scroll)
+        dlg.makeGlassSheet(scroll) {
             val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             if (sheet != null) BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
         }
