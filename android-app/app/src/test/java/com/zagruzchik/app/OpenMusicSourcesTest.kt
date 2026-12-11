@@ -6,6 +6,30 @@ import org.junit.Test
 
 class OpenMusicSourcesTest {
     @Test
+    fun bandcampSearchKeepsPublicTrackPages() {
+        val results = WebSearch.parseBandcamp(
+            """
+            <ul>
+                <li class="searchresult">
+                    <div class="heading"><a href="https://artist.bandcamp.com/track/song?from=search">Song</a></div>
+                    <div class="subhead">from Album by Artist</div>
+                </li>
+                <li class="searchresult">
+                    <div class="heading"><a href="https://artist.bandcamp.com/album/album">Album</a></div>
+                </li>
+                <li class="searchresult">
+                    <div class="heading"><a href="https://artist.bandcamp.com.example.org/track/fake">Fake</a></div>
+                </li>
+            </ul>
+            """.trimIndent()
+        )
+
+        assertEquals(1, results.size)
+        assertEquals("https://artist.bandcamp.com/track/song", results.single().url)
+        assertEquals("Artist", results.single().artist)
+    }
+
+    @Test
     fun openverseKeepsOriginalRecordingAndLosslessAlternative() {
         val results = WebSearch.parseOpenverse(
             """

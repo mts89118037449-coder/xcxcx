@@ -308,7 +308,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) return
-            if (!isAttachedToWindow || visibility != VISIBLE) {
+            if (!isAttachedToWindow || !isShown || windowVisibility != VISIBLE) {
                 stopAnim()
                 invalidate()
                 return
@@ -571,7 +571,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     }
 
     private fun startAnim() {
-        if (running || !isAttachedToWindow || visibility != VISIBLE) return
+        if (running || !isAttachedToWindow || !isShown || windowVisibility != VISIBLE) return
         seedSmoothFromShared()
         running = true
         lastFrameNanos = 0L
@@ -722,8 +722,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // GPU AGSL shader path on API 33+
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        // На Samsung полноэкранный RuntimeShader может давать артефакты при композиции плеера.
+        val samsungPlayer = playerMode && Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated && !samsungPlayer) {
             val renderer = shaderRenderer
             if (renderer != null && !renderer.failed) {
                 val activeShader = renderer.prepare(

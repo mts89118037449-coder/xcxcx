@@ -1,6 +1,7 @@
 package com.zagruzchik.app
 
 import org.json.JSONObject
+import org.jsoup.Jsoup
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 
@@ -27,6 +28,7 @@ data class WebResult(
 
 object WebSearch {
     private val pool = Executors.newFixedThreadPool(6)
+    private val archivePool = Executors.newFixedThreadPool(4)
 
     /** Источник: название и функция поиска. */
     private class Source(val name: String, val search: (String) -> List<WebResult>)
@@ -51,7 +53,9 @@ object WebSearch {
         Source("YouTube") { q -> fast("YouTube") { NewPipeSource.search(false, q) } ?: ytdlp("ytsearch8:$q", "YouTube") },
         Source("Яндекс Музыка", ::yandex),
         Source("Rutube", ::rutube),
-        Source("Internet Archive", ::archive),
+        Source(ARCHIVE, ::archive),
+        Source(NETLABELS, ::netlabels),
+        Source("Bandcamp", ::bandcamp),
         Source("Wikimedia Commons", ::commons),
         Source("Dailymotion", ::dailymotion),
         Source("Audius", ::audius),
@@ -130,7 +134,18 @@ object WebSearch {
      * Дополнительные источники для «Слушать»/«Скачать» песни из каталога (Hitmotop/Muzofond/LightAudio/JioSaavn
      * идут отдельными быстрыми задачами в MusicSearch.kt без дублирования запросов).
      */
-    val playbackSources = listOf(::rutube, ::dailymotion, ::openverse, ::archive, ::commons, ::mixcloud, kutx, kpsu)
+    val playbackSources: Map<String, (String) -> List<WebResult>> = linkedMapOf(
+        "Rutube" to ::rutube,
+        "Dailymotion" to ::dailymotion,
+        "Openverse" to ::openverse,
+        "Bandcamp" to ::bandcamp,
+        ARCHIVE to ::archive,
+        NETLABELS to ::netlabels,
+        "Wikimedia Commons" to ::commons,
+        "Mixcloud" to ::mixcloud,
+        "KUTX" to kutx,
+        "KPSU" to kpsu,
+    )
 
     internal fun playbackQueries(track: Track): List<String> =
         listOf(track.query, listOf(track.artist, Match.base(track.title)).filter(String::isNotBlank).joinToString(" "))
@@ -141,7 +156,7 @@ object WebSearch {
 
     fun extraCandidates(t: Track): List<WebResult> {
         val q = t.query
-        val jobs = listOf(::yandex, ::muzofond, ::lightaudio, ::jiosaavn, ::rutube, ::dailymotion, ::audius, ::openverse, ::archive, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
+        val jobs = listOf(::yandex, ::muzofond, ::lightaudio, ::jiosaavn, ::rutube, ::dailymotion, ::audius, ::openverse, ::archive, ::netlabels, ::bandcamp, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
         // Ждём все площадки не дольше 6 с суммарно: медленная не задерживает остальных.
         val deadline = System.currentTimeMillis() + 6000
         val all = jobs.flatMap { j ->
@@ -236,18 +251,51 @@ object WebSearch {
         }
     }
 
-    private fun archive(q: String): List<WebResult> {
-        val docs = Http.json(
-            "https://archive.org/advancedsearch.php?rows=6&output=json&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&q=" +
-                Http.enc("($q) AND mediatype:audio")
-        ).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
-        val ids = (0 until docs.length()).map { docs.getJSONObject(it).optString("identifier") }.filter { it.isNotEmpty() }
-        val items = ids.map { id -> pool.submit<List<WebResult>> { runCatching { archiveItem(id, q) }.getOrDefault(emptyList()) } }
-        val deadline = System.currentTimeMillis() + 6000
-        return items.flatMap { runCatching { it.get(maxOf(1, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(emptyList()) }
+    private const val ARCHIVE = "Internet Archive"
+    private const val NETLABELS = "Internet Archive Netlabels"
+
+    private fun bandcamp(q: String): List<WebResult> {
+        val url = "https://bandcamp.com/search?item_type=t&q=${Http.enc(q)}"
+        return parseBandcamp(Http.get(url, timeoutMs = 3500))
     }
 
-    private fun archiveItem(id: String, q: String): List<WebResult> {
+    internal fun parseBandcamp(html: String): List<WebResult> =
+        Jsoup.parse(html).select(".searchresult").asSequence().mapNotNull { result ->
+            val heading = result.selectFirst(".heading a[href]") ?: return@mapNotNull null
+            val uri = runCatching { java.net.URI(heading.attr("href").trim()) }.getOrNull() ?: return@mapNotNull null
+            val host = uri.host?.lowercase() ?: return@mapNotNull null
+            val path = uri.rawPath.orEmpty()
+            val title = heading.text().trim()
+            if (uri.scheme != "https" || !host.endsWith(".bandcamp.com") || !path.startsWith("/track/") ||
+                path == "/track/" || uri.userInfo != null || title.isBlank()) return@mapNotNull null
+            val artist = result.selectFirst(".subhead")?.text().orEmpty().removePrefix("by ")
+                .substringAfterLast(" by ").trim()
+            WebResult("https://$host$path", title, artist, 0, "Bandcamp")
+        }.distinctBy { it.url }.take(8).toList()
+
+    private fun archive(q: String): List<WebResult> = archiveSearch(q, ARCHIVE, "AND NOT collection:netlabels")
+
+    private fun netlabels(q: String): List<WebResult> = archiveSearch(q, NETLABELS, "AND collection:netlabels")
+
+    private fun archiveSearch(q: String, source: String, collectionFilter: String): List<WebResult> {
+        val docs = JSONObject(Http.get(
+            "https://archive.org/advancedsearch.php?rows=6&output=json&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&q=" +
+                Http.enc("($q) AND mediatype:audio $collectionFilter"), timeoutMs = 3500,
+        )).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
+        val ids = (0 until docs.length()).map { docs.getJSONObject(it).optString("identifier") }.filter { it.isNotEmpty() }
+        val items = ids.map { id -> archivePool.submit<List<WebResult>> { runCatching { archiveItem(id, q, source) }.getOrDefault(emptyList()) } }
+        val deadline = System.currentTimeMillis() + 6000
+        return try {
+            items.flatMap {
+                runCatching { it.get(maxOf(1, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS) }
+                    .getOrDefault(emptyList())
+            }
+        } finally {
+            items.filterNot { it.isDone }.forEach { it.cancel(true) }
+        }
+    }
+
+    private fun archiveItem(id: String, q: String, source: String): List<WebResult> {
         val m = JSONObject(Http.get("https://archive.org/metadata/$id", timeoutMs = 5000))
         val meta = m.optJSONObject("metadata") ?: JSONObject()
         val creator = meta.optString("creator")
@@ -261,7 +309,7 @@ object WebSearch {
             WebResult(
                 "https://archive.org/download/$id/" + name.split('/').joinToString("/") { android.net.Uri.encode(it) },
                 title, f.optString("creator").ifEmpty { f.optString("artist").ifEmpty { creator } },
-                f.optString("length").toDoubleOrNull()?.toInt() ?: 0, "Internet Archive", cover, direct = true,
+                f.optString("length").toDoubleOrNull()?.toInt() ?: 0, source, cover, direct = true, pageUrl = "https://archive.org/details/$id",
             )
         }
         // В записи-сборнике десятки песен — оставляем похожие на запрос.

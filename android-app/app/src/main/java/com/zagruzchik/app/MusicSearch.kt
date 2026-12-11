@@ -225,8 +225,11 @@ object Streams {
             }
         }
         // Недавно искали и не нашли (платная, удалена) — не ищем те же пару минут заново (авто-переходы в очереди).
-        if (force) failed.remove(k)
-        else failed[k]?.let { (time, e) -> if (System.currentTimeMillis() - time < FAIL_TTL_MS) throw e else failed.remove(k) }
+        val failureKey = k to Net.vpnActive()
+        if (force) failed.remove(failureKey)
+        else failed[failureKey]?.let { (time, e) ->
+            if (System.currentTimeMillis() - time < FAIL_TTL_MS) throw e else failed.remove(failureKey)
+        }
         pending[k]?.let { f ->
             // Ещё в очереди подготовки — не ждём её, ищем сами сразу; уже ищется — ждём (так быстрее).
             if (f.cancel(false)) pending.remove(k, f)
@@ -235,7 +238,7 @@ object Streams {
         }
         fgStart()
         return try { find(t).also { done[k] = System.currentTimeMillis() to it } }
-        catch (e: UserError) { failed[k] = System.currentTimeMillis() to e; throw e }
+        catch (e: UserError) { failed[failureKey] = System.currentTimeMillis() to e; throw e }
         finally { fgEnd() }
     }
 
@@ -268,15 +271,15 @@ object Streams {
         fun ok() { fails.set(0) }
         fun fail() { if (fails.incrementAndGet() >= 2) { until = System.currentTimeMillis() + 3 * 60_000L; fails.set(0) } }
         fun trip(ms: Long = 5 * 60_000L) { until = System.currentTimeMillis() + ms; fails.set(0) } }
-    private val ytBreaker = Breaker()
-    private val ytmBreaker = Breaker()
-    private val ytPhoneBreaker = Breaker()
-    private val scPhoneBreaker = Breaker()
-    private val yandexBreaker = Breaker()
-    private val muzofondBreaker = Breaker()
-    private val lightAudioBreaker = Breaker()
-    private val jioSaavnBreaker = Breaker()
-    private val audiusBreaker = Breaker()
+    private val ytBreakers = Array(2) { Breaker() }
+    private val ytmBreakers = Array(2) { Breaker() }
+    private val ytPhoneBreakers = Array(2) { Breaker() }
+    private val scPhoneBreakers = Array(2) { Breaker() }
+    private val yandexBreakers = Array(2) { Breaker() }
+    private val muzofondBreakers = Array(2) { Breaker() }
+    private val lightAudioBreakers = Array(2) { Breaker() }
+    private val jioSaavnBreakers = Array(2) { Breaker() }
+    private val audiusBreakers = Array(2) { Breaker() }
 
     private fun isBreakerFailure(err: Throwable?): Boolean = err != null && (
         (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
@@ -285,7 +288,7 @@ object Streams {
     )
 
     private const val FAIL_TTL_MS = 3 * 60 * 1000L // авто-переходы не долбят одну и ту же недоступную песню, но 3 минуты — не 20
-    private val failed = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, UserError>>()
+    private val failed = java.util.concurrent.ConcurrentHashMap<Pair<String, Boolean>, Pair<Long, UserError>>()
     /**
      * Только Zaycev: быстро (доли секунды) и почти без трафика — этим путём начала песен готовятся на любой сети.
      * null — на Zaycev песни нет (ничего не запоминаем: позже её найдёт обычный поиск).
@@ -322,7 +325,11 @@ object Streams {
     /** Подключили новый источник (Telegram) — то, что раньше «не нашлось», стоит поискать снова. */
     fun forgetFailures() { failed.clear() }
     /** «Ещё раз» — искать заново, даже если недавно не нашли. */
-    fun forgetFailure(t: Track) { failed.remove(key(t)) }
+    fun forgetFailure(t: Track) {
+        val k = key(t)
+        failed.remove(k to true)
+        failed.remove(k to false)
+    }
 
     // Конкретная страница (результат «Везде в интернете», история): ссылка на звук — тоже заранее.
     private val pages = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<StreamInfo?>>()
@@ -356,7 +363,7 @@ object Streams {
     fun pin(t: Track, url: String?, option: Option? = null) {
         val k = key(t)
         pins.edit().apply { if (url.isNullOrBlank()) remove(k) else putString(k, url.trim()) }.apply()
-        failed.remove(k); done.remove(k)
+        forgetFailure(t); done.remove(k)
         option?.ready?.takeIf { option.where == url && System.currentTimeMillis() - option.created < 120_000 }?.let {
             detours.remove(k)
             done[k] = System.currentTimeMillis() to it
@@ -685,6 +692,16 @@ object Streams {
         val bg = Ytdlp.isBackground // подготовка заранее не мешает нажатому
         val appCtx = runCatching { App.instance }.getOrNull()
         val vpnOn = appCtx?.let { runCatching { Net.vpnOn(it) }.getOrDefault(false) } ?: false
+        val networkIndex = if (vpnOn) 1 else 0
+        val ytBreaker = ytBreakers[networkIndex]
+        val ytmBreaker = ytmBreakers[networkIndex]
+        val ytPhoneBreaker = ytPhoneBreakers[networkIndex]
+        val scPhoneBreaker = scPhoneBreakers[networkIndex]
+        val yandexBreaker = yandexBreakers[networkIndex]
+        val muzofondBreaker = muzofondBreakers[networkIndex]
+        val lightAudioBreaker = lightAudioBreakers[networkIndex]
+        val jioSaavnBreaker = jioSaavnBreakers[networkIndex]
+        val audiusBreaker = audiusBreakers[networkIndex]
         runCatching { VpnSourceMemory.warmUp(appCtx) }
         val cooledLaunchers = java.util.Collections.synchronizedList(mutableListOf<Pair<String, () -> java.util.concurrent.Future<StreamInfo?>?>>())
         fun launchIfHealthy(sourceKey: String, launcher: () -> java.util.concurrent.Future<StreamInfo?>?): java.util.concurrent.Future<StreamInfo?>? {
@@ -1071,37 +1088,50 @@ object Streams {
                 }
             }
         }
-        fun startSpare() = if (light) emptyList() else WebSearch.playbackSources.map { lookup ->
-            searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) {
-                val candidates = LinkedHashSet<String>()
-                for (query in WebSearch.playbackQueries(t)) {
-                    val results = runCatching { lookup(query) }.getOrDefault(emptyList())
-                    val matches = WebSearch.rankCandidates(t, results)
-                        .filter { !it.source.startsWith("Openverse") || TrackMatcher.matchScore(t, it.title, it.artist, it.duration) >= 70 }
-                        .sortedWith(compareByDescending<WebResult> {
-                            TrackMatcher.matchScore(t, it.title, it.artist, it.duration)
-                        }.thenByDescending { qualityScore(it.url, it.source) })
-                    var found = false
-                    for (w in matches.filter { candidates.add(it.url) && !isBlacklisted(it.url) }.take(3)) {
-                        if (Thread.currentThread().isInterrupted) return@withBackground null
-                        val stream = if (w.direct) {
-                            if (Http.canReadAudio(w.url)) {
-                                val sourceKey = w.source.substringBefore(" ·")
-                                picked.putIfAbsent(sourceKey, "direct:${w.url}")
-                                StreamInfo(w.url, w.pageUrl ?: w.url, w.source, t.cover ?: w.cover, w.title)
-                            } else null
-                        } else Downloader.streamOf(w.url, w.source, w.title, problems)
-                            ?.takeUnless { isBlacklisted(it.url, it.pageUrl) }
-                        if (stream != null) {
-                            found = true
-                            if (collect == null) return@withBackground stream
-                            collect(Option(stream.source, stream.title, if (w.direct) "direct:${w.url}" else w.url, stream))
+        fun startSpare(): List<java.util.concurrent.Future<StreamInfo?>> {
+            if (light) return emptyList()
+            val sources = WebSearch.playbackSources
+            val names = VpnSourceMemory.orderSources(vpnOn, sources.keys.toList())
+            return names.mapNotNull { name ->
+                val lookup = sources.getValue(name)
+                launchIfHealthy(name) {
+                    searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) {
+                        val startedAt = System.currentTimeMillis()
+                        val candidates = LinkedHashSet<String>()
+                        for (query in WebSearch.playbackQueries(t)) {
+                            val results = runCatching { lookup(query) }.getOrElse { error ->
+                                if (isBreakerFailure(error)) recordVpnFailure(vpnOn, name)
+                                emptyList()
+                            }
+                            val matches = WebSearch.rankCandidates(t, results)
+                                .filter { !it.source.startsWith("Openverse") || TrackMatcher.matchScore(t, it.title, it.artist, it.duration) >= 70 }
+                                .sortedWith(compareByDescending<WebResult> {
+                                    TrackMatcher.matchScore(t, it.title, it.artist, it.duration)
+                                }.thenByDescending { qualityScore(it.url, it.source) })
+                            var found = false
+                            for (w in matches.filter { candidates.add(it.url) && !isBlacklisted(it.url) }.take(3)) {
+                                if (Thread.currentThread().isInterrupted) return@withBackground null
+                                val stream = if (w.direct) {
+                                    if (Http.canReadAudio(w.url)) {
+                                        val sourceKey = w.source.substringBefore(" ·")
+                                        picked.putIfAbsent(sourceKey, "direct:${w.url}")
+                                        StreamInfo(w.url, w.pageUrl ?: w.url, w.source, t.cover ?: w.cover, w.title)
+                                    } else null
+                                } else Downloader.streamOf(w.url, w.source, w.title, problems)
+                                    ?.takeUnless { isBlacklisted(it.url, it.pageUrl) }
+                                if (stream != null) {
+                                    found = true
+                                    recordVpnSuccess(vpnOn, name, System.currentTimeMillis() - startedAt)
+                                    if (collect == null) return@withBackground stream
+                                    collect(Option(stream.source, stream.title, if (w.direct) "direct:${w.url}" else w.url, stream))
+                                }
+                            }
+                            if (found) break
                         }
-                    }
-                    if (found) break
+                        null
+                    } }
                 }
-                null
-            } }
+            }
         }
         val started = System.currentTimeMillis()
         if (collect != null) {
@@ -1190,7 +1220,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Internet Archive.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }
