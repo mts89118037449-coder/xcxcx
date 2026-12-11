@@ -895,18 +895,13 @@ class NowPlayingActivity : AppCompatActivity() {
     private fun paintBackground(b: Bitmap?) {
         val surface = MaterialColors.getColor(cover, M.attr.colorSurface)
         // Бегунок — цвета основного акцента обложки; без обложки — фирменные цвета.
-        val c1 = b?.let { Images.dominant(it) }
-        val c2 = b?.let { Images.accent(it) }
-        seek.accent = c2 ?: NO_COVER_ACCENT
-        if (c1 != null && c2 != null) {
-            val hsv = FloatArray(3)
-            android.graphics.Color.colorToHSV(c2, hsv)
-            hsv[0] = (hsv[0] + 55f) % 360f
-            hsv[1] = 0.85f
-            hsv[2] = 0.95f
-            val c3 = android.graphics.Color.HSVToColor(hsv)
-            playerAurora?.setCoverPalette(c1, c2, c3)
-            CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
+        val palette = b?.let { Images.auroraPalette(it) }
+        val c1 = palette?.first()
+        seek.accent = c1?.let { Images.accentColor(it) } ?: NO_COVER_ACCENT
+        if (palette != null) {
+            val (primary, secondary, tertiary) = palette
+            playerAurora?.setCoverPalette(primary, secondary, tertiary)
+            CosmicAuroraHeaderView.setActiveCoverColors(primary, secondary, tertiary)
         } else {
             playerAurora?.setCoverPalette(0xFF9D4EDD.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt())
         }

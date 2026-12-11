@@ -1602,14 +1602,7 @@ class MainActivity : AppCompatActivity() {
     private fun miniGlow(b: android.graphics.Bitmap?) {
         val glow = findViewById<View>(R.id.miniGlow)
         if (b == null) { glow.background = null; return }
-        val c1 = Images.dominant(b)
-        val c2 = Images.accent(b)
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(c2, hsv)
-        hsv[0] = (hsv[0] + 55f) % 360f
-        hsv[1] = 0.85f
-        hsv[2] = 0.95f
-        val c3 = android.graphics.Color.HSVToColor(hsv)
+        val (c1, c2, c3) = Images.auroraPalette(b)
         CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
         val c = androidx.core.graphics.ColorUtils.setAlphaComponent(c1, 0x80)
         glow.background = android.graphics.drawable.GradientDrawable().apply {

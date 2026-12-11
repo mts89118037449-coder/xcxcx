@@ -1,6 +1,7 @@
 package com.zagruzchik.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -502,15 +503,10 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     }
 
     /**
-     * Плавно перекрашивает аврору в палитру обложки трека с автоматическим HSV-полом
-     * насыщенности (`S >= 0.45`) и яркости (`V >= 0.55`), чтобы тёмные и серые обложки
-     * всегда оставались сочными и неоновыми.
+     * Плавно перекрашивает аврору, сохраняя оттенки и насыщенность обложки.
      */
     fun setCoverPalette(c1: Int, c2: Int, c3: Int) {
-        val lush1 = ensureLushColor(c1, defaultHue = 275f)
-        val lush2 = ensureLushColor(c2, defaultHue = 335f)
-        val lush3 = ensureLushColor(c3, defaultHue = 172f)
-        val palette = intArrayOf(lush1, lush2, lush3)
+        val palette = visibleCoverPalette(c1, c2, c3)
         applyTargetPalette(palette)
 
         if (width > 0 && height > 0) {
@@ -906,6 +902,22 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     }
 
     companion object {
+        /** Кадр той же авроры для RemoteViews, который рисует лаунчер. */
+        internal fun widgetFrame(context: Context, cover: Bitmap?): Bitmap {
+            val frame = Bitmap.createBitmap(320, 88, Bitmap.Config.ARGB_8888)
+            val renderer = CosmicAuroraHeaderView(context).apply { playerMode = true }
+            val colors = cover?.let { Images.auroraPalette(it) } ?: TAB_PALETTES[0]
+            val palette = visibleCoverPalette(colors[0], colors[1], colors[2])
+            val w = frame.width * renderer.density
+            val h = frame.height * renderer.density
+            renderer.rebuildFallbackShaders(w, h, palette)
+            renderer.rebuildBottomFadeShader(h)
+            val canvas = Canvas(frame)
+            canvas.scale(1f / renderer.density, 1f / renderer.density)
+            renderer.drawCanvasFallback(canvas, w, h)
+            return frame
+        }
+
         internal const val IDLE_BASS = 0.12f
         internal const val IDLE_MID = 0.10f
         internal const val IDLE_HIGH = 0.06f
@@ -951,15 +963,15 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
         /**
          * Обновляет общую палитру активного трека для всех экранов (Главная, Медиатека,
-         * Инструменты, Загрузки, Настройки и Плеер) с гарантией сочности цветов.
+         * Инструменты, Загрузки, Настройки и Плеер).
          */
         fun setActiveCoverColors(c1: Int, c2: Int, c3: Int) {
-            val l1 = ensureLushColor(c1, defaultHue = 275f)
-            val l2 = ensureLushColor(c2, defaultHue = 335f)
-            val l3 = ensureLushColor(c3, defaultHue = 172f)
-            sharedCoverColors = intArrayOf(l1, l2, l3)
+            sharedCoverColors = visibleCoverPalette(c1, c2, c3)
             sharedCoverVersion++
         }
+
+        private fun visibleCoverPalette(c1: Int, c2: Int, c3: Int): IntArray =
+            intArrayOf(c1, c2, c3).map { ensureLushColor(it, minSat = 0f) }.toIntArray()
 
         /** Смешивает два ARGB-цвета (weightA ∈ [0..1]) без зависимостей от Android-фреймворка. */
         internal fun blendArgb(cA: Int, cB: Int, weightA: Float): Int {

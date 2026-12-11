@@ -462,14 +462,7 @@ class EqualizerActivity : AppCompatActivity() {
                 Images.load(url) { bmp ->
                     if (isDestroyed || isFinishing) return@load
                     runCatching {
-                        val c1 = Images.dominant(bmp)
-                        val c2 = Images.accent(bmp)
-                        val hsv = FloatArray(3)
-                        Color.colorToHSV(c2, hsv)
-                        hsv[0] = (hsv[0] + 55f) % 360f
-                        hsv[1] = 0.85f
-                        hsv[2] = 0.95f
-                        val c3 = Color.HSVToColor(hsv)
+                        val (c1, c2, c3) = Images.auroraPalette(bmp)
                         aurora.setCoverPalette(c1, c2, c3)
                         CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
                     }

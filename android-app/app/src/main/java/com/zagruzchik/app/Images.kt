@@ -309,6 +309,22 @@ object Images {
         return extractCoverPalette(px)
     }
 
+    /** Цвета авроры в порядке доли на обложке. Монохром сохраняет нейтральный тон. */
+    fun auroraPalette(b: Bitmap): IntArray {
+        val colors = palette(b).map { it.first }
+        val first = colors.firstOrNull() ?: run {
+            val small = Bitmap.createScaledBitmap(b, 1, 1, true)
+            val pixel = small.getPixel(0, 0)
+            if (small !== b) small.recycle()
+            val gray = (android.graphics.Color.red(pixel) * 30 +
+                android.graphics.Color.green(pixel) * 59 +
+                android.graphics.Color.blue(pixel) * 11) / 100
+            android.graphics.Color.rgb(gray, gray, gray)
+        }
+        val second = colors.getOrElse(1) { first }
+        return intArrayOf(first, second, colors.getOrElse(2) { first })
+    }
+
     /** Основной цвет картинки (по площади, без грязного смешивания противоположных цветов) — для фона плеера. */
     fun dominant(b: Bitmap): Int {
         palette(b).firstOrNull()?.first?.let { return it }
@@ -322,6 +338,10 @@ object Images {
      */
     fun accent(b: Bitmap): Int {
         val primary = palette(b).firstOrNull()?.first ?: return 0xFFD8D8DE.toInt()
+        return accentColor(primary)
+    }
+
+    fun accentColor(primary: Int): Int {
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(primary, hsv)
         hsv[1] = (hsv[1] * 1.08f).coerceIn(0f, 1f)

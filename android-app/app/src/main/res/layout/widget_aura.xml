@@ -1,88 +1,89 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widgetRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_aura"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
-    android:paddingHorizontal="14dp"
-    android:paddingVertical="12dp">
+    android:clipToOutline="true">
 
     <ImageView
-        android:id="@+id/widgetCover"
-        android:layout_width="56dp"
-        android:layout_height="56dp"
-        android:background="@drawable/bg_glass_pill"
-        android:contentDescription="Обложка"
-        android:padding="4dp"
-        android:scaleType="centerCrop"
-        android:src="@drawable/ic_headphones" />
+        android:id="@+id/widgetAurora"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
 
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="8dp"
-        android:layout_weight="1"
-        android:orientation="vertical">
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp">
 
-        <TextView
-            android:id="@+id/widgetBrand"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:letterSpacing="0.14"
-            android:maxLines="1"
-            android:text="SOUNDAURA · ВОЛНА"
-            android:textColor="#B896FF"
-            android:textSize="9.5sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/widgetCover"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_widget_cover"
+            android:clipToOutline="true"
+            android:contentDescription="Обложка"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ph_cover" />
 
-        <TextView
-            android:id="@+id/widgetTitle"
-            android:layout_width="match_parent"
+        <LinearLayout
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Моя волна"
-            android:textColor="#FFFFFFFF"
-            android:textSize="15sp"
-            android:textStyle="bold" />
+            android:layout_marginStart="10dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/widgetArtist"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Нажмите ▶ чтобы включить"
-            android:textColor="#B3FFFFFF"
-            android:textSize="12sp" />
+            <TextView
+                android:id="@+id/widgetTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Моя волна"
+                android:textColor="#FFFFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/widgetArtist"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="Начать воспроизведение"
+                android:textColor="#B3FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/widgetPlayPause"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_play_hero"
+            android:contentDescription="Играть или пауза"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play_arrow"
+            android:tint="#0B0A0F" />
+
+        <ImageButton
+            android:id="@+id/widgetNext"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="Следующий трек"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_skip_next"
+            android:tint="#FFFFFFFF"
+            android:visibility="gone" />
     </LinearLayout>
-
-    <ImageButton
-        android:id="@+id/widgetPlayPause"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:background="@drawable/bg_play_hero"
-        android:contentDescription="Играть или пауза"
-        android:padding="10dp"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_play_arrow"
-        android:tint="#0B0A0F" />
-
-    <ImageButton
-        android:id="@+id/widgetNext"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
-        android:layout_marginStart="4dp"
-        android:background="@drawable/bg_icon_ghost"
-        android:contentDescription="Следующий трек"
-        android:padding="8dp"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_skip_next"
-        android:tint="#FFFFFFFF" />
-</LinearLayout>
+</FrameLayout>

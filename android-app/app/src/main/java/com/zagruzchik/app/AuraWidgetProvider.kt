@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.view.View
 import android.widget.RemoteViews
 import kotlin.concurrent.thread
 
@@ -59,6 +61,11 @@ class AuraWidgetProvider : AppWidgetProvider() {
         @Volatile private var lastPlaying: Boolean = false
         @Volatile private var lastCover: String? = null
 
+        private var loadingCover: String? = null
+        private var auroraCoverUrl: String? = null
+        private var auroraFrame: Bitmap? = null
+
+        @Synchronized
         fun updateAll(ctx: Context, title: String?, artist: String?, playing: Boolean, coverUrl: String? = null) {
             lastTitle = title
             lastArtist = artist
@@ -70,13 +77,28 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 if (ids.isEmpty()) return
                 val views = RemoteViews(ctx.packageName, R.layout.widget_aura)
                 views.setTextViewText(R.id.widgetTitle, title?.takeIf { it.isNotBlank() } ?: "Моя волна")
-                views.setTextViewText(R.id.widgetArtist, artist?.takeIf { it.isNotBlank() } ?: "Нажмите ▶ чтобы включить")
+                views.setTextViewText(R.id.widgetArtist, artist?.takeIf { it.isNotBlank() } ?: "Начать воспроизведение")
                 views.setImageViewResource(R.id.widgetPlayPause, if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow)
-                val bmp = coverUrl?.let { Images.cached(it) }
+                views.setViewVisibility(R.id.widgetNext, if (title.isNullOrBlank()) View.GONE else View.VISIBLE)
+                val bmp = Images.cached(coverUrl)
+                val frameCoverUrl = coverUrl.takeIf { bmp != null }
+                if (auroraFrame == null || auroraCoverUrl != frameCoverUrl) {
+                    auroraFrame = runCatching { CosmicAuroraHeaderView.widgetFrame(ctx, bmp) }.getOrNull()
+                    auroraCoverUrl = frameCoverUrl
+                }
+                auroraFrame?.let { views.setImageViewBitmap(R.id.widgetAurora, it) }
                 if (bmp != null) {
-                    views.setImageViewBitmap(R.id.widgetCover, bmp)
+                    val maxSide = maxOf(bmp.width, bmp.height)
+                    val thumbnail = if (maxSide > 144) {
+                        val scale = 144f / maxSide
+                        Bitmap.createScaledBitmap(
+                            bmp, (bmp.width * scale).toInt().coerceAtLeast(1),
+                            (bmp.height * scale).toInt().coerceAtLeast(1), true
+                        )
+                    } else bmp
+                    views.setImageViewBitmap(R.id.widgetCover, thumbnail)
                 } else {
-                    views.setImageViewResource(R.id.widgetCover, R.drawable.ic_headphones)
+                    views.setImageViewResource(R.id.widgetCover, R.drawable.ph_cover)
                 }
 
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -91,6 +113,17 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(R.id.widgetNext, PendingIntent.getBroadcast(ctx, 3, nextIntent, flags))
 
                 mgr.updateAppWidget(ids, views)
+                if (bmp == null && !coverUrl.isNullOrBlank() && coverUrl != loadingCover) {
+                    loadingCover = coverUrl
+                    Images.loadCover(coverUrl) { loaded ->
+                        synchronized(this) {
+                            if (loadingCover == coverUrl) loadingCover = null
+                            if (loaded != null && lastCover == coverUrl && Images.cached(coverUrl) != null) {
+                                updateAll(ctx, lastTitle, lastArtist, lastPlaying, lastCover)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
