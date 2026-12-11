@@ -816,7 +816,6 @@ class NowPlayingActivity : AppCompatActivity() {
     private var coverStyleOverlay: CoverStyleOverlayView? = null
 
     private fun applyVisualMode() {
-        val m = VisualMode.currentMode(this)
         smoke?.visibility = View.GONE
         spectrum?.visibility = View.GONE
         edgeGlow?.visibility = View.GONE
@@ -1003,12 +1002,10 @@ class NowPlayingActivity : AppCompatActivity() {
             AudioFx.enabled(this) -> AudioFx.preset(this)
             else -> null
         }
-        val vmode = VisualMode.currentMode(this)
         PlayerMenuSheet.show(
             a = this,
             track = track,
             c = c,
-            visualLabel = vmode.label,
             eqSubtitle = eqSub,
             sleepLabel = SleepTimer.remainingLabel(),
             jamCode = AuraJam.roomCode(),
@@ -1021,9 +1018,9 @@ class NowPlayingActivity : AppCompatActivity() {
                 onSleep = { SleepTimer.showSheet(this) { msg -> auraSnack(msg) } },
                 onJam = { AuraJam.showSheet(this) { msg -> auraSnack(msg) } },
                 onCarMode = { startActivity(Intent(this, CarModeActivity::class.java)) },
-                onVisualSelected = { mode ->
+                onVisualChanged = {
                     applyVisualMode()
-                    auraSnack("Визуализация: ${mode.label}")
+                    auraSnack(if (Settings.coverSmoke(this)) "Живая аура включена" else "Живая аура выключена")
                 },
                 onShuffle = { c?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } },
                 onRepeat = {

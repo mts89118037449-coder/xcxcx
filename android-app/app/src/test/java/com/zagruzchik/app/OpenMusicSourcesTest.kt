@@ -6,6 +6,23 @@ import org.junit.Test
 
 class OpenMusicSourcesTest {
     @Test
+    fun confirmedFlacWinsForTheSameVersion() {
+        val lossy = StreamInfo("https://example.org/song.mp3", "", "Preferred", null, "Song")
+        val flac = StreamInfo("https://example.org/opaque", "", "Openverse · FLAC", null, "Song",
+            confirmedFlac = Http.AudioProbe("audio/x-flac", 0).isFlac)
+
+        val selected = Streams.awaitStream(
+            started = System.currentTimeMillis(),
+            graceMs = 0,
+            fastPriority = listOf(CompletableFuture.completedFuture<StreamInfo?>(lossy)),
+            fallback = listOf(CompletableFuture.completedFuture<StreamInfo?>(flac)),
+            wanted = Track("Song", "Artist"),
+        )
+
+        assertEquals(flac, selected)
+    }
+
+    @Test
     fun bandcampSearchKeepsPublicTrackPages() {
         val results = WebSearch.parseBandcamp(
             """

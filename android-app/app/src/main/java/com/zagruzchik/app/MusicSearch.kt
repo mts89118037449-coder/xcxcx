@@ -94,7 +94,14 @@ object MusicSearch {
 }
 
 /** Готовый к проигрыванию поток: прямая ссылка, страница источника (для скачивания) и откуда он. */
-data class StreamInfo(val url: String, val pageUrl: String, val source: String, val cover: String?, val title: String)
+data class StreamInfo(
+    val url: String,
+    val pageUrl: String,
+    val source: String,
+    val cover: String?,
+    val title: String,
+    val confirmedFlac: Boolean = false,
+)
 
 /**
  * Поток для «Слушать» без скачивания.
@@ -1112,11 +1119,12 @@ object Streams {
                             for (w in matches.filter { candidates.add(it.url) && !isBlacklisted(it.url) }.take(3)) {
                                 if (Thread.currentThread().isInterrupted) return@withBackground null
                                 val stream = if (w.direct) {
-                                    if (Http.canReadAudio(w.url)) {
+                                    Http.inspectAudio(w.url)?.let { probe ->
                                         val sourceKey = w.source.substringBefore(" ·")
                                         picked.putIfAbsent(sourceKey, "direct:${w.url}")
-                                        StreamInfo(w.url, w.pageUrl ?: w.url, w.source, t.cover ?: w.cover, w.title)
-                                    } else null
+                                        val source = if (probe.isFlac) "$sourceKey · FLAC" else w.source
+                                        StreamInfo(w.url, w.pageUrl ?: w.url, source, t.cover ?: w.cover, w.title, probe.isFlac)
+                                    }
                                 } else Downloader.streamOf(w.url, w.source, w.title, problems)
                                     ?.takeUnless { isBlacklisted(it.url, it.pageUrl) }
                                 if (stream != null) {
@@ -1237,7 +1245,7 @@ object Streams {
     ): StreamInfo? {
         val wantedTags = wanted?.let { TrackMatcher.extractVersionTags(it.title) }
         fun streamScore(stream: StreamInfo): Int {
-            var sc = qualityScore(stream.url, stream.source)
+            var sc = qualityScore(stream.url, stream.source) + if (stream.confirmedFlac) 60 else 0
             if (wantedTags != null && TrackMatcher.extractVersionTags(stream.title) != wantedTags) {
                 sc -= 80
             }
@@ -1247,6 +1255,7 @@ object Streams {
         var priority = fastPriority
         var fallbackStream: StreamInfo? = null
         var fallbackScore = Int.MIN_VALUE
+        var firstReadyAt: Long? = null
         while (true) {
             val elapsed = System.currentTimeMillis() - started
             if (!slowStarted && (elapsed >= 650 || priority.all { it.isDone })) {
@@ -1275,19 +1284,30 @@ object Streams {
                     }
                 }
             }
+            val alternate = fallbackStream
             val preferred = bestPriority
-            if (preferred != null) {
-                val alternate = fallbackStream
-                val winner = if (alternate != null && wantedTags != null &&
-                    TrackMatcher.extractVersionTags(preferred.title) != wantedTags &&
-                    TrackMatcher.extractVersionTags(alternate.title) == wantedTags
-                ) alternate else preferred
-                (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
-                return winner
-            }
-            if (fallbackStream != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 110)) {
-                (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
-                return fallbackStream
+            val winner = if (preferred == null) {
+                alternate
+            } else if (alternate != null && wantedTags != null) {
+                val preferredMatches = TrackMatcher.extractVersionTags(preferred.title) == wantedTags
+                val alternateMatches = TrackMatcher.extractVersionTags(alternate.title) == wantedTags
+                when {
+                    !preferredMatches && alternateMatches -> alternate
+                    preferredMatches && alternateMatches && alternate.confirmedFlac && !preferred.confirmedFlac -> alternate
+                    else -> preferred
+                }
+            } else preferred
+
+            val readyToPlay = preferred != null ||
+                (alternate != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 110))
+            if (winner != null && readyToPlay) {
+                val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
+                val lookForFlac = wanted != null && !winner.confirmedFlac &&
+                    elapsed < totalMs && elapsed - readyAt < 140L && (priority + fallback).any { !it.isDone }
+                if (!lookForFlac) {
+                    (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
+                    return winner
+                }
             }
             if (slowStarted && priority.all { it.isDone } && fallback.all { it.isDone }) break
             if (elapsed > totalMs) {

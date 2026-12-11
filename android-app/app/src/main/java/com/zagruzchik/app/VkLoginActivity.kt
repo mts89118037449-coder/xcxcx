@@ -1,7 +1,7 @@
 package com.zagruzchik.app
 
 import android.app.Activity
-import android.app.AlertDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -231,7 +231,7 @@ class VkLoginActivity : Activity() {
             }.also { box.addView(it) }
         } else null
 
-        val builder = AlertDialog.Builder(this)
+        val builder = MaterialAlertDialogBuilder(this)
             .setTitle(if (pendingOtp != null) "Подтверждение входа ВК" else "Логин ВК (API)")
             .setMessage(pendingOtp?.description ?: "Нативный вход официального клиента VK Android. Пароль используется только для получения токена и не сохраняется.")
             .setView(box)
@@ -290,7 +290,7 @@ class VkLoginActivity : Activity() {
             setSingleLine(false)
             maxLines = 4
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Вставить ссылку или токен")
             .setMessage("После входа в браузере скопируйте адресную строку (blank.html#access_token=...) и вставьте сюда:")
             .setView(input)

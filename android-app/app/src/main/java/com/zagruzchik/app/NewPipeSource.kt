@@ -135,7 +135,10 @@ object NewPipeSource {
         val info = StreamInfo.getInfo(ServiceList.SoundCloud, pageUrl)
         val best = info.audioStreams.filter { it.isUrl && !it.content.isNullOrBlank() }
             .sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
-                it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP }.thenByDescending { it.averageBitrate })
+                it.averageBitrate
+            }.thenByDescending {
+                it.deliveryMethod == org.schabi.newpipe.extractor.stream.DeliveryMethod.PROGRESSIVE_HTTP
+            })
             .firstOrNull() ?: return null
         return Audio(best.content, best.averageBitrate, best.format?.name ?: "", info.thumbnails.maxByOrNull { it.height }?.url)
     }

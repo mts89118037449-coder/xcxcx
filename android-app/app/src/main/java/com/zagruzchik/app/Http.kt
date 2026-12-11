@@ -256,7 +256,14 @@ object Http {
      * Проверяет, что ссылка отдаёт аудио, и заодно оценивает битрейт (kbps) по Content-Range/Content-Length.
      * Возвращает -1, если поток недоступен; 0 — доступен, но битрейт неизвестен; >0 — оценка kbps (128/192/256/320).
      */
-    fun probeAudio(url: String, durationSec: Int = 0, referer: String? = refererFor(url)): Int = runCatching {
+    fun probeAudio(url: String, durationSec: Int = 0, referer: String? = refererFor(url)): Int =
+        inspectAudio(url, durationSec, referer)?.estimatedKbps ?: -1
+
+    internal data class AudioProbe(val contentType: String, val estimatedKbps: Int) {
+        val isFlac: Boolean get() = contentType == "audio/flac" || contentType == "audio/x-flac"
+    }
+
+    internal fun inspectAudio(url: String, durationSec: Int = 0, referer: String? = refererFor(url)): AudioProbe? = runCatching {
         val request = Request.Builder().url(url).header("User-Agent", DESKTOP_UA)
             .header("Accept-Language", "ru,en;q=0.8")
             .header("Range", "bytes=0-0")
@@ -266,13 +273,13 @@ object Http {
             val type = response.header("Content-Type").orEmpty().substringBefore(';').lowercase()
             val ok = response.isSuccessful && (type.startsWith("audio/") || type.startsWith("video/") ||
                 type.isEmpty() || type == "application/octet-stream" || type == "application/ogg") && response.body?.source()?.exhausted() == false
-            if (!ok) return@executeWithBypass -1
+            if (!ok) return@executeWithBypass null
             val totalBytes = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { response.code == 200 }
                 ?: -1L
-            estimateKbps(totalBytes, durationSec)
+            AudioProbe(type, estimateKbps(totalBytes, durationSec))
         }
-    }.getOrDefault(-1)
+    }.getOrNull()
 
     fun canReadAudio(url: String, referer: String? = refererFor(url)): Boolean = probeAudio(url, 0, referer) >= 0
 

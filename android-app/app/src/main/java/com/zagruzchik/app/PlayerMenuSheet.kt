@@ -589,8 +589,12 @@ object PlayerMenuSheet {
 
         root.addView(pillsGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        dlg.setContentView(root)
-        dlg.makeGlassSheet(root) {
+        val scroll = androidx.core.widget.NestedScrollView(a).apply {
+            isFillViewport = true
+            addView(root)
+        }
+        dlg.setContentView(scroll)
+        dlg.makeGlassSheet(scroll) {
             val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             if (sheet != null) {
                 BottomSheetBehavior.from(sheet).apply {
