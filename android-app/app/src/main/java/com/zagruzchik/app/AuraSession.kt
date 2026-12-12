@@ -292,7 +292,7 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         val filtered = tail.filter { item ->
             val t = trackOf(item)
             val tags = featureFor(t).tags
-            !isMuted(t) && tags.none { it in excluded } && t.artist.lowercase().split(',', '&').none { it.trim() in excluded } &&
+            !isMuted(t) && !Taste.disliked(t) && tags.none { it in excluded } && t.artist.lowercase().split(',', '&').none { it.trim() in excluded } &&
                 (!cfg.strict || ((cfg.genre.isEmpty() || cfg.genre in tags) &&
                     (cfg.era == AuraTuner.Era.ANY || AuraTuner.eraScoreDelta(cfg.era,t.title + " " + t.artist,tags) > 0) &&
                     when (cfg.lang) {

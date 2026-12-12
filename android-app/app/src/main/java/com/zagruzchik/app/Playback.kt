@@ -1243,11 +1243,21 @@ object Playback {
     }
 
     private const val READY_TRACKS = 6
-    private const val AHEAD = 5
+    internal fun aheadCount(metered:Boolean, kbps:Int, lowRam:Boolean):Int = when {
+        lowRam || metered || kbps < 4000 -> 5
+        kbps >= 30000 -> 10
+        else -> 7
+    }
 
     private var aheadGen = -1
     private fun prefetchAhead(from: Int) {
-        val next = queue.asSequence().drop(from).take(if (runCatching { App.instance.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered }.getOrNull() == false) AHEAD else 3).toList().filter { it.local == null && it.directUrl == null && !MediaCache.has(it.track) }
+        val count = runCatching {
+            val ctx=App.instance
+            val cm=ctx.getSystemService(android.net.ConnectivityManager::class.java)!!
+            aheadCount(cm.isActiveNetworkMetered,cm.getNetworkCapabilities(cm.activeNetwork)?.linkDownstreamBandwidthKbps ?: 0,
+                ctx.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true)
+        }.getOrDefault(5)
+        val next = queue.asSequence().drop(from).take(count).toList().filter { it.local == null && it.directUrl == null && !MediaCache.has(it.track) }
         val unresolved = next.filter { q ->
             val head = HeadCache.entry(q.track).takeIf { q.pageUrl == null }
             if (head != null && !HeadCache.ready(head)) HeadCache.resolveAsync(head)
@@ -1418,7 +1428,7 @@ object Playback {
                 val dur = duration(c)
                 val pos = position(c)
                 val rem = if (dur > 0) dur - pos else Long.MAX_VALUE
-                val cfMs = cfSec * 1000L
+                val cfMs = transitionMs(cfSec,dur,c.hasNextMediaItem(),c.mediaMetadata.extras?.getBoolean(X_PREVIEW)==true)
                 val rampingIn = crossfadeRampStartMs > 0L && now - crossfadeRampStartMs < 1200L
                 val curve = Settings.crossfadeCurve(app)
                 val vol = when {
@@ -1426,7 +1436,7 @@ object Playback {
                         val f = (now - crossfadeRampStartMs) / 1200f
                         CrossfadeGain.fadeIn(f, curve, minVol = 0.14f)
                     }
-                    hasNext(c) && dur > cfMs * 2 && rem in 1L..cfMs -> {
+                    cfMs > 0 && dur > cfMs * 2 && rem in 1L..cfMs -> {
                         crossfadeRampStartMs = 0L
                         CrossfadeGain.fadeOut(rem.toFloat() / cfMs.toFloat(), curve, minVol = 0.14f)
                     }
@@ -1436,12 +1446,16 @@ object Playback {
                     }
                 }
                 if (kotlin.math.abs(c.volume - vol) > 0.02f) c.volume = vol
-                val sleepMs = computeCrossfadeSleepMs(dur, pos, cfMs, rampingIn)
+                val sleepMs = if(cfMs==0L && !rampingIn) 900L else computeCrossfadeSleepMs(dur, pos, cfMs, rampingIn)
                 main.postDelayed(this, sleepMs)
             }
         }
         main.postDelayed(task, 250L)
     }
+
+    internal fun transitionMs(seconds:Int,duration:Long,ready:Boolean,preview:Boolean):Long =
+        if (!ready || preview || duration < 15000L) 0L
+        else minOf(seconds.coerceIn(0,8)*1000L,duration/12)
 
     internal fun computeCrossfadeSleepMs(durMs: Long, posMs: Long, cfMs: Long, rampingIn: Boolean): Long {
         if (rampingIn || cfMs <= 0L) return 180L

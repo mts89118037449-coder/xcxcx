@@ -109,6 +109,7 @@ class CoverStyleOverlayView @JvmOverloads constructor(
         val next = kotlin.math.sin(angle * 0.034906585).toFloat() * 8f
         if (kotlin.math.abs(glint - next) > 0.18f) { glint = next; invalidate() }
     }
+    private val reflection = Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE }
     private val cdRainbowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cdClearRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.style = Paint.Style.STROKE
@@ -411,6 +412,15 @@ class CoverStyleOverlayView @JvmOverloads constructor(
         canvas.drawCircle(cx, cy, radius * 0.98f, cdRainbowPaint)
         canvas.restore()
 
+        CosmicAuroraHeaderView.sharedCoverColors?.let { colors ->
+            reflection.strokeWidth=radius*0.012f
+            reflection.color=colors[0]
+            reflection.alpha=105
+            canvas.drawArc(cx-radius*0.94f,cy-radius*0.94f,cx+radius*0.94f,cy+radius*0.94f,glint,71f,false,reflection)
+            reflection.color=colors[1]
+            reflection.alpha=122
+            canvas.drawArc(cx-radius*0.94f,cy-radius*0.94f,cx+radius*0.94f,cy+radius*0.94f,glint+180f,71f,false,reflection)
+        }
         // Outer specular bevel
         canvas.drawCircle(cx, cy, radius - cdOuterBevelPaint.strokeWidth, cdOuterBevelPaint)
 

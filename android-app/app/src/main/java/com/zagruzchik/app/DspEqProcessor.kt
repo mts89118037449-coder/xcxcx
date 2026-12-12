@@ -30,6 +30,7 @@ class DspEqProcessor : BaseAudioProcessor() {
         val protectPeaks: Boolean = true,
         val leveling: Boolean = false,
         val quietBoostDb: Int = 0,
+        val bands: List<Parametric.Band> = emptyList(),
     )
 
     companion object {
@@ -60,12 +61,14 @@ class DspEqProcessor : BaseAudioProcessor() {
             protectPeaks: Boolean,
             leveling: Boolean,
             quietBoostDb: Int,
+            bands: List<Parametric.Band> = emptyList(),
         ) {
             val copy = FloatArray(BAND_COUNT) { i ->
                 if (i < gainsDb.size) gainsDb[i].coerceIn(-AudioFx.MAX_DB, AudioFx.MAX_DB) else 0f
             }
             config = Config(
                 enabled = enabled,
+                bands = bands.toList(),
                 gainsDb = copy,
                 bass = bass.coerceIn(0, 1000),
                 virt = virt.coerceIn(0, 1000),
@@ -232,7 +235,8 @@ class DspEqProcessor : BaseAudioProcessor() {
         localLeveling = c.leveling
 
         val headroomDb = if (c.enabled && c.protectPeaks) {
-            AudioFx.headroom(c.gainsDb, c.bass)
+            if (c.bands.isEmpty()) AudioFx.headroom(c.gainsDb, c.bass)
+            else c.bands.sumOf { it.db.coerceAtLeast(0.0) }.toFloat() + 6f*c.bass/1000f
         } else {
             0f
         }
@@ -247,11 +251,12 @@ class DspEqProcessor : BaseAudioProcessor() {
 
         if (c.enabled) {
             for (f in 0 until BAND_COUNT) {
-                val g = c.gainsDb[f].toDouble()
+                val band=c.bands.getOrNull(f)
+                val g = if (c.bands.isEmpty()) c.gainsDb[f].toDouble() else band?.db ?: 0.0
                 if (abs(g) < 0.001) {
                     setIdentity(f)
                 } else {
-                    val coeffs = computePeakingCoeffs(AudioFx.FREQS[f].toDouble(), sampleRate, g, PEAKING_Q)
+                    val coeffs = computePeakingCoeffs(band?.hz ?: AudioFx.FREQS[f].toDouble(), sampleRate, g, band?.q ?: PEAKING_Q)
                     setFilter(f, coeffs)
                 }
             }

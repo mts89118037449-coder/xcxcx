@@ -820,13 +820,21 @@ class MainActivity : AppCompatActivity() {
                 accentColor = 0xFF10B981.toInt(),
             ) { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_NEWS)) },
         )
+        val sections = linkedMapOf<String,List<View>>()
+        var sectionStart = home.childCount
+        fun finishSection(key:String) {
+            sections[key] = (sectionStart until home.childCount).map { home.getChildAt(it) }
+            sectionStart = home.childCount
+        }
         home.addView(HomeViews.compactQuickPills(this, quickTiles))
 
+        finishSection("quick")
         if (CustomStations.all(this).isNotEmpty()) {
             home.addView(sectionHeader("Свои волны"))
             home.addView(CustomStations.buildHomeStrip(this, ::snack) { renderHomeAgain() })
         }
 
+        finishSection("stations")
         // 3. Подборки дня — чистый вертикальный список без обрезанного текста
         if (Playback.nowPlayingKey == null) SoundDesk.last(this)?.let { label ->
             home.addView(sectionHeader("Продолжить слушать", "Включить  ›") { SoundDesk.restore(this) })
@@ -838,6 +846,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { SoundDesk.restore(this@MainActivity) }
             })
         }
+        finishSection("resume")
         home.addView(sectionHeader("Подборки дня", "Все миксы  ›") { PersonalMixes.collections(this) })
         val mixList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         listOf(
@@ -849,6 +858,7 @@ class MainActivity : AppCompatActivity() {
             mixList.addView(HomeViews.mixRow(this, mode) { PersonalMixes.play(this, mode) })
         }
         home.addView(mixList)
+        finishSection("mix")
 
         // 4. Недавно слушали — разворачивающийся вертикальный список (0 горизонтальной прокрутки!)
         if (recent.isNotEmpty()) {
@@ -862,6 +872,7 @@ class MainActivity : AppCompatActivity() {
             home.addView(HomeViews.expandableList(this, 4, recViews, "Показать ещё"))
         }
 
+        finishSection("recent")
         // 5. Чарт России — разворачивающийся вертикальный список (сразу топ-5 + кнопка раскрытия)
         if (c.isNotEmpty()) {
             home.addView(sectionHeader("Чарт России", "Открыть") { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) })
@@ -874,6 +885,7 @@ class MainActivity : AppCompatActivity() {
             home.addView(HomeViews.expandableList(this, 5, chartViews, "Показать ещё"))
         }
 
+        finishSection("ru")
         // 6. Ваши исполнители — разворачивающаяся вертикальная сетка 3×2 (без свайпов вбок!)
         val mine = Taste.favoriteArtistsFast(12)
         if (mine.isNotEmpty()) {
@@ -888,9 +900,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 card
             }
-            home.addView(HomeViews.expandableGrid(this, 3, 2, artistViews, "Все исполнители"))
+            home.addView(HomeViews.expandableGrid(this, 2, 2, artistViews, "Все исполнители"))
         }
 
+        finishSection("mine")
         // 7. Мировой чарт — разворачивающийся вертикальный список
         if (w.isNotEmpty()) {
             home.addView(sectionHeader("Мировой чарт", "Открыть") { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_WORLD)) })
@@ -903,6 +916,7 @@ class MainActivity : AppCompatActivity() {
             home.addView(HomeViews.expandableList(this, 4, worldViews, "Показать ещё"))
         }
 
+        finishSection("world")
         // 8. Популярные альбомы — разворачивающаяся вертикальная сетка 2×2
         if (al.isNotEmpty()) {
             home.addView(sectionHeader("Популярные альбомы"))
@@ -910,6 +924,8 @@ class MainActivity : AppCompatActivity() {
             home.addView(HomeViews.expandableGrid(this, 2, 2, albumViews, "Все альбомы"))
         }
 
+        finishSection("albums")
+        FlowTools.layout(this,home,sections) { renderHomeAgain() }
         if (last) {
             homeLoaded = c.isNotEmpty() || al.isNotEmpty()
         }

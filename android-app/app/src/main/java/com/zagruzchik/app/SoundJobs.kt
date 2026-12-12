@@ -39,9 +39,9 @@ class SoundJobs : JobService() {
             offline = Thread {
                 try {
                     MediaCache.ensure()
-                    val tracks = Library.favorites.take(60).filterNot(Taste::disliked)
+                    val tracks = Library.favorites.take(120).filterNot(Taste::disliked)
                         .sortedByDescending { Taste.score(it) }.filter { !MediaCache.has(it) && Library.localFor(it) == null }
-                    for (t in tracks.take(5)) {
+                    for (t in tracks.take(10)) {
                         if (Thread.currentThread().isInterrupted || !SoundDesk.autoCache(this) ||
                             !Settings.saveLiked(this) || !MediaCache.hasRoom(this) || SoundDesk.playing) break
                         runCatching {
@@ -100,23 +100,41 @@ internal object SoundDesk {
                 arr.put(JSONObject().put("title", x.title).put("artist", x.artist).put("duration", x.durationSec)
                     .put("cover", x.cover?.takeIf { it.startsWith("https://") && '?' !in it }))
             }
-            prefs(ctx).edit().putString("queue", arr.toString()).putString("label", t.label)
+            val p = prefs(ctx)
+            val signature = Http.sha1(items.map { Library.key(it.track) }.sorted().joinToString("|"))
+            val history = runCatching { JSONArray(p.getString("archive","[]") ?: "[]") }.getOrDefault(JSONArray())
+            val entry = JSONObject().put("items",arr).put("signature",signature).put("label",t.label)
+                .put("index",current-start).put("position",pos)
+            val recent = JSONArray().put(entry)
+            for (j in 0 until history.length()) {
+                val previous = history.optJSONObject(j) ?: continue
+                if (previous.optString("signature")!=signature && recent.length()<6) recent.put(previous)
+            }
+            p.edit().putString("archive",recent.toString()).putString("queue", arr.toString()).putString("label", t.label)
                 .putLong("position", pos).putInt("idx", current - start).apply()
         }
     }
     fun last(ctx: Context) = prefs(ctx).getString("label", null)
-    fun restore(a: Activity) {
+    fun queues(a:Activity) {
+        val history = runCatching { JSONArray(prefs(a).getString("archive","[]") ?: "[]") }.getOrDefault(JSONArray())
+        if (history.length()==0) { a.auraSnack("После прослушивания здесь появятся очереди"); return }
+        val list = (0 until history.length()).mapNotNull { history.optJSONObject(it) }
+        showChoiceSheet(a,"Последние очереди",list.map { it.optString("label") to
+            ("Трек "+(it.optInt("index")+1)+" из "+it.getJSONArray("items").length()) }) { restore(a,list[it]) }
+    }
+
+    fun restore(a: Activity, saved:JSONObject?=null) {
         val p = prefs(a)
         val items = runCatching {
-            val arr = JSONArray(p.getString("queue", "[]") ?: "[]")
+            val arr = saved?.optJSONArray("items") ?: JSONArray(p.getString("queue", "[]") ?: "[]")
             (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 val t = Track(o.getString("title"), o.getString("artist"), o.optInt("duration"), cover = o.optString("cover").ifBlank { null })
                 Playback.QItem(t, Library.localFor(t))
             }
         }.getOrDefault(emptyList())
-        val index = p.getInt("idx", 0)
-        if (index in items.indices) Playback.restoreSaved(a, items, index, p.getLong("position", 0L))
+        val index = saved?.optInt("index") ?: p.getInt("idx", 0)
+        if (index in items.indices) Playback.restoreSaved(a, items, index, saved?.optLong("position") ?: p.getLong("position", 0L))
     }
 
     fun record(t: Track, ms: Long, end: Long = System.currentTimeMillis()) {
@@ -133,16 +151,15 @@ internal object SoundDesk {
             var until = end
             var left = ms.coerceAtMost(86400000L)
             while (left > 0) {
-                val c = Calendar.getInstance().apply {
-                    timeInMillis = until - 1
-                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                }
-                val part = minOf(left, until - c.timeInMillis)
+                val c = Calendar.getInstance().apply { timeInMillis = until - 1 }
+                val part = minOf(left, 1L + c.get(Calendar.MINUTE)*60000L + c.get(Calendar.SECOND)*1000L + c.get(Calendar.MILLISECOND))
                 if (part <= 0) break
                 val k = "day_" + Taste.dayKey(until - 1)
                 val data = runCatching { JSONObject(p.getString(k, "{}") ?: "{}") }.getOrDefault(JSONObject())
                 val id = Http.sha1(Library.key(t))
                 val row = data.optJSONObject(id) ?: JSONObject().put("artist", t.artist).put("name", t.title)
+                val hour = Calendar.getInstance().apply { timeInMillis = until-1 }.get(Calendar.HOUR_OF_DAY)
+                row.put("h$hour",row.optLong("h$hour")+part)
                 row.put("time", row.optLong("time") + part)
                 if (ms >= 30000 && until == end) row.put("plays", row.optInt("plays") + 1)
                 data.put(id, row)
@@ -170,6 +187,8 @@ internal object SoundDesk {
         val songs = mutableMapOf<String, Long>()
         val previous = mutableSetOf<String>()
         val moods = mutableMapOf<String, Long>()
+        val hours = LongArray(24)
+        val repeats = mutableMapOf<String,Int>()
         var total = 0L
         var last = 0L
         var plays = 0
@@ -183,6 +202,9 @@ internal object SoundDesk {
                 if (i < days) {
                     total += time
                     plays += row.optInt("plays")
+                    for (hour in hours.indices) hours[hour] += row.optLong("h$hour")
+                    val label = row.optString("name")+" · "+artist
+                    repeats[label] = (repeats[label] ?: 0) + row.optInt("plays")
                     val tags = Tags.of(Track(row.optString("name"), artist))
                     val mood = when {
                         tags.any { it in setOf("быстрая", "танцевальная", "hardstyle", "speed up") } -> "Энергичное"
@@ -204,6 +226,8 @@ internal object SoundDesk {
         return listOfNotNull(
             "${total / 60000} мин ${total / 1000 % 60} с  ·  от 30 с — $plays",
             moods.maxByOrNull { it.value }?.let { "Настроение · ${it.key}" },
+            hours.indices.maxByOrNull { hours[it] }?.takeIf { hours[it]>0 }?.let { "Пик прослушивания · %02d:00".format(it) },
+            repeats.maxByOrNull { it.value }?.takeIf { it.value>1 }?.let { "На повторе · "+it.key+" × "+it.value },
             top?.let { "Исполнитель · $it" }, song?.let { "Трек · $it" },
             if (days == 7 && last > 0) "К прошлой неделе · %+.0f%%".format((total.toDouble() / last - 1) * 100) else null,
             if (days == 7 && previous.isNotEmpty()) artists.entries.filter { it.key !in previous }.maxByOrNull { it.value }?.let { "Открытие недели · ${it.key}" } else null

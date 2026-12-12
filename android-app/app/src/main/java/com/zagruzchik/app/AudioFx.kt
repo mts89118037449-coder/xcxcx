@@ -162,10 +162,11 @@ object AudioFx {
                             val dev = currentOutputDevice(it)
                             if (BtScenarios.forDevice(it, dev) != null) BtScenarios.onOutputDeviceConnected(it, dev)
                             else restoreDeviceProfile(it)
+                            apply(it)
                         }
                     }
                     override fun onAudioDevicesRemoved(removed: Array<out android.media.AudioDeviceInfo>?) {
-                        app?.let { restoreDeviceProfile(it) }
+                        app?.let { restoreDeviceProfile(it); apply(it) }
                     }
                 }, null)
             }
@@ -219,6 +220,7 @@ object AudioFx {
         DspEqProcessor.configure(
             enabled = on,
             gainsDb = gNow,
+            bands = Parametric.bands(ctx),
             bass = bassNow,
             virt = virtNow,
             protectPeaks = protectNow,

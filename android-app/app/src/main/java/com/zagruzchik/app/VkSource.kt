@@ -459,22 +459,24 @@ object VkSource {
     }
 
     /** Только записи текущего пользователя. Поиск по всему каталогу сюда не подмешиваем. */
-    fun myTracks(): List<Found> {
+    fun myTracks(offset:Int=0): List<Found> {
         if (!available) throw UserError("Доступ к ВК временно недоступен")
         if (isApiUsable) {
-            val url = buildApiUrl("audio.get", listOf("count" to "100"), accessToken, tokenType, deviceId())
+            if (tokenType==TOKEN_TYPE_VK_ANDROID && hasCookies && offset==0) return webLibrary(userId)
+            val url = buildApiUrl("audio.get", listOf("count" to "100","offset" to offset.coerceAtLeast(0).toString()), accessToken, tokenType, deviceId())
             val raw = apiRequest(url)
             val json = JSONObject(raw)
             val error = json.optJSONObject("error")?.optInt("error_code")
             if (error == 3 || error == 15 || error == 7 || error == 600) {
-                if (error == 3 && hasCookies) return webLibrary(userId)
+                if (error == 3 && hasCookies && offset==0) return webLibrary(userId)
                 throw UserError("ВК не разрешил читать личную музыку (код $error). Вход в аккаунт сохранён.")
             }
             val records = parseApiSearch(raw)
-            if (records.isEmpty() && json.optJSONObject("response")?.optInt("count", -1) != 0)
+            if (offset==0 && records.isEmpty() && json.optJSONObject("response")?.optInt("count", -1) != 0)
                 throw UserError("ВК не вернул список личных аудиозаписей.")
             return records.distinctBy { it.ownerId to it.id }
         }
+        if (offset>0) return emptyList()
         return webLibrary(if (hasToken) userId else 0L)
     }
 

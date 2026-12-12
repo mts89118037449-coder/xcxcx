@@ -39,6 +39,7 @@ class VkLoginActivity : Activity() {
     private lateinit var libraryButton: Button
     private lateinit var checkAudio: Button
     private var checkingAudio = false
+    private var nextOffset = 0
     private var loadedAt = 0L
     private var loadedAccount = 0L
     private var loaded = emptyList<VkSource.Found>()
@@ -246,6 +247,13 @@ class VkLoginActivity : Activity() {
         options.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         options.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         libraryButton = styledButton("Мои треки ВК", accent = true) { showLibrary() }
+        VkSource.userId.takeIf { it>0 }?.let { id ->
+            Library.playlist("vk-music-$id")?.let { list ->
+                root.addView(styledButton("Сохранённые песни · "+list.tracks.size) {
+                    startActivity(CollectionActivity.playlist(this@VkLoginActivity,list.id))
+                },LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(4),dp(14),dp(6)) })
+            }
+        }
         root.addView(libraryButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), 0) })
         options.addView(checkAudio)
         options.addView(styledButton("Обновить коллекцию") {
@@ -255,7 +263,7 @@ class VkLoginActivity : Activity() {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vk.ru/audio"))) }
                 .onFailure { status.text = "Браузер недоступен" }
         }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
-        root.addView(styledButton("Добавить список песен") { importSongs() },
+        root.addView(styledButton("Добавить из TXT, M3U или текста") { importSongs() },
             LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
 
         options.addView(out, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -360,6 +368,41 @@ class VkLoginActivity : Activity() {
             .show()
     }
 
+    @Deprecated("Activity result callback")
+    override fun onActivityResult(requestCode:Int, resultCode:Int, data:Intent?) {
+        super.onActivityResult(requestCode,resultCode,data)
+        if (requestCode != 1017 || resultCode != RESULT_OK) return
+        val uri = data?.data?.takeIf { it.scheme=="content" } ?: return
+        Thread {
+            val songs = runCatching {
+                requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { input ->
+                    val buf=CharArray(1024*1024+1)
+                    var count=0
+                    while (count<buf.size) {
+                        val n=input.read(buf,count,buf.size-count)
+                        if (n<=0) break
+                        count+=n
+                    }
+                    require(count < buf.size)
+                    parseSongs(String(buf,0,count))
+                }
+            }.getOrNull()
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                if (songs.isNullOrEmpty()) { auraSnack("Нужен TXT или M3U с названиями, до 1 млн символов");return@runOnUiThread }
+                showChoiceSheet(this,"Импорт · "+songs.size,listOf(
+                    "Сохранить плейлист" to "Только названия и исполнители. Ссылки из файла не открываются",
+                    "Воспроизвести" to "Найти записи в доступных источниках")) { index ->
+                    if (index==0) {
+                        val existing = Library.playlists.firstOrNull { it.source=="ВК" && it.tracks==songs }
+                        val playlist = existing ?: Library.addPlaylist("Импорт ВК","ВК",songs)
+                        startActivity(CollectionActivity.playlist(this,playlist.id))
+                    } else Playback.playQueue(this,songs.map { Playback.QItem(it,Library.localFor(it)) },0)
+                }
+            }
+        }.start()
+    }
+
     private fun importSongs() {
         val field = android.widget.EditText(this).apply {
             hint = "Исполнитель — Название"
@@ -368,6 +411,10 @@ class VkLoginActivity : Activity() {
         }
         MaterialAlertDialogBuilder(this).setTitle("По одной песне в строке")
             .setView(field).setNegativeButton("Отмена", null)
+            .setNeutralButton("Файл TXT / M3U") { _,_ ->
+                runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),1017) }
+                    .onFailure { auraSnack("Выбор файлов недоступен") }
+            }
             .setPositiveButton("Открыть список") { _, _ ->
                 val tracks = parseSongs(field.text.toString())
                 if (tracks.isEmpty()) {
@@ -384,16 +431,18 @@ class VkLoginActivity : Activity() {
             }.show()
     }
 
-    private fun showLibrary(open: Boolean = true) {
+    private fun showLibrary(open: Boolean = true, more:Boolean=false) {
         if (checkingAudio) return
         checkingAudio = true
         audioResult = "Загружаю личные аудиозаписи…"
         render()
         val account = VkSource.userId
-        val snapshot = loaded.takeIf { open && account > 0 && account == loadedAccount &&
+        val offset=if(more) nextOffset else 0
+        val prior=if(more) loaded else emptyList()
+        val snapshot = loaded.takeIf { !more && open && account > 0 && account == loadedAccount &&
             android.os.SystemClock.elapsedRealtime() - loadedAt < 60000L && it.isNotEmpty() }
         Thread {
-            val result = runCatching { snapshot ?: VkSource.myTracks() }
+            val result = runCatching { snapshot ?: VkSource.myTracks(offset) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 checkingAudio = false
@@ -402,8 +451,10 @@ class VkLoginActivity : Activity() {
                     render()
                     return@runOnUiThread
                 }
-                val items = result.getOrNull().orEmpty()
-                if (snapshot == null) {
+                val page = result.getOrNull().orEmpty()
+                val items = (prior+page).distinctBy { it.ownerId to it.id }
+                if (snapshot == null && result.isSuccess) {
+                    nextOffset=if (VkSource.isApiUsable && page.size>=100 && items.size>prior.size) offset+page.size else 0
                     loaded = items
                     loadedAt = android.os.SystemClock.elapsedRealtime()
                     loadedAccount = VkSource.userId
@@ -446,6 +497,7 @@ class VkLoginActivity : Activity() {
                         }.start()
                     }.apply {
                         val owner = VkSource.userId
+                        if (nextOffset>0) setPositiveButton("Ещё") { _,_ -> showLibrary(true,true) }
                         if (owner > 0) setNeutralButton("В медиатеку") { _,_ ->
                             if (VkSource.loggedIn && VkSource.userId == owner) {
                                 val n = Library.syncVk(owner, items.map { Track(it.title,it.artist,it.durationSec,cover=it.cover) })
@@ -512,11 +564,13 @@ class VkLoginActivity : Activity() {
         private const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         private const val OAUTH_URL = "https://oauth.vk.com/authorize?client_id=2685278&scope=65544&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&revoke=1"
         private const val OAUTH_URL_MIRROR = "https://oauth.vk.ru/authorize?client_id=2685278&scope=65544&redirect_uri=https://oauth.vk.ru/blank.html&display=page&response_type=token&revoke=1"
-        internal fun parseSongs(raw: String) = raw.lineSequence().take(500).mapNotNull { line ->
+        internal fun parseSongs(raw: String) = raw.removePrefix("\uFEFF").lineSequence().map { it.trim() }.mapNotNull { original ->
+            val line = if (original.startsWith("#EXTINF:",true)) original.substringAfter(',',"") else original
+            if (line.startsWith("#") || '/' in line || '\\' in line) return@mapNotNull null
             val parts = line.split(" — ", " – ", " - ", limit = 2).map { it.trim() }
             if (parts.size != 2 || parts.any { it.isBlank() || it.length > 180 } || "://" in line) null
             else Track(parts[1], parts[0])
-        }.distinctBy { it.label.lowercase() }.toList()
+        }.distinctBy { it.label.lowercase() }.take(2000).toList()
 
         fun open(a: Activity) = a.startActivity(Intent(a, VkLoginActivity::class.java))
     }

@@ -261,7 +261,7 @@ object Taste {
         val maxArtist = (artists.values.maxOrNull() ?: 0).coerceAtLeast(1)
         val ak = if (t.artist.isNotBlank()) artistKey(t.artist) else ""
         val artist = if (ak.isNotEmpty()) (artists[ak] ?: 0) else 0
-        var x = 0.0
+        var x = FlowTools.vote(t)
         if (s != null) {
             val ageMs = (now - s.lastPlay).coerceAtLeast(0L)
             val decay = timeDecay(ageMs)
@@ -309,14 +309,14 @@ object Taste {
 
     /** То же без случайности — для показа списка (чтобы он не перемешивался при каждом обновлении). */
     fun <T> smartStable(items: List<T>, track: (T) -> Track): List<T> =
-        items.withIndex().sortedWith(compareByDescending<IndexedValue<T>> { score(track(it.value)) }.thenBy { it.index }).map { it.value }
+        items.map { it to score(track(it)) }.sortedByDescending { it.second }.map { it.first }
 
     /** Песню слушали (дослушали или пропустили) после момента [since] — для «Ауры дня»: такое в новый набор не берём. */
     @Synchronized fun heardSince(key: String, since: Long): Boolean = tracks[key]?.let { it.last >= since } ?: false
 
     /** Часто пропускаемые песни и нелюбимых исполнителей радио и рекомендации не предлагают. */
     @Synchronized fun disliked(t: Track): Boolean {
-        if (hidden(t, true) || hidden(t, false) || artistDisliked(t.artist)) return true
+        if (FlowTools.muted(t) || hidden(t, true) || hidden(t, false) || artistDisliked(t.artist)) return true
         return tracks[Library.key(t)]?.let { it.skips >= 2 && it.skips > it.plays } ?: false
     }
 

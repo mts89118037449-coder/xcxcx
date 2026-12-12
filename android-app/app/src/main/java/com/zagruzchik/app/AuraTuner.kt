@@ -256,6 +256,32 @@ object AuraTuner {
                 }
             }
         })
+        root.addView(TextView(a).apply {
+            text="Предпросмотр пяти песен   ›"
+            setTextColor(0xFF7FE8DE.toInt())
+            textSize=16f
+            minimumHeight=a.dp(48)
+            gravity=Gravity.CENTER_VERTICAL
+            setOnClickListener {
+                val cfg=draft()
+                val (idx,list)=Playback.queueSnapshot()
+                isEnabled=false
+                kotlin.concurrent.thread {
+                    val candidates=(list.drop(idx+1).map { it.track } + Library.favorites.take(120)).distinctBy(Library::key)
+                    val session=AuraSession()
+                    session.setTuning(cfg)
+                    session.registerFeatures(candidates)
+                    val top=session.rebalance(candidates){it}.take(5)
+                    a.runOnUiThread {
+                        isEnabled=true
+                        if (dlg.isShowing && !a.isFinishing) {
+                            if (top.isEmpty()) snack("Попробуйте ослабить фильтры")
+                            else showChoiceSheet(a,"Пример из очереди и лайков",top.map { it.title to it.artist }) {}
+                        }
+                    }
+                }
+            }
+        })
         val applyBtn = TextView(a).apply {
             text = "Применить к ауре"
             textSize = 15.5f

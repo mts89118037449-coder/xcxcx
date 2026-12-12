@@ -782,7 +782,7 @@ object SettingsHub {
                         !saveLiked || cacheMb == 0 -> "Нужно включить кэш и сохранение лайков"
                         else -> "Включено"
                     },
-                    hint = "До пяти любимых треков за проверку на зарядке в безлимитной сети. Лимит общий с кэшем.",
+                    hint = "До десяти любимых треков за проверку на зарядке в безлимитной сети. Лимит общий с кэшем.",
                 ) { SoundDesk.toggleCache(a); refreshSheet(); onRefresh() },
                 RowItem(
                     icon = R.drawable.ic_schedule,
@@ -984,9 +984,15 @@ object SettingsHub {
                 },
                 RowItem(
                     icon = R.drawable.ic_search,
-                    title = "Проверить обновления и источники",
+                    title = "Обновления SoundAura",
+                    value = "10.1",
+                    hint = "Канал, история выпусков, копия профиля",
+                ) { openChildSheet(a,dismiss) { ReleaseCheck.show(a) } },
+                RowItem(
+                    icon = R.drawable.ic_headphones,
+                    title = "Диагностика источников",
                     value = versionSummary.ifBlank { "Версия" },
-                    hint = "Проверить доступность обновлений SoundAura и состояние музыкальных источников",
+                    hint = "Состояние музыкальных источников и подключения",
                 ) {
                     dismiss()
                     onCheckUpdates()

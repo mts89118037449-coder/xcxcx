@@ -301,7 +301,7 @@ object Images {
         into(view, initial, placeholder, onFailure = {
             if (hd == null) fallback() else {
                 artworkLinks.edit().remove(Http.sha1("hd:$artKey")).apply()
-                if (original != hd) into(view, original, placeholder, onReady = onReady)
+                if (original != null && original != hd) into(view, original, placeholder, onFailure = { fallback() }, onReady = onReady) else fallback()
             }
         }) { bmp ->
             rememberArtwork(artKey, initial)

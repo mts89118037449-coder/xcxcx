@@ -157,13 +157,12 @@ object Streams {
     private fun key(t: Track) = Match.streamKey(t)
 
     /** Начать готовить поток заранее. */
-    fun prefetch(t: Track, full: Boolean = false): java.util.concurrent.Future<StreamInfo>? {
+    @Synchronized fun prefetch(t: Track, full: Boolean = false): java.util.concurrent.Future<StreamInfo>? {
         if (t.title.isBlank() || t.title.equals(t.artist, true)) return null // мусор от переноса («Поиск в плейлисте — Поиск в плейлисте»)
         val k = key(t)
         if (cached(k) != null) return null
         pending[k]?.takeIf { !it.isCancelled }?.let { return it }
-        val f = pool.submit<StreamInfo> {
-            try {
+        val f = object: java.util.concurrent.FutureTask<StreamInfo>(java.util.concurrent.Callable {
                 // Сначала быстрые источники без Python (Zaycev, YouTube Music) — секунда-две; не нашлось — полный поиск.
                 // Фоновая подготовка — только быстрые источники (Zaycev, YouTube Music) и только пока ничего не ищется по нажатию:
                 // иначе она отбирает сеть у песни, которую человек ждёт.
@@ -172,9 +171,11 @@ object Streams {
                 // источники — песня, которая есть лишь на SoundCloud, не готовилась, и свайп «дальше» показывал загрузку.
                 bgOne { Ytdlp.inBackground { find(t, light = !full) } }
                     .also { done[k] = System.currentTimeMillis() to it; HeadCache.storeAsync(t, it) }
-            } finally { pending.remove(k) }
+        }) {
+            override fun done() { pending.remove(k,this) }
         }
         pending[k] = f
+        pool.execute(f)
         return f
     }
 
@@ -185,6 +186,11 @@ object Streams {
     private val ahead = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<StreamInfo>>()
     fun prefetchAhead(tracks: List<Track>) {
         val wanted = tracks.mapTo(hashSetOf(), ::key)
+        for (k in wanted) {
+            val old=done[k] ?: continue
+            val ttl=if(old.second.source.startsWith("Zaycev")) 600000L else TTL_MS
+            if (System.currentTimeMillis()-old.first > ttl-90000L) done.remove(k,old)
+        }
         ahead.forEach { (k, future) ->
             if (k !in wanted || future.isDone) {
                 if (ahead.remove(k, future) && !future.isDone && future.cancel(true)) pending.remove(k, future)
@@ -194,14 +200,18 @@ object Streams {
     }
 
     /** Палец коснулся песни — начинаем искать сразу, без очереди: к отпусканию часть работы уже сделана. */
-    fun touch(t: Track) {
+    @Synchronized fun touch(t: Track) {
         val k = key(t)
         if (cached(k) != null) return
         pending[k]?.let { f -> if (!f.cancel(false)) return; pending.remove(k, f) }
-        pending[k] = searchPool.submit<StreamInfo> {
+        val task=object:java.util.concurrent.FutureTask<StreamInfo>(java.util.concurrent.Callable {
             fgStart()
-            try { find(t).also { done[k] = System.currentTimeMillis() to it; HeadCache.storeAsync(t, it) } } finally { pending.remove(k); fgEnd() }
+            try { find(t).also { done[k] = System.currentTimeMillis() to it; HeadCache.storeAsync(t, it) } } finally { fgEnd() }
+        }) {
+            override fun done() { pending.remove(k,this) }
         }
+        pending[k]=task
+        searchPool.execute(task)
     }
 
     /**

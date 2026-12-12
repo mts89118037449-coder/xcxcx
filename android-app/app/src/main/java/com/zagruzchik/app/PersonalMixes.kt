@@ -38,18 +38,20 @@ object PersonalMixes {
             "Новые имена" to "Похожие по звучанию незнакомые артисты",
             "В твоём настроении" to "По последним прослушиваниям",
             "Продолжить вечер" to (SoundDesk.last(a) ?: "Очередь пока не сохранена"),
-            "Твоя неделя" to "Время, треки и любимые исполнители"
+            "Мои итоги" to "Сегодня, неделя, месяц",
+            "История очередей" to "Вернуться к прошлой сессии",
+            "Капсула времени" to "Музыка месячной давности",
+            "Ночной режим" to "Вечерняя подборка и таймер на 30 минут"
         )
         showChoiceSheet(a, "Персональные подборки", choices) { index ->
             if (index == 9) {
                 if (SoundDesk.last(a) != null) SoundDesk.restore(a) else a.auraSnack("Сначала включите музыку")
                 return@showChoiceSheet
             }
-            if (index == 10) {
-                thread {
-                    val summary = SoundDesk.summary(a,7)
-                    a.runOnUiThread { if (!a.isFinishing && !a.isDestroyed) showChoiceSheet(a,"Твоя неделя", listOf("Статистика" to summary)) { TasteMapSheet.show(a) { msg -> a.auraSnack(msg) } } }
-                }
+            if (index == 10) { FlowTools.recap(a); return@showChoiceSheet }
+            if (index == 11) { SoundDesk.queues(a); return@showChoiceSheet }
+            if (index == 13) {
+                generate(a, Mode.MOOD, Mood.EVENING,night=true)
                 return@showChoiceSheet
             }
             if (index == 3) { play(a, Mode.REDISCOVER); return@showChoiceSheet }
@@ -76,6 +78,8 @@ object PersonalMixes {
                             val profile = Tags.profile()
                             Recs.today(a).filter { Match.norm(it.artist) !in familiar }.sortedBy { Tags.cosineScore(profile, Tags.of(it)) }
                         }
+                        12 -> History.all.filter { it.kind == Kind.MUSIC &&
+                            (System.currentTimeMillis()-it.time)/86400000L in 24L..38L }.map { it.track }
                         7 -> {
                             val known = (likes + recent).map { Match.norm(Library.mainArtist(it.artist)) }.toSet()
                             val profile = Tags.profile()
@@ -107,7 +111,7 @@ object PersonalMixes {
         } else generate(activity, mode)
     }
 
-    private fun generate(activity: ComponentActivity, mode: Mode, mood: Mood = Mood.CALM) {
+    private fun generate(activity: ComponentActivity, mode: Mode, mood: Mood = Mood.CALM, night:Boolean=false) {
         val ctx = activity.applicationContext
         val overlay = AuraOverlay.show(activity, if (mode == Mode.MOOD) mood.title else mode.title)
         thread {
@@ -142,6 +146,10 @@ object PersonalMixes {
                     })
                     overlay.dismiss(extraMs = 1500)
                 } else {
+                    if (night) {
+                        SleepTimer.startMinutes(activity,30)
+                        FlowTools.dimUntil=android.os.SystemClock.elapsedRealtime()+1800000L
+                    }
                     Playback.playQueue(activity, items, 0)
                     overlay.dismiss(extraMs = 450)
                 }

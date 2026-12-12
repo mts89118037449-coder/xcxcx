@@ -449,6 +449,10 @@ class EqualizerActivity : AppCompatActivity() {
                 text = if (open) "Дополнительные настройки  +" else "Дополнительные настройки  −"
             }
         }
+        root.addView(choiceRow().apply {
+            text="Параметрический EQ  ·  AutoEq   ›"
+            setOnClickListener { Parametric.show(this@EqualizerActivity) { render() } }
+        })
         root.addView(advancedButton)
         root.addView(advanced)
         val container = FrameLayout(this).apply {
@@ -607,12 +611,15 @@ class EqualizerActivity : AppCompatActivity() {
         val on = AudioFx.enabled(this)
         sw.isChecked = on
         curve.gains = AudioFx.gains(this)
-        curve.active = on
+        val pk = Parametric.bands(this)
+        curve.active = on && pk.isEmpty()
+        curve.visibility = if (pk.isEmpty()) View.VISIBLE else View.GONE
+        presets.visibility = curve.visibility
         bass.value = AudioFx.bass(this).coerceIn(0, 1000).toFloat()
         virt.value = AudioFx.virt(this).coerceIn(0, 1000).toFloat()
         val current = AudioFx.preset(this)
         val dev = AudioFx.currentOutputDevice(this)
-        presetName.text = if (on) "Пресет: $current · $dev (профиль сохраняется автоматически)"
+        presetName.text = if (on && pk.isNotEmpty()) "Параметрический EQ · "+pk.size+" · "+dev else if (on) "Пресет: $current · $dev (профиль сохраняется автоматически)"
             else "Выключен · $dev"
         val options = AudioFx.PRESETS.map { it.name } + AudioFx.CUSTOM
         bindChoice(presets, "Пресет эквалайзера", options, options.indexOf(current).coerceAtLeast(0)) { index ->

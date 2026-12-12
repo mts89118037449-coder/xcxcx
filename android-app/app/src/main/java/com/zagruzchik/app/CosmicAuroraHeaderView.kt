@@ -733,6 +733,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
+        val dimmed=FlowTools.dimUntil>android.os.SystemClock.elapsedRealtime() && SleepTimer.isActive()
         // На Samsung полноэкранный RuntimeShader может давать артефакты при композиции плеера.
         val samsungPlayer = playerMode && Build.MANUFACTURER.equals("samsung", ignoreCase = true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated && !samsungPlayer) {
@@ -768,6 +769,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                     shaderPaint.shader = activeShader
                     canvas.drawRect(0f, 0f, w, h, shaderPaint)
                     canvas.drawRect(0f, h * 0.55f, w, h, bottomFadePaint)
+                    if (dimmed) canvas.drawColor(0x63000000)
                     return
                 }
             }
@@ -775,6 +777,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
         // Smooth Canvas fallback for API 24–32 (or if RuntimeShader failed)
         drawCanvasFallback(canvas, w, h)
+        if (dimmed) canvas.drawColor(0x63000000)
     }
 
     private fun drawCanvasFallback(canvas: Canvas, w: Float, h: Float) {

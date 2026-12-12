@@ -164,7 +164,7 @@ object TrackActions {
                     textSize = 15.5f
                     setTextColor(onSurface)
                     if (fontMed != null) typeface = fontMed
-                    maxLines = 1
+                    maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                     setPadding(a.dp(14), 0, 0, 0)
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -172,6 +172,15 @@ object TrackActions {
                 setOnClickListener { dlg.dismiss(); action() }
             })
         }
+        fun group(name:String) {
+            root.addView(TextView(a).apply {
+                text = name
+                textSize = 13f
+                setTextColor(0xFFBDB0E1.toInt())
+                setPadding(a.dp(6),a.dp(15),0,a.dp(5))
+            })
+        }
+        group("Медиатека")
         val saved = Library.isSaved(t)
         item(
             if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
@@ -191,6 +200,7 @@ object TrackActions {
             DownloadService.enqueue(a, u, Format.MP3, t.label)
             snack("Скачиваю «${t.title}»")
         }
+        group("Файлы и оформление")
         item(R.drawable.ic_ringtone, "Поставить на звонок / будильник", neonColor = 0xFFF59E0B.toInt()) {
             RingtoneMaker.show(a, t, snack, local = local, directUrl = directUrl ?: pageUrl)
         }
@@ -200,22 +210,9 @@ object TrackActions {
         item(R.drawable.ic_favorite_border, "Цветные теги (Машина / Спорт / Ночь)", neonColor = 0xFFFF4D94.toInt()) {
             TrackTags.showPickerSheet(a, t, snack)
         }
+        group("Исполнитель и рекомендации")
         if (t.artist.isNotBlank()) {
             item(R.drawable.ic_person_outline, "Исполнитель: ${t.artist}", neonColor = 0xFF818CF8.toInt()) { Rows.openArtist(a, t.artist) }
-            val blocked = Taste.isArtistBlocked(t.artist)
-            item(
-                R.drawable.ic_close,
-                if (blocked) "Снова предлагать: ${t.artist}" else "Не предлагать: ${t.artist}",
-                neonColor = if (blocked) 0xFF00F5D4.toInt() else 0xFFF43F5E.toInt(),
-            ) {
-                if (blocked) {
-                    Taste.unblockArtist(t.artist)
-                    snack("«${t.artist}» снова может появляться в подборках")
-                } else {
-                    Taste.blockArtist(a.applicationContext, t.artist)
-                    snack("«${t.artist}» скрыт из подборок и радио")
-                }
-            }
             item(R.drawable.ic_queue_music, "Радио по этой песне", neonColor = 0xFFE040FB.toInt()) {
                 snack("Радио: похоже на «${t.title}»")
                 thread {
@@ -231,12 +228,17 @@ object TrackActions {
                 (if (Taste.hidden(t, true)) "Вернуть версию" else "Скрыть только эту версию") to t.label,
                 (if (artistOff) "Вернуть исполнителя" else "Скрыть исполнителя") to t.artist
             )
-            showChoiceSheet(a, "Рекомендации", if (t.artist.isBlank()) choices.take(2) else choices) { i ->
+            val extra = listOf("Больше такого" to "Песня и исполнитель", "Меньше такого" to "Понизить приоритет",
+                "Сегодня не хочу" to "До полуночи", "Слишком часто" to "Убрать на неделю","Сбросить оценку" to "Отменить временные ограничения")
+            showChoiceSheet(a, "Рекомендации", extra + (if (t.artist.isBlank()) choices.take(2) else choices)) { pos ->
+                if (pos < extra.size) { FlowTools.feedback(a,t,pos); return@showChoiceSheet }
+                val i = pos - extra.size
                 if (i == 2) {
                     if (artistOff) Taste.unblockArtist(t.artist) else Taste.blockArtist(a, t.artist)
                 } else Taste.toggleHidden(a, t, i == 1)
             }
         }
+        group("Об этой записи")
         item(R.drawable.ic_link, "Где ещё послушать", neonColor = 0xFF2DD4BF.toInt()) { TransferActivity.openTrack(a, t, t.url) }
         // Песня есть на нескольких площадках — выбрать, откуда играть; выбор запоминается за песней.
         item(R.drawable.ic_music_note_white, "Почему этот трек?", neonColor = 0xFFAD9AFF.toInt()) {
