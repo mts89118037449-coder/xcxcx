@@ -68,14 +68,14 @@ object VkSource {
         accessToken = token.trim()
         tokenType = type.ifBlank { TOKEN_TYPE_KATE }
         apiDisabledForToken = false
-        if (uid != 0L) userId = uid
+        userId = uid
         if (::app.isInitialized) {
             prefs.edit()
                 .putString("token", accessToken)
                 .putString("token_type", tokenType)
                 .putBoolean("api_disabled", false)
                 .apply {
-                    if (uid != 0L) putLong("user_id", uid)
+                    putLong("user_id", uid)
                 }.apply()
         }
     }
@@ -467,6 +467,7 @@ object VkSource {
             val json = JSONObject(raw)
             val error = json.optJSONObject("error")?.optInt("error_code")
             if (error == 3 || error == 15 || error == 7 || error == 600) {
+                if (error == 3 && hasCookies) return webLibrary(userId)
                 throw UserError("ВК не разрешил читать личную музыку (код $error). Вход в аккаунт сохранён.")
             }
             val records = parseApiSearch(raw)
@@ -474,8 +475,19 @@ object VkSource {
                 throw UserError("ВК не вернул список личных аудиозаписей.")
             return records.distinctBy { it.ownerId to it.id }
         }
-        val uid = ensureUserId()
-        if (uid <= 0L) throw UserError("ВК не подтвердил профиль. Проверьте вход на сайте.")
+        return webLibrary(if (hasToken) userId else 0L)
+    }
+
+    internal fun profileFromPage(html: String): Long? =
+        Regex("""["']?(?:viewer_id|viewerId|currentUserId)["']?\s*[:=]\s*["']?([1-9][0-9]*)""")
+            .findAll(html).mapNotNull { it.groupValues[1].toLongOrNull() }.distinct().singleOrNull()
+
+    private fun webLibrary(expected: Long): List<Found> {
+        val page = request("https://m.vk.ru/audio",null,xrw = false)
+        val uid = profileFromPage(page) ?: throw UserError("Откройте свою музыку на сайте ВК для подтверждения профиля.")
+        if (expected > 0 && uid != expected) throw UserError("На сайте выбран другой профиль ВК. Проверьте аккаунт.")
+        if (!hasCookies || (hasToken && userId != expected)) throw UserError("Профиль ВК изменился.")
+        setUserId(uid)
         val raw = request("https://vk.ru/al_audio.php", "al=1&act=section&owner_id=$uid&section=my", xrw = true)
         return parseWebSearch(raw).ifEmpty { throw UserError("На сайте ВК не удалось прочитать «Мою музыку». Проверьте доступ в профиле.") }
     }

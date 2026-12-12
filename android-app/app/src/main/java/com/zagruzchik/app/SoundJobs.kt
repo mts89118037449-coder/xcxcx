@@ -69,6 +69,7 @@ internal object SoundDesk {
     fun autoCache(ctx: Context) = prefs(ctx).getBoolean("auto", false)
     fun toggleCache(ctx: Context) = prefs(ctx).edit().putBoolean("auto", !autoCache(ctx)).apply()
     @Volatile var playing = false
+    @Volatile var activeSource = ""
     @Volatile var quality = ""
     @Volatile var playingKey: String? = null
     private val io = Executors.newSingleThreadExecutor()

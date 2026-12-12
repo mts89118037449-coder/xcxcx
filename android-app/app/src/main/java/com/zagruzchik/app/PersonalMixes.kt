@@ -34,9 +34,24 @@ object PersonalMixes {
             "Забытые любимые" to "Давно не включали",
             "Вне привычного" to "Другие исполнители и жанры",
             "Вечерняя аура" to "Соул, джаз и акустика",
-            "Открытия недели" to "Недавно вышедшие песни из радара"
+            "Открытия недели" to "Недавно вышедшие песни из радара",
+            "Новые имена" to "Похожие по звучанию незнакомые артисты",
+            "В твоём настроении" to "По последним прослушиваниям",
+            "Продолжить вечер" to (SoundDesk.last(a) ?: "Очередь пока не сохранена"),
+            "Твоя неделя" to "Время, треки и любимые исполнители"
         )
         showChoiceSheet(a, "Персональные подборки", choices) { index ->
+            if (index == 9) {
+                if (SoundDesk.last(a) != null) SoundDesk.restore(a) else a.auraSnack("Сначала включите музыку")
+                return@showChoiceSheet
+            }
+            if (index == 10) {
+                thread {
+                    val summary = SoundDesk.summary(a,7)
+                    a.runOnUiThread { if (!a.isFinishing && !a.isDestroyed) showChoiceSheet(a,"Твоя неделя", listOf("Статистика" to summary)) { TasteMapSheet.show(a) { msg -> a.auraSnack(msg) } } }
+                }
+                return@showChoiceSheet
+            }
             if (index == 3) { play(a, Mode.REDISCOVER); return@showChoiceSheet }
             if (index == 5) { generate(a, Mode.MOOD, Mood.EVENING); return@showChoiceSheet }
             val overlay = AuraOverlay.show(a, choices[index].first)
@@ -60,6 +75,15 @@ object PersonalMixes {
                             val familiar = Taste.favoriteArtists(15).map(Match::norm).toSet()
                             val profile = Tags.profile()
                             Recs.today(a).filter { Match.norm(it.artist) !in familiar }.sortedBy { Tags.cosineScore(profile, Tags.of(it)) }
+                        }
+                        7 -> {
+                            val known = (likes + recent).map { Match.norm(Library.mainArtist(it.artist)) }.toSet()
+                            val profile = Tags.profile()
+                            Recs.today(a).filter { Match.norm(Library.mainArtist(it.artist)) !in known }.sortedByDescending { Tags.cosineScore(profile, Tags.of(it)) }
+                        }
+                        8 -> {
+                            val mood = recent.take(6).flatMap { Tags.of(it) }.groupingBy { it }.eachCount().mapValues { it.value.toDouble() }
+                            (Recs.today(a) + likes).filterNot { it in recent.take(6) }.sortedByDescending { Tags.cosineScore(mood, Tags.of(it)) }
                         }
                         else -> ReleaseRadar.weeklyTracks(a)
                     }

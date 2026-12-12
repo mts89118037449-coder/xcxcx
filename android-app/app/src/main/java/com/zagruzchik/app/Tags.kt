@@ -115,6 +115,12 @@ object Tags {
         Library.favorites.forEachIndexed { index, t ->
             val s = Taste.affinityWeight(index, Taste.playedSince(Library.key(t), since)) * (1.0 + maxOf(0.0, Taste.score(t)) * 0.3)
             of(t).forEach { w.merge(it, s, Double::plus) } }
+        val now = System.currentTimeMillis()
+        History.all.asSequence().filter { it.kind == Kind.MUSIC && !Taste.disliked(it.track) && Taste.repeats(it.track) > 0 }
+            .take(120).forEach { play ->
+                val weight = Taste.periodWeight(now - play.time) * 3.0
+                of(play.track).forEach { w.merge(it,weight,Double::plus) }
+            }
         val total = w.values.maxOrNull() ?: return emptyMap()
         return w.mapValues { it.value / total }
     }
@@ -318,11 +324,11 @@ object Recs {
                     val cos = Tags.cosineScore(profile, Tags.of(t))
                     val artist = Match.norm(t.artist.substringBefore(","))
                     val history = recent[artist].orEmpty()
-                    val freshness = history.maxOfOrNull { Taste.timeDecay(System.currentTimeMillis() - it.time) } ?: 0.0
+                    val freshness = history.maxOfOrNull { Taste.periodWeight(System.currentTimeMillis() - it.time) / 0.35 } ?: 0.0
                     val repeats = history.sumOf { (Taste.repeats(it.track) - 1).coerceAtLeast(0) } / 6.0
                     val affinity = Taste.mixScore(freshness, repeats, likes[artist]?.maxOrNull() ?: 0.0,
                         cos, if (artist in favKeys) 1.0 else 0.0)
-                    t to (base * 0.45 + 4.0 * affinity)
+                    t to (base * 0.45 + 4.0 * (affinity + if (artist !in favKeys && history.isEmpty()) 0.05 else 0.0))
                 }
                 .toMutableList()
 

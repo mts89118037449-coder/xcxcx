@@ -204,7 +204,7 @@ class LibraryPage(
     enum class Sort(val label: String) { RECENT("Недавние"), ABC("По алфавиту"), OFTEN("Часто") }
 
     private var tab = Tab.SONGS
-    private var sort = Sort.RECENT
+    private var sort = Sort.entries.firstOrNull { it.name == a.getSharedPreferences("library_ui",0).getString("sort","") } ?: Sort.RECENT
     private val bar: LinearLayout = a.findViewById(R.id.libTabBar)
     private val tabChips = LinkedHashMap<Tab, TextView>()
     private val content: LinearLayout = a.findViewById(R.id.libContent)
@@ -275,10 +275,14 @@ class LibraryPage(
 
     init {
         val field = a.findViewById<android.widget.EditText>(R.id.libraryQuery)
-        val filter = Runnable { query = field.text.toString().trim(); refresh(reset = true) }
+        val filter = Runnable { positions.clear(); query = field.text.toString().trim(); refresh(reset = true) }
         field.doAfterTextChanged { field.removeCallbacks(filter); field.postDelayed(filter, 150) }
         a.findViewById<View>(R.id.libShuffleAll).setOnClickListener {
-            val items = songs().shuffled()
+            if (query.isBlank()) {
+            actionLine("↓    Скачано     ›") { switchTab(Tab.DOWNLOADED) }
+            actionLine("◷    История     ›") { switchTab(Tab.HISTORY) }
+        }
+        val items = songs().shuffled()
             if (items.isEmpty()) snack("Медиатека пока пуста — ставьте ♥ песням") else Playback.playQueue(a, items, 0)
         }
         buildTabs()
@@ -290,81 +294,70 @@ class LibraryPage(
 
     private fun font(id: Int) = ResourcesCompat.getFont(a, id)
 
+    private val positions = mutableMapOf<Tab, Pair<Int,Int>>()
+    private val libPrefs by lazy { a.getSharedPreferences("library_ui", 0) }
+    private fun switchTab(t: Tab) {
+        if (tab == t) return
+        positions[tab] = scroll.scrollY to shown
+        tab = t
+        buildTabs()
+        val (y,count) = positions[t] ?: (0 to 0)
+        shown = count
+        scroll.scrollTo(0,0)
+        refresh()
+        fun restoreScroll(attempt: Int) {
+            if (tab != t || positions[t]?.first != y) return
+            val range = (content.height - scroll.height).coerceAtLeast(0)
+            if (range >= y || attempt == 0) scroll.scrollTo(0,y)
+            else scroll.postOnAnimation { restoreScroll(attempt - 1) }
+        }
+        if (y > 0) scroll.postOnAnimation { restoreScroll(45) }
+    }
+
     private fun buildTabs() {
-        fun chipBg(on: Boolean) = GradientDrawable().apply {
-            cornerRadius = a.dp(16).toFloat()
-            if (on) {
-                setColor(TAB_ACTIVE_FILL)
-                setStroke(a.dp(1), TAB_ACTIVE_STROKE)
-            } else {
-                setColor(TAB_INACTIVE_FILL)
-                setStroke(a.dp(1), TAB_INACTIVE_STROKE)
-            }
-        }
-        if (tabChips.isNotEmpty()) {
-            tabChips.forEach { (item, chip) ->
-                val on = item == tab
-                chip.isSelected = on
-                chip.setTextColor(if (on) TAB_ACTIVE_TEXT else TAB_INACTIVE_TEXT)
-                chip.background = chipBg(on)
-            }
-            return
-        }
-
-        bar.orientation = LinearLayout.VERTICAL
-        bar.removeAllViews()
-
-        fun buildTabRow(tabs: List<Tab>, heightDp: Int, topMarginDp: Int): LinearLayout {
-            val row = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    if (topMarginDp > 0) topMargin = a.dp(topMarginDp)
-                }
-            }
-            tabs.forEachIndexed { idx, t ->
-                val on = t == tab
-                val chip = TextView(a).apply {
+        if (tabChips.isEmpty()) {
+            bar.removeAllViews()
+            val strip = HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false }
+            val row = LinearLayout(a)
+            strip.addView(row)
+            bar.addView(strip, LinearLayout.LayoutParams(-1,-2))
+            primaryTabs().forEach { t ->
+                val label = TextView(a).apply {
                     text = t.label
-                    textSize = 12.5f
-                    includeFontPadding = false
+                    textSize = 15f
                     gravity = Gravity.CENTER
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
                     typeface = font(R.font.onest_semibold)
-                    setTextColor(if (on) TAB_ACTIVE_TEXT else TAB_INACTIVE_TEXT)
-                    background = chipBg(on)
-                    setPadding(a.dp(4), 0, a.dp(4), 0)
-                    isClickable = true
-                    isFocusable = true
-                    isSelected = on
-                    setOnClickListener {
-                        if (tab == t) return@setOnClickListener
-                        tab = t
-                        buildTabs()
-                        refresh(reset = true)
-                        content.animate().cancel()
-                        content.alpha = 0f
-                        content.animate().alpha(1f).setDuration(180L).start()
-                    }
+                    setPadding(a.dp(9),0,a.dp(9),0)
+                    setOnClickListener { switchTab(t) }
                 }
-                tabChips[t] = chip
-                row.addView(
-                    chip,
-                    LinearLayout.LayoutParams(0, a.dp(heightDp), 1f).apply {
-                        if (idx > 0) marginStart = a.dp(6)
-                    },
-                )
+                tabChips[t] = label
+                row.addView(label, LinearLayout.LayoutParams(-2,a.dp(48)))
             }
-            return row
         }
+        tabChips.forEach { (t,label) ->
+            val active = t == tab
+            label.isSelected = active
+            label.setTextColor(if (active) Color.WHITE else 0xFFBCB7D0.toInt())
+            label.background = if (!active) null else android.graphics.drawable.LayerDrawable(arrayOf(
+                android.graphics.drawable.ColorDrawable(0xFFBB98FF.toInt())
+            )).apply { setLayerInset(0,a.dp(9),a.dp(45),a.dp(9),0) }
+            if (active) label.animate().alpha(1f).setDuration(160).start()
+            else label.alpha = 0.86f
+            if (active) label.post { label.requestRectangleOnScreen(android.graphics.Rect(0,0,label.width,label.height)) }
+        }
+    }
 
-        // Row 1: primary 4 tabs evenly distributed across full width
-        bar.addView(buildTabRow(primaryTabs(), heightDp = 34, topMarginDp = 0))
-        // Row 2: compact 2-pill secondary strip evenly distributed across full width
-        bar.addView(buildTabRow(secondaryTabs(), heightDp = 32, topMarginDp = 6))
+    private fun actionLine(title: String, click: () -> Unit) {
+        content.addView(TextView(a).apply {
+            text = title
+            textSize = 15f
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = a.dp(48)
+            typeface = font(R.font.onest_medium)
+            setTextColor(0xFFD6CCFF.toInt())
+            setPadding(a.dp(8),0,a.dp(8),0)
+            setOnClickListener { click() }
+        })
     }
 
     /** Любимые песни в выбранном порядке. */
@@ -392,6 +385,7 @@ class LibraryPage(
         if (reset) scroll.scrollTo(0, 0)
         Rows.cancelChunked(content)
         content.removeAllViews()
+        if (tab in secondaryTabs()) actionLine("‹  Медиатека     ·     " + tab.label) { switchTab(Tab.SONGS) }
         when (tab) {
             Tab.SONGS -> songsTab()
             Tab.ARTISTS -> artistsTab()
@@ -495,28 +489,13 @@ class LibraryPage(
         content.addView(mixCard("Умный микс", "${items.size} треков") {
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
-        // Порядок: недавние, по алфавиту, часто слушаемые.
-        val sortChips = com.google.android.material.chip.ChipGroup(a).apply {
-            isSingleLine = false
-            chipSpacingHorizontal = a.dp(6)
-            chipSpacingVertical = a.dp(6)
+        actionLine("Сортировка   ·   " + sort.label + "  ⌄") {
+            showChoiceSheet(a, "Сортировка", Sort.entries.map { it.label to if (it == sort) "Выбрано" else "" }) { i ->
+                sort = Sort.entries[i]
+                libPrefs.edit().putString("sort",sort.name).apply()
+                refresh(true)
+            }
         }
-        Sort.entries.forEach { s ->
-            val on = s == sort
-            sortChips.addView(TextView(a).apply {
-                text = s.label; textSize = 13f; typeface = font(if (on) R.font.onest_semibold else R.font.onest_regular)
-                includeFontPadding = false
-                setTextColor(if (on) onSurface else muted)
-                setPadding(a.dp(12), a.dp(6), a.dp(12), a.dp(6))
-                background = GradientDrawable().apply {
-                    cornerRadius = a.dp(16).toFloat()
-                    if (on) setColor(MaterialColors.getColor(a, com.google.android.material.R.attr.colorSurfaceContainerHighest, Color.DKGRAY))
-                    else setStroke(a.dp(1), androidx.core.content.ContextCompat.getColor(a, R.color.line))
-                }
-                setOnClickListener { sort = s; refresh(reset = true) }
-            }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        content.addView(sortChips, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })
         pagedChunked(items) { i, q ->
             tintLikedHeart(
                 row(content, q.track, q.local, Rows.statusOf(q.track, q.local), false) { Playback.playQueue(a, items, i) }
@@ -672,12 +651,28 @@ class LibraryPage(
 
     /** Ваши плейлисты (перенесённые) и подборки, которые собираются сами. */
     private fun playlistsTab() {
-        if (query.isBlank()) content.addView(importCard())
-        Library.playlists.filter { matches(it.name) }.forEach { p ->
+        if (query.isBlank()) {
+            content.addView(importCard())
+            if (Library.playlists.isNotEmpty()) content.addView(TextView(a).apply {
+                text = "Удерживайте плейлист, чтобы закрепить его"
+                textSize = 13f
+                setTextColor(muted)
+                setPadding(0,a.dp(8),0,a.dp(10))
+            })
+        }
+        val pins = libPrefs.getStringSet("pins",emptySet()).orEmpty()
+        Library.playlists.filter { matches(it.name) }.sortedByDescending { it.id.toString() in pins }.forEach { p ->
+            val key = p.id.toString()
             val r = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = a.dp(76)
                 isClickable = true; isFocusable = true
                 setOnClickListener { a.startActivity(CollectionActivity.playlist(a, p.id)) }
+                setOnLongClickListener {
+                    libPrefs.edit().putStringSet("pins", if (key in pins) pins - key else pins + key).apply()
+                    snack(if (key in pins) "Плейлист откреплён" else "Плейлист закреплён")
+                    refresh(true)
+                    true
+                }
             }
             r.addView(com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
@@ -685,7 +680,7 @@ class LibraryPage(
                 Images.into(this, p.tracks.firstOrNull { it.cover != null }?.cover, R.drawable.ph_cover)
             }, LinearLayout.LayoutParams(a.dp(60), a.dp(60)))
             val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
-            col.addView(TextView(a).apply { text = p.name; textSize = 16f; typeface = font(R.font.onest_semibold); setTextColor(onSurface); maxLines = 1 })
+            col.addView(TextView(a).apply { text = (if (key in pins) "★  " else "") + p.name; textSize = 16f; typeface = font(R.font.onest_semibold); setTextColor(onSurface); maxLines = 1 })
             col.addView(TextView(a).apply { text = "${songsWord(p.tracks.size)} · из ${p.source}"; textSize = 13f; setTextColor(muted) })
             r.addView(col)
             content.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })

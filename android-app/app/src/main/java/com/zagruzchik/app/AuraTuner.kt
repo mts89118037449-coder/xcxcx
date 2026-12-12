@@ -53,9 +53,13 @@ object AuraTuner {
         val novelty: Novelty = Novelty.BALANCED,
         val lang: Lang = Lang.ANY,
         val era: Era = Era.ANY,
+        val strict: Boolean = false,
+        val genre: String = "",
+        val energy: Int = 50,
+        val exclude: String = "",
     ) {
         fun isDefault(): Boolean =
-            mood == Mood.ANY && novelty == Novelty.BALANCED && lang == Lang.ANY && era == Era.ANY
+            mood == Mood.ANY && novelty == Novelty.BALANCED && lang == Lang.ANY && era == Era.ANY && !strict && genre.isBlank() && energy == 50 && exclude.isBlank()
 
         fun summary(): String {
             val parts = mutableListOf<String>()
@@ -63,6 +67,10 @@ object AuraTuner {
             if (novelty != Novelty.BALANCED) parts += novelty.label
             if (lang != Lang.ANY) parts += lang.label
             if (era != Era.ANY) parts += era.label
+            if (genre.isNotEmpty()) parts += genre
+            if (energy != 50) parts += "Энергия $energy%"
+            if (strict) parts += "Строго"
+            if (exclude.isNotBlank()) parts += "С исключениями"
             return if (parts.isEmpty()) "Настроить ауру" else parts.joinToString(" · ")
         }
     }
@@ -70,11 +78,27 @@ object AuraTuner {
     @Volatile var current: Config = Config()
         private set
 
+    internal fun encode(c: Config) = org.json.JSONArray().apply {
+        put(c.mood.name); put(c.novelty.name); put(c.lang.name); put(c.era.name)
+        put(c.strict); put(c.genre); put(c.energy); put(c.exclude)
+    }.toString()
+    internal fun decode(raw: String?) = runCatching {
+        val j = org.json.JSONArray(requireNotNull(raw))
+        Config(Mood.valueOf(j.getString(0)),Novelty.valueOf(j.getString(1)),Lang.valueOf(j.getString(2)),
+            Era.valueOf(j.getString(3)),j.optBoolean(4),j.optString(5),j.optInt(6,50).coerceIn(0,100),j.optString(7))
+    }.getOrDefault(Config())
+    fun restore(ctx: android.content.Context) {
+        current = decode(ctx.getSharedPreferences("aura_tuning",0).getString("active",null))
+    }
+
     fun show(a: Activity, snack: (String) -> Unit, onApplied: (() -> Unit)? = null) {
         var mood = current.mood
         var novelty = current.novelty
         var lang = current.lang
         var era = current.era
+        val prefs = a.getSharedPreferences("aura_tuning",0)
+        var genre = current.genre
+        val refreshers = mutableListOf<() -> Unit>()
 
         val dlg = BottomSheetDialog(a)
         val muted = 0xFFA8A4B8.toInt()
@@ -90,7 +114,7 @@ object AuraTuner {
             typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
         })
         root.addView(TextView(a).apply {
-            text = "Аура дня подстроится со следующего трека"
+            text = "Настройки сохранятся. Текущая песня продолжит играть."
             textSize = 13f
             setTextColor(muted)
             setPadding(0, a.dp(3), 0, a.dp(14))
@@ -101,8 +125,8 @@ object AuraTuner {
         var index = 0
         fun <T> addSection(title: String, items: Array<T>, labelOf: (T) -> String, get: () -> T, set: (T) -> Unit) {
             val i = index++
-            val tint = colors[i]
-            if (i % 2 == 0) root.addView(TextView(a).apply {
+            val tint = colors[i % colors.size]
+            if (i == 0 || i == 2) root.addView(TextView(a).apply {
                 text = if (i == 0) "ЗВУЧАНИЕ" else "ОТБОР ТРЕКОВ"
                 setTextColor(muted)
                 textSize = 11f
@@ -122,7 +146,7 @@ object AuraTuner {
                     if (active) setStroke(a.dp(1), tint)
                 }
                 if (value.isNotEmpty()) {
-                    val icon = androidx.core.content.ContextCompat.getDrawable(a, icons[i])?.mutate()
+                    val icon = androidx.core.content.ContextCompat.getDrawable(a, icons[i % icons.size])?.mutate()
                     icon?.setTint(tint)
                     icon?.setBounds(0, 0, a.dp(22), a.dp(22))
                     setCompoundDrawablesRelative(icon, null, null, null)
@@ -136,6 +160,7 @@ object AuraTuner {
                 line.setSpan(android.text.style.ForegroundColorSpan(tint), title.length, line.length, 0)
                 summary.text = line
             }
+            refreshers.add { refresh() }
             refresh()
             summary.setOnClickListener {
                 val picker = BottomSheetDialog(a)
@@ -169,11 +194,68 @@ object AuraTuner {
             root.addView(summary)
         }
 
+        val meter = TextView(a).apply { setTextColor(0xFFCDBAFF.toInt()); textSize = 15f }
+        root.addView(meter)
+        val energy = android.widget.SeekBar(a).apply {
+            max = 100
+            setOnSeekBarChangeListener(object: android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar, v: Int, user: Boolean) {
+                    meter.text = "Энергия  ·  $v%"
+                    meter.setTextColor(android.graphics.Color.HSVToColor(floatArrayOf(195f + v*1.25f,0.42f,1f)))
+                }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar) {}
+            })
+            meter.text = "Энергия  ·  ${current.energy}%"
+            progress = current.energy
+        }
+        root.addView(energy, LinearLayout.LayoutParams(-1,a.dp(46)))
         addSection("Характер", Mood.values(), { it.label }, { mood }, { mood = it })
         addSection("Новизна", Novelty.values(), { it.label }, { novelty }, { novelty = it })
         addSection("Язык", Lang.values(), { it.label }, { lang }, { lang = it })
         addSection("Эпоха", Era.values(), { it.label }, { era }, { era = it })
 
+        addSection("Жанр", arrayOf("", "поп","рок","хип-хоп","электроника","джаз","инди","метал","phonk","lo-fi"),
+            { it.ifBlank { "Любой" } }, { genre }, { genre = it })
+        val strict = android.widget.CheckBox(a).apply {
+            text = "Строго по языку, эпохе и жанру"
+            setTextColor(Color.WHITE)
+            isChecked = current.strict
+        }
+        root.addView(strict)
+        val exclude = android.widget.EditText(a).apply {
+            hint = "Исключить артистов или жанры через запятую"
+            setText(current.exclude)
+            textSize = 14f
+            setHintTextColor(muted)
+            setTextColor(Color.WHITE)
+        }
+        root.addView(exclude)
+        fun draft() = Config(mood,novelty,lang,era,strict.isChecked,genre,energy.progress,exclude.text.toString().trim())
+        fun load(c: Config) {
+            mood = c.mood; novelty = c.novelty; lang = c.lang; era = c.era
+            genre = c.genre; strict.isChecked = c.strict; energy.progress = c.energy
+            exclude.setText(c.exclude); refreshers.forEach { it() }
+        }
+        root.addView(TextView(a).apply {
+            text = "Мои пресеты и сброс    ›"
+            setTextColor(0xFFBEB0FF.toInt()); textSize = 16f; gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = a.dp(48)
+            setOnClickListener {
+                val slots = (1..3).map { "preset$it" }
+                val choices = slots.mapIndexed { i,k -> "Пресет " + (i+1) to (prefs.getString(k,null)?.let { decode(it).summary() } ?: "Сохранить настройки") }
+                showChoiceSheet(a,"Моя аура",choices + ("Сбросить настройки" to "Вернуть стандартные значения")) { i ->
+                    if (i == slots.size) load(Config()) else {
+                        val k = slots[i]
+                        fun save() { prefs.edit().putString(k,encode(draft())).apply(); snack("Пресет сохранён") }
+                        if (!prefs.contains(k)) save() else showChoiceSheet(a,"Пресет " + (i+1),
+                            listOf("Загрузить" to "", "Заменить" to "Сохранить текущий выбор")) { action ->
+                            if (action == 0) load(decode(prefs.getString(k,null))) else save()
+                        }
+                    }
+                }
+            }
+        })
         val applyBtn = TextView(a).apply {
             text = "Применить к ауре"
             textSize = 15.5f
@@ -187,8 +269,10 @@ object AuraTuner {
             ).apply { cornerRadius = a.dp(18).toFloat() }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                current = Config(mood, novelty, lang, era)
-                Playback.applyAuraTuning(a.applicationContext, current)
+                current = draft()
+                prefs.edit().putString("active",encode(current)).apply()
+                val live = Playback.applyAuraTuning(a.applicationContext, current)
+                snack(if (live) "Настройки применены к потоку" else "Сохранено для следующего запуска Моей ауры")
                 dlg.dismiss()
                 a.window.decorView.announceForAccessibility(current.summary())
                 onApplied?.invoke()

@@ -165,7 +165,7 @@ object WebSearch {
             .filter(String::isNotBlank).distinctBy(Match::norm)
 
     fun rankCandidates(t: Track, results: List<WebResult>) =
-        Match.ranked(t, results.filter { !it.source.startsWith("PROMODJ") || fitsPromoDj(t, it) }) { Triple(it.title, it.artist + " | " + it.title.substringBefore(" - ", ""), it.duration) }
+        Match.ranked(t, results.filter { TrackMatcher.sameVersion(t.title,it.title) && (!it.source.startsWith("PROMODJ") || fitsPromoDj(t, it)) }) { Triple(it.title, it.artist + " | " + it.title.substringBefore(" - ", ""), it.duration) }
 
     fun extraCandidates(t: Track): List<WebResult> {
         val q = t.query

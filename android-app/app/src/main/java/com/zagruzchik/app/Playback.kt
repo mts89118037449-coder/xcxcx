@@ -163,6 +163,7 @@ object Playback {
     private var skipTarget: Int? = null
     private var skipDispatch: Runnable? = null
     private var resolvingStart: java.util.concurrent.Future<StreamInfo>? = null
+    private var fillTicket = 0L
     private var fillingTrack: java.util.concurrent.Future<*>? = null
     private var preparedNext: Pair<Int, java.util.concurrent.Future<MediaItem?>>? = null
     private var nextToAdd = 0
@@ -192,13 +193,19 @@ object Playback {
     fun playQueue(ctx: Context, items: List<QItem>, start: Int, openScreen: Boolean = true) = playQueue(ctx, items, start, openScreen, auto = false)
 
     fun playAura(ctx: Context, items: List<QItem>, session: AuraSession? = null) {
+        val active = session ?: AuraSession()
+        val ranked = active.rebalance(items) { it.track }
+        if (ranked.isEmpty()) {
+            android.widget.Toast.makeText(ctx,"Нет совпадений. Ослабьте фильтры ауры",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         current = null
         currentGen = -1
         hooked?.let { c ->
             if (c.shuffleModeEnabled) c.shuffleModeEnabled = false
             if (c.repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) c.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
         }
-        playQueue(ctx, items, 0, openScreen = true, auto = false, retainHistory = true, aura = session ?: AuraSession())
+        playQueue(ctx, ranked, 0, openScreen = true, auto = false, retainHistory = true, aura = active)
     }
 
     private var startIndex = 0
@@ -751,7 +758,7 @@ object Playback {
             SoundDesk.clock(c.isPlaying, reset = true)
         }
         fun savePosition(ms: Long) {
-            current?.let { SoundDesk.checkpoint(app, it, ms, queue, nextToAdd - 1) }
+            current?.let { SoundDesk.checkpoint(app, it, ms, queue, playingIndex()) }
         }
         var lastPosition = 0L
         val samplePosition = object : Runnable {
@@ -1236,11 +1243,11 @@ object Playback {
     }
 
     private const val READY_TRACKS = 6
-    private const val AHEAD = 7
+    private const val AHEAD = 5
 
     private var aheadGen = -1
     private fun prefetchAhead(from: Int) {
-        val next = queue.asSequence().drop(from).take(if (runCatching { App.instance.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered }.getOrNull() == false) AHEAD else 5).toList().filter { it.local == null && it.directUrl == null && !MediaCache.has(it.track) }
+        val next = queue.asSequence().drop(from).take(if (runCatching { App.instance.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered }.getOrNull() == false) AHEAD else 3).toList().filter { it.local == null && it.directUrl == null && !MediaCache.has(it.track) }
         val unresolved = next.filter { q ->
             val head = HeadCache.entry(q.track).takeIf { q.pageUrl == null }
             if (head != null && !HeadCache.ready(head)) HeadCache.resolveAsync(head)
@@ -1287,10 +1294,32 @@ object Playback {
     }
 
     /** Применяет живые настройки «Ауры дня» (AuraTuner) прямо к текущей волне. */
-    fun applyAuraTuning(app: Context, cfg: AuraTuner.Config) {
-        val sess = auraSession ?: return
+    fun applyAuraTuning(app: Context, cfg: AuraTuner.Config): Boolean {
+        val sess = auraSession ?: return false
+        if (queueGen != auraGen) return false
         sess.setTuning(cfg)
-        main.post { rebalanceAuraQueue(app.applicationContext, queueGen, pivoted = true) }
+        val gen = queueGen
+        main.post {
+            if (gen != queueGen || gen != auraGen || sess !== auraSession) return@post
+            val c = hooked
+            if (c != null && activeQueueGen == gen && sourceSwap == null && skipTarget == null &&
+                requestedIndex == null && c.currentMediaItem != null && c.mediaMetadata.extras?.getBoolean(X_PREVIEW) != true) {
+                val cursor = playingIndex()
+                if (cursor >= 0) {
+                    // Remove only the already buffered future. Never seek or replace the playing item.
+                    ++fillTicket
+                    fillingTrack?.cancel(true)
+                    fillingTrack = null
+                    filling = false
+                    nextToAdd = cursor + 1
+                    if (c.currentMediaItemIndex + 1 < c.mediaItemCount)
+                        c.removeMediaItems(c.currentMediaItemIndex + 1, c.mediaItemCount)
+                }
+            }
+            rebalanceAuraQueue(app.applicationContext, gen, pivoted = true)
+            fill(app.applicationContext, gen)
+        }
+        return true
     }
 
     /** Вставить песню сразу после текущей («Играть следующим»). */
@@ -1313,7 +1342,7 @@ object Playback {
 
     /** Текущий элемент очереди (или null, если очередь пуста). */
     fun currentItem(): QItem? =
-        if (queue.isEmpty()) null else queue.getOrNull((nextToAdd - 1).coerceIn(0, queue.lastIndex))
+        if (queue.isEmpty()) null else queue.getOrNull((playingIndex().takeIf { it >= 0 } ?: (nextToAdd - 1)).coerceIn(0, queue.lastIndex))
 
     /** Переключить воспроизведение / паузу (для виджета рабочего стола). */
     fun togglePlayPause(ctx: Context) {
@@ -1322,9 +1351,18 @@ object Playback {
         }
     }
 
+    private fun playingIndex(): Int {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return -1
+        val key = nowPlayingKey ?: return -1
+        val c = hooked ?: return -1
+        val estimate = nextToAdd - (c.mediaItemCount - c.currentMediaItemIndex)
+        if (estimate in queue.indices && Library.key(queue[estimate].track) == key) return estimate
+        return (minOf(nextToAdd, queue.size)-1 downTo 0).firstOrNull { Library.key(queue[it].track) == key } ?: -1
+    }
+
     /** Снимок текущей очереди для экрана «Очередь воспроизведения». */
     fun queueSnapshot(): Pair<Int, List<QItem>> {
-        val cur = (nextToAdd - 1).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
+        val cur = (playingIndex().takeIf { it >= 0 } ?: (nextToAdd - 1)).coerceIn(0, (queue.size - 1).coerceAtLeast(0))
         return cur to queue.toList()
     }
 
@@ -1435,6 +1473,10 @@ object Playback {
                 if (gen != queueGen || gen != auraGen) return@post
                 auraWaveGen = -1
                 if (wave.isEmpty()) {
+                    if (sess.tuning.strict && nextToAdd >= queue.size) {
+                        android.widget.Toast.makeText(app,"Нет совпадений. Ослабьте фильтры ауры",android.widget.Toast.LENGTH_SHORT).show()
+                        return@post
+                    }
                     auraWaveFailAt = System.currentTimeMillis()
                     main.postDelayed({ if (gen == queueGen && gen == auraGen) maybeRefillAura(app, gen) }, 15_000L)
                     return@post
@@ -1480,12 +1522,13 @@ object Playback {
         val q = queue[index]
         val prepared = preparedNext?.takeIf { it.first == index }?.second
         filling = true
+        val ticket = ++fillTicket
         fillingTrack = queueWorker.submit {
             if (gen != queueGen) return@submit
             val item = if (prepared != null) runCatching { prepared.get() }.getOrNull()
                 else queueItem(q, app)
             main.post {
-                if (gen != queueGen) return@post
+                if (gen != queueGen || ticket != fillTicket) return@post
                 fillingTrack = null
                 filling = false
                 if (sourceSwap != null) return@post

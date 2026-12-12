@@ -108,6 +108,21 @@ object Library {
     val playlists: List<Playlist> get() = synchronized(savedPlaylists) { savedPlaylists.toList() }
     fun playlist(id: String) = synchronized(savedPlaylists) { savedPlaylists.firstOrNull { it.id == id } }
 
+    fun syncVk(account: Long, tracks: List<Track>): Int {
+        require(account > 0 && tracks.isNotEmpty())
+        val id = "vk-music-$account"
+        val count = synchronized(savedPlaylists) {
+            val old = savedPlaylists.firstOrNull { it.id == id }
+            val merged = (tracks + old?.tracks.orEmpty()).distinctBy(::key)
+            savedPlaylists.removeAll { it.id == id }
+            savedPlaylists.add(0,Playlist(id,"Моя музыка ВК","ВК",merged,old?.created ?: System.currentTimeMillis()))
+            merged.size
+        }
+        savePlaylists()
+        changed()
+        return count
+    }
+
     fun addPlaylist(name: String, source: String, tracks: List<Track>): Playlist {
         val p = Playlist(java.util.UUID.randomUUID().toString(), name, source, tracks, System.currentTimeMillis())
         synchronized(savedPlaylists) { savedPlaylists.add(0, p) }; savePlaylists(); changed()

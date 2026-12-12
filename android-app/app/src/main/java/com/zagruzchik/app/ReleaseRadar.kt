@@ -54,6 +54,7 @@ object ReleaseRadar {
     )
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val localReads = Executors.newSingleThreadExecutor()
     private val lookups = Executors.newFixedThreadPool(3)
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "sa-radar-io") }
 
@@ -207,6 +208,13 @@ object ReleaseRadar {
         val albums = News.releases.associateBy { dedupeKey(it.album.artist, it.album.title) }
         return inbox(ctx).flatMap { release ->
             albums[identity(release)]?.tracks?.takeIf { it.isNotEmpty() } ?: listOf(release.track)
+        }
+    }
+    fun unreadAsync(ctx: Context, callback: (Int) -> Unit) {
+        val app = ctx.applicationContext
+        localReads.execute {
+            val count = unread(app)
+            main.post { callback(count) }
         }
     }
     fun unread(ctx: Context): Int {
@@ -574,14 +582,16 @@ object ReleaseRadar {
             listScroll.visibility = View.GONE
         }
 
-        fun renderItems(all: List<ReleaseItem>) {
-            val items = if (center) inbox(a) else all
+        var renderId = 0
+        fun display(all: List<ReleaseItem>, artistCount: Int) {
+            val pass = ++renderId
+            val items = all
             val prefs = a.getSharedPreferences(PREFS_NAME, 0)
             val read = prefs.getStringSet("read", emptySet()).orEmpty()
             loadingBox.visibility = View.GONE
             listHost.removeAllViews()
             subtitleView.text = when {
-                center -> "За неделю · подписок  ${artists(a).size}   /   новых  ${unread(a)}"
+                center -> "За неделю · подписок  ${artistCount}   /   новых  ${items.count { identity(it) !in read }}"
                 usedLatestFallback && items.isNotEmpty() ->
                     "Последние релизы ваших любимых исполнителей"
                 usedExtendedWindow && items.isNotEmpty() ->
@@ -607,67 +617,101 @@ object ReleaseRadar {
                 NotificationManagerCompat.from(a).cancel(NOTIFY_ID)
                 (a as? MainActivity)?.updateReleaseBadge()
             }
-            items.forEachIndexed { idx, item ->
-                val row = LinearLayout(a).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(a.dp(10), a.dp(10), a.dp(12), a.dp(10))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(16).toFloat()
-                        setColor(0x14FFFFFF)
-                        setStroke(a.dp(1), 0x1EFFFFFF)
+            fun batch(start: Int) {
+                if (renderId != pass || !dlg.isShowing || a.isDestroyed) return
+                val end = minOf(start + 5, items.size)
+                for (idx in start until end) {
+                    val item = items[idx]
+                    if (center && (idx == 0 || items[idx-1].releaseDate != item.releaseDate)) {
+                        listHost.addView(TextView(a).apply {
+                            text = when (item.releaseDate) {
+                                cutoffIso(0) -> "Сегодня"
+                                cutoffIso(1) -> "Вчера"
+                                else -> item.releaseDate
+                            }
+                            setTextColor(0xFFCAB7FF.toInt())
+                            textSize = 14f
+                            setPadding(a.dp(8),a.dp(12),0,a.dp(6))
+                        })
                     }
-                    setOnClickListener {
-                        it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                        Playback.playQueue(a, listOf(Playback.QItem(item.track)), 0, openScreen = true)
-                        dlg.dismiss()
-                    }
-                }
-                val cover = ImageView(a).apply {
-                    scaleType = ImageView.ScaleType.CENTER_CROP
-                    clipToOutline = true
-                    outlineProvider = object : android.view.ViewOutlineProvider() {
-                        override fun getOutline(v: View, o: android.graphics.Outline) {
-                            o.setRoundRect(0, 0, v.width, v.height, a.dp(10).toFloat())
+                    val row = LinearLayout(a).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(a.dp(10), a.dp(10), a.dp(12), a.dp(10))
+                        background = GradientDrawable().apply {
+                            cornerRadius = a.dp(16).toFloat()
+                            setColor(0x14FFFFFF)
+                            setStroke(a.dp(1), 0x1EFFFFFF)
+                        }
+                        setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            Playback.playQueue(a, listOf(Playback.QItem(item.track)), 0, openScreen = true)
+                            dlg.dismiss()
                         }
                     }
-                    Images.into(this, item.cover, R.drawable.ph_cover)
+                    val cover = ImageView(a).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        clipToOutline = true
+                        outlineProvider = object : android.view.ViewOutlineProvider() {
+                            override fun getOutline(v: View, o: android.graphics.Outline) {
+                                o.setRoundRect(0, 0, v.width, v.height, a.dp(10).toFloat())
+                            }
+                        }
+                        Images.into(this, item.cover, R.drawable.ph_cover)
+                    }
+                    row.addView(cover, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
+
+                    val textCol = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+                    textCol.addView(TextView(a).apply {
+                        text = if (center && identity(item) !in read) "●  ${item.title}" else item.title
+                        textSize = 14.5f
+                        setTextColor(Color.WHITE)
+                        typeface = fontSemi
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    textCol.addView(TextView(a).apply {
+                        text = if (item.releaseDate.isNotBlank()) "${item.artist} · ${item.releaseDate}" else item.artist
+                        textSize = 12.5f
+                        setTextColor(muted)
+                        typeface = fontMed
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(0, a.dp(2), 0, 0)
+                    })
+                    row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = a.dp(12)
+                    })
+
+                    row.addView(TextView(a).apply {
+                        text = "▶"
+                        textSize = 14f
+                        setTextColor(Aura.PINK)
+                        typeface = fontBold
+                        setPadding(a.dp(8), 0, 0, 0)
+                    })
+
+                    listHost.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (idx > 0) topMargin = a.dp(8)
+                    })
                 }
-                row.addView(cover, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
+                if (end < items.size) listHost.postOnAnimation { batch(end) }
+            }
+            batch(0)
+        }
 
-                val textCol = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-                textCol.addView(TextView(a).apply {
-                    text = if (center && identity(item) !in read) "●  ${item.title}" else item.title
-                    textSize = 14.5f
-                    setTextColor(Color.WHITE)
-                    typeface = fontSemi
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-                textCol.addView(TextView(a).apply {
-                    text = if (item.releaseDate.isNotBlank()) "${item.artist} · ${item.releaseDate}" else item.artist
-                    textSize = 12.5f
-                    setTextColor(muted)
-                    typeface = fontMed
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, a.dp(2), 0, 0)
-                })
-                row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = a.dp(12)
-                })
-
-                row.addView(TextView(a).apply {
-                    text = "▶"
-                    textSize = 14f
-                    setTextColor(Aura.PINK)
-                    typeface = fontBold
-                    setPadding(a.dp(8), 0, 0, 0)
-                })
-
-                listHost.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (idx > 0) topMargin = a.dp(8)
-                })
+        var request = 0
+        fun renderItems(all: List<ReleaseItem>, loading: Boolean = false) {
+            val id = ++request
+            localReads.execute {
+                val items = if (center) inbox(a) else all.distinctBy(::identity)
+                val count = if (center) artists(a).size else 0
+                main.post {
+                    if (request == id && dlg.isShowing && !a.isFinishing && !a.isDestroyed) {
+                        if (items.isEmpty() && loading) showLoading("Проверяем новинки…")
+                        else display(items, count)
+                    }
+                }
             }
         }
 
@@ -689,7 +733,8 @@ object ReleaseRadar {
             refreshBtn.alpha = 0.6f
             cached = emptyList()
             lastCheckedAt = 0L
-            showLoading("Обновляем радар релизов…")
+            request++
+            if (listHost.childCount == 0) showLoading("Обновляем радар релизов…")
             checkAsync(a, notify = false, forceRefresh = true) { fresh ->
                 if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
                 refreshBtn.isEnabled = true
@@ -702,25 +747,29 @@ object ReleaseRadar {
             topMargin = a.dp(14)
         })
 
-        if (cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L) {
-            renderItems(cached)
-        } else {
-            refreshBtn.isEnabled = false
-            refreshBtn.alpha = 0.6f
-            if (center && inbox(a).isNotEmpty()) renderItems(emptyList()) else showLoading("Проверяем новинки…")
-            checkAsync(a, notify = false, forceRefresh = false) { fresh ->
-                if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
-                refreshBtn.isEnabled = true
-                refreshBtn.alpha = 1f
-                renderItems(fresh)
-            }
-        }
-
         dlg.setContentView(root)
         dlg.makeGlassSheet(root) {
             val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
             if (sheet != null) BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
         }
         dlg.show()
+        root.post {
+            if (!dlg.isShowing) return@post
+            if (cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L) {
+                renderItems(cached)
+            } else {
+                refreshBtn.isEnabled = false
+                refreshBtn.alpha = 0.6f
+                renderItems(emptyList(), loading = true)
+                checkAsync(a, notify = false, forceRefresh = false) { fresh ->
+                    if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
+                    refreshBtn.isEnabled = true
+                    refreshBtn.alpha = 1f
+                    renderItems(fresh)
+                }
+            }
+
+        }
+
     }
 }

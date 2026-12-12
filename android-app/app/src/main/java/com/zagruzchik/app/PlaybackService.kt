@@ -152,6 +152,7 @@ class PlaybackService : MediaSessionService() {
         }
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                SoundDesk.activeSource = ""
                 SoundDesk.quality = ""
                 SoundDesk.playingKey = mediaItem?.mediaMetadata?.let { Library.key(Track(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty())) }
                 videoOff(mediaItem)
@@ -172,6 +173,7 @@ class PlaybackService : MediaSessionService() {
                             f.sampleRate.takeIf { it > 0 }?.let { "${it / 1000.0} кГц" }
                         ).joinToString(" · ")
                         val source = player.mediaMetadata.extras?.getString(Playback.X_SOURCE)?.substringBefore(" ·")
+                        SoundDesk.activeSource = source.orEmpty()
                         if (!source.isNullOrEmpty() && SoundDesk.quality.isNotEmpty()) {
                             val key = when (source) { "ВК", "VK Музыка" -> "VK"; "Яндекс Музыка" -> "Yandex"; else -> source }
                             getSharedPreferences("sounddesk", 0).edit().putString("format_${Net.vpnActive()}_$key", SoundDesk.quality).apply()

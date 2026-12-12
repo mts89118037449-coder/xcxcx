@@ -294,12 +294,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun updateReleaseBadge() {
-        val count = ReleaseRadar.unread(this)
-        findViewById<View?>(R.id.releaseCenter)?.apply {
-            contentDescription = "Новых релизов · $count"
-            (parent as? android.view.ViewGroup)?.findViewWithTag<TextView>("releaseCount")?.apply {
-                text = count.toString()
-                visibility = if (count == 0) View.GONE else View.VISIBLE
+        ReleaseRadar.unreadAsync(this) { count ->
+            if (isFinishing || isDestroyed) return@unreadAsync
+            findViewById<View?>(R.id.releaseCenter)?.apply {
+                contentDescription = "Новых релизов · $count"
+                (parent as? android.view.ViewGroup)?.findViewWithTag<TextView>("releaseCount")?.apply {
+                    text = count.toString()
+                    visibility = if (count == 0) View.GONE else View.VISIBLE
+                }
             }
         }
     }

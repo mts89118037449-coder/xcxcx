@@ -195,6 +195,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private var smoothPlaybackIntensity = 1f
     private var running = false
     private var lastFrameNanos = 0L
+    private var slowFrames = 0
+    private var reducedUntil = 0L
     private var lastDrawNanos = 0L
 
     // Interactive camera, scroll parallax & singularity-free liquid drag wake state
@@ -317,7 +319,14 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
             // В eco-режиме плавно снижаем частоту обновлений (~30fps), не останавливая аврору
             val isEco = runCatching { BatteryEcoMode.isEcoActive(context) }.getOrDefault(false)
-            if (isEco && lastDrawNanos != 0L && (frameTimeNanos - lastDrawNanos) < ECO_FRAME_INTERVAL_NANOS) {
+            if (frameTimeNanos > reducedUntil && lastDrawNanos != 0L) {
+                slowFrames = if (frameTimeNanos - lastDrawNanos > 26000000L) slowFrames + 1 else 0
+                if (slowFrames >= 5) {
+                    reducedUntil = frameTimeNanos + 4000000000L
+                    slowFrames = 0
+                }
+            }
+            if ((isEco || frameTimeNanos < reducedUntil) && lastDrawNanos != 0L && (frameTimeNanos - lastDrawNanos) < ECO_FRAME_INTERVAL_NANOS) {
                 runCatching { Choreographer.getInstance().postFrameCallback(this) }
                 return
             }
@@ -908,7 +917,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     companion object {
         /** Небольшой цикл авроры, который лаунчер проигрывает локально. */
         internal fun widgetFrames(context: Context, cover: Bitmap?, frameCount: Int): List<Bitmap> {
-            val colors = cover?.let { Images.auroraPalette(it) } ?: TAB_PALETTES[0]
+            val colors = cover?.let { Images.auroraPalette(it) } ?: sharedCoverColors ?: TAB_PALETTES[0]
             val palette = visibleCoverPalette(colors[0], colors[1], colors[2])
             val width = 256
             val height = 64
@@ -940,7 +949,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 val phase = 2.0 * PI * index / count
                 val shader = checkNotNull(renderer.prepare(
                     w = width.toFloat(), h = height.toFloat(), timeSec = 12f + 1.6f * sin(phase).toFloat(),
-                    bass = 0.28f, mid = 0.18f, high = 0.12f,
+                    bass = 0.35f + 0.21f * sin(phase).toFloat(), mid = 0.29f + 0.18f * cos(phase).toFloat(), high = 0.18f + 0.10f * sin(phase * 2).toFloat(),
                     camX = 0.55f * cos(phase).toFloat(), camY = 0f,
                     touchX = 0.5f, touchY = 0.5f, touchForce = 0f, dragX = 0f, dragY = 0f,
                     playerMode = true, note = 0f,
@@ -1184,7 +1193,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 p -= u_drag * g * 0.48;
 
                 float t = u_time * 0.36;
-                p += (0.065 + 0.075 * u_bass) * float2(sin(p.y * 4.1 + t * 2.2), cos(p.x * 3.6 - t * 1.9));
+                p += (0.077 + 0.102 * u_bass) * float2(sin(p.y * 4.1 + t * 2.2), cos(p.x * 3.6 - t * 1.9));
 
                 // Domain-warping smoke
                 float2 q = float2(
@@ -1199,8 +1208,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float smoke = smoothstep(0.18, 0.92, f);
                 float body = smoothstep(0.05, 0.8, uv.y);
                 smoke *= 1.0 + u_bass * body * 0.14;
-                p.x += u_mid * 0.15 * sin(t * 2.3 + uv.y * 5.0);
-                p.y += u_high * 0.08 * cos(uv.x * 6.0 - t * 1.8);
+                p.x += u_mid * 0.19 * sin(t * 2.3 + uv.y * 5.0);
+                p.y += u_high * 0.105 * cos(uv.x * 6.0 - t * 1.8);
 
                 // Infinite endless scroll ribbons: anchored vertically in viewport via smooth wave breathing,
                 // while domain-warped smoke (p += u_cam) and ribbon wave phase travel infinitely with scroll!

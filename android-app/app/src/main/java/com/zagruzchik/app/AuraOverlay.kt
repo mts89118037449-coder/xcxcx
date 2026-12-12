@@ -50,6 +50,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
     }
 
     init {
+        CosmicAuroraHeaderView.sharedCoverColors?.let { flow.setCoverPalette(it[0],it[1],it[2]) }
         flow.setPlaybackIntensity(true)
         root.addView(flow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(LinearLayout(a).apply {
@@ -83,7 +84,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
     /** Убрать — не раньше чем через 1,2 с после появления, чтобы заставка не мелькала ([now] — сразу, по отмене). */
     fun dismiss(extraMs: Long = 0, now: Boolean = false) {
         if (gone) return
-        val wait = if (now) 0L else maxOf(0L, 1200 - (SystemClock.uptimeMillis() - shownAt)) + extraMs
+        val wait = if (now) 0L else maxOf(0L, 650 - (SystemClock.uptimeMillis() - shownAt)) + extraMs
         root.postDelayed({
             if (gone) return@postDelayed
             runCatching { back.remove() }

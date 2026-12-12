@@ -239,6 +239,16 @@ object TrackActions {
         }
         item(R.drawable.ic_link, "Где ещё послушать", neonColor = 0xFF2DD4BF.toInt()) { TransferActivity.openTrack(a, t, t.url) }
         // Песня есть на нескольких площадках — выбрать, откуда играть; выбор запоминается за песней.
+        item(R.drawable.ic_music_note_white, "Почему этот трек?", neonColor = 0xFFAD9AFF.toInt()) {
+            val reasons = mutableListOf<Pair<String,String>>()
+            val n = Taste.repeats(t)
+            if (n > 0) reasons.add("В вашей истории" to "Прослушиваний · $n")
+            if (Library.isSaved(t)) reasons.add("В любимых" to "Вы сохранили эту песню")
+            val matches = Tags.of(t).intersect(Tags.topCached.toSet())
+            if (matches.isNotEmpty()) reasons.add("Близко к вашему вкусу" to matches.joinToString(" · "))
+            if (reasons.isEmpty()) reasons.add("Мало данных" to "Совпадений с историей пока нет")
+            showChoiceSheet(a,"Сигналы вкуса", reasons) {}
+        }
         item(R.drawable.ic_headphones, "Источник песни" + if (Streams.chosen(t) != null) ": выбран" else "", neonColor = 0xFF22D3EE.toInt()) { SourcePicker.show(a, t) }
         // Поиск не находит или включает не ту версию — человек сам даёт страницу песни, запоминаем.
         item(R.drawable.ic_link, if (Streams.pinned(t) != null) "Своя ссылка: изменить" else "Указать свою ссылку на песню", neonColor = 0xFF60A5FA.toInt()) {

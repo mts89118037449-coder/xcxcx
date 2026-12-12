@@ -39,6 +39,9 @@ class VkLoginActivity : Activity() {
     private lateinit var libraryButton: Button
     private lateinit var checkAudio: Button
     private var checkingAudio = false
+    private var loadedAt = 0L
+    private var loadedAccount = 0L
+    private var loaded = emptyList<VkSource.Found>()
     private var audioResult: String? = null
     private var web: WebView? = null
     private var useMirror = false
@@ -49,19 +52,30 @@ class VkLoginActivity : Activity() {
             textSize = 14f
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_medium)
             isAllCaps = false
-            setTextColor(Color.WHITE)
-            minHeight = 0
-            minimumHeight = dp(48)
-            setPadding(dp(10), dp(9), dp(10), dp(9))
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = dp(52)
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            backgroundTintList = null
+            val tint = when {
+                label.startsWith("Выйти") -> 0xFFFF809B.toInt()
+                label.startsWith("Добавить") -> 0xFF60E2CF.toInt()
+                accent -> 0xFF9FCBFF.toInt()
+                else -> 0xFFC9B4FF.toInt()
+            }
+            setTextColor(if (label.startsWith("Выйти")) tint else Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
-                if (accent) {
-                    setColor(Color.parseColor("#7C4DFF"))
-                } else {
-                    setColor(Color.parseColor("#26262E"))
-                    setStroke(dp(1), Color.parseColor("#383844"))
-                }
+                setColor(if (accent) 0x332A88FF else 0x0CFFFFFF)
             }
+            val icon = androidx.core.content.ContextCompat.getDrawable(context, when {
+                label.startsWith("Добавить") -> R.drawable.ic_queue_music
+                label.contains("трек") -> R.drawable.ic_music_note_white
+                else -> R.drawable.ic_headphones
+            })?.mutate()
+            icon?.setTint(tint)
+            icon?.setBounds(0,0,dp(22),dp(22))
+            setCompoundDrawablesRelative(icon,null,null,null)
+            compoundDrawablePadding = dp(14)
             setOnClickListener { onClick() }
         }
 
@@ -73,7 +87,8 @@ class VkLoginActivity : Activity() {
             setBackgroundColor(if (AmoledTheme.isEnabled(context)) Color.BLACK else 0xFF08070E.toInt())
         }
         root.addView(TextView(this).apply {
-            text = "Музыка ВК"
+            text = "‹   Музыка ВК"
+            setOnClickListener { finish() }
             textSize = 24f
             setTextColor(Color.WHITE)
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_semibold)
@@ -81,8 +96,9 @@ class VkLoginActivity : Activity() {
         })
         status = TextView(this).apply {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_regular)
-            textSize = 14f; setTextColor(Color.WHITE)
-            setPadding(dp(16), dp(14), dp(16), dp(6))
+            textSize = 15f; setTextColor(0xFFDFE5FF.toInt())
+            background = GradientDrawable().apply { setColor(0x182C83FF); cornerRadius = dp(20).toFloat() }
+            setPadding(dp(16), dp(16), dp(16), dp(16))
             setLineSpacing(dp(2).toFloat(), 1f)
         }
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -95,13 +111,14 @@ class VkLoginActivity : Activity() {
             web?.post { web?.requestRectangleOnScreen(android.graphics.Rect(0, 0, dp(100), dp(260))) }
             web?.loadUrl(currentOAuthUrl())
         }
-        val siteBtn = styledButton("Сайт m.vk.ru") {
+        val siteBtn = styledButton("Войти на сайте ВК", accent = true) {
+            audioResult = null
             progressBar.isIndeterminate = false
             progressBar.visibility = View.VISIBLE
             progressBar.progress = 10
             web?.visibility = View.VISIBLE
             web?.post { web?.requestRectangleOnScreen(android.graphics.Rect(0, 0, dp(100), dp(260))) }
-            web?.loadUrl("https://m.vk.ru/")
+            web?.loadUrl("https://m.vk.ru/audio")
         }
         mirrorBtn = styledButton("Зеркало vk.ru") {
             useMirror = !useMirror
@@ -123,16 +140,11 @@ class VkLoginActivity : Activity() {
         val pasteBtn = styledButton("Вставить ссылку") {
             showPasteDialog()
         }
-        val rowWeightLp = {
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(4); marginEnd = dp(4)
-            }
-        }
         val primaryRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(6), dp(10), dp(4))
-            addView(vkApiBtn, rowWeightLp())
-            addView(siteBtn, rowWeightLp())
+            addView(siteBtn, LinearLayout.LayoutParams(-1,-2))
+            addView(vkApiBtn, LinearLayout.LayoutParams(-1,-2))
         }
         val actionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -220,34 +232,39 @@ class VkLoginActivity : Activity() {
             }
         }
         web = webView
-        root.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(status, LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(16),dp(14),dp(12)) })
         root.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
         val options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        root.addView(styledButton("Способы входа  ⌄") {
+        val controls = styledButton("Управление подключением  ⌄") {
             options.visibility = if (options.visibility == View.GONE) View.VISIBLE else View.GONE
-            text = if (options.visibility == View.VISIBLE) "Скрыть способы входа" else "Способы входа  ⌄"
+            text = if (options.visibility == View.VISIBLE) "Скрыть настройки  ⌃" else "Управление подключением  ⌄"
             if (options.visibility == View.GONE) { web?.visibility = View.GONE; progressBar.visibility = View.GONE }
-        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(8), dp(14), dp(4)) })
+        }
+        root.addView(controls,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(8),dp(14),dp(4)) })
         root.addView(options)
+        root.addView(webView, LinearLayout.LayoutParams(-1,dp(480)))
         options.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         options.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         libraryButton = styledButton("Мои треки ВК", accent = true) { showLibrary() }
         root.addView(libraryButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), 0) })
-        root.addView(checkAudio)
+        options.addView(checkAudio)
+        options.addView(styledButton("Обновить коллекцию") {
+            if (VkSource.loggedIn) showLibrary(false) else status.text = "Сначала войдите в ВК"
+        },LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),0,dp(14),dp(4)) })
         root.addView(styledButton("Открыть музыку на сайте ВК") {
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vk.ru/audio"))) }
                 .onFailure { status.text = "Браузер недоступен" }
         }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
         root.addView(styledButton("Добавить список песен") { importSongs() },
             LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
-        root.addView(webView, LinearLayout.LayoutParams(-1, dp(480)))
-        root.addView(out, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        options.addView(out, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(android.widget.ScrollView(this).apply {
             isFillViewport = true
             addView(root)
         })
         render()
-        if (VkSource.loggedIn) showLibrary(false) else options.visibility = View.VISIBLE
+        if (VkSource.loggedIn) showLibrary(false) else controls.performClick()
     }
 
     private fun currentOAuthUrl(): String = if (useMirror) OAUTH_URL_MIRROR else OAUTH_URL
@@ -271,12 +288,7 @@ class VkLoginActivity : Activity() {
                 } else {
                     VkSource.saveToken(parsed.first, parsed.second)
                     render()
-                    if (VkSource.userId == 0L) {
-                        Thread {
-                            runCatching { VkSource.ensureUserId() }
-                            runOnUiThread { render() }
-                        }.start()
-                    }
+                    showLibrary(false)
                     Toast.makeText(this, "Токен ВК сохранён", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -306,27 +318,12 @@ class VkLoginActivity : Activity() {
         VkSource.saveUa(web.settings.userAgentString)
         cm.flush()
         render()
-        // id аккаунта — в фоне, страницу не держим
-        Thread {
-            runCatching { VkSource.ensureUserId() }
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    render()
-                    if (audioResult == null && ::libraryButton.isInitialized) showLibrary(false)
-                }
-            }
-        }.start()
+        if (audioResult == null && ::libraryButton.isInitialized) showLibrary(false)
     }
 
     private fun render() {
         if (VkSource.loggedIn) {
-            val mode = when {
-                VkSource.isApiUsable && VkSource.tokenType == VkSource.TOKEN_TYPE_VK_ANDROID -> "VK Android API"
-                VkSource.isApiUsable -> "Kate API"
-                else -> "Web"
-            }
-            status.text = "Вход выполнен · $mode" +
-                "\n" + (audioResult ?: "Доступ к музыке ещё не проверен.")
+            status.text = "●  Аккаунт подключён" + "\n" + (audioResult ?: "Проверяем доступ к коллекции…")
             out.visibility = View.VISIBLE
         } else {
             status.text = "Войдите на странице ВК. Доступ к личной музыке зависит от разрешений сервиса."
@@ -379,6 +376,10 @@ class VkLoginActivity : Activity() {
                 } else MaterialAlertDialogBuilder(this).setTitle("Поиск в доступных источниках")
                     .setItems(tracks.map { it.label }.toTypedArray()) { _, i ->
                         Playback.playQueue(this, tracks.map { Playback.QItem(it, Library.localFor(it)) }, i)
+                    }.setNeutralButton("В медиатеку") { _,_ ->
+                        Library.addPlaylist("Импорт ВК", "ВК", tracks)
+                        audioResult = "Добавлено в плейлисты · " + tracks.size
+                        render()
                     }.setNegativeButton("Закрыть", null).show()
             }.show()
     }
@@ -389,17 +390,24 @@ class VkLoginActivity : Activity() {
         audioResult = "Загружаю личные аудиозаписи…"
         render()
         val account = VkSource.userId
+        val snapshot = loaded.takeIf { open && account > 0 && account == loadedAccount &&
+            android.os.SystemClock.elapsedRealtime() - loadedAt < 60000L && it.isNotEmpty() }
         Thread {
-            val result = runCatching { VkSource.myTracks() }
+            val result = runCatching { snapshot ?: VkSource.myTracks() }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 checkingAudio = false
                 if (!VkSource.loggedIn || (account != 0L && account != VkSource.userId)) {
-                    audioResult = "Профиль изменился. Откройте музыку заново."
+                    audioResult = if (!VkSource.loggedIn) "Сессия истекла. Войдите снова." else "Профиль изменился. Откройте музыку заново."
                     render()
                     return@runOnUiThread
                 }
                 val items = result.getOrNull().orEmpty()
+                if (snapshot == null) {
+                    loaded = items
+                    loadedAt = android.os.SystemClock.elapsedRealtime()
+                    loadedAccount = VkSource.userId
+                }
                 audioResult = when {
                     result.isFailure -> {
                         val reason = (result.exceptionOrNull() as? UserError)?.message
@@ -408,9 +416,10 @@ class VkLoginActivity : Activity() {
                         else reason ?: "Не удалось получить ответ ВК."
                     }
                     items.isEmpty() -> "ВК сообщил, что личная коллекция пуста."
-                    else -> "ВК вернул треков · ${items.size}"
+                    else -> "Доступно записей · ${items.size}"
                 }
                 render()
+                if (items.isNotEmpty()) web?.visibility = View.GONE
                 if (items.isEmpty() || !open) return@runOnUiThread
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Мои треки ВК")
@@ -428,9 +437,22 @@ class VkLoginActivity : Activity() {
                                 if (!VkSource.loggedIn || (account != 0L && account != VkSource.userId)) { render(); return@play }
                                 audioResult = if (stream != null) "Воспроизведение из ВК" else "ВК не отдал звук. Ищу трек в других источниках."
                                 render()
-                                Playback.playQueue(this, listOf(Playback.QItem(track, directUrl = stream?.url, directSource = stream?.source)), 0)
+                                val queue = items.mapIndexed { i, entry ->
+                                    if (i == index) Playback.QItem(track, directUrl = stream?.url, directSource = stream?.source)
+                                    else Playback.QItem(Track(entry.title,entry.artist,entry.durationSec,cover = entry.cover))
+                                }
+                                Playback.playQueue(this, queue, index)
                             }
                         }.start()
+                    }.apply {
+                        val owner = VkSource.userId
+                        if (owner > 0) setNeutralButton("В медиатеку") { _,_ ->
+                            if (VkSource.loggedIn && VkSource.userId == owner) {
+                                val n = Library.syncVk(owner, items.map { Track(it.title,it.artist,it.durationSec,cover=it.cover) })
+                                audioResult = "В плейлисте «Моя музыка ВК» · $n"
+                                render()
+                            }
+                        }
                     }.setNegativeButton("Закрыть", null).show()
             }
         }.start()

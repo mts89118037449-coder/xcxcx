@@ -43,6 +43,10 @@ object TrackMatcher {
     )
 
     private val VERSION_TAG_PATTERNS: List<Pair<String, Regex>> = listOf(
+        "sped up" to Regex("""(?:^|\s)(?:ускоренная|ускорено|ускоренный|ускоренная версия|спидап)(?:\s|$)"""),
+        "slowed" to Regex("""(?:^|\s)(?:замедленная|замедлено|замедленный)(?:\s|$)"""),
+        "acoustic" to Regex("""(?:^|\s)(?:акустика|акустическая|акустический)(?:\s|$)"""),
+        "live" to Regex("""(?:^|\s)(?:лайв|живое выступление)(?:\s|$)"""),
         "sped up" to Regex("""(?:^|\s)sped\s+up(?:\s|$)"""),
         "speed up" to Regex("""(?:^|\s)speed\s*up(?:\s|$)"""),
         "live" to Regex("""(?:^|\s)live(?:\s|$)"""),

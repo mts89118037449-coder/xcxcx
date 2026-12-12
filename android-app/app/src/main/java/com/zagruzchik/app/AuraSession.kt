@@ -235,6 +235,14 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         }
         // Живой пульт волны (AuraTuner): характер / новизна / язык
         val cfg = tuning
+        if (cfg.genre.isNotEmpty() && cfg.genre in f.tags) s += 4.0
+        val drive = when {
+            f.bpm > 0 -> ((f.bpm - 110) / 40.0).coerceIn(-1.0,1.0)
+            f.tags.any { it in setOf("быстрая","танцевальная","phonk","метал") } -> 1.0
+            f.tags.any { it in setOf("медленная","lo-fi","акустика","slowed") } -> -1.0
+            else -> 0.0
+        }
+        s += (cfg.energy - 50) * 0.09 * drive
         when (cfg.mood) {
             AuraTuner.Mood.CALM -> {
                 if (f.tags.any { it in setOf("медленная", "lo-fi", "акустика", "slowed", "джаз", "соул") }) s += 2.2
@@ -279,8 +287,21 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
      * сохраняет Anti-Repeat spacing (`minGap = 4`).
      */
     @Synchronized fun <T> rebalance(tail: List<T>, trackOf: (T) -> Track): List<T> {
-        if (tail.size <= 1) return tail.filter { !isMuted(trackOf(it)) }
-        val filtered = tail.filter { !isMuted(trackOf(it)) }
+        val cfg = tuning
+        val excluded = cfg.exclude.lowercase().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val filtered = tail.filter { item ->
+            val t = trackOf(item)
+            val tags = featureFor(t).tags
+            !isMuted(t) && tags.none { it in excluded } && t.artist.lowercase().split(',', '&').none { it.trim() in excluded } &&
+                (!cfg.strict || ((cfg.genre.isEmpty() || cfg.genre in tags) &&
+                    (cfg.era == AuraTuner.Era.ANY || AuraTuner.eraScoreDelta(cfg.era,t.title + " " + t.artist,tags) > 0) &&
+                    when (cfg.lang) {
+                        AuraTuner.Lang.ANY -> true
+                        AuraTuner.Lang.RU -> "русский" in tags
+                        AuraTuner.Lang.FOREIGN -> "иностранный" in tags
+                        AuraTuner.Lang.INSTRUMENTAL -> "инструментал" in tags
+                    }))
+        }
         if (filtered.size <= 1) return filtered
         val ranked = filtered.sortedByDescending { score(trackOf(it)) }
         val map = HashMap<String, ArrayDeque<T>>()

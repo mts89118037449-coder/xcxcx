@@ -65,6 +65,13 @@ object Taste {
         else -> "ночь"
     }
 
+    internal fun periodWeight(ageMs: Long): Double = when (ageMs.coerceAtLeast(0L) / 86400000L) {
+        0L -> 0.35
+        in 1L..6L -> 0.30
+        in 7L..29L -> 0.20
+        else -> 0.10
+    }
+
     internal fun timeDecay(ageMs: Long): Double {
         if (ageMs <= 0L) return 1.0
         return 0.5.pow(ageMs.toDouble() / HALF_LIFE_MS)
@@ -258,7 +265,7 @@ object Taste {
         if (s != null) {
             val ageMs = (now - s.lastPlay).coerceAtLeast(0L)
             val decay = timeDecay(ageMs)
-            x += 2.0 * ln(1.0 + s.plays) * (0.4 + 0.6 * decay) - 1.5 * s.skips * timeDecay(now - s.last)
+            x += 2.0 * ln(1.0 + s.plays) * (0.65 * periodWeight(ageMs) / 0.35 + 0.35 * decay) - 1.5 * s.skips * timeDecay(now - s.last)
             val totalSlots = s.slots.sum()
             val slotHits = s.slots[currentDaySlot()]
             if (totalSlots > 0 && slotHits > 0) {
@@ -280,7 +287,7 @@ object Taste {
                 x -= 3.0 * skipCnt
             }
         }
-        if (Library.isSaved(t)) x += 3.0
+        if (Library.isSaved(t)) x += 1.2 + (s?.let { 5.0 * periodWeight(now - it.lastPlay) } ?: 0.0)
         x += 2.0 * artist / maxArtist
         return x
     }

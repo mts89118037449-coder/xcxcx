@@ -30,7 +30,7 @@ object SourcePicker {
         })
         root.addView(TextView(a).apply {
             text = listOfNotNull(t.artist.takeIf { it.isNotBlank() },
-                SoundDesk.quality.takeIf { it.isNotBlank() && SoundDesk.playingKey == Library.key(t) },
+
                 t.durationSec.takeIf { it > 0 }?.let { "%d:%02d".format(it / 60, it % 60) }
             ).joinToString("  ·  ")
             textSize = 14f
@@ -51,6 +51,20 @@ object SourcePicker {
             setTextColor(onSurface)
         }, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(details, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(14) })
+        if (SoundDesk.playingKey == Library.key(t)) {
+            root.addView(TextView(a).apply {
+                val source = SoundDesk.activeSource.takeIf { it.isNotBlank() }
+                text = listOfNotNull(source, SoundDesk.quality.ifBlank { "Формат пока неизвестен" }).joinToString("  ·  ")
+                typeface = ResourcesCompat.getFont(a,R.font.onest_medium)
+                setTextColor(0xFF92EEE2.toInt())
+                textSize = 14f
+                setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(0x1431CBB0)
+                    cornerRadius = a.dp(14).toFloat()
+                }
+            },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = a.dp(12) })
+        }
         root.addView(glassDivider(a))
         val rows = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, a.dp(4), 0, 0) }
         val foot = TextView(a).apply { textSize = 13f; setTextColor(muted); setPadding(a.dp(4), a.dp(10), a.dp(4), a.dp(4)) }
@@ -88,11 +102,18 @@ object SourcePicker {
                 if (!a.isDestroyed && !a.isFinishing) LyricsSheet.show(a, t, { Playback.position(c) }, { Playback.seek(c, it) }, {})
             }
         }
+        val fixedRows = rows.childCount
         val displayed = mutableSetOf<String>()
-        var retryShown = false
+        var finalized = false
         row("Автоматически", null, Streams.chosen(t) == null) { choose(null, "автоматически") }
         fun render() {
             if (a.isFinishing || a.isDestroyed) return
+            val done = live.done
+            if (done && !finalized) {
+                rows.removeViews(fixedRows,rows.childCount - fixedRows)
+                displayed.clear()
+                row("Автоматически", null, Streams.chosen(t) == null) { choose(null, "автоматически") }
+            }
             val current = Streams.chosen(t)
             live.list.sortedByDescending { option ->
                 option.ready?.let { Streams.qualityScore(it.url, it.source) + if (it.confirmedFlac) 100 else 0 } ?: 0
@@ -119,9 +140,9 @@ object SourcePicker {
                 live.list.isEmpty() -> "Площадки сейчас ничего не отдали"
                 else -> "Найдено вариантов: ${live.list.size}"
             }
-            if (live.done && !retryShown) {
-                retryShown = true
-                row("Искать ещё раз", null, false) { dialog.dismiss(); show(a, t, onChosen, fresh = true) }
+            if (done && !finalized) {
+                finalized = true
+                row("Найти лучшее качество", null, false) { dialog.dismiss(); show(a, t, onChosen, fresh = true) }
             }
         }
         val listener: () -> Unit = { a.runOnUiThread { render() } }
