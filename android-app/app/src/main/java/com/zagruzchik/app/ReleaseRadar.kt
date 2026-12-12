@@ -54,6 +54,7 @@ object ReleaseRadar {
     )
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val lookups = Executors.newFixedThreadPool(3)
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "sa-radar-io") }
 
     @Volatile private var cached: List<ReleaseItem> = emptyList()
@@ -182,7 +183,7 @@ object ReleaseRadar {
     internal fun fetchArtistAlbumsItunes(artist: String): List<ReleaseItem> {
         val encoded = Http.enc(artist)
         val raw = runCatching {
-            Http.get("https://itunes.apple.com/search?entity=album&limit=15&term=$encoded", timeoutMs = 8000)
+            Http.get("https://itunes.apple.com/search?entity=album&limit=15&term=$encoded", timeoutMs = 4500)
         }.getOrNull() ?: return emptyList()
         return parseItunesAlbums(raw, artist, cutoffIso = "")
     }
@@ -253,6 +254,29 @@ object ReleaseRadar {
         }
     }.getOrDefault(emptyList())
 
+    private fun inbox(ctx: Context): List<ReleaseItem> = runCatching {
+        val data = org.json.JSONArray(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("inbox", "[]") ?: "[]")
+        recent((0 until data.length()).map { i ->
+            val o = data.getJSONObject(i)
+            val title = o.getString("title")
+            val artist = o.getString("artist")
+            val cover = o.optString("cover").takeIf { it.isNotEmpty() }
+            ReleaseItem(title, artist, cover, o.getString("date"),
+                Track(title, artist, cover = cover, url = o.optString("url").takeIf { it.isNotEmpty() }))
+        })
+    }.getOrDefault(emptyList())
+
+    private fun saveInbox(ctx: Context, releases: List<ReleaseItem>) {
+        val data = org.json.JSONArray()
+        (recent(releases) + inbox(ctx)).distinctBy { dedupeKey(it.artist, it.title) }
+            .sortedByDescending { it.releaseDate }.take(60).forEach { item ->
+                data.put(JSONObject().put("title", item.title).put("artist", item.artist)
+                    .put("date", item.releaseDate).put("cover", item.cover.orEmpty())
+                    .put("url", item.track.url.orEmpty()))
+            }
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("inbox", data.toString()).apply()
+    }
+
     fun checkDue(ctx: Context) {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
@@ -266,7 +290,7 @@ object ReleaseRadar {
 
     private fun recent(items: List<ReleaseItem>) = recentFavorites(items,
         Library.favorites.map { it.artist.trim().lowercase() }.filter { it.isNotBlank() }.toSet(),
-        cutoffIso(7), cutoffIso(0))
+        cutoffIso(6), cutoffIso(0))
 
     fun checkAsync(
         ctx: Context,
@@ -291,16 +315,18 @@ object ReleaseRadar {
                 return@execute
             }
             val artists = topFavoriteArtists(MAX_ARTISTS)
-            val allArtistReleases = ArrayList<ReleaseItem>()
-            artists.forEach { artist ->
-                val rawAlbums = fetchArtistAlbumsJson(artist)
-                if (!rawAlbums.isNullOrBlank()) {
-                    allArtistReleases.addAll(parseRecentDeezerAlbums(rawAlbums, artist, cutoffIso = ""))
-                }
-                val itunesAlbums = fetchArtistAlbumsItunes(artist)
-                if (itunesAlbums.isNotEmpty()) {
-                    allArtistReleases.addAll(itunesAlbums)
-                }
+            val tasks = artists.flatMap { artist ->
+                listOf(
+                    lookups.submit<List<ReleaseItem>> { fetchArtistAlbumsItunes(artist) },
+                    lookups.submit<List<ReleaseItem>> {
+                        val raw = fetchArtistAlbumsJson(artist).orEmpty()
+                        parseRecentDeezerAlbums(raw, artist, cutoffIso = "")
+                    }
+                )
+            }
+            val allArtistReleases = tasks.flatMap { task -> runCatching { task.get() }.getOrDefault(emptyList()) }
+            if (allArtistReleases.isEmpty() && notify) {
+                app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove("checked").apply()
             }
 
             val mergedArtistReleases = allArtistReleases
@@ -334,11 +360,12 @@ object ReleaseRadar {
 
             usedExtendedWindow = widened
             usedLatestFallback = latestFallback
+            saveInbox(app, mergedArtistReleases)
             cached = deduped
             lastCheckedAt = System.currentTimeMillis()
 
             if (notify && deduped.isNotEmpty()) {
-                val unseen = filterAndMarkUnseen(app, recent(mergedArtistReleases))
+                val unseen = if (NotificationManagerCompat.from(app).areNotificationsEnabled()) filterAndMarkUnseen(app, recent(mergedArtistReleases)) else emptyList()
                 if (unseen.isNotEmpty()) {
                     postReleaseNotification(app, unseen)
                 }
@@ -351,18 +378,18 @@ object ReleaseRadar {
     private fun fetchArtistAlbumsJson(artist: String): String? {
         val encoded = Http.enc(artist)
         val artistId = runCatching {
-            val search = Http.json("https://api.deezer.com/search/artist?limit=1&q=$encoded")
+            val search = JSONObject(Http.get("https://api.deezer.com/search/artist?limit=1&q=$encoded", timeoutMs = 3500))
             search.optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L) ?: 0L
         }.getOrDefault(0L)
 
         if (artistId > 0L) {
             val raw = runCatching {
-                Http.get("https://api.deezer.com/artist/$artistId/albums?limit=30", timeoutMs = 8000)
+                Http.get("https://api.deezer.com/artist/$artistId/albums?limit=30", timeoutMs = 4500)
             }.getOrNull()
             if (!raw.isNullOrBlank()) return raw
         }
         return runCatching {
-            Http.get("https://api.deezer.com/search/album?limit=15&q=$encoded", timeoutMs = 8000)
+            Http.get("https://api.deezer.com/search/album?limit=15&q=$encoded", timeoutMs = 4500)
         }.getOrNull()
     }
 
@@ -498,7 +525,7 @@ object ReleaseRadar {
         }
 
         fun renderItems(all: List<ReleaseItem>) {
-            val items = if (center) recent(all) else all
+            val items = if (center) inbox(a) else all
             loadingBox.visibility = View.GONE
             listHost.removeAllViews()
             subtitleView.text = when {
@@ -623,7 +650,7 @@ object ReleaseRadar {
         } else {
             refreshBtn.isEnabled = false
             refreshBtn.alpha = 0.6f
-            showLoading("Проверяем новинки…")
+            if (center && inbox(a).isNotEmpty()) renderItems(emptyList()) else showLoading("Проверяем новинки…")
             checkAsync(a, notify = false, forceRefresh = false) { fresh ->
                 if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
                 refreshBtn.isEnabled = true

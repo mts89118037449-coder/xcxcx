@@ -113,7 +113,7 @@ object Tags {
         val w = HashMap<String, Double>()
         val since = System.currentTimeMillis() - 14 * 86400000L
         Library.favorites.forEachIndexed { index, t ->
-            val s = Taste.affinityWeight(index, Taste.heardSince(Library.key(t), since)) * (1.0 + maxOf(0.0, Taste.score(t)) * 0.3)
+            val s = Taste.affinityWeight(index, Taste.playedSince(Library.key(t), since)) * (1.0 + maxOf(0.0, Taste.score(t)) * 0.3)
             of(t).forEach { w.merge(it, s, Double::plus) } }
         val total = w.values.maxOrNull() ?: return emptyMap()
         return w.mapValues { it.value / total }

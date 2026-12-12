@@ -820,6 +820,9 @@ class NowPlayingActivity : AppCompatActivity() {
             } else if (catalogCover != null && url != null && url != resolvedUrl) {
                 catalogCover = null
                 setCover(url, null)
+            } else if (catalogCover == null && requestedCatalogCover == trackKey) {
+                coverKey = null
+                setCover(null, null, allowRemembered = false)
             } else if (requestedCatalogCover != trackKey) {
                 coverKey = null
                 setCover(null, null, allowRemembered = false)

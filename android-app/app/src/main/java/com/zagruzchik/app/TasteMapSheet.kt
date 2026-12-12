@@ -557,7 +557,7 @@ object TasteMapSheet {
             (midnight.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -back) }.timeInMillis
         }
         val historyEntries = History.all.filter { it.kind == Kind.MUSIC && it.time in week.last()..now }.sortedByDescending { it.time }
-        val historyTracks = historyEntries.map { it.track }
+        val historyTracks = historyEntries.map { it.track }.filterNot { Taste.disliked(it) }
         val daily = historyEntries.takeWhile { it.time >= today }
         val dailyArtists = daily.map { primaryArtist(it.track.artist) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
         val leader = dailyArtists.maxByOrNull { it.value }
@@ -652,11 +652,12 @@ object TasteMapSheet {
             addView(content)
         }
 
-        val counts = week.mapIndexed { i, start ->
+        val plays = Taste.weeklyPlays()
+        val counts = if (plays.isNotEmpty()) week.map { plays[Taste.dayKey(it)] ?: 0 } else week.mapIndexed { i, start ->
             historyEntries.count { it.time >= start && (i == 0 || it.time < week[i - 1]) }
         }
         content.addView(TextView(a).apply {
-            text = if (daily.isEmpty()) "Сегодня пока тихо" else "Сегодня  ·  ${daily.size} треков  ·  ${dailyArtists.size} артистов"
+            text = "Сегодня   ·   Треки  ${daily.size}   /   Артисты  ${dailyArtists.size}"
             setTextColor(COLOR_TEXT_PRIMARY)
             typeface = fontBold
             textSize = 17f
@@ -680,7 +681,8 @@ object TasteMapSheet {
         content.addView(bars, LinearLayout.LayoutParams(-1, a.dp(86)))
         content.addView(TextView(a).apply {
             text = (if (leader != null) "В фокусе сегодня · ${leader.key}  ×${leader.value}\n" else "") +
-                "Каждый трек учтён один раз, в день последнего включения."
+                if (plays.isEmpty()) "Треки по дате последнего включения" else
+                    "За сегодня · ${counts.first()}   /   За неделю · ${counts.sum()}\nУчтены повторы от 30 секунд с момента обновления."
             setTextColor(COLOR_TEXT_MUTED)
             textSize = 13f
             setPadding(0, a.dp(8), 0, a.dp(18))
@@ -899,9 +901,9 @@ object TasteMapSheet {
         content.addView(
             makeStatGridRow(
                 dna.totalFavorites.toString(),
-                "Любимых треков",
+                "Лайков в подборке",
                 "${dna.totalHistory} · ${String.format(Locale.US, "%.1f ч", dna.totalHours)}",
-                "Прослушано в истории",
+                "Треки за неделю · оценка",
             ),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = a.dp(8)

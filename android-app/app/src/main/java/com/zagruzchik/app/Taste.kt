@@ -14,12 +14,18 @@ import kotlin.math.pow
  * Отсюда «умная» сортировка медиатеки и порядок песен в радио. Хранится только на телефоне.
  */
 object Taste {
-    private class Stat(var plays: Int = 0, var skips: Int = 0, var last: Long = 0, val slots: IntArray = IntArray(4))
+    private class Stat(var plays: Int = 0, var skips: Int = 0, var last: Long = 0, var lastPlay: Long = 0, val slots: IntArray = IntArray(4))
 
     private const val HALF_LIFE_MS = 21.0 * 86_400_000.0
     private const val ARTIST_COOLDOWN_MS = 2 * 3_600_000.0
 
     private lateinit var file: File
+    private val daily = java.util.TreeMap<String, Int>()
+    internal fun dayKey(time: Long): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(time))
+
+    @Synchronized internal fun weeklyPlays() = daily.toMap()
+    @Synchronized internal fun playedSince(key: String, since: Long) = (tracks[key]?.lastPlay ?: 0L) >= since
     private val tracks = HashMap<String, Stat>()
     private val artists = HashMap<String, Int>()
     private val names = HashMap<String, String>() // ключ → имя как пишется (для поиска новинок)
@@ -56,6 +62,14 @@ object Taste {
     }
 
     @Synchronized private fun merge(o: JSONObject) {
+        o.optJSONObject("daily")?.let { days ->
+            days.keys().forEach { day ->
+                if (day.length == 10 && day <= dayKey(System.currentTimeMillis())) {
+                    daily[day] = maxOf(daily[day] ?: 0, days.optInt(day).coerceIn(0, 10000))
+                }
+            }
+            while (daily.size > 7) daily.pollFirstEntry()
+        }
         o.optJSONObject("t")?.let { t ->
             t.keys().forEach { k ->
                 val a = t.optJSONArray(k) ?: return@forEach
@@ -63,6 +77,7 @@ object Taste {
                 stat.plays = maxOf(stat.plays, a.optInt(0).coerceIn(0, 1_000_000))
                 stat.skips = maxOf(stat.skips, a.optInt(1).coerceIn(0, 1_000_000))
                 stat.last = maxOf(stat.last, a.optLong(2).coerceAtMost(System.currentTimeMillis()))
+                stat.lastPlay = maxOf(stat.lastPlay, a.optLong(7, if (stat.skips == 0 && stat.plays > 0) stat.last else 0L).coerceAtMost(stat.last))
                 for (i in 0..3) stat.slots[i] = maxOf(stat.slots[i], a.optInt(3 + i).coerceIn(0, 1_000_000))
             }
         }
@@ -108,7 +123,7 @@ object Taste {
         val since = System.currentTimeMillis() - 14 * 86400000L
         fav.forEachIndexed { index, t ->
             if (t.artist.isBlank()) return@forEachIndexed
-            val weight = affinityWeight(index, heardSince(Library.key(t), since))
+            val weight = affinityWeight(index, playedSince(Library.key(t), since))
             val k = artistKey(t.artist); w.merge(k, 3.0 * weight, Double::plus); shown.putIfAbsent(k, mainName(t.artist))
         }
         artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, c.toDouble(), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
@@ -133,6 +148,10 @@ object Taste {
         val s = tracks.getOrPut(Library.key(t)) { Stat() }
         s.plays++
         s.last = System.currentTimeMillis()
+        s.lastPlay = s.last
+        daily.merge(dayKey(s.last), 1, Int::plus)
+        while (daily.size > 7) daily.pollFirstEntry()
+        favMemo = null
         s.slots[currentDaySlot()]++
         if (t.artist.isNotBlank()) {
             val k = artistKey(t.artist)
@@ -271,7 +290,7 @@ object Taste {
         val t = JSONObject()
         tracks.forEach { (k, s) ->
             t.put(k, JSONArray().put(s.plays).put(s.skips).put(s.last)
-                .put(s.slots[0]).put(s.slots[1]).put(s.slots[2]).put(s.slots[3]))
+                .put(s.slots[0]).put(s.slots[1]).put(s.slots[2]).put(s.slots[3]).put(s.lastPlay))
         }
         val a = JSONObject()
         artists.forEach { (k, n) -> a.put(k, n) }
@@ -284,12 +303,17 @@ object Taste {
         artistSkipCounts.forEach { (k, c) -> if (c > 0) sc.put(k, c) }
         val blk = JSONArray()
         blockedArtists.forEach { blk.put(it) }
-        return JSONObject().put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc).put("blk", blk)
+        return JSONObject().put("daily", JSONObject(daily)).put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc).put("blk", blk)
     }
 
+    private val saveRevision = java.util.concurrent.atomic.AtomicLong()
     private fun save() {
         if (!::file.isInitialized) return
-        val json = backup().toString()
-        io.execute { runCatching { File(file.path + ".tmp").apply { writeText(json) }.renameTo(file) } }
+        val revision = saveRevision.incrementAndGet()
+        io.execute {
+            if (revision != saveRevision.get()) return@execute
+            val json = backup().toString()
+            runCatching { File(file.path + ".tmp").apply { writeText(json) }.renameTo(file) }
+        }
     }
 }
