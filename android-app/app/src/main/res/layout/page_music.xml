@@ -57,6 +57,7 @@
                     android:visibility="gone" />
             </LinearLayout>
 
+            <FrameLayout android:layout_width="46dp" android:layout_height="44dp">
             <ImageButton
                 android:id="@+id/releaseCenter"
                 android:layout_width="40dp"
@@ -69,6 +70,12 @@
                 android:src="@drawable/ic_ringtone"
                 app:tint="#FFD184" />
 
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_gravity="top|end" android:tag="releaseCount" android:visibility="gone"
+                android:background="@drawable/bg_glass_circle" android:backgroundTint="#C23D87"
+                android:gravity="center" android:textSize="11sp" android:textColor="#FFFFFF"
+                android:minWidth="18dp" android:minHeight="18dp" android:paddingHorizontal="3dp"/>
+            </FrameLayout>
             <ImageButton
                 android:id="@+id/searchOpen"
                 android:layout_width="40dp"

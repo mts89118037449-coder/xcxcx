@@ -99,12 +99,13 @@ class PlaybackService : MediaSessionService() {
             "https://web.ligaudio.ru/" to refererFactory("https://web.ligaudio.ru/"),
         )
         val seekableFactory = DefaultMediaSourceFactory(SeekableStreamDataSource.Factory(this), extractors)
+        val metered = getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
         val player = ExoPlayer.Builder(this, renderers.setEnableDecoderFallback(true))
             // «aura://head/…» — начало песни с телефона, продолжение из сети (мгновенный старт); остальное — как обычно.
             .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this, extractors), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this), extractors), refererFactories, seekableFactory))
             // Начинаем играть, как только есть 1 с звука (по умолчанию ждёт 2,5 с), и держим запас на минуту вперёд.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(60_000, 60_000, 1_000, 2_200).build())
+                .setBufferDurationsMs(25_000, if (metered) 45_000 else 65_000, if (metered) 900 else 500, if (metered) 2500 else 1500).build())
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true, // ставить на паузу при звонке и других приложениях
@@ -151,24 +152,40 @@ class PlaybackService : MediaSessionService() {
         }
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                SoundDesk.quality = ""
+                SoundDesk.playingKey = mediaItem?.mediaMetadata?.let { Library.key(Track(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty())) }
                 videoOff(mediaItem)
                 pushDiscordPresence()
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                SoundDesk.playing = isPlaying
                 SoundModes.setPlaying(isPlaying)
                 pushDiscordPresence()
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
+                    player.audioFormat?.let { f ->
+                        val rate = f.averageBitrate.takeIf { it > 0 }
+                        SoundDesk.quality = listOfNotNull(
+                            f.sampleMimeType?.substringAfter('/')?.uppercase()?.replace("MP4A-LATM", "AAC")?.replace("MPEG", "MP3"),
+                            rate?.let { "${it / 1000} кбит/с" } ?: f.peakBitrate.takeIf { it > 0 }?.let { "до ${it / 1000} кбит/с" },
+                            f.sampleRate.takeIf { it > 0 }?.let { "${it / 1000.0} кГц" }
+                        ).joinToString(" · ")
+                        val source = player.mediaMetadata.extras?.getString(Playback.X_SOURCE)?.substringBefore(" ·")
+                        if (!source.isNullOrEmpty() && SoundDesk.quality.isNotEmpty()) {
+                            val key = when (source) { "ВК", "VK Музыка" -> "VK"; "Яндекс Музыка" -> "Yandex"; else -> source }
+                            getSharedPreferences("sounddesk", 0).edit().putString("format_${Net.vpnActive()}_$key", SoundDesk.quality).apply()
+                        }
+                    }
                     PlayerRecovery.clearPending()
                     pushDiscordPresence()
                 }
             }
         })
         // Тишина в начале и конце песен вырезается — следующая песня начинается без паузы.
-        player.skipSilenceEnabled = AudioFx.skipSilence(this)
+        player.skipSilenceEnabled = !AudioFx.bypass(this) && AudioFx.skipSilence(this)
         AudioFx.onSkipSilence = { on -> android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { player.skipSilenceEnabled = on } } }
-        Exciter.level = AudioFx.exciter(this)
+        Exciter.level = if (AudioFx.bypass(this)) 0 else AudioFx.exciter(this)
         local = player
         session = MediaSession.Builder(this, player)
             .setSessionActivity(open)
@@ -283,6 +300,9 @@ class PlaybackService : MediaSessionService() {
         AudioFx.onSkipSilence = null
         PlayerRecovery.stopWatching(this)
         DiscordPresence.disconnect()
+        SoundDesk.playing = false
+        SoundDesk.quality = ""
+        SoundDesk.playingKey = null
         AudioFx.release()
         SoundModes.release()
         ShakeToSkip.stop()

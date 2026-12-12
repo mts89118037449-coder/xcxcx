@@ -77,7 +77,7 @@ object StorageCleaner {
             }
         }
 
-        val imageBytes = runCatching { dirSize(app.cacheDir) }.getOrDefault(0L)
+        val imageBytes = runCatching { dirSize(File(app.cacheDir, "img")) }.getOrDefault(0L)
 
         var downloadBytes = 0L
         val seenUris = HashSet<String>()
@@ -98,33 +98,11 @@ object StorageCleaner {
     }
 
     fun cleanStaleCache(ctx: Context, olderThanDays: Int = DEFAULT_STALE_DAYS): Pair<Int, Long> {
-        val app = ctx.applicationContext
-        val mediaDir = File(app.filesDir, "media_cache")
-        if (!mediaDir.exists() || !mediaDir.isDirectory) return 0 to 0L
-        val days = olderThanDays.coerceAtLeast(0)
-        val cutoff = System.currentTimeMillis() - days * DAY_MS
-        var deleted = 0
-        var freed = 0L
-        runCatching {
-            mediaDir.listFiles().orEmpty().forEach { f ->
-                if (!f.isFile) return@forEach
-                val name = f.name
-                if (name == "index.json" || name.endsWith(".tmp")) return@forEach
-                val lm = runCatching { f.lastModified() }.getOrDefault(0L)
-                if (lm > 0L && lm < cutoff) {
-                    val len = runCatching { f.length() }.getOrDefault(0L).coerceAtLeast(0L)
-                    if (runCatching { f.delete() }.getOrDefault(false)) {
-                        deleted++
-                        freed += len
-                    }
-                }
-            }
-        }
-        return deleted to freed
+        return MediaCache.cleanManaged(System.currentTimeMillis() - olderThanDays.coerceAtLeast(0) * DAY_MS, false)
     }
 
     fun cleanImageCache(ctx: Context): Long {
-        val cacheDir = ctx.applicationContext.cacheDir ?: return 0L
+        val cacheDir = File(ctx.applicationContext.cacheDir, "img")
         if (!cacheDir.exists() || !cacheDir.isDirectory) return 0L
         return runCatching { deleteChildren(cacheDir) }.getOrDefault(0L)
     }
@@ -310,6 +288,23 @@ object StorageCleaner {
             }
         }
 
+        root.addView(TextView(a).apply {
+            text = "Удалить точные дубли из кэша"
+            textSize = 15f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(0xFFD6C1FF.toInt())
+            setPadding(0, a.dp(16), 0, a.dp(16))
+            setOnClickListener {
+                isEnabled = false
+                thread {
+                    val (count, freed) = MediaCache.cleanManaged(0, true)
+                    a.runOnUiThread {
+                        isEnabled = true
+                        if (!a.isDestroyed && dlg.isShowing) { reload(); snack("Дублей удалено · $count  /  ${formatBytes(freed)}") }
+                    }
+                }
+            }
+        })
         btnStale.setOnClickListener {
             btnStale.isEnabled = false
             thread(name = "storage-cleaner-stale") {

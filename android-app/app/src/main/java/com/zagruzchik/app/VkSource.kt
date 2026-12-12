@@ -18,8 +18,6 @@ object VkSource {
     private const val VK_ANDROID_UA = "VKAndroidApp/8.143-40891 (Android 13; SDK 33; arm64-v8a; Pixel 5; ru; 1440x2891)"
     private const val API_VER = "5.131"
     private const val VK_ANDROID_VER = "8.143"
-    private const val VK_ANDROID_CLIENT_ID = "2274003"
-    private const val VK_ANDROID_CLIENT_SECRET = "hHbZxrka2uZ6jB1inYsH"
     const val TOKEN_TYPE_KATE = "kate"
     const val TOKEN_TYPE_VK_ANDROID = "vk_android"
     internal const val SOURCE_NAME = "VK Музыка"
@@ -157,13 +155,12 @@ object VkSource {
         val err = json.optJSONObject("error") ?: return
         val code = err.optInt("error_code", 0)
         when (code) {
-            3, 15 -> {
+            3, 7, 15, 600 -> {
                 if (hasCookies) {
                     markApiDisabled()
                     throw ApiMethodUnavailableError()
                 } else {
-                    clearToken()
-                    throw UserError("Этот токен ВК без доступа к музыке — войдите через «Логин ВК (API)» или «Сайт m.vk.ru»")
+                    throw UserError("Метод ВК недоступен (код $code). Вход сохранён.")
                 }
             }
             5 -> {
@@ -207,26 +204,6 @@ object VkSource {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000; readTimeout = 15_000
             setRequestProperty("User-Agent", apiUserAgent())
-        }
-        try {
-            val code = c.responseCode
-            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.readText().orEmpty()
-            if (code !in 200..299 && text.isBlank()) throw UserError("ВК API ответил кодом $code")
-            return text
-        } finally {
-            c.disconnect()
-        }
-    }
-
-    private fun apiPost(url: String, params: Map<String, String>): String {
-        val body = params.entries.joinToString("&") { "${Http.enc(it.key)}=${Http.enc(it.value)}" }
-        val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 15_000
-            requestMethod = "POST"
-            doOutput = true
-            setRequestProperty("User-Agent", VK_ANDROID_UA)
-            setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
         }
         try {
             val code = c.responseCode
@@ -300,74 +277,6 @@ object VkSource {
         return tok.ifBlank { fallbackToken }
     }
 
-    fun loginVkAndroid(login: String, password: String): VkAndroidAuthResult {
-        val devId = deviceId()
-        val anonRaw = apiPost("https://api.vk.com/oauth/get_anonym_token", mapOf(
-            "client_id" to VK_ANDROID_CLIENT_ID,
-            "client_secret" to VK_ANDROID_CLIENT_SECRET,
-            "v" to VK_ANDROID_VER,
-            "api_id" to VK_ANDROID_CLIENT_ID,
-            "https" to "1",
-            "lang" to "ru",
-            "device_id" to devId
-        ))
-        val anonymToken = parseAnonymTokenResponse(anonRaw)
-        val valRaw = apiPost("https://api.vk.com/method/auth.validateAccount", mapOf(
-            "access_token" to anonymToken,
-            "login" to login.trim(),
-            "supported_ways" to "push,email,sms,callreset,password,reserve_code,codegen,passkey",
-            "force_password" to "0",
-            "flow_type" to "auth_without_password",
-            "api_id" to VK_ANDROID_CLIENT_ID,
-            "v" to VK_ANDROID_VER
-        ))
-        val sid = parseValidateAccountResponse(valRaw)
-        return exchangeSidForToken(sid, anonymToken, login.trim(), password, devId)
-    }
-
-    fun completeVkAndroidOtp(sid: String, anonymToken: String, login: String, password: String, code: String): VkAndroidAuthResult {
-        val devId = deviceId()
-        val otpRaw = apiPost("https://api.vk.com/method/ecosystem.checkOtp", mapOf(
-            "sid" to sid,
-            "code" to code.trim(),
-            "verification_method" to "codegen",
-            "access_token" to anonymToken,
-            "api_id" to VK_ANDROID_CLIENT_ID,
-            "v" to VK_ANDROID_VER
-        ))
-        val nextSid = parseCheckOtpResponse(otpRaw, sid)
-        return exchangeSidForToken(nextSid, anonymToken, login.trim(), password, devId)
-    }
-
-    private fun exchangeSidForToken(sid: String, anonymToken: String, login: String, password: String, devId: String): VkAndroidAuthResult {
-        val tokRaw = apiPost("https://api.vk.com/oauth/token", mapOf(
-            "grant_type" to "phone_confirmation_sid",
-            "sid" to sid,
-            "username" to login,
-            "password" to password,
-            "anonymous_token" to anonymToken,
-            "client_id" to VK_ANDROID_CLIENT_ID,
-            "client_secret" to VK_ANDROID_CLIENT_SECRET,
-            "2fa_supported" to "1",
-            "supported_ways" to "push,email",
-            "flow_type" to "tg_flow",
-            "api_id" to VK_ANDROID_CLIENT_ID,
-            "v" to VK_ANDROID_VER
-        ))
-        val res = parseOAuthTokenResponse(tokRaw, sid, anonymToken)
-        if (res !is VkAndroidAuthResult.Success) return res
-        val refreshRaw = runCatching {
-            apiPost("https://api.vk.com/method/auth.refreshToken", mapOf(
-                "access_token" to res.accessToken,
-                "device_id" to devId,
-                "v" to VK_ANDROID_VER
-            ))
-        }.getOrDefault("")
-        val finalToken = parseRefreshTokenResponse(refreshRaw, res.accessToken)
-        saveToken(finalToken, res.userId, TOKEN_TYPE_VK_ANDROID)
-        return VkAndroidAuthResult.Success(finalToken, res.userId)
-    }
-
     internal fun md5Hex(input: String): String {
         val digest = java.security.MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
         val hex = CharArray(digest.size * 2)
@@ -391,11 +300,7 @@ object VkSource {
             "&" + params.joinToString("&") { "${Http.enc(it.first)}=${Http.enc(it.second)}" }
         } else ""
         if (tokenType == TOKEN_TYPE_VK_ANDROID) {
-            val v = VK_ANDROID_VER
-            val rawParams = if (params.isNotEmpty()) "&" + params.joinToString("&") { "${it.first}=${it.second}" } else ""
-            val signBase = "/method/$method?v=$v&access_token=$token&device_id=$deviceId$rawParams"
-            val sig = md5Hex(signBase + VK_ANDROID_CLIENT_SECRET)
-            return "https://api.vk.com/method/$method?v=${Http.enc(v)}&access_token=${Http.enc(token)}&device_id=${Http.enc(deviceId)}&sig=$sig$encodedParams"
+            throw UserError("Этот способ входа больше не поддерживается. Откройте сайт ВК в разделе «Способы входа».")
         }
         val v = API_VER
         return "https://api.vk.com/method/$method?v=${Http.enc(v)}&access_token=${Http.enc(token)}$encodedParams"
@@ -525,7 +430,7 @@ object VkSource {
 
     internal fun parseWebSearch(raw: String): List<Found> {
         val cleaned = raw.trim().removePrefix("<!--").trim()
-        val expiredMsg = "Сессия ВК (веб) истекла — войдите через «Логин ВК (API)» или «Сайт m.vk.ru»"
+        val expiredMsg = "Сессия ВК (веб) истекла — войдите через «Вход через ВК» или «Сайт m.vk.ru»"
         val json = runCatching { JSONObject(cleaned) }.getOrNull()
         if (json == null) {
             if (cleaned.contains("login", ignoreCase = true) || cleaned.contains("security_check", ignoreCase = true)) {

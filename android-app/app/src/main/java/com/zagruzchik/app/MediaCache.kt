@@ -286,6 +286,49 @@ object MediaCache {
         return out
     }
 
+    internal fun cleanManaged(cutoff: Long, duplicates: Boolean): Pair<Int, Long> {
+        ensure()
+        val protectedKeys = Library.favorites.mapTo(hashSetOf(), Library::key)
+        val snapshot = synchronized(this) { index.entries.sortedByDescending { it.value.optLong("used") }
+            .map { Triple(it.key, it.value.optString("file"), it.value.optLong("used")) } }
+        val sizes = snapshot.groupingBy { File(dir, it.second).length() }.eachCount()
+        val seen = HashMap<String, File>()
+        var removed = 0
+        var bytes = 0L
+        for ((key, name, used) in snapshot) {
+            if (name.isEmpty() || File(name).name != name || !isFinal(name)) continue
+            val file = File(dir, name)
+            val length = file.length()
+            if (length <= 0L || !file.isFile) continue
+            val twin = if (duplicates) {
+                if ((sizes[length] ?: 0) < 2) continue
+                val hash = runCatching {
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    file.inputStream().buffered().use { stream ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val n = stream.read(buf)
+                            if (n < 0) break
+                            digest.update(buf, 0, n)
+                        }
+                    }
+                    digest.digest().joinToString(",")
+                }.getOrNull() ?: continue
+                seen.putIfAbsent(hash, file) ?: continue
+            } else null
+            if (!duplicates && (used <= 0L || used >= cutoff)) continue
+            if (key in protectedKeys || key == Playback.nowPlayingKey) continue
+            synchronized(this) {
+                val row = index[key] ?: return@synchronized
+                if (key == Playback.nowPlayingKey || key in pending || row.optBoolean("keep") || row.optLong("used") != used ||
+                    row.optString("file") != name || (twin != null && (twin == file || twin.length() != length))) return@synchronized
+                if (file.delete()) { index.remove(key); removed++; bytes += length }
+            }
+        }
+        if (removed > 0) synchronized(this) { save() }
+        return removed to bytes
+    }
+
     @Synchronized
     fun clear() {
         ensure()

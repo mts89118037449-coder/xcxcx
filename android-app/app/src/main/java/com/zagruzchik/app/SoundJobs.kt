@@ -1,0 +1,228 @@
+package com.zagruzchik.app
+
+import android.app.Activity
+import android.app.job.*
+import android.content.ComponentName
+import android.content.Context
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.concurrent.Executors
+
+class SoundJobs : JobService() {
+    companion object {
+        private const val RADAR = 23401
+        private const val OFFLINE = 23402
+        fun schedule(ctx: Context) = runCatching {
+            val jobs = ctx.getSystemService(JobScheduler::class.java) ?: return@runCatching
+            for (id in listOf(RADAR, OFFLINE)) {
+                if (jobs.getPendingJob(id) != null) continue
+                val job = JobInfo.Builder(id, ComponentName(ctx, SoundJobs::class.java))
+                    .setPersisted(true).setPeriodic(6 * 3600000L)
+                    .setRequiredNetworkType(if (id == OFFLINE) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+                if (id == OFFLINE) job.setRequiresCharging(true)
+                jobs.schedule(job.build())
+            }
+        }
+    }
+    @Volatile private var offline: Thread? = null
+    private var radar: JobParameters? = null
+    override fun onStartJob(params: JobParameters): Boolean {
+        if (params.jobId == RADAR) {
+            radar = params
+            ReleaseRadar.checkAsync(this, notify = true) {
+                if (radar === params) { radar = null; jobFinished(params, false) }
+            }
+        } else {
+            if (!SoundDesk.autoCache(this) || !Settings.saveLiked(this)) return false
+            offline = Thread {
+                try {
+                    MediaCache.ensure()
+                    val tracks = Library.favorites.take(60).filterNot(Taste::disliked)
+                        .sortedByDescending { Taste.score(it) }.filter { !MediaCache.has(it) && Library.localFor(it) == null }
+                    for (t in tracks.take(5)) {
+                        if (Thread.currentThread().isInterrupted || !SoundDesk.autoCache(this) ||
+                            !Settings.saveLiked(this) || !MediaCache.hasRoom(this) || SoundDesk.playing) break
+                        runCatching {
+                            val stream = Streams.cachedFor(t) ?: Streams.prefetch(t, full = true)?.get(20, java.util.concurrent.TimeUnit.SECONDS)
+                            if (stream != null && Library.isSaved(t) && SoundDesk.autoCache(this) && offline === Thread.currentThread())
+                                MediaCache.storeNow(this, t, stream, keep = false)
+                        }
+                    }
+                } finally {
+                    if (offline === Thread.currentThread()) { offline = null; jobFinished(params, false) }
+                }
+            }.also { it.name = "offline-likes" }
+            offline?.start()
+        }
+        return true
+    }
+    override fun onStopJob(params: JobParameters): Boolean {
+        if (params.jobId == RADAR) radar = null else { val worker = offline; offline = null; worker?.interrupt() }
+        return false
+    }
+}
+
+internal object SoundDesk {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("sounddesk", 0)
+    fun autoCache(ctx: Context) = prefs(ctx).getBoolean("auto", false)
+    fun toggleCache(ctx: Context) = prefs(ctx).edit().putBoolean("auto", !autoCache(ctx)).apply()
+    @Volatile var playing = false
+    @Volatile var quality = ""
+    @Volatile var playingKey: String? = null
+    private val io = Executors.newSingleThreadExecutor()
+    private val active = java.util.concurrent.atomic.AtomicLong()
+    private var started = -1L
+    private var accumulated = 0L
+    fun clock(active: Boolean, reset: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (reset) accumulated = 0L else if (started >= 0) accumulated += now - started
+        started = if (active) now else -1L
+    }
+    fun elapsed() = accumulated + if (started >= 0) SystemClock.elapsedRealtime() - started else 0L
+
+    fun checkpoint(ctx: Context, t: Track, pos: Long, queue: List<Playback.QItem>, index: Int) {
+        if (pos < 0L || queue.isEmpty()) return
+        val key = Library.key(t)
+        val current = if (queue.getOrNull(index)?.track?.let(Library::key) == key) index
+            else queue.indexOfFirst { Library.key(it.track) == key }
+        if (current < 0) return
+        val start = (current - 12).coerceAtLeast(0)
+        val ticket = active.incrementAndGet()
+        val items = queue.subList(start, minOf(queue.size, current + 80)).toList()
+        io.execute {
+            if (ticket != active.get()) return@execute
+            val arr = JSONArray()
+            items.forEach { q ->
+                val x = q.track
+                arr.put(JSONObject().put("title", x.title).put("artist", x.artist).put("duration", x.durationSec)
+                    .put("cover", x.cover?.takeIf { it.startsWith("https://") && '?' !in it }))
+            }
+            prefs(ctx).edit().putString("queue", arr.toString()).putString("label", t.label)
+                .putLong("position", pos).putInt("idx", current - start).apply()
+        }
+    }
+    fun last(ctx: Context) = prefs(ctx).getString("label", null)
+    fun restore(a: Activity) {
+        val p = prefs(a)
+        val items = runCatching {
+            val arr = JSONArray(p.getString("queue", "[]") ?: "[]")
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val t = Track(o.getString("title"), o.getString("artist"), o.optInt("duration"), cover = o.optString("cover").ifBlank { null })
+                Playback.QItem(t, Library.localFor(t))
+            }
+        }.getOrDefault(emptyList())
+        val index = p.getInt("idx", 0)
+        if (index in items.indices) Playback.restoreSaved(a, items, index, p.getLong("position", 0L))
+    }
+
+    fun record(t: Track, ms: Long, end: Long = System.currentTimeMillis()) {
+        if (ms <= 0) return
+        io.execute {
+            val p = prefs(App.instance)
+            val cutoff = "day_" + Taste.dayKey(end - 35 * 86400000L)
+            val today = Taste.dayKey(end)
+            if (p.getString("purged", null) != today) {
+                val editor = p.edit().putString("purged", today)
+                p.all.keys.filter { it.startsWith("day_") && it < cutoff }.forEach { editor.remove(it) }
+                editor.apply()
+            }
+            var until = end
+            var left = ms.coerceAtMost(86400000L)
+            while (left > 0) {
+                val c = Calendar.getInstance().apply {
+                    timeInMillis = until - 1
+                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }
+                val part = minOf(left, until - c.timeInMillis)
+                if (part <= 0) break
+                val k = "day_" + Taste.dayKey(until - 1)
+                val data = runCatching { JSONObject(p.getString(k, "{}") ?: "{}") }.getOrDefault(JSONObject())
+                val id = Http.sha1(Library.key(t))
+                val row = data.optJSONObject(id) ?: JSONObject().put("artist", t.artist).put("name", t.title)
+                row.put("time", row.optLong("time") + part)
+                if (ms >= 30000 && until == end) row.put("plays", row.optInt("plays") + 1)
+                data.put(id, row)
+                p.edit().putString(k, data.toString()).remove("day_" + Taste.dayKey(until - 36 * 86400000L)).apply()
+                left -= part
+                until -= part
+            }
+        }
+    }
+
+    fun weeklyMs(ctx: Context): Long {
+        val date = Calendar.getInstance()
+        var sum = 0L
+        repeat(7) {
+            val data = runCatching { JSONObject(prefs(ctx).getString("day_" + Taste.dayKey(date.timeInMillis), "{}") ?: "{}") }.getOrDefault(JSONObject())
+            data.keys().forEach { key -> sum += data.optJSONObject(key)?.optLong("time") ?: 0L }
+            date.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        return sum
+    }
+
+    fun summary(ctx: Context, days: Int): String {
+        val p = prefs(ctx)
+        val artists = mutableMapOf<String, Long>()
+        val songs = mutableMapOf<String, Long>()
+        val previous = mutableSetOf<String>()
+        val moods = mutableMapOf<String, Long>()
+        var total = 0L
+        var last = 0L
+        var plays = 0
+        val date = Calendar.getInstance()
+        repeat(maxOf(14, days)) { i ->
+            val data = runCatching { JSONObject(p.getString("day_" + Taste.dayKey(date.timeInMillis), "{}") ?: "{}") }.getOrDefault(JSONObject())
+            data.keys().forEach { key ->
+                val row = data.getJSONObject(key)
+                val artist = row.optString("artist")
+                val time = row.optLong("time")
+                if (i < days) {
+                    total += time
+                    plays += row.optInt("plays")
+                    val tags = Tags.of(Track(row.optString("name"), artist))
+                    val mood = when {
+                        tags.any { it in setOf("быстрая", "танцевальная", "hardstyle", "speed up") } -> "Энергичное"
+                        tags.any { it in setOf("акустика", "медленная", "lo-fi", "slowed") } -> "Спокойное"
+                        tags.any { it in setOf("джаз", "соул", "r&b") } -> "Мягкое"
+                        else -> null
+                    }
+                    if (mood != null) moods.merge(mood, time, Long::plus)
+                    if (artist.isNotBlank()) artists.merge(artist, time, Long::plus)
+                    songs.merge(row.optString("name") + " · " + artist, time, Long::plus)
+                }
+                if (i in 7..13) { last += time; previous += artist }
+            }
+            date.add(Calendar.DAY_OF_YEAR, -1)
+        }
+        if (total == 0L) return "После первой завершённой песни здесь появится статистика."
+        val top = artists.maxByOrNull { it.value }?.key
+        val song = songs.maxByOrNull { it.value }?.key
+        return listOfNotNull(
+            "${total / 60000} мин ${total / 1000 % 60} с  ·  от 30 с — $plays",
+            moods.maxByOrNull { it.value }?.let { "Настроение · ${it.key}" },
+            top?.let { "Исполнитель · $it" }, song?.let { "Трек · $it" },
+            if (days == 7 && last > 0) "К прошлой неделе · %+.0f%%".format((total.toDouble() / last - 1) * 100) else null,
+            if (days == 7 && previous.isNotEmpty()) artists.entries.filter { it.key !in previous }.maxByOrNull { it.value }?.let { "Открытие недели · ${it.key}" } else null
+        ).joinToString("\n")
+    }
+
+    fun showHealth(a: Activity, vpn: Boolean = Net.vpnActive()) {
+        VpnSourceMemory.warmUp(a)
+        val names = (WebSearch.playbackSources.keys + listOf("Zaycev","Hitmotop","Muzofond","LightAudio","JioSaavn","Audius","VK","Yandex","Telegram","SoundCloud","YouTube","YouTube Music")).distinct()
+        val sorted = VpnSourceMemory.orderSources(vpn, names)
+        val rows = sorted.map { name ->
+            val h = VpnSourceMemory.health(vpn,name)
+            val rate = if (h == null || h.totalCount == 0) "Нет замеров" else
+                "${h.okCount} из ${h.totalCount}  ·  ${h.avgMs} мс" + if (VpnSourceMemory.isCoolingDown(vpn,name)) "  ·  пауза" else ""
+            val observed = prefs(a).getString("format_${vpn}_$name", null)
+            name to listOfNotNull(rate, observed).joinToString(" · ")
+        }
+        showChoiceSheet(a, if (vpn) "Источники · VPN" else "Источники · без VPN",
+            listOf((if (vpn) "Показать без VPN" else "Показать с VPN") to "Успешные ответы и среднее время") + rows) {
+            if (it == 0) showHealth(a, !vpn)
+        }
+    }
+}

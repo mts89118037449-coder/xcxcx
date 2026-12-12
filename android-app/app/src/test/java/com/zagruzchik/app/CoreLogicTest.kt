@@ -7,6 +7,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreLogicTest {
+    @Test fun languageEquivalentVersionsAreAllowed() {
+        assertTrue(TrackMatcher.sameVersion("Лето (Remix)", "Лето — Ремикс"))
+        assertFalse(TrackMatcher.sameVersion("Лето", "Лето (Cover)"))
+        assertFalse(TrackMatcher.sameVersion("Лето", "Лето (Sped Up)"))
+    }
+
+    @Test fun dailyMixWeightsAreBounded() {
+        assertEquals(1.0, Taste.mixScore(1.0, 12.0, 1.0, 1.0, 1.0), 0.00001)
+        assertEquals(0.10, Taste.mixScore(0.0, 0.0, 0.0, 0.0, 1.0), 0.00001)
+        assertTrue(Taste.mixScore(1.0, 0.0, 0.0, 0.0, 0.0) > Taste.mixScore(0.0, 0.0, 1.0, 0.0, 0.0))
+    }
+    @Test fun listImportIgnoresLinksAndDuplicates() {
+        val rows = VkLoginActivity.parseSongs("Артист — Трек\nАртист - Трек\nhttps://example.org - Song\nСтрока")
+        assertEquals("Трек", rows.single().title)
+    }
+    @Test fun excludingRemixDoesNotExcludeOriginal() {
+        assertFalse(Taste.exclusionKey(Track("Лето (Remix)", "Группа"), true) ==
+            Taste.exclusionKey(Track("Лето", "Группа"), true))
+    }
+
     @Test fun promoDjOnlyUsesPublishedDownloadsAndMatchesDuration() {
         val html = """<div class="title"><a class="invert" href="https://promodj.com/band/tracks/123/song">Группа - Лето</a></div>
             <span class="player_standard_tool__time">3:23</span>
@@ -330,7 +350,9 @@ class CoreLogicTest {
         } catch (e: UserError) {
             err3Msg = e.message.orEmpty()
         }
-        assertTrue(err3Msg.contains("без доступа к музыке"))
+        assertTrue(err3Msg.contains("код 3"))
+        assertTrue(VkSource.hasToken)
+        runCatching { VkSource.parseApiSearch("""{"error":{"error_code":5}}""") }
         assertTrue(!VkSource.hasToken)
     }
 
@@ -646,29 +668,16 @@ class CoreLogicTest {
     }
 
     @Test
-    fun vkAndroidSignedApiUrl() {
+    fun unsupportedLegacyClientNeverBuildsSignedUrl() {
         assertEquals("5d41402abc4b2a76b9719d911017c592", VkSource.md5Hex("hello"))
 
         val params = listOf("q" to "Кишлак Кошка", "count" to "15", "auto_complete" to "1")
         val token = "vk1.a.test_tok"
         val devId = "dev1234567890abc"
 
-        val vkAndroidUrl = VkSource.buildApiUrl(
-            method = "audio.search",
-            params = params,
-            token = token,
-            tokenType = VkSource.TOKEN_TYPE_VK_ANDROID,
-            deviceId = devId,
-        )
-        assertTrue(vkAndroidUrl.contains("v=8.143"))
-        assertTrue(vkAndroidUrl.contains("device_id=$devId"))
-        val sig = Regex("""[?&]sig=([0-9a-f]{32})(?:&|$)""").find(vkAndroidUrl)?.groupValues?.get(1)
-        val expectedSig = VkSource.md5Hex(
-            "/method/audio.search?v=8.143&access_token=$token&device_id=$devId&q=Кишлак Кошка&count=15&auto_complete=1" +
-                "hHbZxrka2uZ6jB1inYsH"
-        )
-        assertEquals(expectedSig, sig)
-
+        assertTrue(runCatching {
+            VkSource.buildApiUrl("audio.search", params, token, VkSource.TOKEN_TYPE_VK_ANDROID, devId)
+        }.exceptionOrNull() is UserError)
         val kateUrl = VkSource.buildApiUrl(
             method = "audio.search",
             params = params,

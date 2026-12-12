@@ -415,6 +415,21 @@ object SettingsHub {
             listOf(
                 RowItem(
                     icon = R.drawable.ic_headphones,
+                    title = "Звук без обработки",
+                    value = if (AudioFx.bypass(a)) "Включено" else "Выключено",
+                    hint = "Приостановить эквалайзер, усиление, выравнивание и пропуск тишины. Профиль сохраняется.",
+                ) {
+                    AudioFx.setBypass(a, !AudioFx.bypass(a))
+                    refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_link,
+                    title = "Состояние источников",
+                    value = if (Net.vpnActive()) "VPN" else "Без VPN",
+                    hint = "Замеры на этом телефоне · скорость, успешные ответы, временные отключения",
+                ) { openChildSheet(a, dismiss) { SoundDesk.showHealth(a) } },
+                RowItem(
+                    icon = R.drawable.ic_headphones,
                     title = "Авто-старт при наушниках",
                     value = if (autoBt) "Включён" else "Выключен",
                     hint = "Автоматически продолжать музыку при подключении Bluetooth-наушников",
@@ -759,6 +774,16 @@ object SettingsHub {
                         TripCache.showSheet(a) { snack(it) }
                     }
                 },
+                RowItem(
+                    icon = R.drawable.ic_schedule,
+                    title = "Умный офлайн",
+                    value = when {
+                        !SoundDesk.autoCache(a) -> "Выключено"
+                        !saveLiked || cacheMb == 0 -> "Нужно включить кэш и сохранение лайков"
+                        else -> "Включено"
+                    },
+                    hint = "До пяти любимых треков за проверку на зарядке в безлимитной сети. Лимит общий с кэшем.",
+                ) { SoundDesk.toggleCache(a); refreshSheet(); onRefresh() },
                 RowItem(
                     icon = R.drawable.ic_schedule,
                     title = "Центр памяти (Очистка)",

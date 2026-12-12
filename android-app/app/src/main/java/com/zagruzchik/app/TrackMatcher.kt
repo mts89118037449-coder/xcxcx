@@ -106,6 +106,9 @@ object TrackMatcher {
         return found
     }
 
+    internal fun sameVersion(a: String, b: String): Boolean =
+        canonicalTags(extractVersionTags(a)) == canonicalTags(extractVersionTags(b))
+
     private fun canonicalTags(tags: Set<String>): Set<String> =
         tags.mapTo(HashSet(tags.size)) { CANONICAL_TAG_MAP[it] ?: it }
 

@@ -224,6 +224,19 @@ object TrackActions {
                 }
             }
         }
+        item(R.drawable.ic_settings, "Настроить рекомендации", neonColor = 0xFFC4B5FD.toInt()) {
+            val artistOff = Taste.isArtistBlocked(t.artist)
+            val choices = listOf(
+                (if (Taste.hidden(t, false)) "Вернуть песню" else "Не предлагать песню") to t.title,
+                (if (Taste.hidden(t, true)) "Вернуть версию" else "Скрыть только эту версию") to t.label,
+                (if (artistOff) "Вернуть исполнителя" else "Скрыть исполнителя") to t.artist
+            )
+            showChoiceSheet(a, "Рекомендации", if (t.artist.isBlank()) choices.take(2) else choices) { i ->
+                if (i == 2) {
+                    if (artistOff) Taste.unblockArtist(t.artist) else Taste.blockArtist(a, t.artist)
+                } else Taste.toggleHidden(a, t, i == 1)
+            }
+        }
         item(R.drawable.ic_link, "Где ещё послушать", neonColor = 0xFF2DD4BF.toInt()) { TransferActivity.openTrack(a, t, t.url) }
         // Песня есть на нескольких площадках — выбрать, откуда играть; выбор запоминается за песней.
         item(R.drawable.ic_headphones, "Источник песни" + if (Streams.chosen(t) != null) ": выбран" else "", neonColor = 0xFF22D3EE.toInt()) { SourcePicker.show(a, t) }
@@ -244,8 +257,9 @@ object TrackActions {
                 }
                 .setNegativeButton("Отмена", null).show()
         }
-        dlg.makeGlassSheet(root)
-        dlg.setContentView(root)
+        val pane = androidx.core.widget.NestedScrollView(a).apply { addView(root) }
+        dlg.makeGlassSheet(pane)
+        dlg.setContentView(pane)
         dlg.show()
     }
 }

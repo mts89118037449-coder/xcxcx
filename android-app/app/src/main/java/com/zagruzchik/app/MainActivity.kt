@@ -293,11 +293,23 @@ class MainActivity : AppCompatActivity() {
         refreshSites()
     }
 
+    fun updateReleaseBadge() {
+        val count = ReleaseRadar.unread(this)
+        findViewById<View?>(R.id.releaseCenter)?.apply {
+            contentDescription = "Новых релизов · $count"
+            (parent as? android.view.ViewGroup)?.findViewWithTag<TextView>("releaseCount")?.apply {
+                text = count.toString()
+                visibility = if (count == 0) View.GONE else View.VISIBLE
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         AmoledTheme.applyToActivity(this)
         resumeMusicWork()
-        ReleaseRadar.checkDue(applicationContext)
+        ReleaseRadar.checkDue(applicationContext) { if (!isFinishing && !isDestroyed) updateReleaseBadge() }
+        updateReleaseBadge()
     }
 
     override fun onStop() {
@@ -814,7 +826,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         // 3. Подборки дня — чистый вертикальный список без обрезанного текста
-        home.addView(sectionHeader("Подборки дня"))
+        if (Playback.nowPlayingKey == null) SoundDesk.last(this)?.let { label ->
+            home.addView(sectionHeader("Продолжить слушать", "Включить  ›") { SoundDesk.restore(this) })
+            home.addView(TextView(this).apply {
+                text = label
+                setTextColor(0xFFD8D2E8.toInt())
+                textSize = 15f
+                setPadding(dp(18), dp(6), dp(18), dp(14))
+                setOnClickListener { SoundDesk.restore(this@MainActivity) }
+            })
+        }
+        home.addView(sectionHeader("Подборки дня", "Все миксы  ›") { PersonalMixes.collections(this) })
         val mixList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         listOf(
             PersonalMixes.Mode.MOOD,
@@ -1856,7 +1878,7 @@ class MainActivity : AppCompatActivity() {
             sources, R.drawable.ic_play_arrow, "Музыка из ВК",
             when {
                 !VkSource.loggedIn -> "Не подключён"
-                VkSource.available -> "Подключён"
+                VkSource.available -> "Вход выполнен · проверить музыку"
                 else -> "Пауза — ВК просил подождать"
             },
             "",

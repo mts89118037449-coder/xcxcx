@@ -109,6 +109,7 @@
             android:exported="false" />
 
         <!-- Перенос «Любимых» прямо из приложения сервиса (Специальные возможности) -->
+        <service android:name=".SoundJobs" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false" />
         <service
             android:name=".ScreenImportService"
             android:exported="false"

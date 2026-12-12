@@ -221,7 +221,8 @@ object Recs {
         val favoriteArtists = Taste.favoriteArtists(8)
         val profileKey = listOf(
             favoriteArtists.map(Match::norm),
-            Library.favorites.map(Library::key).sorted(),
+            Library.favorites.map(Library::key),
+            History.all.take(10).map { Library.key(it.track) },
         ).hashCode()
         runCatching {
             val o = JSONObject(file(ctx).readText())
@@ -244,6 +245,11 @@ object Recs {
         val known = HashSet<String>()
         Library.favorites.forEach { known += Library.key(it) }
         History.all.forEach { known += Library.key(it.track) }
+        val since = System.currentTimeMillis() - 14 * 86400000L
+        val recent = History.all.filter { it.kind == Kind.MUSIC && it.time >= since && Taste.playedSince(Library.key(it.track), since) && !Taste.disliked(it.track) }
+            .groupBy { Match.norm(it.track.artist.substringBefore(",")) }
+        val likes = Library.favorites.take(60).mapIndexed { i, t -> Match.norm(t.artist.substringBefore(",")) to Taste.affinityWeight(i, false) }
+            .groupBy({ it.first }, { it.second })
         val favKeys = favArtists.map { Match.norm(it) }.toSet()
 
         val pool = Executors.newFixedThreadPool(5)
@@ -310,7 +316,13 @@ object Recs {
                 .filter { (track, _) -> Library.key(track) !in known && !Taste.disliked(track) && track.title.isNotBlank() }
                 .map { (t, base) ->
                     val cos = Tags.cosineScore(profile, Tags.of(t))
-                    t to (base + 2.8 * cos)
+                    val artist = Match.norm(t.artist.substringBefore(","))
+                    val history = recent[artist].orEmpty()
+                    val freshness = history.maxOfOrNull { Taste.timeDecay(System.currentTimeMillis() - it.time) } ?: 0.0
+                    val repeats = history.sumOf { (Taste.repeats(it.track) - 1).coerceAtLeast(0) } / 6.0
+                    val affinity = Taste.mixScore(freshness, repeats, likes[artist]?.maxOrNull() ?: 0.0,
+                        cos, if (artist in favKeys) 1.0 else 0.0)
+                    t to (base * 0.45 + 4.0 * affinity)
                 }
                 .toMutableList()
 

@@ -182,8 +182,15 @@ object Streams {
      * Песни очереди, которые зазвучат следующими: готовим заранее (ближайшая — первой),
      * чтобы слушать подряд без ожидания. Экранная подготовка их не отменяет.
      */
+    private val ahead = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<StreamInfo>>()
     fun prefetchAhead(tracks: List<Track>) {
-        tracks.asReversed().forEach { prefetch(it, full = true) } // очередь подготовки «последним пришёл — первым», поэтому с конца
+        val wanted = tracks.mapTo(hashSetOf(), ::key)
+        ahead.forEach { (k, future) ->
+            if (k !in wanted || future.isDone) {
+                if (ahead.remove(k, future) && !future.isDone && future.cancel(true)) pending.remove(k, future)
+            }
+        }
+        tracks.asReversed().forEach { t -> if (!pending.containsKey(key(t))) prefetch(t, full = true)?.let { ahead[key(t)] = it } } // очередь подготовки «последним пришёл — первым», поэтому с конца
     }
 
     /** Палец коснулся песни — начинаем искать сразу, без очереди: к отпусканию часть работы уже сделана. */
@@ -686,7 +693,9 @@ object Streams {
         candidates: List<T>,
         extract: (T) -> Triple<String, String, Int>,
     ): List<T> {
-        val matched = Match.ranked(wanted, candidates, extract)
+        val matched = Match.ranked(wanted, candidates, extract).filter {
+            TrackMatcher.sameVersion(wanted.title, extract(it).first)
+        }
         if (matched.size <= 1) return matched
         val scored = matched.map { item ->
             val (title, artist, dur) = extract(item)
@@ -1124,6 +1133,7 @@ object Streams {
                                 emptyList()
                             }
                             val matches = WebSearch.rankCandidates(t, results)
+                                .filter { TrackMatcher.sameVersion(t.title, it.title) }
                                 .filter { !it.source.startsWith("Openverse") || TrackMatcher.matchScore(t, it.title, it.artist, it.duration) >= 70 }
                                 .sortedWith(compareByDescending<WebResult> {
                                     TrackMatcher.matchScore(t, it.title, it.artist, it.duration)
@@ -1241,7 +1251,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Русский архив, Википедия RU, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }

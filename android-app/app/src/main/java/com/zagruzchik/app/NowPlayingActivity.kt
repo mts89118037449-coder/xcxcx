@@ -439,6 +439,7 @@ class NowPlayingActivity : AppCompatActivity() {
             discSpinLastMs = now
             discAngle = (discAngle + dt * 22f) % 360f
             cover.rotation = discAngle
+            coverStyleOverlay?.reflect(discAngle)
             cover.postOnAnimation(this)
         }
     }

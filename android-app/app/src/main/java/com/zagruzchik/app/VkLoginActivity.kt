@@ -46,14 +46,15 @@ class VkLoginActivity : Activity() {
     private fun styledButton(label: String, accent: Boolean = false, onClick: Button.() -> Unit): Button =
         Button(this).apply {
             text = label
-            textSize = 12.5f
+            textSize = 14f
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_medium)
             isAllCaps = false
             setTextColor(Color.WHITE)
             minHeight = 0
-            minimumHeight = 0
+            minimumHeight = dp(48)
             setPadding(dp(10), dp(9), dp(10), dp(9))
             background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(16).toFloat()
                 if (accent) {
                     setColor(Color.parseColor("#7C4DFF"))
                 } else {
@@ -69,9 +70,17 @@ class VkLoginActivity : Activity() {
         VkSource.init(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(18, 18, 22))
+            setBackgroundColor(if (AmoledTheme.isEnabled(context)) Color.BLACK else 0xFF08070E.toInt())
         }
+        root.addView(TextView(this).apply {
+            text = "Музыка ВК"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_semibold)
+            setPadding(dp(18), dp(16), dp(18), 0)
+        })
         status = TextView(this).apply {
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_regular)
             textSize = 14f; setTextColor(Color.WHITE)
             setPadding(dp(16), dp(14), dp(16), dp(6))
             setLineSpacing(dp(2).toFloat(), 1f)
@@ -79,15 +88,19 @@ class VkLoginActivity : Activity() {
         progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             isIndeterminate = false
-            visibility = View.VISIBLE
+            visibility = View.GONE
         }
-        val vkApiBtn = styledButton("Логин ВК (API)", accent = true) {
-            showVkAndroidLoginDialog()
+        val vkApiBtn = styledButton("Вход через ВК", accent = true) {
+            web?.visibility = View.VISIBLE
+            web?.post { web?.requestRectangleOnScreen(android.graphics.Rect(0, 0, dp(100), dp(260))) }
+            web?.loadUrl(currentOAuthUrl())
         }
         val siteBtn = styledButton("Сайт m.vk.ru") {
             progressBar.isIndeterminate = false
             progressBar.visibility = View.VISIBLE
             progressBar.progress = 10
+            web?.visibility = View.VISIBLE
+            web?.post { web?.requestRectangleOnScreen(android.graphics.Rect(0, 0, dp(100), dp(260))) }
             web?.loadUrl("https://m.vk.ru/")
         }
         mirrorBtn = styledButton("Зеркало vk.ru") {
@@ -96,6 +109,8 @@ class VkLoginActivity : Activity() {
             progressBar.isIndeterminate = false
             progressBar.visibility = View.VISIBLE
             render()
+            web?.visibility = View.VISIBLE
+            web?.post { web?.requestRectangleOnScreen(android.graphics.Rect(0, 0, dp(100), dp(260))) }
             web?.loadUrl(currentOAuthUrl())
         }
         val browserBtn = styledButton("Через браузер") {
@@ -120,11 +135,11 @@ class VkLoginActivity : Activity() {
             addView(siteBtn, rowWeightLp())
         }
         val actionsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(2), dp(10), dp(8))
-            addView(mirrorBtn, rowWeightLp())
-            addView(browserBtn, rowWeightLp())
-            addView(pasteBtn, rowWeightLp())
+            listOf(mirrorBtn, browserBtn, pasteBtn).forEach { button ->
+                addView(button, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(4), dp(5), dp(4), 0) })
+            }
         }
         out = styledButton("Выйти из ВК") {
             CookieManager.getInstance().removeAllCookies(null)
@@ -143,7 +158,9 @@ class VkLoginActivity : Activity() {
             }
         }
         val webView = WebView(this).apply {
-            setBackgroundColor(Color.rgb(18, 18, 22))
+            visibility = View.GONE
+            setBackgroundColor(if (AmoledTheme.isEnabled(context)) Color.BLACK else 0xFF08070E.toInt())
+            alpha = 0f
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -151,7 +168,7 @@ class VkLoginActivity : Activity() {
                 javaScriptCanOpenWindowsAutomatically = true
                 useWideViewPort = true
                 loadWithOverviewMode = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 userAgentString = UA
             }
             CookieManager.getInstance().setAcceptCookie(true)
@@ -177,7 +194,11 @@ class VkLoginActivity : Activity() {
                     return false
                 }
 
+                override fun onPageCommitVisible(view: WebView, url: String) {
+                    view.animate().alpha(1f).setDuration(180).start()
+                }
                 override fun onPageFinished(view: WebView, url: String) {
+                    if (view.alpha == 0f) view.alpha = 1f
                     progressBar.visibility = View.GONE
                     if (!handleOAuthUrl(url, view)) checkLogin(view)
                 }
@@ -186,7 +207,7 @@ class VkLoginActivity : Activity() {
                     if (request?.isForMainFrame != true) return
                     progressBar.visibility = View.GONE
                     val desc = error?.description?.toString()?.takeIf { it.isNotBlank() } ?: "сеть/VPN недоступны"
-                    status.text = "Ошибка загрузки (${error?.errorCode ?: -1}): $desc\nПопробуйте «Логин ВК (API)», «Сайт m.vk.ru» или «Зеркало vk.ru»."
+                    status.text = "Ошибка загрузки (${error?.errorCode ?: -1}): $desc\nПопробуйте «Вход через ВК», «Сайт m.vk.ru» или «Зеркало vk.ru»."
                 }
 
                 override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
@@ -194,107 +215,42 @@ class VkLoginActivity : Activity() {
                     val code = errorResponse?.statusCode ?: return
                     if (code < 400) return
                     progressBar.visibility = View.GONE
-                    status.text = "Ошибка HTTP $code: ${errorResponse.reasonPhrase.orEmpty()}\nПопробуйте «Логин ВК (API)», «Сайт m.vk.ru» или «Зеркало vk.ru»."
+                    status.text = "Ошибка HTTP $code: ${errorResponse.reasonPhrase.orEmpty()}\nПопробуйте «Вход через ВК», «Сайт m.vk.ru» или «Зеркало vk.ru»."
                 }
             }
         }
         web = webView
         root.addView(status, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
-        root.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        root.addView(styledButton("Способы входа  ⌄") {
+            options.visibility = if (options.visibility == View.GONE) View.VISIBLE else View.GONE
+            text = if (options.visibility == View.VISIBLE) "Скрыть способы входа" else "Способы входа  ⌄"
+            if (options.visibility == View.GONE) { web?.visibility = View.GONE; progressBar.visibility = View.GONE }
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(8), dp(14), dp(4)) })
+        root.addView(options)
+        options.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        options.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         libraryButton = styledButton("Мои треки ВК", accent = true) { showLibrary() }
         root.addView(libraryButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), 0) })
         root.addView(checkAudio)
-        root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(styledButton("Открыть музыку на сайте ВК") {
+            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://vk.ru/audio"))) }
+                .onFailure { status.text = "Браузер недоступен" }
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
+        root.addView(styledButton("Добавить список песен") { importSongs() },
+            LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), dp(4)) })
+        root.addView(webView, LinearLayout.LayoutParams(-1, dp(480)))
         root.addView(out, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        setContentView(root)
+        setContentView(android.widget.ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        })
         render()
-        if (!VkSource.loggedIn) webView.loadUrl(currentOAuthUrl())
+        if (VkSource.loggedIn) showLibrary(false) else options.visibility = View.VISIBLE
     }
 
     private fun currentOAuthUrl(): String = if (useMirror) OAUTH_URL_MIRROR else OAUTH_URL
-
-    private fun showVkAndroidLoginDialog(
-        prefillLogin: String = "",
-        prefillPass: String = "",
-        pendingOtp: VkSource.VkAndroidAuthResult.NeedOtp? = null
-    ) {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(12), dp(20), dp(4))
-        }
-        val loginInput = EditText(this).apply {
-            hint = "Телефон или почта"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            setText(prefillLogin)
-        }
-        val passInput = EditText(this).apply {
-            hint = "Пароль"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setText(prefillPass)
-        }
-        box.addView(loginInput)
-        box.addView(passInput)
-        val otpInput = if (pendingOtp != null) {
-            EditText(this).apply {
-                hint = "Код подтверждения (2FA / СМС / пуш)"
-                inputType = InputType.TYPE_CLASS_TEXT
-            }.also { box.addView(it) }
-        } else null
-
-        val builder = MaterialAlertDialogBuilder(this)
-            .setTitle(if (pendingOtp != null) "Подтверждение входа ВК" else "Логин ВК (API)")
-            .setMessage(pendingOtp?.description ?: "Нативный вход официального клиента VK Android. Пароль используется только для получения токена и не сохраняется.")
-            .setView(box)
-            .setPositiveButton("Войти") { _, _ ->
-                val login = loginInput.text?.toString()?.trim().orEmpty()
-                val pass = passInput.text?.toString().orEmpty()
-                val code = otpInput?.text?.toString()?.trim().orEmpty()
-                if (login.isBlank() || pass.isBlank()) {
-                    Toast.makeText(this, "Введите телефон/почту и пароль", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                if (pendingOtp != null && code.isBlank()) {
-                    Toast.makeText(this, "Введите код подтверждения", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                progressBar.isIndeterminate = true
-                progressBar.visibility = View.VISIBLE
-                status.text = "Вход в ВК (VK Android API)..."
-                Thread {
-                    val outcome = runCatching {
-                        if (pendingOtp != null) {
-                            VkSource.completeVkAndroidOtp(pendingOtp.sid, pendingOtp.anonymToken, login, pass, code)
-                        } else {
-                            VkSource.loginVkAndroid(login, pass)
-                        }
-                    }
-                    runOnUiThread {
-                        progressBar.isIndeterminate = false
-                        progressBar.visibility = View.GONE
-                        outcome.onSuccess { res ->
-                            when (res) {
-                                is VkSource.VkAndroidAuthResult.Success -> {
-                                    render()
-                                    Toast.makeText(this, "Вход в ВК выполнен", Toast.LENGTH_SHORT).show()
-                                }
-                                is VkSource.VkAndroidAuthResult.NeedOtp -> {
-                                    render()
-                                    showVkAndroidLoginDialog(login, pass, res)
-                                }
-                            }
-                        }.onFailure { err ->
-                            val msg = (err as? UserError)?.message ?: err.message ?: "ошибка входа"
-                            status.text = "Ошибка входа ВК (API): $msg"
-                            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                }.start()
-            }
-            .setNegativeButton("Отмена", null)
-        builder.show()
-    }
 
     private fun showPasteDialog() {
         val input = EditText(this).apply {
@@ -329,14 +285,14 @@ class VkLoginActivity : Activity() {
     }
 
     private fun handleOAuthUrl(url: String, view: WebView? = web): Boolean {
-        if (!url.startsWith("https://oauth.vk.com/blank.html") &&
-            !url.startsWith("https://oauth.vk.ru/blank.html") &&
-            !url.contains("access_token=")
-        ) return false
+        val uri = Uri.parse(url)
+        if (uri.scheme != "https" || uri.host !in setOf("oauth.vk.com", "oauth.vk.ru") || uri.path != "/blank.html") return false
         val parsed = VkSource.parseOAuthRedirect(url) ?: return false
         VkSource.saveToken(parsed.first, parsed.second)
+        view?.visibility = View.GONE
         view?.let { checkLogin(it) }
         render()
+        if (::libraryButton.isInitialized) showLibrary(false)
         return true
     }
 
@@ -353,7 +309,12 @@ class VkLoginActivity : Activity() {
         // id аккаунта — в фоне, страницу не держим
         Thread {
             runCatching { VkSource.ensureUserId() }
-            runOnUiThread { render() }
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    render()
+                    if (audioResult == null && ::libraryButton.isInitialized) showLibrary(false)
+                }
+            }
         }.start()
     }
 
@@ -364,11 +325,11 @@ class VkLoginActivity : Activity() {
                 VkSource.isApiUsable -> "Kate API"
                 else -> "Web"
             }
-            status.text = "Подключён" + (VkSource.userId.takeIf { it != 0L }?.let { " · id$it" } ?: "") + " · $mode" +
+            status.text = "Вход выполнен · $mode" +
                 "\n" + (audioResult ?: "Доступ к музыке ещё не проверен.")
             out.visibility = View.VISIBLE
         } else {
-            status.text = "Войдите через «Логин ВК (API)» или «Сайт m.vk.ru» (классический вход по кукам). Приложение не хранит пароль."
+            status.text = "Войдите на странице ВК. Доступ к личной музыке зависит от разрешений сервиса."
             out.visibility = View.GONE
         }
         if (::libraryButton.isInitialized) {
@@ -402,7 +363,27 @@ class VkLoginActivity : Activity() {
             .show()
     }
 
-    private fun showLibrary() {
+    private fun importSongs() {
+        val field = android.widget.EditText(this).apply {
+            hint = "Исполнитель — Название"
+            minLines = 4
+            maxLines = 9
+        }
+        MaterialAlertDialogBuilder(this).setTitle("По одной песне в строке")
+            .setView(field).setNegativeButton("Отмена", null)
+            .setPositiveButton("Открыть список") { _, _ ->
+                val tracks = parseSongs(field.text.toString())
+                if (tracks.isEmpty()) {
+                    audioResult = "Нужен список в формате «Исполнитель — Название»"
+                    render()
+                } else MaterialAlertDialogBuilder(this).setTitle("Поиск в доступных источниках")
+                    .setItems(tracks.map { it.label }.toTypedArray()) { _, i ->
+                        Playback.playQueue(this, tracks.map { Playback.QItem(it, Library.localFor(it)) }, i)
+                    }.setNegativeButton("Закрыть", null).show()
+            }.show()
+    }
+
+    private fun showLibrary(open: Boolean = true) {
         if (checkingAudio) return
         checkingAudio = true
         audioResult = "Загружаю личные аудиозаписи…"
@@ -420,12 +401,17 @@ class VkLoginActivity : Activity() {
                 }
                 val items = result.getOrNull().orEmpty()
                 audioResult = when {
-                    result.isFailure -> (result.exceptionOrNull() as? UserError)?.message ?: "Не удалось получить ответ ВК."
+                    result.isFailure -> {
+                        val reason = (result.exceptionOrNull() as? UserError)?.message
+                        if (reason?.contains("(код 3)") == true)
+                            "Личная музыка через этот API недоступна (код 3). Вход сохранён. Откройте сайт ВК или добавьте список песен."
+                        else reason ?: "Не удалось получить ответ ВК."
+                    }
                     items.isEmpty() -> "ВК сообщил, что личная коллекция пуста."
                     else -> "ВК вернул треков · ${items.size}"
                 }
                 render()
-                if (items.isEmpty()) return@runOnUiThread
+                if (items.isEmpty() || !open) return@runOnUiThread
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Мои треки ВК")
                     .setItems(items.map { "${it.artist} — ${it.title}" }.toTypedArray()) { _, index ->
@@ -504,6 +490,12 @@ class VkLoginActivity : Activity() {
         private const val UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
         private const val OAUTH_URL = "https://oauth.vk.com/authorize?client_id=2685278&scope=65544&redirect_uri=https://oauth.vk.com/blank.html&display=page&response_type=token&revoke=1"
         private const val OAUTH_URL_MIRROR = "https://oauth.vk.ru/authorize?client_id=2685278&scope=65544&redirect_uri=https://oauth.vk.ru/blank.html&display=page&response_type=token&revoke=1"
+        internal fun parseSongs(raw: String) = raw.lineSequence().take(500).mapNotNull { line ->
+            val parts = line.split(" — ", " – ", " - ", limit = 2).map { it.trim() }
+            if (parts.size != 2 || parts.any { it.isBlank() || it.length > 180 } || "://" in line) null
+            else Track(parts[1], parts[0])
+        }.distinctBy { it.label.lowercase() }.toList()
+
         fun open(a: Activity) = a.startActivity(Intent(a, VkLoginActivity::class.java))
     }
 }

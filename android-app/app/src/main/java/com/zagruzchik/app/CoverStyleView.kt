@@ -104,6 +104,11 @@ class CoverStyleOverlayView @JvmOverloads constructor(
     }
 
     // --- CD paints ---
+    private var glint = 0f
+    fun reflect(angle: Float) {
+        val next = kotlin.math.sin(angle * 0.034906585).toFloat() * 8f
+        if (kotlin.math.abs(glint - next) > 0.18f) { glint = next; invalidate() }
+    }
     private val cdRainbowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val cdClearRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.style = Paint.Style.STROKE
@@ -401,7 +406,10 @@ class CoverStyleOverlayView @JvmOverloads constructor(
         val radius = min(w, h) * 0.5f
 
         // Holographic rainbow sheen
+        canvas.save()
+        canvas.rotate(glint, cx, cy)
         canvas.drawCircle(cx, cy, radius * 0.98f, cdRainbowPaint)
+        canvas.restore()
 
         // Outer specular bevel
         canvas.drawCircle(cx, cy, radius - cdOuterBevelPaint.strokeWidth, cdOuterBevelPaint)

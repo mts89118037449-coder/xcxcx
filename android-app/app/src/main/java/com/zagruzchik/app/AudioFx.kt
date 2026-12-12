@@ -87,6 +87,8 @@ object AudioFx {
 
     // ---------------- Настройки ----------------
 
+    fun bypass(ctx: Context) = prefs(ctx).getBoolean("fx_bypass", false)
+    fun setBypass(ctx: Context, bypass: Boolean) = prefs(ctx).edit().putBoolean("fx_bypass", bypass).apply()
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("fx_on", false)
     fun preset(ctx: Context) = prefs(ctx).getString("fx_preset", "Обычный")!!
     fun gains(ctx: Context): FloatArray =
@@ -206,13 +208,14 @@ object AudioFx {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     @Synchronized fun apply(ctx: Context) {
-        val on = enabled(ctx)
+        val bypass = bypass(ctx)
+        val on = !bypass && enabled(ctx)
         val gNow = gains(ctx)
         val bassNow = bass(ctx)
         val virtNow = virt(ctx)
         val protectNow = protectPeaks(ctx)
-        val levelNow = leveling(ctx)
-        val boostNow = quietBoost(ctx)
+        val levelNow = !bypass && leveling(ctx)
+        val boostNow = if (bypass) 0 else quietBoost(ctx)
         DspEqProcessor.configure(
             enabled = on,
             gainsDb = gNow,
@@ -240,17 +243,17 @@ object AudioFx {
         if (android.os.Build.VERSION.SDK_INT >= 28) {
             (dyn as? android.media.audiofx.DynamicsProcessing)?.let { dynamics ->
                 runCatching {
-                    val leveling = leveling(ctx)
+                    val leveling = levelNow
                     dynamics.setMbcBandAllChannelsTo(0, android.media.audiofx.DynamicsProcessing.MbcBand(
                         leveling, 20_000f, 40f, 350f, 2.5f, -19f, 6f, -70f, 1f, 0f, 3f,
                     ))
-                    val boost = quietBoost(ctx)
+                    val boost = boostNow
                     dynamics.setInputGainAllChannelsTo(boost.toFloat())
                     dynamics.enabled = boost > 0 || leveling || (on && protectPeaks(ctx))
                 }.onFailure { Log.w(TAG, "dynamics apply", it) }
             }
         }
-        runCatching { Exciter.level = exciter(ctx) }
-        onSkipSilence?.invoke(skipSilence(ctx))
+        runCatching { Exciter.level = if (bypass) 0 else exciter(ctx) }
+        onSkipSilence?.invoke(!bypass && skipSilence(ctx))
     }
 }

@@ -41,6 +41,7 @@ class App : Application() {
         History.init(this)
         Taste.init(this)
         News.init(this)
+        SoundJobs.schedule(this)
         // Всё, что не нужно в первую секунду, — не в главном потоке: окно открывается быстрее.
         Thread({
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) // окно — первым

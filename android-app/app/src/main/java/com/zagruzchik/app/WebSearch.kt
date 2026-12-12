@@ -55,6 +55,7 @@ object WebSearch {
         Source("Яндекс Музыка", ::yandex),
         Source("Rutube", ::rutube),
         Source("PROMODJ", ::promoDj),
+        Source("Tunguska", ::tunguska),
         Source("Русский архив", ::russianArchive),
         Source("Википедия RU", ::russianFiles),
         Source(ARCHIVE, ::archive),
@@ -143,6 +144,7 @@ object WebSearch {
     val playbackSources: Map<String, (String) -> List<WebResult>> = linkedMapOf(
         "Rutube" to ::rutube,
         "PROMODJ" to ::promoDj,
+        "Tunguska" to ::tunguska,
         "Русский архив" to ::russianArchive,
         "Википедия RU" to ::russianFiles,
         "Dailymotion" to ::dailymotion,
@@ -242,6 +244,25 @@ object WebSearch {
     }
 
     /** Internet Archive: ищем записи, берём аудиофайлы, чьё название похоже на запрос. Ссылки — прямые на MP3. */
+    // Metadata only. Audio is hosted by Internet Archive, CC BY-ND 3.0.
+    private val society by lazy {
+        val rows = App.instance.assets.open("tunguska.json").bufferedReader().use { JSONObject(it.readText()).getJSONArray("tracks") }
+        (0 until rows.length()).map { i ->
+            val row = rows.getJSONArray(i)
+            val id = row.getString(3)
+            val result = WebResult("https://archive.org/download/$id/" + row.getString(4), row.getString(1),
+                row.getString(0), row.getInt(2), "Tunguska · CC BY-ND 3.0", "https://archive.org/services/img/$id",
+                direct = true, pageUrl = "https://archive.org/details/$id")
+            Match.norm(result.artist + " " + result.title) to result
+        }
+    }
+    internal fun tunguska(q: String): List<WebResult> {
+        val words = Match.norm(q).split(" ").filter { it.length > 1 }
+        if (words.isEmpty()) return emptyList()
+        return society.asSequence().filter { (name, _) -> words.all { it in name } }
+            .map { it.second }.take(25).sortedByDescending { relevance(q, it) }.take(10).toList()
+    }
+
     private fun promoDj(q: String) = parsePromoDj(Http.get(
         "https://promodj.com/search?mode=audio&results=1&searchfor=" + Http.enc(q), timeoutMs = 4200
     ))
@@ -277,7 +298,7 @@ object WebSearch {
 
     internal fun fitsPromoDj(t: Track, item: WebResult): Boolean =
         (if (t.durationSec > 0) kotlin.math.abs(t.durationSec - item.duration) <= 12 else item.duration <= 600) &&
-            TrackMatcher.extractVersionTags(t.title) == TrackMatcher.extractVersionTags(item.title)
+            TrackMatcher.sameVersion(t.title, item.title)
 
     private fun russianArchive(q: String): List<WebResult> =
         if (q.none { it in 'А'..'я' || it == 'ё' || it == 'Ё' }) emptyList()

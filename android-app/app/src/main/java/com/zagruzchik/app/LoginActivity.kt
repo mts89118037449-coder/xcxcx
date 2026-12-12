@@ -36,9 +36,18 @@ class LoginActivity : AppCompatActivity() {
 
         val progress = findViewById<LinearProgressIndicator>(R.id.progress)
         web = findViewById(R.id.web)
+        web.setBackgroundColor(if (AmoledTheme.isEnabled(this)) android.graphics.Color.BLACK else 0xFF08070E.toInt())
+        web.alpha = 0f
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageCommitVisible(view: WebView, url: String) {
+                view.animate().alpha(1f).setDuration(170).start()
+            }
+            override fun onPageFinished(view: WebView, url: String) {
+                if (view.alpha == 0f) view.alpha = 1f
+            }
+        }
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 progress.isVisible = newProgress < 100

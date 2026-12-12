@@ -408,6 +408,7 @@ class EqualizerActivity : AppCompatActivity() {
             }
         })
 
+        toggle("Без обработки", "Обойти эффекты без сброса настроек", AudioFx.bypass(this)) { AudioFx.setBypass(this, it) }
         toggle("Выравнивание громкости", "Тихие песни громче, громкие тише — не нужно крутить громкость между песнями", AudioFx.leveling(this)) { AudioFx.setLeveling(this, it) }
         toggle("Защита от перегруза", "Оставляет запас при усилении частот и баса", AudioFx.protectPeaks(this)) { AudioFx.setProtectPeaks(this, it) }
 

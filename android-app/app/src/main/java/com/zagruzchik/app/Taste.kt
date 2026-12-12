@@ -26,6 +26,21 @@ object Taste {
 
     @Synchronized internal fun weeklyPlays() = daily.toMap()
     @Synchronized internal fun playedSince(key: String, since: Long) = (tracks[key]?.lastPlay ?: 0L) >= since
+    private val exclusions = hashSetOf<String>()
+    internal fun exclusionKey(t: Track, version: Boolean) = if (version)
+        "v|" + Match.norm(t.artist) + "|" + Match.norm(t.title) else "t|" + Library.key(t)
+    @Synchronized fun hidden(t: Track, version: Boolean) = exclusionKey(t, version) in exclusions
+    @Synchronized fun toggleHidden(ctx: Context, t: Track, version: Boolean) {
+        val k = exclusionKey(t, version)
+        if (!exclusions.add(k)) exclusions.remove(k)
+        Recs.invalidate(ctx)
+        save()
+    }
+    @Synchronized fun repeats(t: Track) = tracks[Library.key(t)]?.plays ?: 0
+    internal fun mixScore(recent: Double, repeats: Double, likes: Double, similar: Double, lifetime: Double): Double =
+        0.30 * recent.coerceIn(0.0, 1.0) + 0.25 * repeats.coerceIn(0.0, 1.0) +
+        0.20 * likes.coerceIn(0.0, 1.0) + 0.15 * similar.coerceIn(0.0, 1.0) + 0.10 * lifetime.coerceIn(0.0, 1.0)
+
     private val tracks = HashMap<String, Stat>()
     private val artists = HashMap<String, Int>()
     private val names = HashMap<String, String>() // ключ → имя как пишется (для поиска новинок)
@@ -85,6 +100,9 @@ object Taste {
         o.optJSONObject("n")?.let { n -> n.keys().forEach { k -> names.putIfAbsent(k, n.optString(k)) } }
         o.optJSONObject("as")?.let { sk -> sk.keys().forEach { k -> artistSkips[k] = maxOf(artistSkips[k] ?: 0, sk.optLong(k).coerceAtMost(System.currentTimeMillis())) } }
         o.optJSONObject("asc")?.let { sc -> sc.keys().forEach { k -> artistSkipCounts[k] = maxOf(artistSkipCounts[k] ?: 0, sc.optInt(k).coerceIn(0, 1_000_000)) } }
+        o.optJSONArray("hidden")?.let { a ->
+            for (i in 0 until a.length()) exclusions.add(a.optString(i))
+        }
         o.optJSONArray("blk")?.let { blk ->
             for (i in 0 until blk.length()) blk.optString(i).takeIf { it.isNotEmpty() }?.let { blockedArtists += it }
         }
@@ -126,7 +144,15 @@ object Taste {
             val weight = affinityWeight(index, playedSince(Library.key(t), since))
             val k = artistKey(t.artist); w.merge(k, 3.0 * weight, Double::plus); shown.putIfAbsent(k, mainName(t.artist))
         }
-        artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, c.toDouble(), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
+        History.all.asSequence().filter { it.kind == Kind.MUSIC && it.time >= since && it.track.artist.isNotBlank() }
+            .forEach { e ->
+                val k = artistKey(e.track.artist)
+                val s = tracks[Library.key(e.track)] ?: return@forEach
+                if (s.lastPlay < since || s.skips > s.plays) return@forEach
+                w.merge(k, 2.5 * timeDecay(System.currentTimeMillis() - s.lastPlay) + ln(1.0 + s.plays), Double::plus)
+                shown.putIfAbsent(k, mainName(e.track.artist))
+            }
+        artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, ln(1.0 + c), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
         return w.entries.sortedByDescending { it.value }.mapNotNull { shown[it.key] }.filter { !artistDisliked(it) }.take(maxOf(n, 12))
             .also { favMemo = Triple(fav.size, maxOf(n, 12), it); memoAt = System.currentTimeMillis() }.take(n)
     }
@@ -169,6 +195,7 @@ object Taste {
     @Synchronized fun skipped(t: Track) {
         val now = System.currentTimeMillis()
         val s = tracks.getOrPut(Library.key(t)) { Stat() }
+        favMemo = null
         s.skips++
         s.last = now
         if (t.artist.isNotBlank()) {
@@ -229,9 +256,9 @@ object Taste {
         val artist = if (ak.isNotEmpty()) (artists[ak] ?: 0) else 0
         var x = 0.0
         if (s != null) {
-            val ageMs = (now - s.last).coerceAtLeast(0L)
+            val ageMs = (now - s.lastPlay).coerceAtLeast(0L)
             val decay = timeDecay(ageMs)
-            x += 2.0 * ln(1.0 + s.plays) * (0.4 + 0.6 * decay) - 1.5 * s.skips * decay
+            x += 2.0 * ln(1.0 + s.plays) * (0.4 + 0.6 * decay) - 1.5 * s.skips * timeDecay(now - s.last)
             val totalSlots = s.slots.sum()
             val slotHits = s.slots[currentDaySlot()]
             if (totalSlots > 0 && slotHits > 0) {
@@ -282,7 +309,7 @@ object Taste {
 
     /** Часто пропускаемые песни и нелюбимых исполнителей радио и рекомендации не предлагают. */
     @Synchronized fun disliked(t: Track): Boolean {
-        if (artistDisliked(t.artist)) return true
+        if (hidden(t, true) || hidden(t, false) || artistDisliked(t.artist)) return true
         return tracks[Library.key(t)]?.let { it.skips >= 2 && it.skips > it.plays } ?: false
     }
 
@@ -303,7 +330,7 @@ object Taste {
         artistSkipCounts.forEach { (k, c) -> if (c > 0) sc.put(k, c) }
         val blk = JSONArray()
         blockedArtists.forEach { blk.put(it) }
-        return JSONObject().put("daily", JSONObject(daily)).put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc).put("blk", blk)
+        return JSONObject().put("hidden", JSONArray(exclusions.toList())).put("daily", JSONObject(daily)).put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc).put("blk", blk)
     }
 
     private val saveRevision = java.util.concurrent.atomic.AtomicLong()

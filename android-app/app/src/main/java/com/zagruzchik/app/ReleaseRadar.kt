@@ -198,6 +198,42 @@ object ReleaseRadar {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
+    private fun follows(ctx: Context) = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .getStringSet("follow", null)?.toSet()
+    private fun artists(ctx: Context): List<String> = follows(ctx)?.sorted()
+        ?: topFavoriteArtists().takeIf { Library.favorites.isNotEmpty() }.orEmpty()
+    private fun identity(item: ReleaseItem) = dedupeKey(item.artist, item.title)
+    fun weeklyTracks(ctx: Context): List<Track> {
+        val albums = News.releases.associateBy { dedupeKey(it.album.artist, it.album.title) }
+        return inbox(ctx).flatMap { release ->
+            albums[identity(release)]?.tracks?.takeIf { it.isNotEmpty() } ?: listOf(release.track)
+        }
+    }
+    fun unread(ctx: Context): Int {
+        val read = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getStringSet("read", emptySet()).orEmpty()
+        return inbox(ctx).count { identity(it) !in read }
+    }
+    private fun subscriptions(a: Activity, changed: () -> Unit) {
+        val selected = artists(a).toMutableSet()
+        val names = (selected + Library.favorites.map { it.artist.trim() }).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        if (names.isEmpty()) { a.auraSnack("Сначала добавьте трек в любимое"); return }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
+            .setTitle("Исполнители · до 12")
+            .setMultiChoiceItems(names.toTypedArray(), names.map { it in selected }.toBooleanArray()) { dialog, i, on ->
+                if (!on) selected.remove(names[i])
+                else if (selected.size < 12) selected.add(names[i])
+                else (dialog as? androidx.appcompat.app.AlertDialog)?.listView?.setItemChecked(i, false)
+            }.setPositiveButton("Сохранить") { _, _ ->
+                a.getSharedPreferences(PREFS_NAME, 0).edit().putStringSet("follow", selected.toSet()).remove("checked").apply()
+                cached = emptyList()
+                changed()
+            }.setNeutralButton("Автовыбор") { _, _ ->
+                a.getSharedPreferences(PREFS_NAME, 0).edit().remove("follow").remove("checked").apply()
+                cached = emptyList()
+                changed()
+            }.setNegativeButton("Отмена", null).show()
+    }
+
     private fun topFavoriteArtists(limit: Int = MAX_ARTISTS): List<String> {
         val fromFavorites = Library.favorites
             .map { it.artist.trim() }
@@ -281,19 +317,19 @@ object ReleaseRadar {
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("inbox", data.toString()).apply()
     }
 
-    fun checkDue(ctx: Context) {
+    fun checkDue(ctx: Context, onReady: () -> Unit = {}) {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (now - prefs.getLong("checked", 0L) in 0L until 6 * 3600000L || Library.favorites.isEmpty()) return
+        if (now - prefs.getLong("checked", 0L) in 0L until 6 * 3600000L || artists(ctx).isEmpty()) return
         prefs.edit().putLong("checked", now).apply()
-        checkAsync(ctx, notify = true)
+        checkAsync(ctx, notify = true) { onReady() }
     }
 
     internal fun recentFavorites(items: List<ReleaseItem>, names: Set<String>, since: String, today: String) =
         items.filter { it.releaseDate in since..today && it.artist.trim().lowercase() in names }
 
     private fun recent(items: List<ReleaseItem>) = recentFavorites(items,
-        Library.favorites.map { it.artist.trim().lowercase() }.filter { it.isNotBlank() }.toSet(),
+        artists(App.instance).map { it.trim().lowercase() }.toSet(),
         cutoffIso(6), cutoffIso(0))
 
     fun checkAsync(
@@ -318,7 +354,7 @@ object ReleaseRadar {
                 main.post { onReady(snapshot) }
                 return@execute
             }
-            val artists = topFavoriteArtists(MAX_ARTISTS)
+            val artists = if (notify || follows(app) != null) artists(app) else topFavoriteArtists(MAX_ARTISTS)
             val tasks = artists.flatMap { artist ->
                 listOf(
                     lookups.submit<List<ReleaseItem>> { fetchArtistAlbumsItunes(artist) },
@@ -354,7 +390,7 @@ object ReleaseRadar {
                 latestFallback = true
             }
 
-            if (collected.isEmpty()) {
+            if (collected.isEmpty() && !notify && follows(app) == null) {
                 collected.addAll(fallbackFromNews())
             }
 
@@ -486,6 +522,13 @@ object ReleaseRadar {
             setPadding(0, a.dp(4), 0, a.dp(14))
         }
         root.addView(subtitleView)
+        if (center) root.addView(TextView(a).apply {
+            text = "Подписки на исполнителей  ›"
+            textSize = 15f
+            setTextColor(0xFFD6BFFF.toInt())
+            setPadding(0, a.dp(10), 0, a.dp(16))
+            setOnClickListener { subscriptions(a) { dlg.dismiss(); showSheet(a, snack, true) } }
+        })
 
         val loadingBox = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -533,10 +576,12 @@ object ReleaseRadar {
 
         fun renderItems(all: List<ReleaseItem>) {
             val items = if (center) inbox(a) else all
+            val prefs = a.getSharedPreferences(PREFS_NAME, 0)
+            val read = prefs.getStringSet("read", emptySet()).orEmpty()
             loadingBox.visibility = View.GONE
             listHost.removeAllViews()
             subtitleView.text = when {
-                center -> "За неделю · до $MAX_ARTISTS исполнителей из любимого"
+                center -> "За неделю · подписок  ${artists(a).size}   /   новых  ${unread(a)}"
                 usedLatestFallback && items.isNotEmpty() ->
                     "Последние релизы ваших любимых исполнителей"
                 usedExtendedWindow && items.isNotEmpty() ->
@@ -557,6 +602,11 @@ object ReleaseRadar {
             }
             statusView.visibility = View.GONE
             listScroll.visibility = View.VISIBLE
+            if (center) {
+                prefs.edit().putStringSet("read", items.map(::identity).toSet()).apply()
+                NotificationManagerCompat.from(a).cancel(NOTIFY_ID)
+                (a as? MainActivity)?.updateReleaseBadge()
+            }
             items.forEachIndexed { idx, item ->
                 val row = LinearLayout(a).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -587,7 +637,7 @@ object ReleaseRadar {
 
                 val textCol = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
                 textCol.addView(TextView(a).apply {
-                    text = item.title
+                    text = if (center && identity(item) !in read) "●  ${item.title}" else item.title
                     textSize = 14.5f
                     setTextColor(Color.WHITE)
                     typeface = fontSemi

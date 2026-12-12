@@ -577,7 +577,7 @@ object TasteMapSheet {
             }
         }
 
-        val dna = analyzeDna(favs, historyTracks, tagsLookup)
+        val dna = analyzeDna(favs, historyTracks, tagsLookup).copy(totalHours = SoundDesk.weeklyMs(a) / 3600000.0)
         val topTags = runCatching {
             (historyTracks + favs).flatMap { Tags.of(it) }.groupingBy { it }.eachCount().entries
                 .filter { it.key !in setOf("русский", "иностранный", "без цензуры") }
@@ -652,6 +652,38 @@ object TasteMapSheet {
             addView(content)
         }
 
+        val period = TextView(a).apply {
+            setTextColor(0xFFDACBFF.toInt())
+            textSize = 15f
+            typeface = fontSemi
+            setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(6))
+        }
+        val stats = TextView(a).apply {
+            textSize = 15f
+            typeface = fontMed
+            setTextColor(Color.WHITE)
+            setLineSpacing(a.dp(4).toFloat(), 1f)
+            setPadding(a.dp(16), 0, a.dp(16), a.dp(16))
+        }
+        val periods = listOf("Сегодня" to 1, "За неделю" to 7, "За 30 дней" to 30)
+        var request = 0
+        fun updatePeriod(i: Int) {
+            val gen = ++request
+            period.text = periods[i].first + "  ⌄"
+            stats.text = "Считаем время…"
+            kotlin.concurrent.thread {
+                val result = runCatching { SoundDesk.summary(a, periods[i].second) }.getOrDefault("Статистика пока недоступна")
+                a.runOnUiThread { if (!a.isDestroyed && request == gen) stats.text = result }
+            }
+        }
+        content.addView(LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF312051.toInt(), 0xFF151322.toInt())).apply { cornerRadius = a.dp(20).toFloat() }
+            addView(period)
+            addView(stats)
+            setOnClickListener { showChoiceSheet(a, "Период", periods.map { it.first to "Время и лидеры" }) { updatePeriod(it) } }
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(16) })
+        updatePeriod(0)
         val plays = Taste.weeklyPlays()
         val counts = if (plays.isNotEmpty()) week.map { plays[Taste.dayKey(it)] ?: 0 } else week.mapIndexed { i, start ->
             historyEntries.count { it.time >= start && (i == 0 || it.time < week[i - 1]) }
@@ -680,7 +712,7 @@ object TasteMapSheet {
         }
         content.addView(bars, LinearLayout.LayoutParams(-1, a.dp(86)))
         content.addView(TextView(a).apply {
-            text = (if (leader != null) "В фокусе сегодня · ${leader.key}  ×${leader.value}\n" else "") +
+            text = (if (leader != null) "Больше разных треков · ${leader.key}  ×${leader.value}\n" else "") +
                 if (plays.isEmpty()) "Треки по дате последнего включения" else
                     "За сегодня · ${counts.first()}   /   За неделю · ${counts.sum()}\nУчтены повторы от 30 секунд с момента обновления."
             setTextColor(COLOR_TEXT_MUTED)
@@ -903,7 +935,7 @@ object TasteMapSheet {
                 dna.totalFavorites.toString(),
                 "Лайков в подборке",
                 "${dna.totalHistory} · ${String.format(Locale.US, "%.1f ч", dna.totalHours)}",
-                "Треки за неделю · оценка",
+                "Треки и время за 7 дней",
             ),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = a.dp(8)

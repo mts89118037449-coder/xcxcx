@@ -332,7 +332,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             // On all 5 main tabs, blend 72% active cover colors + 28% tab palette whenever a track is active
             if (!playerMode) {
                 val cover = sharedCoverColors
-                if (cover != null && cover.size >= 3) {
+                if (cover != null && cover.size >= 3 && appliedCoverVersion != sharedCoverVersion) {
                     val tabPal = TAB_PALETTES[currentTab.coerceIn(0, 4)]
                     val blended = blendPalettes(cover, tabPal, COVER_TINT_WEIGHT)
                     applyTargetPalette(blended)
@@ -879,7 +879,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         val p1 = phase * 1.22f + phaseOffset
         val dy1 = sin(p1.toDouble()).toFloat() * amp
         val dy2 = cos((p1 * 0.8f + 1.1f).toDouble()).toFloat() * amp
-        val dy3 = sin((p1 * 0.65f + 2.3f).toDouble()).toFloat() * amp * 0.7f
+        val dy3 = sin((p1 * 0.65f + 2.3f).toDouble()).toFloat() * amp * (0.7f + smoothHigh * 0.26f)
 
         ribbonPath.reset()
         ribbonPath.moveTo(w * 0.04f, h * yStart + dy1 * 0.45f)
@@ -1197,6 +1197,10 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 );
                 float f = fbm(p * 1.5 + 2.95 * r);
                 float smoke = smoothstep(0.18, 0.92, f);
+                float body = smoothstep(0.05, 0.8, uv.y);
+                smoke *= 1.0 + u_bass * body * 0.14;
+                p.x += u_mid * 0.15 * sin(t * 2.3 + uv.y * 5.0);
+                p.y += u_high * 0.08 * cos(uv.x * 6.0 - t * 1.8);
 
                 // Infinite endless scroll ribbons: anchored vertically in viewport via smooth wave breathing,
                 // while domain-warped smoke (p += u_cam) and ribbon wave phase travel infinitely with scroll!

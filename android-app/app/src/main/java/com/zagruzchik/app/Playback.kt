@@ -186,6 +186,9 @@ object Playback {
      * а через пару секунд его сменяет полная версия (SoundCloud → YouTube Music → YouTube).
      * Следующие песни готовятся заранее, пока играет текущая, — переход без пауз.
      */
+    fun restoreSaved(ctx: Context, items: List<QItem>, idx: Int, pos: Long) =
+        playQueue(ctx, items, idx, openScreen = true, auto = false, resumePosition = pos.coerceAtLeast(0L))
+
     fun playQueue(ctx: Context, items: List<QItem>, start: Int, openScreen: Boolean = true) = playQueue(ctx, items, start, openScreen, auto = false)
 
     fun playAura(ctx: Context, items: List<QItem>, session: AuraSession? = null) {
@@ -687,6 +690,15 @@ object Playback {
     /** Фоном сохраняем сетевой поток в MediaCache; для неперематываемых потоков (LightAudio и др.) сразу переключаемся на локальный файл. */
     private fun cacheAndUpgrade(app: Context, q: QItem, stream: StreamInfo) {
         if (!stream.url.startsWith("http")) return
+        if (q.pageUrl == null && q.directUrl == null && !stream.confirmedFlac &&
+            Streams.qualityScore(stream.url, stream.source) < 65 && Streams.chosen(q.track) == null) {
+            val liveGen = queueGen
+            main.postDelayed({
+                if (queueGen == liveGen && nowPlayingKey == Library.key(q.track) && hooked?.isPlaying == true &&
+                    app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false &&
+                    Streams.chosen(q.track) == null) Streams.live(q.track)
+            }, 12000L)
+        }
         if (MediaCache.has(q.track)) {
             upgradeToCachedIfUnseekable(app, q)
             return
@@ -731,14 +743,26 @@ object Playback {
     private fun hook(app: Context, c: MediaController) {
         if (hooked === c) return
         hooked = c
+        val initial = c.currentMediaItem?.mediaMetadata
+        if (initial != null && initial.extras?.getBoolean(X_PREVIEW) != true) {
+            current = initial.title?.toString()?.let { Track(it, initial.artist?.toString().orEmpty()) }
+            nowPlayingKey = current?.let(Library::key)
+            currentGen = queueGen
+            SoundDesk.clock(c.isPlaying, reset = true)
+        }
+        fun savePosition(ms: Long) {
+            current?.let { SoundDesk.checkpoint(app, it, ms, queue, nextToAdd - 1) }
+        }
         var lastPosition = 0L
         val samplePosition = object : Runnable {
             override fun run() {
                 if (hooked !== c || !c.isPlaying) return
                 lastPosition = position(c)
+                savePosition(lastPosition)
                 main.postDelayed(this, 8_000L)
             }
         }
+        if (c.isPlaying) samplePosition.run()
         c.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPositionDiscontinuity(
                 oldPosition: androidx.media3.common.Player.PositionInfo,
@@ -789,7 +813,7 @@ object Playback {
                 current = mediaItem?.takeIf { it.mediaMetadata.extras?.getBoolean(X_PREVIEW) != true }
                     ?.mediaMetadata?.let { m -> m.title?.toString()?.let { Track(it, m.artist?.toString().orEmpty()) } }
                 currentGen = if (current != null) queueGen else -1
-                currentSince = System.currentTimeMillis()
+                SoundDesk.clock(c.isPlaying, reset = true)
                 mediaItem?.let { remember(it) }
                 if (c.playbackState == androidx.media3.common.Player.STATE_READY) fill(app, queueGen)
             }
@@ -888,6 +912,8 @@ object Playback {
             // Фрагмент закончился, а полная версия ещё не готова — не тишина, а «подхватываю».
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (hooked === c) {
+                    SoundDesk.clock(isPlaying)
+                    if (!isPlaying) savePosition(position(c))
                     main.removeCallbacks(samplePosition)
                     if (isPlaying) samplePosition.run() else if (position(c) > 0L) lastPosition = position(c)
                 }
@@ -1062,7 +1088,7 @@ object Playback {
 
     // Что играет и с какого момента — чтобы понять, дослушали песню или пролистнули.
     private var current: Track? = null
-    private var currentSince = 0L
+
 
     /** Предпочтения: дослушано (больше 30 с) — нравится, переключено раньше — нет. В Ауре — живая перестройка очереди. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -1070,7 +1096,8 @@ object Playback {
         val t = current?.takeIf { it.title.isNotBlank() && !it.artist.equals("Скачано") } ?: return
         val wasPrev = skipped && ignoreNextSkip
         if (wasPrev) ignoreNextSkip = false
-        val listened = System.currentTimeMillis() - currentSince
+        val listened = SoundDesk.elapsed()
+        SoundDesk.record(t, listened)
         if (!wasPrev) {
             when {
                 skipped && listened < 30_000 -> Taste.skipped(t)
@@ -1158,7 +1185,7 @@ object Playback {
                     } else cancelPendingSkip()
                 }
                 skipDispatch = dispatch
-                main.postDelayed(dispatch, 90L)
+                main.postDelayed(dispatch, if (Streams.cachedFor(queue[target].track) != null || queue[target].local != null) 35L else 75L)
             } else if (radioGen == queueGen || auraGen == queueGen) {
                 requestedIndex = nextToAdd
                 if (auraGen == queueGen) maybeRefillAura(app, queueGen, force = true)
@@ -1209,11 +1236,11 @@ object Playback {
     }
 
     private const val READY_TRACKS = 6
-    private const val AHEAD = 5
+    private const val AHEAD = 7
 
     private var aheadGen = -1
     private fun prefetchAhead(from: Int) {
-        val next = queue.drop(from).take(AHEAD).filter { it.local == null && it.directUrl == null && !MediaCache.has(it.track) }
+        val next = queue.asSequence().drop(from).take(if (runCatching { App.instance.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered }.getOrNull() == false) AHEAD else 5).toList().filter { it.local == null && it.directUrl == null && !MediaCache.has(it.track) }
         val unresolved = next.filter { q ->
             val head = HeadCache.entry(q.track).takeIf { q.pageUrl == null }
             if (head != null && !HeadCache.ready(head)) HeadCache.resolveAsync(head)

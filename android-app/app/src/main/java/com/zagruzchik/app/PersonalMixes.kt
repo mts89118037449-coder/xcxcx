@@ -26,6 +26,55 @@ object PersonalMixes {
         DANCE("Танцы", "Танцевальные треки и реггетон", setOf("танцевальная", "реггетон", "jumpstyle"), setOf("медленная", "slowed")),
     }
 
+    fun collections(a: ComponentActivity) {
+        val choices = listOf(
+            "Сейчас на повторе" to "Повторные включения за последние две недели",
+            "Твоё новое звучание" to "Новые песни с близкими тегами",
+            "Похожие на последние любимые" to "По мотивам последних десяти лайков",
+            "Забытые любимые" to "Давно не включали",
+            "Вне привычного" to "Другие исполнители и жанры",
+            "Вечерняя аура" to "Соул, джаз и акустика",
+            "Открытия недели" to "Недавно вышедшие песни из радара"
+        )
+        showChoiceSheet(a, "Персональные подборки", choices) { index ->
+            if (index == 3) { play(a, Mode.REDISCOVER); return@showChoiceSheet }
+            if (index == 5) { generate(a, Mode.MOOD, Mood.EVENING); return@showChoiceSheet }
+            val overlay = AuraOverlay.show(a, choices[index].first)
+            thread {
+                val list = runCatching {
+                    val since = System.currentTimeMillis() - 14 * 86400000L
+                    val recent = History.all.filter { it.kind == Kind.MUSIC && it.time >= since }.map { it.track }
+                    val likes = Library.favorites
+                    val seeds = likes.take(10)
+                    val tags = seeds.flatMap { Tags.of(it) }.groupingBy { it }.eachCount().mapValues { it.value.toDouble() }
+                    val tracks = when (index) {
+                        0 -> recent.filter { Taste.repeats(it) >= 2 && Taste.playedSince(Library.key(it), since) }.sortedByDescending(Taste::repeats)
+                        1 -> {
+                            val profile = Tags.profile()
+                            Recs.today(a).sortedByDescending { Tags.cosineScore(profile, Tags.of(it)) }
+                        }
+                        2 -> (Recs.today(a) + likes.drop(10) + recent).filter { it !in seeds }.map {
+                            it to (Tags.cosineScore(tags, Tags.of(it)) + if (seeds.any { s -> s.artist.equals(it.artist, true) }) 0.6 else 0.0)
+                        }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+                        4 -> {
+                            val familiar = Taste.favoriteArtists(15).map(Match::norm).toSet()
+                            val profile = Tags.profile()
+                            Recs.today(a).filter { Match.norm(it.artist) !in familiar }.sortedBy { Tags.cosineScore(profile, Tags.of(it)) }
+                        }
+                        else -> ReleaseRadar.weeklyTracks(a)
+                    }
+                    tracks.distinctBy(Library::key).filterNot(Taste::disliked).take(35).map { Playback.QItem(it, Library.localFor(it), it.url) }
+                }.getOrDefault(emptyList())
+                a.runOnUiThread {
+                    if (overlay.cancelled || a.isFinishing || a.isDestroyed) return@runOnUiThread
+                    if (!a.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) { overlay.dismiss(now = true); return@runOnUiThread }
+                    if (list.isEmpty()) { overlay.say("Пока недостаточно подходящих треков"); overlay.dismiss(1200) }
+                    else { Playback.playQueue(a, list, 0); overlay.dismiss() }
+                }
+            }
+        }
+    }
+
     fun play(activity: ComponentActivity, mode: Mode) {
         if (mode == Mode.MOOD) {
             showChoiceSheet(activity, "Настроение", Mood.entries.map { it.title to it.detail }) {
