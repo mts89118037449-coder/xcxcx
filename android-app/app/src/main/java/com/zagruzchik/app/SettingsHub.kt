@@ -853,8 +853,8 @@ object SettingsHub {
                 RowItem(
                     icon = R.drawable.ic_send,
                     title = "Перенос по коду / QR",
-                    value = "Мгновенно",
-                    hint = "Перенести лайки, плейлисты и настройки на другой телефон за 3 секунды",
+                    value = "Wi-Fi",
+                    hint = "Перенести лайки, плейлисты и настройки по общей сети Wi-Fi",
                 ) {
                     openChildSheet(a, dismiss) {
                         QrSync.showSheet(a, snack = snack, onRestored = onQrRestored)

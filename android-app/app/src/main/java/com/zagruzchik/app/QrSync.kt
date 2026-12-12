@@ -10,13 +10,11 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
-import android.util.Base64
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -29,35 +27,12 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.OutputStreamWriter
-import java.net.HttpURLConnection
-import java.net.URL
-import java.security.SecureRandom
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 import kotlin.concurrent.thread
 import kotlin.math.abs
 import kotlin.math.max
 
-/**
- * Мгновенная синхронизация профиля SoundAura между устройствами
- * по реальному ISO 18004 QR-коду (Version 3-L, 29×29) и 6-значному коду
- * через ntfy.sh с хранением 12 часов.
- */
 object QrSync {
-    private const val NTFY_BASE = "https://ntfy.sh/soundaura_qr_"
-    private const val USER_AGENT = "SoundAura/26"
-    private const val CONNECT_TIMEOUT_MS = 8_000
-    private const val READ_TIMEOUT_MS = 10_000
-    private const val MAX_PAYLOAD_CHARS = 3_500
-    private const val GZ_PREFIX = "GZ:"
-    private const val CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    private const val CODE_LENGTH = 6
-
     // ISO 18004 QR Version 3, Error Correction Level L
     private const val QR_SIZE = 29
     private const val QR_DATA_CODEWORDS = 55
@@ -72,20 +47,7 @@ object QrSync {
     private const val COLOR_NEON_START = 0xFF9D4EDD.toInt()
     private const val COLOR_NEON_END = 0xFFE0115F.toInt()
 
-    private val secureRandom = SecureRandom()
     private val main by lazy { Handler(Looper.getMainLooper()) }
-
-    /**
-     * Генерирует чистый 6-значный код из заглавных латинских букв и цифр (без 0/O и 1/I).
-     */
-    internal fun generateCode(length: Int = CODE_LENGTH): String {
-        val sb = StringBuilder(length)
-        repeat(length) {
-            sb.append(CODE_ALPHABET[secureRandom.nextInt(CODE_ALPHABET.length)])
-        }
-        return sb.toString()
-    }
-
     /**
      * Очищает введённый код или ссылку от префиксов, пробелов и расширений.
      * Примеры:
@@ -124,133 +86,6 @@ object QrSync {
             }
         }
         return lastMessage
-    }
-
-    /**
-     * Обрезает массив `favorites` в JSON профиля до последних [maxFavorites] треков,
-     * чтобы сжатый профиль гарантированно уложился в лимит ntfy.sh (4 КБ).
-     */
-    internal fun trimProfileJson(json: String, maxFavorites: Int = 100): String {
-        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return json
-        trimArrayField(obj, "favorites", maxFavorites)
-        return obj.toString()
-    }
-
-    private fun trimArrayField(obj: JSONObject, key: String, maxLen: Int) {
-        val arr = obj.optJSONArray(key)
-        if (arr != null && arr.length() > maxLen) {
-            val trimmed = JSONArray()
-            for (i in 0 until maxLen) {
-                trimmed.put(arr.get(i))
-            }
-            obj.put(key, trimmed)
-            return
-        }
-        val mapObj = obj.optJSONObject(key)
-        if (mapObj != null && mapObj.length() > maxLen) {
-            val trimmedObj = JSONObject()
-            val keys = mapObj.keys()
-            var count = 0
-            while (keys.hasNext() && count < maxLen) {
-                val k = keys.next()
-                trimmedObj.put(k, mapObj.get(k))
-                count++
-            }
-            obj.put(key, trimmedObj)
-        }
-    }
-
-    private fun trimPlaylists(obj: JSONObject, maxPlaylists: Int, maxTracksPerPlaylist: Int) {
-        val pls = obj.optJSONArray("playlists") ?: return
-        val out = JSONArray()
-        val limit = minOf(pls.length(), maxPlaylists)
-        for (i in 0 until limit) {
-            val item = pls.opt(i)
-            if (item is JSONObject) {
-                val copy = JSONObject(item.toString())
-                for (tracksKey in listOf("tracks", "items", "songs")) {
-                    trimArrayField(copy, tracksKey, maxTracksPerPlaylist)
-                }
-                out.put(copy)
-            } else {
-                out.put(item)
-            }
-        }
-        obj.put("playlists", out)
-    }
-
-    private fun compressPayload(text: String): String {
-        val baos = ByteArrayOutputStream()
-        GZIPOutputStream(baos).use { gz ->
-            gz.write(text.toByteArray(Charsets.UTF_8))
-        }
-        val bytes = baos.toByteArray()
-        val b64 = runCatching { Base64.encodeToString(bytes, Base64.NO_WRAP) }
-            .getOrElse { java.util.Base64.getEncoder().encodeToString(bytes) }
-        return GZ_PREFIX + b64
-    }
-
-    private fun decompressPayload(payload: String): String {
-        if (!payload.startsWith(GZ_PREFIX)) return payload
-        val rawBytes = Base64.decode(payload.removePrefix(GZ_PREFIX), Base64.DEFAULT)
-        return GZIPInputStream(ByteArrayInputStream(rawBytes)).bufferedReader(Charsets.UTF_8).use { it.readText() }
-    }
-
-    /**
-     * Сжимает JSON профиля в GZIP+Base64, гарантируя размер <= [MAX_PAYLOAD_CHARS] (3500 байт)
-     * даже для больших библиотек (1,300+ треков).
-     */
-    internal fun prepareCompressedProfile(json: String): String {
-        fun finish(payload: String): String {
-            runCatching { AppLog.add("QR: загрузка профиля (${payload.length} байт)") }
-            return payload
-        }
-
-        var payload = compressPayload(json)
-        if (payload.length <= MAX_PAYLOAD_CHARS) return finish(payload)
-
-        val obj = runCatching { JSONObject(json) }.getOrNull() ?: return finish(payload)
-
-        // Шаг 1: обрезаем favorites до 100
-        trimArrayField(obj, "favorites", 100)
-        payload = compressPayload(obj.toString())
-        if (payload.length <= MAX_PAYLOAD_CHARS) return finish(payload)
-
-        // Шаг 2: обрезаем history, recent, searchHistory, bookmarks, plays, skips до 20
-        for (key in listOf("history", "recent", "searchHistory", "bookmarks", "plays", "skips")) {
-            trimArrayField(obj, key, 20)
-        }
-        payload = compressPayload(obj.toString())
-        if (payload.length <= MAX_PAYLOAD_CHARS) return finish(payload)
-
-        // Шаг 3: удаляем taste, plays, skips, history, recent, searchHistory
-        for (key in listOf("taste", "plays", "skips", "history", "recent", "searchHistory")) {
-            obj.remove(key)
-        }
-        payload = compressPayload(obj.toString())
-        if (payload.length <= MAX_PAYLOAD_CHARS) return finish(payload)
-
-        // Шаг 4: обрезаем playlists до 10 плейлистов × 25 треков
-        trimPlaylists(obj, 10, 25)
-        payload = compressPayload(obj.toString())
-        if (payload.length <= MAX_PAYLOAD_CHARS) return finish(payload)
-
-        // Шаг 5: прогрессивно обрезаем favorites (80, 50, 30, 15) до укладывания в лимит
-        for (cap in intArrayOf(80, 50, 30, 15)) {
-            trimArrayField(obj, "favorites", cap)
-            payload = compressPayload(obj.toString())
-            if (payload.length <= MAX_PAYLOAD_CHARS) return finish(payload)
-        }
-
-        // Последний рубеж, если плейлисты всё ещё слишком большие
-        trimPlaylists(obj, 5, 10)
-        payload = compressPayload(obj.toString())
-        if (payload.length <= MAX_PAYLOAD_CHARS) return finish(payload)
-
-        obj.remove("playlists")
-        obj.remove("bookmarks")
-        payload = compressPayload(obj.toString())
-        return finish(payload)
     }
 
     // -------------------------------------------------------------------------
@@ -482,16 +317,9 @@ object QrSync {
         return rem
     }
 
-    /**
-     * Рендерит реальный сканируемый QR-код ISO 18004 (29×29) с белой тихой зоной (4 модуля)
-     * на скруглённой белой карточке + крупный читаемый 6-значный код снизу.
-     * Кодирует URL `"https://ntfy.sh/soundaura_qr_<lowercase_code>"`.
-     */
     internal fun renderVisualCode(code: String, sizePx: Int = 480): Bitmap {
-        val clean = normalizeCode(code).ifEmpty { "SOUNDAURA" }
-        val qrUrl = "${NTFY_BASE}${clean.lowercase()}"
-        val matrix = encodeQrMatrix(qrUrl)
-
+        require(ProfileLink.valid(code))
+        val matrix = encodeQrMatrix(code)
         val size = sizePx.coerceIn(200, 1440)
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -526,83 +354,20 @@ object QrSync {
             }
         }
 
-        val displayCode = clean.chunked(3).joinToString(" ")
-        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF0E0B1A.toInt()
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-            textSize = size * 0.072f
-        }
-        val textY = size - size * 0.055f
-        canvas.drawText(displayCode, size * 0.5f, textY, textPaint)
-
         return bmp
     }
 
-    /**
-     * Экспортирует профиль через [ProfileBackup.export], сжимает GZIP+Base64
-     * (гарантированно <= 3500 байт) и загружает на `https://ntfy.sh/soundaura_qr_<code>`.
-     * Возвращает короткий 6-значный код (например, `A7K9M2`) или `null` при ошибке сети.
-     */
-    fun uploadProfile(ctx: Context): String? {
-        val json = runCatching { ProfileBackup.export(ctx) }.getOrNull() ?: return null
-        val payload = runCatching { prepareCompressedProfile(json) }.getOrNull() ?: return null
-        val code = generateCode()
-        val conn = (URL("${NTFY_BASE}${code.lowercase()}").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            doOutput = true
-            doInput = true
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Cache", "yes")
-            setRequestProperty("Content-Type", "text/plain; charset=UTF-8")
+    private fun wifi(ctx: Context): Pair<android.net.Network, java.net.Inet4Address> {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        for (network in cm.allNetworks) {
+            if (cm.getNetworkCapabilities(network)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) != true) continue
+            val ip = cm.getLinkProperties(network)?.linkAddresses?.map { it.address }
+                ?.filterIsInstance<java.net.Inet4Address>()?.firstOrNull { it.isSiteLocalAddress } ?: continue
+            return network to ip
         }
-        return try {
-            OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
-            if (conn.responseCode !in 200..299) return null
-            runCatching { conn.inputStream.use { it.readBytes() } }
-            code
-        } catch (_: Throwable) {
-            null
-        } finally {
-            conn.disconnect()
-        }
+        error("Подключитесь к общей сети Wi-Fi с локальным IPv4 или используйте JSON")
     }
 
-    /**
-     * Скачивает профиль по короткому коду с `https://ntfy.sh/soundaura_qr_<code>/json?poll=1&since=12h`
-     * и восстанавливает его через [ProfileBackup.restore].
-     */
-    fun downloadProfile(ctx: Context, code: String): Boolean {
-        val cleanCode = normalizeCode(code)
-        if (cleanCode.isEmpty()) return false
-        val url = "${NTFY_BASE}${cleanCode.lowercase()}/json?poll=1&since=12h"
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("User-Agent", USER_AGENT)
-        }
-        return try {
-            if (conn.responseCode !in 200..299) return false
-            val ndjson = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val message = extractLastNtfyMessage(ndjson) ?: return false
-            val restoredJson = decompressPayload(message.trim())
-            if (restoredJson.isBlank()) return false
-            ProfileBackup.restore(ctx, restoredJson.toByteArray(Charsets.UTF_8).inputStream())
-            true
-        } catch (_: Throwable) {
-            false
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    /**
-     * Стеклянная панель синхронизации профиля в стиле Cosmic Neon Aura с двумя вкладками:
-     * «Отправить профиль» (мгновенная генерация реального QR-кода) и «Принять по коду».
-     */
     fun showSheet(a: Activity, snack: (String) -> Unit, onRestored: () -> Unit = {}) {
         val dlg = BottomSheetDialog(a)
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
@@ -636,7 +401,7 @@ object QrSync {
             typeface = fontSemi
         })
         root.addView(TextView(a).apply {
-            text = "Отсканируйте QR-код камерой или введите 6-значный код на другом устройстве"
+            text = "Оба телефона должны быть в одной сети Wi-Fi и с версией 10.1.1 или новее. На втором телефоне скопируйте текст QR камерой и вставьте в «Принять по коду». Доступ к профилю есть у каждого, кто видит код."
             textSize = 13f
             setTextColor(COLOR_TEXT_SUBTITLE)
             typeface = fontReg
@@ -704,7 +469,7 @@ object QrSync {
         )
 
         val codeLabel = TextView(a).apply {
-            text = "Создаю QR-код…"
+            text = "Нажмите «Создать QR» на исходном телефоне"
             textSize = 14.5f
             typeface = fontMed
             setTextColor(COLOR_TEXT_SUBTITLE)
@@ -714,7 +479,7 @@ object QrSync {
         sendPane.addView(codeLabel)
 
         var currentCode: String? = null
-        var isUploading = false
+
 
         val copyBtn = TextView(a).apply {
             text = "Скопировать код"
@@ -730,7 +495,7 @@ object QrSync {
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                 cm.setPrimaryClip(ClipData.newPlainText("SoundAura Sync", c))
-                snack("Код $c скопирован")
+                snack("Код скопирован")
             }
         }
 
@@ -747,7 +512,7 @@ object QrSync {
                 val c = currentCode ?: return@setOnClickListener
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "Код синхронизации SoundAura: $c")
+                    putExtra(Intent.EXTRA_TEXT, c)
                 }
                 runCatching { a.startActivity(Intent.createChooser(intent, "Отправить код")) }
             }
@@ -764,43 +529,47 @@ object QrSync {
             background = glassButtonBg(15)
         }
 
+        var session: ProfileLink.Session? = null
+        var generation = 0
+        fun stopSending() {
+            generation++
+            session?.close()
+            session = null
+            currentCode = null
+            listOf(qrImage, copyBtn, shareBtn).forEach { it.visibility = View.GONE }
+            refreshBtn.isEnabled = true
+            refreshBtn.text = "Создать QR"
+            codeLabel.text = "Чтобы передать профиль, создайте новый QR"
+        }
+        dlg.setOnDismissListener { stopSending() }
+        refreshBtn.visibility = View.VISIBLE
+        refreshBtn.text = "Создать QR"
         fun startUpload() {
-            if (isUploading) return
-            isUploading = true
+            stopSending()
+            val id = generation
             refreshBtn.isEnabled = false
-            refreshBtn.alpha = 0.55f
-            codeLabel.setTextColor(COLOR_TEXT_SUBTITLE)
-            codeLabel.typeface = fontMed
-            codeLabel.text = "Создаю QR-код…"
-            val appCtx = a.applicationContext
-            thread(name = "sa-qr-upload") {
-                val code = uploadProfile(appCtx)
-                val bmp = code?.let { renderVisualCode(it, 520) }
+            codeLabel.text = "Готовлю профиль…"
+            thread(name = "sa-profile") {
+                val result = runCatching {
+                    ProfileLink.serve(wifi(a).second, ProfileBackup.export(a.applicationContext))
+                }
                 main.post {
-                    isUploading = false
-                    if (a.isDestroyed || !dlg.isShowing) return@post
+                    if (id != generation || !dlg.isShowing || a.isDestroyed) {
+                        result.getOrNull()?.close()
+                        return@post
+                    }
                     refreshBtn.isEnabled = true
-                    refreshBtn.alpha = 1f
-                    refreshBtn.visibility = View.VISIBLE
-                    if (code != null && bmp != null) {
-                        currentCode = code
-                        qrImage.setImageBitmap(bmp)
-                        qrImage.visibility = View.VISIBLE
-                        codeLabel.text = "Код действует 12 часов: $code"
-                        codeLabel.typeface = fontBold
-                        codeLabel.setTextColor(COLOR_TEXT_PRIMARY)
-                        copyBtn.visibility = View.VISIBLE
-                        shareBtn.visibility = View.VISIBLE
+                    result.onSuccess { active ->
+                        session = active
+                        currentCode = active.code
+                        qrImage.setImageBitmap(renderVisualCode(active.code, 520))
+                        listOf(qrImage, copyBtn, shareBtn).forEach { it.visibility = View.VISIBLE }
+                        codeLabel.text = "Оставьте окно открытым. Код действует до 5 минут."
                         refreshBtn.text = "Обновить код"
-                        refreshBtn.setTextColor(COLOR_TEXT_SUBTITLE)
-                        refreshBtn.background = glassButtonBg(15)
-                    } else {
-                        codeLabel.text = "Не удалось загрузить профиль — проверьте интернет"
-                        codeLabel.setTextColor(COLOR_TEXT_SUBTITLE)
-                        refreshBtn.text = "Повторить"
-                        refreshBtn.setTextColor(COLOR_TEXT_PRIMARY)
-                        refreshBtn.background = neonButtonBg(16)
-                        snack("Не удалось загрузить профиль — проверьте интернет")
+                        main.postDelayed({ if (id == generation) stopSending() }, 300000)
+                    }.onFailure {
+                        codeLabel.text = if (it is IllegalStateException || it is IllegalArgumentException) it.message
+                            else "Не удалось создать передачу. Используйте резервную копию JSON."
                     }
                 }
             }
@@ -847,7 +616,7 @@ object QrSync {
         }
 
         val codeInput = EditText(a).apply {
-            hint = "Код, например A7K9M2"
+            hint = "Код SA2…"
             setHintTextColor(0x88B8B3C8.toInt())
             setTextColor(COLOR_TEXT_PRIMARY)
             textSize = 15.5f
@@ -883,7 +652,7 @@ object QrSync {
                 if (normalized.isNotEmpty()) {
                     codeInput.setText(normalized)
                     codeInput.setSelection(normalized.length)
-                    snack("Код вставлен: $normalized")
+                    snack("Код вставлен")
                 } else {
                     snack("В буфере обмена нет кода")
                 }
@@ -919,8 +688,8 @@ object QrSync {
 
         syncBtn.setOnClickListener {
             val entered = normalizeCode(codeInput.text?.toString().orEmpty())
-            if (entered.length < 4) {
-                snack("Введите корректный 6-значный код синхронизации")
+            if (!ProfileLink.valid(entered.uppercase())) {
+                syncBtn.text = "Нужен новый код SA2 с исходного телефона"
                 return@setOnClickListener
             }
             syncBtn.isEnabled = false
@@ -928,18 +697,25 @@ object QrSync {
             syncBtn.text = "Загружаю профиль…"
             val appCtx = a.applicationContext
             thread(name = "sa-qr-download") {
-                val ok = downloadProfile(appCtx, entered)
+                val result = runCatching {
+                    val bytes = ProfileLink.receive(entered.uppercase(), wifi(appCtx).first.socketFactory.createSocket())
+                    ProfileBackup.restore(appCtx, bytes.inputStream())
+                }
                 main.post {
                     if (a.isDestroyed || !dlg.isShowing) return@post
                     syncBtn.isEnabled = true
                     syncBtn.alpha = 1f
-                    syncBtn.text = "Синхронизировать"
-                    if (ok) {
-                        onRestored()
-                        snack("Профиль успешно синхронизирован")
+                    result.onSuccess {
                         dlg.dismiss()
-                    } else {
-                        snack("Код не найден, устарел (действует 12 ч) или нет сети")
+                        onRestored()
+                        snack("Новых лайков: ${it.added} · Настроек: ${it.settings}")
+                    }.onFailure {
+                        syncBtn.text = when (it) {
+                            is java.io.IOException -> "Проверьте Wi-Fi и окно отправителя. Повторить"
+                            is java.security.GeneralSecurityException -> "Код неверный. Создайте новый QR"
+                            is IllegalStateException -> it.message
+                            else -> "Ошибка профиля. Попробуйте копию JSON"
+                        }
                     }
                 }
             }
@@ -953,6 +729,7 @@ object QrSync {
         root.addView(receivePane, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         fun selectTab(send: Boolean) {
+            if (!send) stopSending()
             styleTab(tabSend, send)
             styleTab(tabReceive, !send)
             sendPane.visibility = if (send) View.VISIBLE else View.GONE
@@ -1002,7 +779,6 @@ object QrSync {
         }
         dlg.show()
 
-        // Мгновенно запускаем создание QR-кода при открытии панели
-        startUpload()
+
     }
 }

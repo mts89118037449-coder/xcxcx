@@ -50,6 +50,7 @@ object ProfileBackup {
                 .put("tracks", JSONArray(list.tracks.map { Library.trackJson(portable(it)) }))
         }
         val document = JSONObject().put("format", FORMAT).put("version", VERSION).put("settings", settings)
+            .put("aura", AuraTuner.encode(AuraTuner.current))
             .put("favorites", JSONArray(favorites)).put("playlists", JSONArray(playlists))
             .put("albums", JSONArray(Library.albums.map(::art))).put("taste", Taste.backup()).put("tags", Tags.backup()).toString()
         require(document.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Файл профиля слишком большой" }
@@ -105,6 +106,14 @@ object ProfileBackup {
         Library.mergePlaylists(lists)
         root.optJSONObject("taste")?.let(Taste::restore)
         root.optJSONObject("tags")?.let(Tags::restore)
+        root.optString("aura").takeIf { it.startsWith("[") && it.length <= 4096 }?.let { raw ->
+            val config = AuraTuner.decode(raw)
+            if (AuraTuner.encode(config) == raw) {
+                ctx.getSharedPreferences("aura_tuning", 0).edit().putString("active", raw).apply()
+                AuraTuner.restore(ctx)
+                imported++
+            }
+        }
         Recs.invalidate(ctx)
         return Result(added, imported)
     }

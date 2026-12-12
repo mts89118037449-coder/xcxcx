@@ -31,7 +31,7 @@ class SoundAuraV25Test {
     }
 
     @Test
-    fun qrCompressedProfileFitsNtfyLimitEvenForLargeLibrary() {
+    fun qrTransfersFullLibraryAndRejectsWrongKey() {
         val favs = JSONArray()
         for (i in 0 until 1400) {
             favs.put(JSONObject().apply {
@@ -46,8 +46,17 @@ class SoundAuraV25Test {
                 for (i in 0 until 200) put("artist_$i", i * 3)
             })
         }
-        val payload = QrSync.prepareCompressedProfile(root.toString())
-        assertTrue("Payload must be <= 3500 chars for ntfy.sh, got ${payload.length}", payload.length <= 3500)
+        root.put("playlists", JSONArray().put(JSONObject().put("tracks", favs)))
+        root.put("settings", JSONObject().put("theme","amoled"))
+        val ip = java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().first { it.isSiteLocalAddress }
+        ProfileLink.serve(ip, root.toString()).use { session ->
+            val code = session.code
+            assertTrue(code.length <= 53)
+            val bad = code.dropLast(1) + if (code.last() == 'A') "B" else "A"
+            assertTrue(runCatching { ProfileLink.receive(bad, java.net.Socket()) }.exceptionOrNull() is java.security.GeneralSecurityException)
+            assertEquals(root.toString(), String(ProfileLink.receive(code, java.net.Socket())))
+        }
     }
 
     @Test
