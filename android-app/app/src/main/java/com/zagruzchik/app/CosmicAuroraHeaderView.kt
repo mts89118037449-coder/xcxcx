@@ -195,6 +195,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private var smoothPlaybackIntensity = 1f
     private var running = false
     private var lastFrameNanos = 0L
+    private var cachedEco = false
+    private var ecoCheckedAt = 0L
     private var slowFrames = 0
     private var reducedUntil = 0L
     private var lastDrawNanos = 0L
@@ -318,7 +320,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             }
 
             // В eco-режиме плавно снижаем частоту обновлений (~30fps), не останавливая аврору
-            val isEco = runCatching { BatteryEcoMode.isEcoActive(context) }.getOrDefault(false)
+            if (frameTimeNanos - ecoCheckedAt > 1000000000L || ecoCheckedAt == 0L) {
+                ecoCheckedAt = frameTimeNanos
+                cachedEco = runCatching { BatteryEcoMode.isEcoActive(context) }.getOrDefault(false)
+            }
+            val isEco = cachedEco
             if (frameTimeNanos > reducedUntil && lastDrawNanos != 0L) {
                 slowFrames = if (frameTimeNanos - lastDrawNanos > 26000000L) slowFrames + 1 else 0
                 if (slowFrames >= 5) {
@@ -1196,6 +1202,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 p -= u_drag * g * 0.48;
 
                 float t = u_time * 0.36;
+                float breath = sin(t * 1.3 + p.x * 2.2 + p.y);
+                p += float2(0.042 * breath * (1.0 + u_mid), 0.052 * cos(t + p.x * 2.1) * (1.0 + u_high));
                 p += (0.085 + 0.136 * u_bass) * float2(sin(p.y * 4.1 + t * 2.2), cos(p.x * 3.6 - t * 1.9));
 
                 // Domain-warping smoke

@@ -151,7 +151,18 @@ class PlaybackService : MediaSessionService() {
             )
         }
         player.addListener(object : androidx.media3.common.Player.Listener {
+            private fun updateGain(format: androidx.media3.common.Format?) {
+                val db = ReplayGain.read(format?.metadata)
+                if (ReplayGain.trackDb == db) return
+                ReplayGain.trackDb = db
+                AudioFx.apply(this@PlaybackService)
+            }
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                val selected = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                updateGain(selected?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) } })
+            }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                updateGain(null)
                 SoundDesk.activeSource = ""
                 SoundDesk.quality = ""
                 SoundDesk.playingKey = mediaItem?.mediaMetadata?.let { Library.key(Track(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty())) }
@@ -166,6 +177,7 @@ class PlaybackService : MediaSessionService() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     player.audioFormat?.let { f ->
+                        if (f.metadata != null) updateGain(f)
                         val rate = f.averageBitrate.takeIf { it > 0 }
                         SoundDesk.quality = listOfNotNull(
                             f.sampleMimeType?.substringAfter('/')?.uppercase()?.replace("MP4A-LATM", "AAC")?.replace("MPEG", "MP3"),
@@ -296,6 +308,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        ReplayGain.trackDb = null
         Cast.isPlayingRemotely = false
         cast?.setSessionAvailabilityListener(null)
         cast?.release()

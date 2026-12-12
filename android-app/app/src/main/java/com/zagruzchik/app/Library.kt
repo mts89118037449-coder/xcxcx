@@ -401,6 +401,11 @@ object Library {
     fun unlisten(l: () -> Unit) { listeners -= l }
 
     /** Скачанная музыка: песня + файл. Новые — первыми. */
+    internal fun duplicates(items: List<Pair<Track,SavedFile>>) =
+        items.distinctBy { it.second.uri }.filter { it.first.title.isNotBlank() }
+            .groupBy { Match.streamKey(it.first) to it.first.explicit }.values
+            .filter { it.size > 1 }.sortedByDescending { it.size }
+
     fun downloaded(): List<Pair<Track, SavedFile>> = synchronized(this) { refreshDownloaded(); dl }
 
     /** Скачанный файл этой песни, если есть. */

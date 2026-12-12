@@ -734,6 +734,31 @@ class LibraryPage(
         val music = Library.downloaded().filter { (t, f) -> matches(t.artist + " " + t.title) || matches(f.name) }
         val videos = Jobs.all.filter { it.status == Status.DONE && it.kind == Kind.VIDEO && matches(it.title) }
         if (music.isEmpty() && videos.isEmpty()) return empty("Скачанного пока нет.\nСкачайте песню или поставьте ♥ — она появится здесь.")
+        if (music.size > 1) content.addView(TextView(a).apply {
+            text = "Найти похожие файлы   ›"
+            typeface = font(R.font.onest_semibold)
+            textSize = 16f
+            setTextColor(0xFFB9AAFF.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = a.dp(52)
+            setOnClickListener {
+                isEnabled = false
+                kotlin.concurrent.thread {
+                    val groups = Library.duplicates(music)
+                    a.runOnUiThread {
+                        isEnabled = true
+                        if (a.isDestroyed || a.isFinishing) return@runOnUiThread
+                        if (groups.isEmpty()) snack("Совпадений по названию и исполнителю нет")
+                        else showChoiceSheet(a,"Возможные дубли",groups.map { it.first().first.label to "Файлов · ${it.size}" }) { pos ->
+                            val entries = groups[pos]
+                            showChoiceSheet(a,"Сравнить на слух",entries.map { it.second.name to it.second.mime }) { i ->
+                                Playback.playQueue(a,entries.map { Playback.QItem(it.first,it.second) },i)
+                            }
+                        }
+                    }
+                }
+            }
+        })
         val items = music.map { (t, f) -> Playback.QItem(t, f) }
         if (videos.isNotEmpty()) {
             content.addView(TextView(a, null, 0, R.style.SectionTitle).apply { text = "Видео" })

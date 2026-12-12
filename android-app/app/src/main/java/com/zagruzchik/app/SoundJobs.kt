@@ -170,6 +170,23 @@ internal object SoundDesk {
         }
     }
 
+    fun timeTravel(ctx:Context):List<Track> {
+        val p = prefs(ctx)
+        val today = Calendar.getInstance()
+        val matches = mutableListOf<Track>()
+        for (months in 1..12) {
+            val date = (today.clone() as Calendar).apply { add(Calendar.MONTH,-months) }
+            if (date.get(Calendar.DAY_OF_MONTH) != today.get(Calendar.DAY_OF_MONTH)) continue
+            val data = runCatching { JSONObject(p.getString("day_"+Taste.dayKey(date.timeInMillis),"{}") ?: "{}") }.getOrNull() ?: continue
+            data.keys().forEach { key ->
+                val row = data.optJSONObject(key)
+                if (row != null && row.optLong("time") >= 30000 && row.optString("name").isNotBlank())
+                    matches += Track(row.optString("name"),row.optString("artist"))
+            }
+        }
+        return matches
+    }
+
     fun weeklyMs(ctx: Context): Long {
         val date = Calendar.getInstance()
         var sum = 0L

@@ -12,7 +12,7 @@ import kotlin.concurrent.thread
 object FlowTools {
     @Volatile var dimUntil=0L
     private fun prefs(a: Context) = a.getSharedPreferences("flow101",0)
-    internal val sections = linkedMapOf("resume" to "Продолжить слушать", "quick" to "Быстрый доступ",
+    internal val sections = linkedMapOf("resume" to "Продолжить слушать", "quick" to "Быстрый доступ", "pins" to "Закреплённые плейлисты",
         "mix" to "Подборки дня", "mine" to "Ваши исполнители", "stations" to "Свои волны",
         "recent" to "Недавно слушали", "ru" to "Чарт России", "world" to "Мировой чарт", "albums" to "Альбомы")
     internal fun order(saved: String) = (saved.split(',').filter { it in sections } + sections.keys).distinct()

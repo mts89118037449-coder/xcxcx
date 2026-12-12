@@ -902,12 +902,15 @@ object Playback {
                     val failedGen = activeQueueGen
                     main.post {
                         if (failedGen == queueGen && c.currentMediaItem?.mediaMetadata == m && requestedIndex == null) {
-                            val i = queue.indexOfFirst { Library.key(it.track) == key }
+                            val i = playingIndex().takeIf { it in queue.indices && Library.key(queue[it].track) == key }
+                                ?: queue.indexOfFirst { Library.key(it.track) == key }
                             if (i >= 0) {
                                 val cur = queue[i]
-                                val reset = if (cur.pageUrl != null || cur.directUrl != null || cur.directSource != null) QItem(cur.track, cur.local, cur.sourceUrl) else cur
+                                val spare = Streams.recover(cur.track,failedUrl)
+                                val reset = if (spare != null) QItem(cur.track, directUrl=spare.url, directSource=spare.source)
+                                    else if (cur.pageUrl != null || cur.directUrl != null || cur.directSource != null) QItem(cur.track, cur.local, cur.sourceUrl) else cur
                                 val items = if (reset !== cur) queue.toMutableList().apply { set(i, reset) } else queue
-                                playQueue(app, items, i, openScreen = false, auto = false, resumePosition = resume)
+                                playQueue(app, items, i, openScreen = false, auto = false, resumePosition = resume, keepAura = true)
                             } else playQueue(app, listOf(QItem(t)), 0, openScreen = false, auto = false, resumePosition = resume)
                         }
                     }

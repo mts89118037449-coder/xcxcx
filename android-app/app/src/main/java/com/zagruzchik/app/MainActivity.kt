@@ -596,7 +596,7 @@ class MainActivity : AppCompatActivity() {
         if (!::musicSearch.isInitialized || !musicIsActive()) return
         if ((musicSearch.text?.length ?: 0) < 2) {
             News.checkOnLaunch()
-            if (homeNeedsRender) renderHomeAgain()
+            if (homeData.size == 4 && (homeNeedsRender || lastPins != pinnedIds())) renderHomeAgain()
             loadHome()
         } else if (searchInterrupted) {
             searchInterrupted = false
@@ -719,6 +719,8 @@ class MainActivity : AppCompatActivity() {
     private var homeGeneration = 0
     private var homeRequests = emptyList<java.util.concurrent.Future<*>>()
     private var homeNeedsRender = false
+    private var lastPins = emptySet<String>()
+    private fun pinnedIds() = getSharedPreferences("library_ui",0).getStringSet("pins",emptySet()).orEmpty().toSet()
 
     /** Главная как в стриминговом сервисе: чарт России, популярные альбомы и исполнители. */
     private fun loadHome() {
@@ -839,6 +841,51 @@ class MainActivity : AppCompatActivity() {
         home.addView(HomeViews.compactQuickPills(this, quickTiles))
 
         finishSection("quick")
+        lastPins = pinnedIds()
+        val pinned = Library.playlists.filter { it.id in lastPins }
+        if (pinned.isNotEmpty()) {
+            home.addView(sectionHeader("Закреплено", "Все · ${pinned.size}  ›") {
+                showChoiceSheet(this,"Закреплённые плейлисты",pinned.map { it.name to "Треков · ${it.tracks.size}" }) {
+                    startActivity(CollectionActivity.playlist(this,pinned[it].id))
+                }
+            })
+            pinned.take(3).forEach { list ->
+                val activity = this
+                val row = LinearLayout(activity).apply {
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(dp(12),dp(10),dp(12),dp(10))
+                    background = getDrawable(R.drawable.bg_card)
+                    setOnClickListener { startActivity(CollectionActivity.playlist(activity,list.id)) }
+                }
+                row.addView(android.widget.ImageView(activity).apply {
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    Images.into(this,list.tracks.firstOrNull()?.cover,R.drawable.ph_cover)
+                },LinearLayout.LayoutParams(dp(54),dp(54)))
+                row.addView(TextView(activity).apply {
+                    text = list.name
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(activity,R.font.onest_semibold)
+                    textSize = 16f
+                    setTextColor(-1)
+                    setPadding(dp(12),0,dp(8),0)
+                },LinearLayout.LayoutParams(0,-2,1f))
+                row.addView(android.widget.ImageButton(activity).apply {
+                    setImageResource(R.drawable.ic_play_arrow)
+                    setColorFilter(0xFFC4AEFF.toInt())
+                    setBackgroundColor(0)
+                    contentDescription = "Слушать ${list.name}"
+                    isEnabled = list.tracks.isNotEmpty()
+                    setOnClickListener {
+                        Playback.playQueue(activity,list.tracks.map { Playback.QItem(it,Library.localFor(it),it.url) },0)
+                    }
+                },LinearLayout.LayoutParams(dp(48),dp(48)))
+                home.addView(row, LinearLayout.LayoutParams(-1,-2).apply {
+                    setMargins(dp(16),0,dp(16),dp(8))
+                })
+            }
+        }
+        finishSection("pins")
         if (CustomStations.all(this).isNotEmpty()) {
             home.addView(sectionHeader("Свои волны"))
             home.addView(CustomStations.buildHomeStrip(this, ::snack) { renderHomeAgain() })

@@ -449,7 +449,7 @@ object PlayerMenuSheet {
                 }, isRepeatActive(repeatMode), c != null, cb.onRepeat),
             )),
             Subgroup("Продолжение и таймер", buildList {
-                add(Action(R.drawable.ic_headphones, "Мои миксы", "6 подборок из медиатеки") { LibraryMixes.show(a) })
+                add(Action(R.drawable.ic_headphones, "Мои миксы", "9 подборок из медиатеки") { LibraryMixes.show(a) })
                 add(Action(R.drawable.ic_music_note, "Настроить Ауру", enabled = track != null, onClick = cb.onTuner))
                 cb.onTrackRadio?.let { add(Action(R.drawable.ic_play_arrow, "Радио трека", enabled = track != null, onClick = it)) }
                 add(Action(R.drawable.ic_schedule, "Таймер сна", sleepLabel ?: "Выключен", !sleepLabel.isNullOrBlank(), onClick = cb.onSleep))
@@ -502,6 +502,8 @@ object PlayerMenuSheet {
         ))
 
         section("Звук и оформление", "Эквалайзер и живая аура", R.drawable.ic_equalizer, 0xFFF472B6.toInt(), listOf(
+            Subgroup("Диагностика",listOf(Action(R.drawable.ic_headphones,"Что сейчас звучит",
+                SoundDesk.activeSource.ifBlank { "Проверить звук и сеть" }) { ListeningReport.show(a) })),
             Subgroup("Поток", listOf(Action(R.drawable.ic_link, "Источник и качество",
                 SoundDesk.quality.ifBlank { "Выбрать источник" }, enabled = track != null, onClick = cb.onSource))),
             Subgroup("Звук", listOf(Action(R.drawable.ic_equalizer, "Эквалайзер", eqSubtitle ?: "Выключен", !eqSubtitle.isNullOrBlank(), onClick = cb.onEqualizer))),

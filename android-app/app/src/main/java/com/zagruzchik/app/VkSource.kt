@@ -459,26 +459,35 @@ object VkSource {
     }
 
     /** Только записи текущего пользователя. Поиск по всему каталогу сюда не подмешиваем. */
-    fun myTracks(offset:Int=0): List<Found> {
+    data class Page(val records: List<Found>, val next: Int = 0)
+    internal fun nextOffset(offset: Int, rawCount: Int, total: Int): Int {
+        if (rawCount <= 0) return 0
+        val next = offset + rawCount
+        return if (if (total >= 0) next < total else rawCount >= 100) next else 0
+    }
+    fun myTracks(offset:Int=0): Page {
         if (!available) throw UserError("Доступ к ВК временно недоступен")
         if (isApiUsable) {
-            if (tokenType==TOKEN_TYPE_VK_ANDROID && hasCookies && offset==0) return webLibrary(userId)
+            if (tokenType==TOKEN_TYPE_VK_ANDROID && hasCookies && offset==0) return Page(webLibrary(userId))
             val url = buildApiUrl("audio.get", listOf("count" to "100","offset" to offset.coerceAtLeast(0).toString()), accessToken, tokenType, deviceId())
             val raw = apiRequest(url)
             val json = JSONObject(raw)
             val error = json.optJSONObject("error")?.optInt("error_code")
             if (error == 3 || error == 15 || error == 7 || error == 600) {
-                if (error == 3 && hasCookies && offset==0) return webLibrary(userId)
+                if (error == 3 && hasCookies && offset==0) return Page(webLibrary(userId))
                 throw UserError("ВК не разрешил читать личную музыку (код $error). Вход в аккаунт сохранён.")
             }
             checkApiError(json)
             val records = parseApiSearch(raw)
             if (offset==0 && records.isEmpty() && json.optJSONObject("response")?.optInt("count", -1) != 0)
                 throw UserError("ВК не вернул список личных аудиозаписей.")
-            return records.distinctBy { it.ownerId to it.id }
+            val rawCount = json.optJSONObject("response")?.optJSONArray("items")?.length()
+                ?: json.optJSONArray("response")?.length() ?: 0
+            val total = json.optJSONObject("response")?.optInt("count",-1) ?: -1
+            return Page(records.distinctBy { it.ownerId to it.id },nextOffset(offset,rawCount,total))
         }
-        if (offset>0) return emptyList()
-        return webLibrary(if (hasToken) userId else 0L)
+        if (offset>0) return Page(emptyList())
+        return Page(webLibrary(if (hasToken) userId else 0L))
     }
 
     internal fun profileFromPage(html: String): Long? =

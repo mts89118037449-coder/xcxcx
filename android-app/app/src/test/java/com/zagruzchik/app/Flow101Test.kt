@@ -40,7 +40,7 @@ class Flow101Test {
     @Test fun pkRejectsUnsafe() {
         assertTrue(runCatching { Parametric.parse("PK Fc 800 Hz Gain 55 dB Q 1") }.isFailure)
         assertTrue(runCatching { Parametric.parse("PK Fc 80 Hz Gain -2 dB Q 0") }.isFailure)
-        assertTrue(runCatching { Parametric.parse("PK Fc 200 Hz Gain -2 dB Q 1\n".repeat(6)) }.isFailure)
+        assertTrue(runCatching { Parametric.parse("PK Fc 200 Hz Gain -2 dB Q 1\n".repeat(11)) }.isFailure)
     }
     @Test fun releaseFiltering() {
         val url="https://github.com/"+ReleaseCheck.repo+"/releases/download/test/SoundAura.apk"

@@ -14,7 +14,7 @@ object ProfileBackup {
     private val textKeys = setOf("playerStyle", "startMode", "warm", "theme", "playMode", "sync",
         "quality", "source", "myService", "fx_preset", "fx_gains")
     private val boolKeys = setOf("coverSmoke", "lyricsInPlayer", "radio", "saveLiked",
-        "fx_on", "fx_protect_peaks", "fx_level", "fx_skip_silence", "followSystemNetwork")
+        "fx_on", "fx_replay_gain", "fx_bypass", "fx_protect_peaks", "fx_level", "fx_skip_silence", "followSystemNetwork")
     private val intLimits = mapOf("cacheMb" to 0..40960, "fx_exciter" to 0..2,
         "fx_quiet_boost" to 0..AudioFx.MAX_QUIET_BOOST_DB, "fx_bass" to 0..1000, "fx_virt" to 0..1000)
 
@@ -55,6 +55,7 @@ object ProfileBackup {
                 val prefs = ctx.getSharedPreferences("aura_tuning",0)
                 for (i in 1..3) prefs.getString("preset$i",null)?.let { put("preset$i",it) }
             })
+            .put("pins",JSONArray(ctx.getSharedPreferences("library_ui",0).getStringSet("pins",emptySet()).orEmpty().toList()))
             .put("home",JSONObject().apply {
                 val prefs = ctx.getSharedPreferences("flow101",0)
                 put("order",FlowTools.order(prefs.getString("order","").orEmpty()).joinToString(","))
@@ -154,6 +155,12 @@ object ProfileBackup {
                     editor.putString("preset$i",raw)
             }
             editor.apply()
+        }
+        root.optJSONArray("pins")?.let { pins ->
+            val available = lists.mapTo(hashSetOf()) { it.id }
+            val selected = (0 until pins.length()).map { pins.optString(it) }.filter { it in available }
+            val prefs = ctx.getSharedPreferences("library_ui",0)
+            prefs.edit().putStringSet("pins",prefs.getStringSet("pins",emptySet()).orEmpty()+selected).apply()
         }
         root.optJSONObject("home")?.let { home ->
             val hidden = home.optJSONArray("hidden") ?: JSONArray()

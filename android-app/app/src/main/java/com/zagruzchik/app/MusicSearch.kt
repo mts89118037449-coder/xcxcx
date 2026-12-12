@@ -224,7 +224,10 @@ object Streams {
      * чтобы слушать подряд без ожидания. Экранная подготовка их не отменяет.
      */
     private val ahead = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<StreamInfo>>()
+    @Volatile private var nearest = emptySet<String>()
+    fun isNear(t:Track) = key(t) in nearest
     fun prefetchAhead(tracks: List<Track>) {
+        nearest = tracks.take(3).mapTo(hashSetOf(),::key)
         val wanted = tracks.mapTo(hashSetOf(), ::key)
         for (k in wanted) {
             val old=done[k] ?: continue
@@ -397,6 +400,23 @@ object Streams {
     }
 
     /** Найденная ссылка не заиграла — забываем её и запомненный источник: следующий раз ищем с нуля. */
+    private val reserves = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Pair<Long,List<StreamInfo>>>() {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String,Pair<Long,List<StreamInfo>>>) = size > 48
+        })
+    fun recover(t: Track, failedUrl: String?): StreamInfo? {
+        if (pinned(t) != null) return null
+        return takeReserve(t,failedUrl)
+    }
+    internal fun takeReserve(t:Track,failedUrl:String?):StreamInfo? = synchronized(reserves) {
+        val k = key(t)
+        val (at, options) = reserves.remove(k) ?: return@synchronized null
+        if (System.currentTimeMillis()-at !in 0..180000L) return@synchronized null
+        val valid = options.filter { it.url != failedUrl && !isBlacklisted(it.url,it.pageUrl) }
+        if (valid.size > 1) reserves[k] = at to valid.drop(1)
+        valid.firstOrNull()
+    }
+
     fun forget(t: Track) { val k = key(t); done.remove(k); remember(k, null) }
 
     /** Подключили новый источник (Telegram) — то, что раньше «не нашлось», стоит поискать снова. */
@@ -1391,6 +1411,14 @@ object Streams {
                     val lookForFlac = wanted != null && !winner.confirmedFlac &&
                         elapsed < totalMs && elapsed - readyAt < 140L && (priority.any { !it.isDone } || fallback.any { !it.isDone })
                     if (!lookForFlac) {
+                        if (wanted != null) {
+                            val candidates = (priority + fallback).asSequence().filter { it.isDone && !it.isCancelled }
+                                .mapNotNull { runCatching { it.get() }.getOrNull() }
+                                .filter { it.url != winner.url && it.url.startsWith("https://") &&
+                                    TrackMatcher.extractVersionTags(it.title) == wantedTags }
+                                .distinctBy { it.url }.sortedByDescending(::streamScore).take(2).toList()
+                            if (candidates.isNotEmpty()) reserves.put(key(wanted),System.currentTimeMillis() to candidates)
+                        }
                         return winner
                     }
                 }

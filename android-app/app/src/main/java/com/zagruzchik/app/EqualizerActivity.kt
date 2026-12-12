@@ -408,6 +408,12 @@ class EqualizerActivity : AppCompatActivity() {
             }
         })
 
+        val gainPrefs = getSharedPreferences("app",0)
+        toggle("ReplayGain", "Использовать тег громкости трека. Без тега действуют обычные настройки громкости.",
+            gainPrefs.getBoolean("fx_replay_gain",false)) {
+            gainPrefs.edit().putBoolean("fx_replay_gain",it).apply()
+            AudioFx.apply(this)
+        }
         toggle("Без обработки", "Обойти эффекты без сброса настроек", AudioFx.bypass(this)) { AudioFx.setBypass(this, it) }
         toggle("Выравнивание громкости", "Тихие песни громче, громкие тише — не нужно крутить громкость между песнями", AudioFx.leveling(this)) { AudioFx.setLeveling(this, it) }
         toggle("Защита от перегруза", "Оставляет запас при усилении частот и баса", AudioFx.protectPeaks(this)) { AudioFx.setProtectPeaks(this, it) }

@@ -24,6 +24,8 @@ class DspEqProcessor : BaseAudioProcessor() {
 
     private class Config(
         val enabled: Boolean = false,
+        val replayDb: Float = 0f,
+        val preamp: Double? = null,
         val gainsDb: FloatArray = FloatArray(BAND_COUNT),
         val bass: Int = 0,
         val virt: Int = 0,
@@ -35,8 +37,8 @@ class DspEqProcessor : BaseAudioProcessor() {
 
     companion object {
         private const val BAND_COUNT = 5
-        private const val BASS_BAND_INDEX = 5
-        private const val NUM_FILTERS = 6
+        private const val BASS_BAND_INDEX = 10
+        private const val NUM_FILTERS = 11
         private const val PEAKING_Q = 1.0
         private const val BASS_SHELF_HZ = 95.0
         private const val TARGET_RMS = 0.16f
@@ -62,6 +64,8 @@ class DspEqProcessor : BaseAudioProcessor() {
             leveling: Boolean,
             quietBoostDb: Int,
             bands: List<Parametric.Band> = emptyList(),
+            replayDb: Float = 0f,
+            preamp: Double? = null,
         ) {
             val copy = FloatArray(BAND_COUNT) { i ->
                 if (i < gainsDb.size) gainsDb[i].coerceIn(-AudioFx.MAX_DB, AudioFx.MAX_DB) else 0f
@@ -69,6 +73,8 @@ class DspEqProcessor : BaseAudioProcessor() {
             config = Config(
                 enabled = enabled,
                 bands = bands.toList(),
+                replayDb = replayDb,
+                preamp = preamp,
                 gainsDb = copy,
                 bass = bass.coerceIn(0, 1000),
                 virt = virt.coerceIn(0, 1000),
@@ -82,7 +88,7 @@ class DspEqProcessor : BaseAudioProcessor() {
         /** Returns true when all DSP stages are off and `queueInput` can take the zero-copy fast path. */
         internal fun isBypassed(): Boolean {
             val c = config
-            return !c.enabled && !c.leveling && c.quietBoostDb <= 0
+            return c.replayDb == 0f && !c.enabled && !c.leveling && c.quietBoostDb <= 0
         }
 
         /**
@@ -236,11 +242,11 @@ class DspEqProcessor : BaseAudioProcessor() {
 
         val headroomDb = if (c.enabled && c.protectPeaks) {
             if (c.bands.isEmpty()) AudioFx.headroom(c.gainsDb, c.bass)
-            else c.bands.sumOf { it.db.coerceAtLeast(0.0) }.toFloat() + 6f*c.bass/1000f
+            else (c.preamp?.let { -it } ?: c.bands.sumOf { it.db.coerceAtLeast(0.0) }).toFloat() + 6f*c.bass/1000f
         } else {
             0f
         }
-        val netDb = c.quietBoostDb.toDouble() - headroomDb.toDouble()
+        val netDb = c.replayDb + c.quietBoostDb.toDouble() - headroomDb.toDouble()
         staticGain = 10.0.pow(netDb / 20.0).toFloat()
 
         sideGain = if (c.enabled && c.virt > 0) {
@@ -250,9 +256,9 @@ class DspEqProcessor : BaseAudioProcessor() {
         }
 
         if (c.enabled) {
-            for (f in 0 until BAND_COUNT) {
+            for (f in 0 until BASS_BAND_INDEX) {
                 val band=c.bands.getOrNull(f)
-                val g = if (c.bands.isEmpty()) c.gainsDb[f].toDouble() else band?.db ?: 0.0
+                val g = if (c.bands.isEmpty()) c.gainsDb.getOrNull(f)?.toDouble() ?: 0.0 else band?.db ?: 0.0
                 if (abs(g) < 0.001) {
                     setIdentity(f)
                 } else {

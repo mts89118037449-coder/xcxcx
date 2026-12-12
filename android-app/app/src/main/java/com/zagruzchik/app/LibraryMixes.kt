@@ -11,11 +11,24 @@ internal object LibraryMixes {
             "Новые имена" to "Редко звучавшие исполнители в плейлистах",
             "Без интернета" to "Скачано на телефон",
             "Ночная поездка" to "Спокойные треки из любимых",
-            "Утренний поток" to "Бодрые треки из любимых"
+            "Утренний поток" to "Бодрые треки из любимых",
+            "Машина времени" to "В этот день прошлых месяцев и годов",
+            "Похожие по звучанию" to "Общие теги с текущим треком",
+            "Недавние открытия" to "Из истории, ещё не в любимых"
         )) { mode ->
+            val snapshot = Playback.queueSnapshot()
             thread {
                 val favorites = Library.favorites
                 val raw = when (mode) {
+                    6 -> SoundDesk.timeTravel(a)
+                    7 -> {
+                        val (index,queue) = snapshot
+                        val seed = queue.getOrNull(index)?.track
+                        val tags = seed?.let { Tags.of(it) }.orEmpty() - setOf("русский","иностранный")
+                        favorites.filter { it != seed }.map { it to Tags.of(it).intersect(tags).size }
+                            .filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+                    }
+                    8 -> History.all.filter { it.kind == Kind.MUSIC && !Library.isSaved(it.track) }.map { it.track }
                     0 -> favorites.filter { Taste.playedSince(Library.key(it), System.currentTimeMillis()-30*86400000L) }
                         .sortedByDescending(Taste::repeats)
                     1 -> Taste.forgottenFavorites(100)

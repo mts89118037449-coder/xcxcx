@@ -20,7 +20,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
- * Мгновенный старт: начало полной версии каждой песни (первые ~256 КБ того же файла, что будет играть)
+ * Мгновенный старт: начало полной версии каждой песни (первые 256–960 КБ того же файла, что будет играть)
  * заранее лежит на телефоне. По нажатию проигрыватель сразу читает его с телефона, а ссылка на остальное
  * берётся, пока звучат первые секунды, — дальше тот же файл продолжается из сети с нужного байта.
  * Никаких фрагментов и стыков: это одна и та же запись с первой секунды.
@@ -87,9 +87,15 @@ object HeadCache {
     }
 
     /** Сохранить начало в фоне (песня на экране, только что найдена). */
+    private val storing = ConcurrentHashMap.newKeySet<String>()
     fun storeAsync(t: Track, s: StreamInfo) {
         if (!::dir.isInitialized || has(t) || !storable(s)) return
-        pool.execute { runCatching { store(t, s) } }
+        val key = Library.key(t)
+        if (!storing.add(key)) return
+        pool.execute {
+            try { runCatching { store(t, s) } }
+            finally { storing.remove(key) }
+        }
     }
 
     private fun storable(s: StreamInfo) = !s.url.contains(".m3u8") && !s.url.startsWith("file:") && s.url.startsWith("http")
@@ -121,11 +127,21 @@ object HeadCache {
     }
 
     /** Скачать и сохранить начало этой записи. true — сохранено (или уже было). */
+    internal fun budget(label:String, unmetered:Boolean, near:Boolean): Long {
+        if (!unmetered || !near) return HEAD
+        val rate = Regex("""\b(96|128|160|192|224|256|320)\b""").find(label)?.value?.toLongOrNull() ?: 192L
+        return (rate * 125L * 24L).coerceIn(HEAD,960000L)
+    }
+
     fun store(t: Track, s: StreamInfo): Boolean {
         if (!::dir.isInitialized) return false
         val key = Library.key(t)
         if (byKey.containsKey(key)) return true
         if (!storable(s) || Streams.detoured(t)) return false
+        val unmetered = runCatching {
+            App.instance.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false
+        }.getOrDefault(false)
+        val goal = budget(s.source,unmetered,Streams.isNear(t))
         val where = Streams.whereOf(t) ?: return false // без памяти источника продолжить ту же запись не получится
         val id = java.util.UUID.nameUUIDFromBytes((key + "|" + where).toByteArray()).toString().replace("-", "")
         return withConnection(
@@ -135,7 +151,7 @@ object HeadCache {
                 c.setRequestProperty("User-Agent", Http.DESKTOP_UA)
                 c.setRequestProperty("Accept-Language", "ru,en;q=0.8")
                 Http.refererFor(s.url)?.let { c.setRequestProperty("Referer", it) }
-                c.setRequestProperty("Range", "bytes=0-${HEAD - 1}")
+                c.setRequestProperty("Range", "bytes=0-${goal - 1}")
             },
             use = { c ->
                 val code = c.responseCode
@@ -150,9 +166,9 @@ object HeadCache {
                     var n = 0L
                     c.inputStream.use { ins -> tmp.outputStream().use { out ->
                         val buf = ByteArray(32 * 1024)
-                        while (n < HEAD) { val r = ins.read(buf, 0, minOf(buf.size.toLong(), HEAD - n).toInt()); if (r < 0) break; out.write(buf, 0, r); n += r }
+                        while (n < goal) { val r = ins.read(buf, 0, minOf(buf.size.toLong(), goal - n).toInt()); if (r < 0) break; out.write(buf, 0, r); n += r }
                     } }
-                    if (n < minOf(HEAD, total)) return@withConnection false
+                    if (n < minOf(goal, total)) return@withConnection false
                     val type = c.contentType.orEmpty()
                     val ext = when {
                         type.contains("webm") || type.contains("opus") -> "webm"

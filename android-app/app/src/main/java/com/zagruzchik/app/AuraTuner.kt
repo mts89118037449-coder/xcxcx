@@ -91,6 +91,16 @@ object AuraTuner {
         current = decode(ctx.getSharedPreferences("aura_tuning",0).getString("active",null))
     }
 
+    internal fun modes() = listOf(
+        "Моя Аура" to Config(),
+        "Знакомое" to Config(novelty=Novelty.FAMILIAR),
+        "Открытия" to Config(novelty=Novelty.DISCOVERY),
+        "Погружение" to Config(mood=Mood.CALM,energy=42),
+        "Ностальгия" to Config(novelty=Novelty.FAMILIAR,era=Era.E00),
+        "Ночной" to Config(mood=Mood.CALM,energy=17),
+        "Энергия" to Config(mood=Mood.ENERGY,energy=92)
+    )
+
     fun show(a: Activity, snack: (String) -> Unit, onApplied: (() -> Unit)? = null) {
         var mood = current.mood
         var novelty = current.novelty
@@ -179,7 +189,7 @@ object AuraTuner {
                     val active = item == get()
                     list.addView(row(labelOf(item) + if (active) "   ✓" else "", "", active).apply {
                         isSelected = active
-                        setOnClickListener { set(item); refresh(); picker.dismiss() }
+                        setOnClickListener { set(item); refreshers.forEach { it() }; picker.dismiss() }
                     })
                 }
                 val pane = androidx.core.widget.NestedScrollView(a).apply { addView(list) }
@@ -201,6 +211,7 @@ object AuraTuner {
             setOnSeekBarChangeListener(object: android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: android.widget.SeekBar, v: Int, user: Boolean) {
                     meter.text = "Энергия  ·  $v%"
+                    if (user) refreshers.forEach { it() }
                     meter.setTextColor(android.graphics.Color.HSVToColor(floatArrayOf(195f + v*1.25f,0.42f,1f)))
                 }
                 override fun onStartTrackingTouch(bar: android.widget.SeekBar) {}
@@ -237,6 +248,32 @@ object AuraTuner {
             genre = c.genre; strict.isChecked = c.strict; energy.progress = c.energy
             exclude.setText(c.exclude); refreshers.forEach { it() }
         }
+        root.addView(TextView(a).apply {
+            text = "Режим Ауры   ·   ${modes().firstOrNull { it.second == current }?.first ?: "Свой"}   ›"
+            textSize = 17f
+            setTextColor(0xFF92ECE4.toInt())
+            minimumHeight = a.dp(56)
+            gravity = Gravity.CENTER_VERTICAL
+            typeface = ResourcesCompat.getFont(a,R.font.onest_semibold)
+            fun updateMode() {
+                text = "Режим Ауры   ·   ${modes().firstOrNull { it.second == draft() }?.first ?: "Свой"}   ›"
+            }
+            setOnClickListener {
+                val choices = modes()
+                showChoiceSheet(a,"Быстрый выбор",choices.map { it.first to (it.second.summary()+" · ${it.second.energy}%") },
+                    choices.indexOfFirst { it.second == draft() }) { selected ->
+                    load(choices[selected].second)
+                    updateMode()
+                }
+            }
+            refreshers += { updateMode() }
+            strict.setOnCheckedChangeListener { _,_ -> updateMode() }
+            exclude.addTextChangedListener(object: android.text.TextWatcher {
+                override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) = Unit
+                override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) = Unit
+                override fun afterTextChanged(s:android.text.Editable?) { updateMode() }
+            })
+        }, 3)
         root.addView(TextView(a).apply {
             text = "Мои пресеты и сброс    ›"
             setTextColor(0xFFBEB0FF.toInt()); textSize = 16f; gravity = Gravity.CENTER_VERTICAL

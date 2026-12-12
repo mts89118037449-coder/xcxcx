@@ -447,7 +447,7 @@ class VkLoginActivity : Activity() {
         val snapshot = loaded.takeIf { !more && open && account > 0 && account == loadedAccount &&
             android.os.SystemClock.elapsedRealtime() - loadedAt < 60000L && it.isNotEmpty() }
         Thread {
-            val result = runCatching { snapshot ?: VkSource.myTracks(offset) }
+            val result = runCatching { snapshot?.let { VkSource.Page(it,nextOffset) } ?: VkSource.myTracks(offset) }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 checkingAudio = false
@@ -456,10 +456,10 @@ class VkLoginActivity : Activity() {
                     render()
                     return@runOnUiThread
                 }
-                val page = result.getOrNull().orEmpty()
+                val page = result.getOrNull()?.records.orEmpty()
                 val items = (prior+page).distinctBy { it.ownerId to it.id }
                 if (snapshot == null && result.isSuccess) {
-                    nextOffset=if (VkSource.isApiUsable && page.size>=100 && items.size>prior.size) offset+page.size else 0
+                    nextOffset = result.getOrThrow().next
                     loaded = items
                     loadedAt = android.os.SystemClock.elapsedRealtime()
                     loadedAccount = VkSource.userId
