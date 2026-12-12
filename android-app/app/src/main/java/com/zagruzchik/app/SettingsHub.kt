@@ -471,7 +471,7 @@ object SettingsHub {
                     icon = R.drawable.ic_schedule,
                     title = "Эко-режим при заряде < 15%",
                     value = if (ecoOn) "Включён" else "Выключен",
-                    hint = "При низком заряде отключает дым, спектр и подсветку, оставляя чистый звук",
+                    hint = "При низком заряде отключает живую ауру и подсветку, оставляя чистый звук",
                 ) {
                     BatteryEcoMode.setAutoEnabled(a, !ecoOn)
                     refreshSheet(); onRefresh()
@@ -562,11 +562,10 @@ object SettingsHub {
         showDynamicCategorySheet(
             a = a,
             title = "Оформление",
-            subtitle = "AMOLED-тема, стиль обложки, живая аура и текст в плеере",
+            subtitle = "AMOLED, живая аура и текст в плеере",
         ) { refreshSheet, dismiss ->
             val amoled = AmoledTheme.isEnabled(a)
             val theme = Settings.theme(a)
-            val coverStyle = CoverStyle.current(a)
             val smokeOn = Settings.coverSmoke(a)
             val ly = Settings.lyricsInPlayer(a)
             val lyRu = LyricsTranslator.isEnabledInPlayer(a)
@@ -598,31 +597,6 @@ object SettingsHub {
                         dismiss()
                         Settings.setTheme(a, Settings.Theme.entries[i])
                         onRefresh()
-                    }
-                },
-                RowItem(
-                    icon = R.drawable.ic_headphones,
-                    title = "Стиль обложки",
-                    value = coverStyle.label,
-                    hint = "Винил, CD-диск, ретро-кассета или чистая обложка в плеере",
-                ) {
-                    showChoiceSheet(
-                        a,
-                        "Стиль обложки",
-                        CoverStyle.entries.map { st ->
-                            st.label to when (st) {
-                                CoverStyle.VINYL -> "Вращающийся виниловый диск с дорожками"
-                                CoverStyle.CD -> "Переливающийся компакт-диск с бликами"
-                                CoverStyle.CASSETTE -> "Ретро-кассета с вращающимися катушками"
-                                CoverStyle.CLEAN -> "Чистая обложка без наложений"
-                            }
-                        },
-                        coverStyle.ordinal,
-                    ) { i ->
-                        val picked = CoverStyle.entries[i]
-                        CoverStyle.set(a, picked)
-                        snack("Стиль обложки: ${picked.label}")
-                        refreshSheet(); onRefresh()
                     }
                 },
                 RowItem(

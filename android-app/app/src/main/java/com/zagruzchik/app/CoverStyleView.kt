@@ -39,13 +39,7 @@ enum class CoverStyle(
             return entries.firstOrNull { it.key == k } ?: CLEAN
         }
 
-        fun current(ctx: Context): CoverStyle {
-            val raw = runCatching {
-                ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    .getString(KEY_STYLE, null)
-            }.getOrNull()
-            return fromKey(raw)
-        }
+        fun current(ctx: Context): CoverStyle = CD
 
         fun set(ctx: Context, style: CoverStyle) {
             runCatching {
@@ -303,21 +297,21 @@ class CoverStyleOverlayView @JvmOverloads constructor(
             cx, cy,
             intArrayOf(
                 0x00FFFFFF,
-                0x3648E5FF,
-                0x3EA03EE0,
+                0x20A8EDFF,
+                0x72F5F8FF,
                 0x38FF4FA3,
                 0x32FFD166,
                 0x00FFFFFF,
                 0x3448E5FF,
-                0x3CA03EE0,
+                0x60F5F8FF,
                 0x36FF4FA3,
                 0x305CE1A6,
                 0x00FFFFFF,
             ),
-            floatArrayOf(0f, 0.08f, 0.16f, 0.24f, 0.32f, 0.46f, 0.58f, 0.68f, 0.78f, 0.88f, 1f),
+            floatArrayOf(0f, 0.125f, 0.16f, 0.195f, 0.32f, 0.46f, 0.625f, 0.66f, 0.695f, 0.88f, 1f),
         )
         cdClearRingPaint.strokeWidth = radius * 0.12f
-        cdMirrorRimPaint.strokeWidth = dp * 1.6f
+        cdMirrorRimPaint.strokeWidth = dp * 0.85f
         cdOuterBevelPaint.strokeWidth = dp * 1.5f
 
         // Cassette geometry (outer frame with a central clear window via EVEN_ODD fill)
@@ -417,7 +411,8 @@ class CoverStyleOverlayView @JvmOverloads constructor(
         canvas.drawCircle(cx, cy, clearRingR, cdClearRingPaint)
 
         // Inner mirror rim + center hole
-        canvas.drawCircle(cx, cy, radius * 0.31f, cdMirrorRimPaint)
+        canvas.drawCircle(cx, cy, radius * 0.292f, cdMirrorRimPaint)
+        canvas.drawCircle(cx, cy, radius * 0.965f, cdMirrorRimPaint)
         canvas.drawCircle(cx, cy, radius * 0.16f, cdMirrorRimPaint)
         canvas.drawCircle(cx, cy, radius * 0.12f, cdHolePaint)
     }

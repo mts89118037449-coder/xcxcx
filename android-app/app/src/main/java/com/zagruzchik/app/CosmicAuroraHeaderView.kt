@@ -638,7 +638,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         val fadeStart = if (playerMode) hf * 0.66f else hf * 0.56f
         bottomFadeShader = LinearGradient(
             0f, fadeStart, 0f, hf,
-            intArrayOf(0x0008070E, 0xA808070E.toInt(), 0xFF08070E.toInt()),
+            if (AmoledTheme.isEnabled(context)) intArrayOf(0, 0x99000000.toInt(), Color.BLACK)
+            else intArrayOf(0x0008070E, 0xA808070E.toInt(), 0xFF08070E.toInt()),
             floatArrayOf(0f, 0.62f, 1f),
             Shader.TileMode.CLAMP
         )
@@ -757,6 +758,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 if (activeShader != null) {
                     shaderPaint.shader = activeShader
                     canvas.drawRect(0f, 0f, w, h, shaderPaint)
+                    canvas.drawRect(0f, h * 0.55f, w, h, bottomFadePaint)
                     return
                 }
             }
@@ -790,7 +792,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         canvas.drawRect(-w * 0.25f, -h * 0.25f, w * 1.25f, h * 1.25f, glowPoolPaint)
         canvas.restore()
 
-        val playerBoost = if (playerMode) 1.35f else 1f
+        val playerBoost = if (playerMode) 1.65f else 1.24f
         val audioBoost = 1f + (smoothBass * 0.48f + smoothMid * 0.34f + smoothNote * 0.45f) * playerBoost + smoothTouchForce * 0.85f
         val scrollYFrac = sin((smoothCamY * 0.75f).toDouble()).toFloat() * 0.11f
 
@@ -1181,7 +1183,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float g = exp(-dot(toTouch, toTouch) * 6.5) * u_touch_force;
                 p -= u_drag * g * 0.48;
 
-                float t = u_time * 0.25;
+                float t = u_time * 0.36;
+                p += (0.065 + 0.075 * u_bass) * float2(sin(p.y * 4.1 + t * 2.2), cos(p.x * 3.6 - t * 1.9));
 
                 // Domain-warping smoke
                 float2 q = float2(
@@ -1192,7 +1195,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                     fbm(p * 1.6 + 3.2 * q + float2(1.7 + u_bass * (0.45 + 0.35 * u_player_mode), 9.2 + t * 0.4)),
                     fbm(p * 1.6 + 3.2 * q + float2(8.3 - t * 0.35, 2.8 + u_mid * (0.35 + 0.30 * u_player_mode)))
                 );
-                float f = fbm(p * 1.5 + 2.6 * r);
+                float f = fbm(p * 1.5 + 2.95 * r);
                 float smoke = smoothstep(0.18, 0.92, f);
 
                 // Infinite endless scroll ribbons: anchored vertically in viewport via smooth wave breathing,

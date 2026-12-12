@@ -117,31 +117,36 @@
 
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/musicSearchLayout"
+                android:layout_marginBottom="10dp" android:visibility="gone"
                 style="?attr/textInputOutlinedStyle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="10dp"
-                android:hint="Песни, исполнители, альбомы"
-                android:visibility="gone"
-                app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
-                app:boxCornerRadiusBottomEnd="18dp"
-                app:boxCornerRadiusBottomStart="18dp"
-                app:boxCornerRadiusTopEnd="18dp"
-                app:boxCornerRadiusTopStart="18dp"
-                app:boxStrokeColor="@color/aura2"
-                app:boxStrokeWidth="0dp"
+                app:boxBackgroundColor="#18FFFFFF"
+                app:boxCornerRadiusBottomEnd="26dp"
+                app:boxCornerRadiusBottomStart="26dp"
+                app:boxCornerRadiusTopEnd="26dp"
+                app:boxCornerRadiusTopStart="26dp"
+                app:boxStrokeColor="#30C4B5FD"
+                app:boxStrokeWidth="1dp"
                 app:boxStrokeWidthFocused="1.5dp"
                 app:endIconMode="clear_text"
-                app:startIconDrawable="@drawable/ic_search">
+                app:endIconTint="#A8A1BC"
+                app:hintEnabled="false"
+                app:startIconDrawable="@drawable/ic_search"
+                app:startIconTint="#C4B5FD">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/musicSearch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:fontFamily="@font/onest_regular"
+                    android:hint="Песни, исполнители, альбомы"
                     android:imeOptions="actionSearch"
                     android:inputType="text"
                     android:maxLines="1"
+                    android:minHeight="52dp"
+                    android:textColor="#F4F4F5"
+                    android:textColorHint="#85FFFFFF"
                     android:textSize="15sp" />
             </com.google.android.material.textfield.TextInputLayout>
 

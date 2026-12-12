@@ -54,6 +54,8 @@ object WebSearch {
         Source("YouTube") { q -> fast("YouTube") { NewPipeSource.search(false, q) } ?: ytdlp("ytsearch8:$q", "YouTube") },
         Source("Яндекс Музыка", ::yandex),
         Source("Rutube", ::rutube),
+        Source("Русский архив", ::russianArchive),
+        Source("Википедия RU", ::russianFiles),
         Source(ARCHIVE, ::archive),
         Source(NETLABELS, ::netlabels),
         Source("Bandcamp", ::bandcamp),
@@ -139,6 +141,8 @@ object WebSearch {
      */
     val playbackSources: Map<String, (String) -> List<WebResult>> = linkedMapOf(
         "Rutube" to ::rutube,
+        "Русский архив" to ::russianArchive,
+        "Википедия RU" to ::russianFiles,
         "Dailymotion" to ::dailymotion,
         "Hearthis" to ::hearthis,
         "KEXP" to kexp,
@@ -236,9 +240,19 @@ object WebSearch {
     }
 
     /** Internet Archive: ищем записи, берём аудиофайлы, чьё название похоже на запрос. Ссылки — прямые на MP3. */
-    private fun commons(q: String): List<WebResult> {
-        val endpoint = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
-            "&generator=search&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cmime" +
+    private fun russianArchive(q: String): List<WebResult> =
+        if (q.none { it in 'А'..'я' || it == 'ё' || it == 'Ё' }) emptyList()
+        else archiveSearch(q, "Русский архив", "AND (language:rus OR language:Russian OR language:ru)")
+
+    private fun russianFiles(q: String): List<WebResult> =
+        if (q.none { it in 'А'..'я' || it == 'ё' || it == 'Ё' }) emptyList()
+        else wikiAudio(q, "ru.wikipedia.org", "Википедия RU")
+
+    private fun commons(q: String) = wikiAudio(q, "commons.wikimedia.org", "Wikimedia Commons")
+
+    private fun wikiAudio(q: String, host: String, source: String): List<WebResult> {
+        val endpoint = "https://$host/w/api.php?action=query&format=json&formatversion=2" +
+            "&generator=search&gsrnamespace=6&gsrlimit=12&prop=imageinfo&iiprop=url%7Cmime%7Cmetadata" +
             "&gsrsearch=" + Http.enc("$q filetype:audio")
         val pages = JSONObject(Http.get(endpoint, timeoutMs = 5000,
             headers = mapOf("Api-User-Agent" to "SoundAura Android audio search"))).optJSONObject("query")
@@ -250,9 +264,18 @@ object WebSearch {
             val mime = info.optString("mime")
             if (!url.startsWith("https://upload.wikimedia.org/") ||
                 !(mime.startsWith("audio/") || mime == "application/ogg")) return@mapNotNull null
-            val title = page.optString("title").removePrefix("File:").substringBeforeLast('.').replace('_', ' ')
+            val title = page.optString("title").removePrefix("File:").removePrefix("Файл:").substringBeforeLast('.').replace('_', ' ')
             if (title.isBlank()) return@mapNotNull null
-            WebResult(url, title, "", 0, "Wikimedia Commons", direct = true)
+            if (source == "Википедия RU") {
+                val seconds = info.optJSONArray("metadata")?.let { data ->
+                    (0 until data.length()).mapNotNull { data.optJSONObject(it) }
+                        .firstOrNull { it.optString("name").lowercase() in setOf("length", "duration", "playtime_seconds") }
+                        ?.optDouble("value", 0.0)?.toInt()
+                } ?: 0
+                if (seconds < 60) return@mapNotNull null
+                return@mapNotNull WebResult(url, title, "", seconds, source, direct = true)
+            }
+            WebResult(url, title, "", 0, source, direct = true)
         }
     }
 

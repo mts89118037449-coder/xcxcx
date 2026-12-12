@@ -21,11 +21,11 @@ import androidx.core.content.res.ResourcesCompat
  */
 class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle: String) {
     private val root = FrameLayout(a).apply {
-        setBackgroundColor(0xF20B0A10.toInt())
+        setBackgroundColor(0xC0000000.toInt())
         isClickable = true // экран под заставкой не нажимается
         alpha = 0f
     }
-    private val smoke = SmokeView(a)
+    private val smoke = CosmicAuroraHeaderView(a).apply { playerMode = true }
     private val title = TextView(a).apply {
         text = mixTitle; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         typeface = ResourcesCompat.getFont(a, R.font.onest_bold); letterSpacing = -0.02f
@@ -50,9 +50,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
     }
 
     init {
-        // Цвета дыма — фирменные цвета ауры: «обложка» из кругового градиента, с краёв которой дым и берёт цвета.
-        smoke.setCover(auraBitmap())
-        smoke.warmStart()
+        smoke.setPlaybackIntensity(true)
         root.addView(smoke, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
@@ -60,27 +58,13 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
             addView(title)
             addView(step, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = a.dp(14) })
         }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        root.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
-            val w = r - l; val h = b - t
-            smoke.place(w / 2f, h / 2f, minOf(w, h) * 0.2f) // дым клубится из середины экрана
-        }
         (a.findViewById<ViewGroup>(android.R.id.content)).addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.animate().alpha(1f).setDuration(140).start()
+        root.animate().alpha(1f).setDuration(260).start()
         step.text = "Собираю подборку…"
         // Назад отменяет переход в новую подборку (случайный тап по экрану анимацию не прерывает).
         a.onBackPressedDispatcher.addCallback(a, back)
-        title.scaleX = 0.9f; title.scaleY = 0.9f
-        title.animate().scaleX(1f).scaleY(1f).setDuration(900).setInterpolator(DecelerateInterpolator()).start()
-    }
-
-    private fun auraBitmap(): Bitmap {
-        val n = 64
-        val b = Bitmap.createBitmap(n, n, Bitmap.Config.ARGB_8888)
-        val c1 = AuraColors.c1(a); val c2 = AuraColors.c2(a); val c3 = AuraColors.c3(a)
-        Canvas(b).drawRect(0f, 0f, n.toFloat(), n.toFloat(), Paint().apply {
-            shader = SweepGradient(n / 2f, n / 2f, intArrayOf(c1, c2, c3, c2, c1), null)
-        })
-        return b
+        title.translationY = a.dp(16).toFloat(); title.alpha = 0f
+        title.animate().translationY(0f).alpha(1f).setDuration(900).setInterpolator(DecelerateInterpolator()).start()
     }
 
     /** Новый шаг: старый текст тает, новый проявляется. */
@@ -89,6 +73,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
         step.animate().cancel()
         step.animate().alpha(0f).setDuration(120).withEndAction {
             if (gone || cancelled || a.isFinishing || a.isDestroyed) return@withEndAction
+            smoke.nudgeCamera(0.35f)
             step.text = text
             step.translationY = a.dp(6).toFloat()
             step.animate().alpha(1f).translationY(0f).setDuration(220).start()
@@ -104,12 +89,12 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
             runCatching { back.remove() }
             gone = true
             if (a.isFinishing || a.isDestroyed) {
-                smoke.playing = false
+                smoke.setPlaybackIntensity(false)
                 (root.parent as? ViewGroup)?.removeView(root)
                 return@postDelayed
             }
             root.animate().alpha(0f).setDuration(420).withEndAction {
-                smoke.playing = false
+                smoke.setPlaybackIntensity(false)
                 (root.parent as? ViewGroup)?.removeView(root)
             }.start()
         }, wait)

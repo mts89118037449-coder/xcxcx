@@ -56,25 +56,40 @@
             app:tint="?attr/colorOnSurface" />
     </LinearLayout>
 
-    <EditText
-        android:id="@+id/libraryQuery"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="10dp"
-        android:background="@drawable/bg_glass_pill"
-        android:drawableStart="@drawable/ic_search"
-        android:drawablePadding="10dp"
-        android:drawableTint="?attr/colorOnSurfaceVariant"
-        android:fontFamily="@font/onest_regular"
-        android:hint="Поиск в медиатеке"
-        android:imeOptions="actionSearch"
-        android:inputType="text"
-        android:paddingHorizontal="14dp"
-        android:singleLine="true"
-        android:textColor="?attr/colorOnSurface"
-        android:textColorHint="?attr/colorOnSurfaceVariant"
-        android:textSize="14sp" />
+    <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/librarySearchLayout"
+                android:layout_marginHorizontal="16dp" android:layout_marginTop="10dp"
+                style="?attr/textInputOutlinedStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:boxBackgroundColor="#18FFFFFF"
+                app:boxCornerRadiusBottomEnd="26dp"
+                app:boxCornerRadiusBottomStart="26dp"
+                app:boxCornerRadiusTopEnd="26dp"
+                app:boxCornerRadiusTopStart="26dp"
+                app:boxStrokeColor="#30C4B5FD"
+                app:boxStrokeWidth="1dp"
+                app:boxStrokeWidthFocused="1.5dp"
+                app:endIconMode="clear_text"
+                app:endIconTint="#A8A1BC"
+                app:hintEnabled="false"
+                app:startIconDrawable="@drawable/ic_search"
+                app:startIconTint="#C4B5FD">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/libraryQuery"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/onest_regular"
+                    android:hint="Поиск в медиатеке"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:minHeight="52dp"
+                    android:textColor="#F4F4F5"
+                    android:textColorHint="#85FFFFFF"
+                    android:textSize="15sp" />
+            </com.google.android.material.textfield.TextInputLayout>
 
     <LinearLayout
         android:id="@+id/libTabBar"

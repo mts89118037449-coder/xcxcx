@@ -553,6 +553,28 @@ object VkSource {
         return out.values.toList()
     }
 
+    /** Только записи текущего пользователя. Поиск по всему каталогу сюда не подмешиваем. */
+    fun myTracks(): List<Found> {
+        if (!available) throw UserError("Доступ к ВК временно недоступен")
+        if (isApiUsable) {
+            val url = buildApiUrl("audio.get", listOf("count" to "100"), accessToken, tokenType, deviceId())
+            val raw = apiRequest(url)
+            val json = JSONObject(raw)
+            val error = json.optJSONObject("error")?.optInt("error_code")
+            if (error == 3 || error == 15 || error == 7 || error == 600) {
+                throw UserError("ВК не разрешил читать личную музыку (код $error). Вход в аккаунт сохранён.")
+            }
+            val records = parseApiSearch(raw)
+            if (records.isEmpty() && json.optJSONObject("response")?.optInt("count", -1) != 0)
+                throw UserError("ВК не вернул список личных аудиозаписей.")
+            return records.distinctBy { it.ownerId to it.id }
+        }
+        val uid = ensureUserId()
+        if (uid <= 0L) throw UserError("ВК не подтвердил профиль. Проверьте вход на сайте.")
+        val raw = request("https://vk.ru/al_audio.php", "al=1&act=section&owner_id=$uid&section=my", xrw = true)
+        return parseWebSearch(raw).ifEmpty { throw UserError("На сайте ВК не удалось прочитать «Мою музыку». Проверьте доступ в профиле.") }
+    }
+
     fun search(query: String): List<Found> {
         lastSearchNote = ""
         if (isApiUsable) {

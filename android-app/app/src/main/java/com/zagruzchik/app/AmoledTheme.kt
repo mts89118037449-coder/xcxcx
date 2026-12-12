@@ -17,7 +17,7 @@ object AmoledTheme {
     fun isEnabled(ctx: Context): Boolean = runCatching {
         ctx.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_ENABLED, false)
+            .getBoolean(KEY_ENABLED, true)
     }.getOrDefault(false)
 
     fun setEnabled(ctx: Context, on: Boolean) {

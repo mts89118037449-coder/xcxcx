@@ -382,6 +382,7 @@ object LyricsSheet {
             contentDescription = "Перевод текста"
         }
         fun styleTranslateBtn(active: Boolean, loading: Boolean = false) {
+            translateBtn.isEnabled = !loading
             translateBtn.text = if (loading) "…" else "文A"
             translateBtn.alpha = if (loading) 0.7f else 1f
             translateBtn.background = circleGlassBg(if (active) 0xEEFFFFFF.toInt() else 0x24FFFFFF)
@@ -819,13 +820,22 @@ object LyricsSheet {
             }
         }
 
-        // Translation button (文A): tap toggles Russian translation; long-press toggles in-player translation
+        fun setTranslation(enabled: Boolean) {
+            showingTranslated = enabled
+            LyricsTranslator.setEnabledInPlayer(act, enabled)
+            styleTranslateBtn(active = enabled)
+            onVisibilityChanged()
+        }
         translateBtn.setOnClickListener {
             if (plainText.isBlank() && synced.isEmpty()) return@setOnClickListener
+            val requestedKey = trackKey
+            val requestGen = loadGen
+            val original = t
+            val lines = synced
+            val plain = plainText
             it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             if (showingTranslated) {
-                showingTranslated = false
-                styleTranslateBtn(active = false)
+                setTranslation(false)
                 renderCurrentView()
                 return@setOnClickListener
             }
@@ -834,22 +844,20 @@ object LyricsSheet {
                 val cached = translatedSynced ?: LyricsTranslator.cached(t)?.takeIf { it.size == synced.size }
                 if (cached != null) {
                     translatedSynced = cached
-                    showingTranslated = true
-                    styleTranslateBtn(active = true)
+                    setTranslation(true)
                     renderCurrentView()
                     return@setOnClickListener
                 }
                 styleTranslateBtn(active = false, loading = true)
                 thread {
-                    val tr = LyricsTranslator.translateSynced(t, synced)
+                    val tr = LyricsTranslator.translateSynced(original, lines)
                     act.runOnUiThread {
-                        if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
+                        if (act.isFinishing || act.isDestroyed || !dlg.isShowing || requestedKey != trackKey || requestGen != loadGen) return@runOnUiThread
                         if (!tr.isNullOrEmpty()) {
                             translatedSynced = tr
-                            showingTranslated = true
-                            styleTranslateBtn(active = true)
+                            setTranslation(true)
                             renderCurrentView()
-                            if (LyricsTranslator.isEnabledInPlayer(act)) onVisibilityChanged()
+
                         } else {
                             styleTranslateBtn(active = false)
                             act.auraSnack("Не удалось перевести текст")
@@ -860,20 +868,18 @@ object LyricsSheet {
             }
 
             translatedText?.let {
-                showingTranslated = true
-                styleTranslateBtn(active = true)
+                setTranslation(true)
                 renderCurrentView()
                 return@setOnClickListener
             }
             styleTranslateBtn(active = false, loading = true)
             thread {
-                val tr = LyricsTranslator.translatePlain(plainText)
+                val tr = LyricsTranslator.translatePlain(plain)
                 act.runOnUiThread {
-                    if (act.isFinishing || act.isDestroyed || !dlg.isShowing) return@runOnUiThread
+                    if (act.isFinishing || act.isDestroyed || !dlg.isShowing || requestedKey != trackKey || requestGen != loadGen) return@runOnUiThread
                     if (!tr.isNullOrBlank()) {
                         translatedText = tr
-                        showingTranslated = true
-                        styleTranslateBtn(active = true)
+                        setTranslation(true)
                         renderCurrentView()
                     } else {
                         styleTranslateBtn(active = false)
@@ -881,15 +887,6 @@ object LyricsSheet {
                     }
                 }
             }
-        }
-
-        translateBtn.setOnLongClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            val next = !LyricsTranslator.isEnabledInPlayer(act)
-            LyricsTranslator.setEnabledInPlayer(act, next)
-            act.auraSnack(if (next) "Перевод в плеере: вкл" else "Перевод в плеере: выкл")
-            onVisibilityChanged()
-            true
         }
 
         // Timing offset controls
@@ -1013,7 +1010,7 @@ object LyricsSheet {
                 styleUtilPill(offsetMinusBtn, off < 0L)
                 styleUtilPill(offsetPlusBtn, off > 0L)
                 updateSyncBadge(off)
-                if (!showingTranslated) styleTranslateBtn(active = false)
+                styleTranslateBtn(active = false)
             }
             thread {
                 val r = runCatching { Lyrics.find(target) }.getOrNull()
@@ -1039,6 +1036,8 @@ object LyricsSheet {
                     }
                     updateSyncBadge()
                     translatedSynced = LyricsTranslator.cached(target)?.takeIf { it.size == synced.size }
+                    showingTranslated = LyricsTranslator.isEnabledInPlayer(act)
+                    styleTranslateBtn(showingTranslated)
                     if (showingTranslated && translatedSynced == null && (synced.isNotEmpty() || plainText.isNotBlank())) {
                         // Автоматически переводим новый трек, если перевод был включён
                         showingTranslated = false

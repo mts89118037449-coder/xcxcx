@@ -7,6 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreLogicTest {
+    @Test fun vkLibraryKeepsMetadataWithoutDirectAudio() {
+        val rows = VkSource.parseApiSearch("""{"response":{"count":1,"items":[{"id":88,"owner_id":5,"artist":"Артист","title":"Трек","duration":210}]}}""")
+        assertEquals("Трек", rows.single().title)
+        assertEquals(210, rows.single().durationSec)
+    }
+
+    @Test fun equivalentReleaseLabelsKeepRemixesDistinct() {
+        val song = ReleaseRadar.dedupeKey("Алёна", "Трек")
+        assertEquals(song, ReleaseRadar.dedupeKey(" АЛЕНА ", "Трек – Single"))
+        assertEquals(song, ReleaseRadar.dedupeKey("Алёна", "Трек (EP)"))
+        assertFalse(song == ReleaseRadar.dedupeKey("Алёна", "Трек (Remix)"))
+    }
+
     @Test fun oldLikesFadeUnlessRecentlyPlayed() {
         assertTrue(Taste.affinityWeight(120, false) < 0.1)
         assertEquals(1.0, Taste.affinityWeight(120, true), 0.0)

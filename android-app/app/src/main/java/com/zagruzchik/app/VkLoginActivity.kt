@@ -36,6 +36,7 @@ class VkLoginActivity : Activity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var mirrorBtn: Button
     private lateinit var out: Button
+    private lateinit var libraryButton: Button
     private lateinit var checkAudio: Button
     private var checkingAudio = false
     private var audioResult: String? = null
@@ -202,6 +203,8 @@ class VkLoginActivity : Activity() {
         root.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
         root.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        libraryButton = styledButton("Мои треки ВК", accent = true) { showLibrary() }
+        root.addView(libraryButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), 0) })
         root.addView(checkAudio)
         root.addView(webView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(out, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -368,6 +371,10 @@ class VkLoginActivity : Activity() {
             status.text = "Войдите через «Логин ВК (API)» или «Сайт m.vk.ru» (классический вход по кукам). Приложение не хранит пароль."
             out.visibility = View.GONE
         }
+        if (::libraryButton.isInitialized) {
+            libraryButton.visibility = if (VkSource.loggedIn) View.VISIBLE else View.GONE
+            libraryButton.isEnabled = !checkingAudio
+        }
         checkAudio.visibility = if (VkSource.loggedIn || audioResult != null) View.VISIBLE else View.GONE
         checkAudio.isEnabled = !checkingAudio && VkSource.loggedIn
         if (!VkSource.loggedIn && !audioResult.isNullOrBlank()) {
@@ -393,6 +400,54 @@ class VkLoginActivity : Activity() {
                 field.text.toString().trim().takeIf { it.isNotBlank() }?.let(::checkVkAudio)
             }
             .show()
+    }
+
+    private fun showLibrary() {
+        if (checkingAudio) return
+        checkingAudio = true
+        audioResult = "Загружаю личные аудиозаписи…"
+        render()
+        val account = VkSource.userId
+        Thread {
+            val result = runCatching { VkSource.myTracks() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                checkingAudio = false
+                if (!VkSource.loggedIn || (account != 0L && account != VkSource.userId)) {
+                    audioResult = "Профиль изменился. Откройте музыку заново."
+                    render()
+                    return@runOnUiThread
+                }
+                val items = result.getOrNull().orEmpty()
+                audioResult = when {
+                    result.isFailure -> (result.exceptionOrNull() as? UserError)?.message ?: "Не удалось получить ответ ВК."
+                    items.isEmpty() -> "ВК сообщил, что личная коллекция пуста."
+                    else -> "ВК вернул треков · ${items.size}"
+                }
+                render()
+                if (items.isEmpty()) return@runOnUiThread
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Мои треки ВК")
+                    .setItems(items.map { "${it.artist} — ${it.title}" }.toTypedArray()) { _, index ->
+                        val item = items[index]
+                        val track = Track(item.title, item.artist, item.durationSec, cover = item.cover)
+                        checkingAudio = true
+                        audioResult = "Проверяю запись…"
+                        render()
+                        Thread {
+                            val stream = runCatching { VkSource.streamOf(track, listOf(item))?.second?.takeIf { Http.canReadAudio(it.url) } }.getOrNull()
+                            runOnUiThread play@{
+                                if (isFinishing || isDestroyed) return@play
+                                checkingAudio = false
+                                if (!VkSource.loggedIn || (account != 0L && account != VkSource.userId)) { render(); return@play }
+                                audioResult = if (stream != null) "Воспроизведение из ВК" else "ВК не отдал звук. Ищу трек в других источниках."
+                                render()
+                                Playback.playQueue(this, listOf(Playback.QItem(track, directUrl = stream?.url, directSource = stream?.source)), 0)
+                            }
+                        }.start()
+                    }.setNegativeButton("Закрыть", null).show()
+            }
+        }.start()
     }
 
     private fun checkVkAudio(query: String) {

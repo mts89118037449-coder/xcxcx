@@ -153,32 +153,8 @@ class NowPlayingActivity : AppCompatActivity() {
                 ))
             }
         }
-        // Дым и живой аудио-спектр вокруг обложки: отдельный слой сразу над фоном, под обложкой и кнопками.
-        if (!isTv && Settings.coverSmoke(this)) {
-            val aura = findViewById<View>(R.id.npAura)
-            val layer = aura.parent as ViewGroup
-            // Своё свечение приложения (с фиолетовым оттенком) под дымом не нужно: оно подмешивало к цветам обложки чужой цвет.
-            aura.visibility = View.INVISIBLE
-            smoke = SmokeView(this).also { layer.addView(it, layer.indexOfChild(aura) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
-            spectrum = SpectrumView(this).also { layer.addView(it, layer.indexOfChild(smoke) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
-            edgeGlow = EdgeGlowView(this).also { layer.addView(it, layer.indexOfChild(spectrum) + 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
-            applyVisualMode()
-            // Положение дыма и спектра берём по неподвижному контейнеру frame (cover вращается, и его getLocationInWindow смещается).
-            val placeSmoke = {
-                val sm = smoke
-                val sp = spectrum
-                if ((sm != null || sp != null) && frame.width > 0 && frame.height > 0) {
-                    val a = IntArray(2); val b = IntArray(2)
-                    frame.getLocationInWindow(a); (sm ?: sp)!!.getLocationInWindow(b)
-                    val r = minOf(cover.width, cover.height).takeIf { it > 0 }?.div(2f) ?: (minOf(frame.width, frame.height) / 2f)
-                    val cx = a[0] - b[0] + frame.width / 2f
-                    val cy = a[1] - b[1] + frame.height / 2f
-                    sm?.place(cx, cy, r)
-                    sp?.place(cx, cy, r)
-                }
-            }
-            frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeSmoke() }
-            cover.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placeSmoke() }
+        if (!isTv) {
+            val layer = findViewById<View>(R.id.npAura).parent as ViewGroup
             if (layer is android.widget.FrameLayout) {
                 PlayerGestures.attach(
                     overlayHost = layer,
@@ -273,6 +249,7 @@ class NowPlayingActivity : AppCompatActivity() {
                     setStroke(dp(1), if (ru) 0xCC9B5CF6.toInt() else 0x2EFFFFFF)
                 }
             }
+            refreshTranslationBadge = { paintPill() }
             paintPill()
             setOnClickListener {
                 val nextRu = !LyricsTranslator.isEnabledInPlayer(this@NowPlayingActivity)
@@ -497,9 +474,6 @@ class NowPlayingActivity : AppCompatActivity() {
         progressAnimator.cancel()
         updateDiscSpin(false)
         glow.stop()
-        smoke?.playing = false
-        spectrum?.setPlaying(false)
-        edgeGlow?.setPlaying(false)
         playerAurora?.setPlaybackIntensity(false)
         coverStyleOverlay?.setPlaying(false)
         discBack.playing = false
@@ -516,6 +490,7 @@ class NowPlayingActivity : AppCompatActivity() {
     private var translatedLyrics: List<Lyrics.Line>? = null
     private var lyricsInRu = false
     private var translatingKey: String? = null
+    private var refreshTranslationBadge: (() -> Unit)? = null
     private var lyricsLangPill: TextView? = null
     private var lyricLine = -2
 
@@ -574,6 +549,7 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         val wantRu = LyricsTranslator.isEnabledInPlayer(this)
         if (wantRu != lyricsInRu) {
+            refreshTranslationBadge?.invoke()
             lyricsInRu = wantRu
             lyricLine = -2
         }
@@ -730,10 +706,7 @@ class NowPlayingActivity : AppCompatActivity() {
         play.setImageResource(if (playRequested) R.drawable.ic_pause else R.drawable.ic_play_arrow)
         val eco = BatteryEcoMode.isEcoActive(this)
         val visualPlaying = playing && !eco
-        glow.playing(visualPlaying && !isTv && smoke == null && playerAurora?.isVisible != true)
-        smoke?.playing = visualPlaying
-        spectrum?.setPlaying(visualPlaying)
-        edgeGlow?.setPlaying(visualPlaying)
+        glow.playing(visualPlaying && !isTv && playerAurora?.isVisible != true)
         playerAurora?.setPlaybackIntensity(visualPlaying)
         coverStyleOverlay?.setPlaying(visualPlaying)
         discBack.playing = visualPlaying
@@ -783,7 +756,6 @@ class NowPlayingActivity : AppCompatActivity() {
             if (trackKey != null && emptyCoverTrack == trackKey) return
             emptyCoverTrack = trackKey
             coverBitmap = null
-            smoke?.setCover(null)
             if (ring) setFront(android.graphics.drawable.LayerDrawable(arrayOf(
                 GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(MaterialColors.getColor(cover, M.attr.colorSurfaceContainerHighest)) },
                 androidx.core.content.ContextCompat.getDrawable(this, R.drawable.ic_music_note_white)?.mutate()?.apply { alpha = 0x55 },
@@ -831,15 +803,9 @@ class NowPlayingActivity : AppCompatActivity() {
     }
 
     private var playerAurora: CosmicAuroraHeaderView? = null
-    private var smoke: SmokeView? = null
-    private var spectrum: SpectrumView? = null
-    private var edgeGlow: EdgeGlowView? = null
     private var coverStyleOverlay: CoverStyleOverlayView? = null
 
     private fun applyVisualMode() {
-        smoke?.visibility = View.GONE
-        spectrum?.visibility = View.GONE
-        edgeGlow?.visibility = View.GONE
         val showAurora = !isTv && Settings.coverSmoke(this)
         playerAurora?.visibility = if (showAurora) View.VISIBLE else View.GONE
         if (playerAurora != null) {
@@ -893,10 +859,6 @@ class NowPlayingActivity : AppCompatActivity() {
             cover.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).start()
         }
         coverBitmap = b
-        smoke?.setCover(b)
-        val pal = Images.palette(b).map { it.first }.toIntArray()
-        spectrum?.setPalette(pal)
-        edgeGlow?.setPalette(pal)
         // «Кольцо»: обложка — круглый диск (сама картинка обрезается по кругу, по центру квадрата).
         if (ring) setFront(disc(b)) else cover.setImageBitmap(b)
         paintBackground(b)
@@ -927,7 +889,7 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         // Цвет обложки с оттенком ауры — сверху, плавно уходит в фон; вокруг обложки — свечение того же цвета.
         // С дымом — чистый цвет обложки, без подмешивания цвета приложения.
-        val tone = c1?.let { if (smoke != null) it else ColorUtils.blendARGB(it, Aura.VIOLET, 0.25f) } ?: NO_COVER_TONE // обложки нет — спокойный нейтральный фон, а не яркий цвет приложения
+        val tone = c1?.let { if (playerAurora?.isVisible == true) it else ColorUtils.blendARGB(it, Aura.VIOLET, 0.25f) } ?: NO_COVER_TONE // обложки нет — спокойный нейтральный фон, а не яркий цвет приложения
         glow.color(tone)
         val top = ColorUtils.blendARGB(tone, surface, 0.45f)
         findViewById<View>(R.id.npBackground).background =
@@ -984,7 +946,7 @@ class NowPlayingActivity : AppCompatActivity() {
         val t = currentTrack() ?: return
         val d = controller?.let { Playback.duration(it) }?.takeIf { it > 0 }?.let { (it / 1000).toInt() } ?: 0
         LyricsSheet.show(this, t.copy(durationSec = d), position = { controller?.let { Playback.position(it) } ?: 0L },
-            seek = { ms -> controller?.let { Playback.seek(it, ms) } }, onVisibilityChanged = { lyricLine = -2; render() })
+            seek = { ms -> controller?.let { Playback.seek(it, ms) } }, onVisibilityChanged = { refreshTranslationBadge?.invoke(); lyricLine = -2; render() })
     }
 
     private fun toggleLike() {

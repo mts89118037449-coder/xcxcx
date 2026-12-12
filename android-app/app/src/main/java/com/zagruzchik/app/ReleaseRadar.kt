@@ -62,8 +62,12 @@ object ReleaseRadar {
     @Volatile private var usedExtendedWindow: Boolean = false
     @Volatile private var usedLatestFallback: Boolean = false
 
-    private fun dedupeKey(artist: String, title: String): String =
-        "${artist.trim().lowercase()}|${title.trim().lowercase()}"
+    private val releaseSuffix = Regex("""(?i)\s*(?:[-–—:]\s*|[(\[])\s*(?:single|ep|сингл|мини-альбом)\s*[)\]]?$""")
+    private val separators = Regex("""[^\p{L}\p{N}]+""")
+    internal fun dedupeKey(artist: String, title: String): String {
+        fun norm(raw: String) = raw.lowercase().replace('ё', 'е').replace(separators, " ").trim()
+        return norm(artist) + "|" + norm(title.trim().replace(releaseSuffix, ""))
+    }
 
     /**
      * Парсит JSON-ответ Deezer (`/artist/{id}/albums` или `/search/album?q=`)
@@ -263,7 +267,7 @@ object ReleaseRadar {
             val cover = o.optString("cover").takeIf { it.isNotEmpty() }
             ReleaseItem(title, artist, cover, o.getString("date"),
                 Track(title, artist, cover = cover, url = o.optString("url").takeIf { it.isNotEmpty() }))
-        })
+        }).distinctBy { dedupeKey(it.artist, it.title) }
     }.getOrDefault(emptyList())
 
     private fun saveInbox(ctx: Context, releases: List<ReleaseItem>) {
@@ -396,9 +400,12 @@ object ReleaseRadar {
     private fun filterAndMarkUnseen(ctx: Context, items: List<ReleaseItem>): List<ReleaseItem> {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val seen = prefs.getStringSet(KEY_SEEN, emptySet())?.toMutableSet() ?: mutableSetOf()
+        val identities = seen.mapNotNull { entry ->
+            val parts = entry.split('|', limit = 3)
+            if (parts.size == 3) dedupeKey(parts[1], parts[2]) else null
+        }.toMutableSet()
         val fresh = items.filter { item ->
-            val key = "${item.releaseDate}|${item.artist.lowercase()}|${item.title.lowercase()}"
-            !seen.contains(key)
+            identities.add(dedupeKey(item.artist, item.title))
         }
         if (fresh.isNotEmpty()) {
             fresh.forEach { item ->

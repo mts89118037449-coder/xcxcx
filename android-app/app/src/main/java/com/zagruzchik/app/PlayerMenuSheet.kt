@@ -93,7 +93,7 @@ object PlayerMenuSheet {
             a = a,
             title = "Стиль обложки",
             subtitle = "Оформление обложки на экране трека",
-            items = CoverStyle.entries,
+            items = listOf(CoverStyle.CD),
             current = current,
             labelOf = { it.label },
             subtitleOf = { coverStyleSubtitle(it) },
@@ -319,11 +319,11 @@ object PlayerMenuSheet {
 
         fun surface(color: Int, highlighted: Boolean, section: Boolean = false) = GradientDrawable().apply {
             cornerRadius = a.dp(if (section) 18 else 14).toFloat()
-            setColor(ColorUtils.blendARGB(
-                0xFF141123.toInt(), color,
-                if (highlighted) 0.22f else if (section) 0.12f else 0.045f,
-            ))
-            setStroke(a.dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(color, if (highlighted) 0xC0 else 0x48))
+            setColor(when {
+                highlighted -> ColorUtils.setAlphaComponent(color, 0x19)
+                section -> 0x0CFFFFFF
+                else -> Color.TRANSPARENT
+            })
         }
 
         fun addRow(parent: LinearLayout, view: View, gap: Int) {
@@ -333,7 +333,7 @@ object PlayerMenuSheet {
         }
 
         fun badge(icon: Int, color: Int) = android.widget.FrameLayout(a).apply {
-            background = SettingsHub.neonBadgeDrawable(a, color, 40)
+            background = GradientDrawable().apply { cornerRadius = a.dp(12).toFloat(); setColor(ColorUtils.setAlphaComponent(color, 0x1C)) }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             addView(ImageView(a).apply {
                 setImageResource(icon)
@@ -347,7 +347,7 @@ object PlayerMenuSheet {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = a.dp(56)
             setPadding(a.dp(9), a.dp(6), a.dp(13), a.dp(6))
-            background = surface(color, prominent || action.active)
+            background = surface(color, action.active)
             addView(badge(action.icon, color), LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
             val labels = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
@@ -403,7 +403,7 @@ object PlayerMenuSheet {
 
             fun update(open: Boolean) {
                 body.visibility = if (open) View.VISIBLE else View.GONE
-                indicator.text = if (open) "−" else "+"
+                indicator.text = if (open) "⌃" else "⌄"
                 header.background = surface(color, highlighted = open, section = true)
                 header.isSelected = open
                 header.contentDescription = "$title, $summary, ${if (open) "развёрнуто" else "свёрнуто"}"
@@ -419,14 +419,14 @@ object PlayerMenuSheet {
                     header.post { header.requestRectangleOnScreen(android.graphics.Rect(0, 0, header.width, header.height + a.dp(54))) }
                 }
             }
-            addRow(root, header, 8)
+            addRow(root, header, 4)
             addRow(root, body, 0)
         }
 
         val auraOn = Settings.coverSmoke(a)
         val shuffleOn = c?.shuffleModeEnabled == true
         val repeatMode = c?.repeatMode
-        val coverStyle = CoverStyle.current(a)
+        
 
         val quick = listOf(
             Action(R.drawable.ic_queue_music, "Очередь", enabled = c != null, onClick = cb.onQueue),
@@ -472,7 +472,7 @@ object PlayerMenuSheet {
             }),
         ))
 
-        section("Звук и оформление", "Эквалайзер, дым и обложка", R.drawable.ic_equalizer, 0xFFF472B6.toInt(), listOf(
+        section("Звук и оформление", "Эквалайзер и живая аура", R.drawable.ic_equalizer, 0xFFF472B6.toInt(), listOf(
             Subgroup("Звук", listOf(Action(R.drawable.ic_equalizer, "Эквалайзер", eqSubtitle ?: "Выключен", !eqSubtitle.isNullOrBlank(), onClick = cb.onEqualizer))),
             Subgroup("Внешний вид плеера", buildList {
                 add(Action(R.drawable.ic_movie, "Живая аура", if (auraOn) "Включена" else "Выключена", auraOn) {
@@ -483,12 +483,6 @@ object PlayerMenuSheet {
                         else -> cb.onVisual()
                     }
                 })
-                if (cb.onCoverStyleSelected != null || cb.onCoverStyle != null) {
-                    add(Action(R.drawable.ic_headphones, "Стиль обложки", coverStyle.label, coverStyle != CoverStyle.CLEAN) {
-                        if (cb.onCoverStyleSelected != null) showCoverStylePicker(a, cb.onCoverStyleSelected)
-                        else showCoverStylePicker(a) { cb.onCoverStyle?.invoke() }
-                    })
-                }
             }),
         ))
 
