@@ -904,6 +904,23 @@ class MainActivity : AppCompatActivity() {
             })
         }
         finishSection("resume")
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val suggestion = when(hour) {
+            in 6..10 -> "Утро · зарядиться энергией"
+            in 11..17 -> "День · сосредоточиться"
+            in 18..22 -> "Вечер · продолжить настроение"
+            else -> "Ночь · спокойное звучание"
+        }
+        home.addView(TextView(this).apply {
+            text = "Студия Ауры   ›\n$suggestion"
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(context,R.font.onest_semibold)
+            textSize = 16f
+            setPadding(dp(20),dp(16),dp(20),dp(16))
+            setTextColor(android.graphics.Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xff462364.toInt(),0xff173744.toInt())).apply { cornerRadius = dp(22).toFloat() }
+            setOnClickListener { AuraStudio.show(this@MainActivity) }
+        },LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),dp(6),dp(16),dp(12)) })
         home.addView(sectionHeader("Подборки дня", "Все миксы  ›") { PersonalMixes.collections(this) })
         val mixList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         listOf(

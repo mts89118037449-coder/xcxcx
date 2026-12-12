@@ -428,6 +428,8 @@ class NowPlayingActivity : AppCompatActivity() {
         }
     }
 
+    private var discVelocity = 0f
+    private var discRequested = false
     private var discSpinning = false
     private var discSpinLastMs = 0L
     private var discAngle = 0f
@@ -437,14 +439,21 @@ class NowPlayingActivity : AppCompatActivity() {
             val now = android.os.SystemClock.uptimeMillis()
             val dt = if (discSpinLastMs == 0L) 0f else minOf(64L, now - discSpinLastMs) / 1000f
             discSpinLastMs = now
-            discAngle = (discAngle + dt * 22f) % 360f
+            val target = if (discRequested) 22f else 0f
+            discVelocity += (target - discVelocity) * (1f - kotlin.math.exp(-dt * 6f))
+            if (!discRequested && discVelocity < 0.25f) {
+                updateDiscSpin(false,immediate=true)
+                return
+            }
+            discAngle = (discAngle + dt * discVelocity) % 360f
             cover.rotation = discAngle
             coverStyleOverlay?.reflect(discAngle)
             cover.postOnAnimation(this)
         }
     }
 
-    private fun updateDiscSpin(shouldSpin: Boolean) {
+    private fun updateDiscSpin(shouldSpin: Boolean, immediate:Boolean=false) {
+        discRequested = shouldSpin
         if (!ring) return
         if (shouldSpin) {
             if (!discSpinning) {
@@ -453,7 +462,8 @@ class NowPlayingActivity : AppCompatActivity() {
                 cover.removeCallbacks(discSpinTick)
                 cover.postOnAnimation(discSpinTick)
             }
-        } else if (discSpinning) {
+        } else if (discSpinning && (immediate || discFlipped)) {
+            discVelocity = 0f
             discSpinning = false
             discSpinLastMs = 0L
             cover.removeCallbacks(discSpinTick)
@@ -461,7 +471,7 @@ class NowPlayingActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        updateDiscSpin(false)
+        updateDiscSpin(false,true)
         if (::glow.isInitialized) glow.stop()
         super.onDestroy()
     }
@@ -473,7 +483,7 @@ class NowPlayingActivity : AppCompatActivity() {
         seekView.removeCallbacks(ticker)
         tickerPosted = false
         progressAnimator.cancel()
-        updateDiscSpin(false)
+        updateDiscSpin(false,true)
         glow.stop()
         playerAurora?.setPlaybackIntensity(false)
         coverStyleOverlay?.setPlaying(false)

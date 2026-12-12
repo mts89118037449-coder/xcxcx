@@ -87,7 +87,8 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
             if (features.containsKey(key)) continue
             val tags = runCatching { Tags.of(t) }.getOrElse { localTags(t) }
             val taste = runCatching { Taste.score(t) }.getOrDefault(0.0)
-            features[key] = featuresOf(t, tags, taste)
+            val (tempo,bass) = Tags.audio(t)
+            features[key] = featuresOf(t, tags, taste,tempo,bass)
         }
     }
 

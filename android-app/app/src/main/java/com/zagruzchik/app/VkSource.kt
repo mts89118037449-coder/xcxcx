@@ -184,9 +184,9 @@ object VkSource {
         val out = ArrayList<Found>(items.length())
         for (i in 0 until items.length()) {
             val o = items.optJSONObject(i) ?: continue
-            val id = o.opt("id")?.toString().orEmpty()
-            val owner = o.opt("owner_id")?.toString().orEmpty()
-            val title = o.optString("title").trim()
+            val id = o.optLong("id").takeIf { it > 0 }?.toString().orEmpty()
+            val owner = o.optLong("owner_id").takeIf { it != 0L }?.toString().orEmpty()
+            val title = if (o.isNull("title")) "" else o.optString("title").trim()
             val artist = o.optString("artist").trim()
             if (id.isEmpty() || owner.isEmpty() || title.isEmpty()) continue
             val dur = o.optInt("duration", 0)

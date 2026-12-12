@@ -195,6 +195,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     private var smoothPlaybackIntensity = 1f
     private var running = false
     private var lastFrameNanos = 0L
+    private var motionScale = 1f
     private var cachedEco = false
     private var ecoCheckedAt = 0L
     private var slowFrames = 0
@@ -322,6 +323,11 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             // В eco-режиме плавно снижаем частоту обновлений (~30fps), не останавливая аврору
             if (frameTimeNanos - ecoCheckedAt > 1000000000L || ecoCheckedAt == 0L) {
                 ecoCheckedAt = frameTimeNanos
+                motionScale = when(context.getSharedPreferences("app",0).getInt("motion12",1)) {
+                    0 -> 0.56f
+                    2 -> 1.45f
+                    else -> 1f
+                }
                 cachedEco = runCatching { BatteryEcoMode.isEcoActive(context) }.getOrDefault(false)
             }
             val isEco = cachedEco
@@ -341,8 +347,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             val dt = computeDeltaSeconds(lastFrameNanos, frameTimeNanos)
             lastFrameNanos = frameTimeNanos
 
-            elapsedSec = (elapsedSec + dt) % TIME_WRAP_SEC
-            phase = (phase + dt * 0.55f) % (200f * PI.toFloat())
+            elapsedSec = (elapsedSec + dt * motionScale) % TIME_WRAP_SEC
+            phase = (phase + dt * motionScale * 0.55f) % (200f * PI.toFloat())
 
             // On all 5 main tabs, blend 72% active cover colors + 28% tab palette whenever a track is active
             if (!playerMode) {
@@ -361,7 +367,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             }
 
             // Smooth playback intensity (1.0 when playing, gentle 0.28 ambient breathing when paused)
-            smoothPlaybackIntensity += (playbackIntensityTarget - smoothPlaybackIntensity) * smoothingFactor(dt, 4.5f)
+            smoothPlaybackIntensity += ((playbackIntensityTarget * motionScale).coerceAtMost(1.22f) - smoothPlaybackIntensity) * smoothingFactor(dt, 4.5f)
 
             // Sync BeatSink timeline on track switch so note timestamps never stall
             val tl = runCatching { BeatSink.timeline }.getOrDefault(0L)

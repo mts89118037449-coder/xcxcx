@@ -209,7 +209,11 @@ class CollectionActivity : AppCompatActivity() {
         val p = Library.playlist(id) ?: return error(UserError("Плейлист удалён"))
         findViewById<TextView>(R.id.colTitle).text = p.name
         barTitleView?.text = p.name
-        findViewById<TextView>(R.id.colSub).text = "${p.tracks.size} песен · из ${p.source}"
+        findViewById<TextView>(R.id.colSub).apply {
+            text = "${p.tracks.size} песен · Поделиться по QR   ›"
+            minimumHeight = dp(48)
+            setOnClickListener { QrSync.showSheet(this@CollectionActivity,{ this@CollectionActivity.auraSnack(it) },playlist=p) }
+        }
         setHeadCover(p.tracks.firstOrNull { it.cover != null }?.cover)
         tracks = p.tracks
         showTracks(p.tracks, numbered = false)

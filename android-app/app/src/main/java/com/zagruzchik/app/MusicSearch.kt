@@ -226,7 +226,7 @@ object Streams {
     private val ahead = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<StreamInfo>>()
     @Volatile private var nearest = emptySet<String>()
     fun isNear(t:Track) = key(t) in nearest
-    fun prefetchAhead(tracks: List<Track>) {
+    @Synchronized fun prefetchAhead(tracks: List<Track>) {
         nearest = tracks.take(3).mapTo(hashSetOf(),::key)
         val wanted = tracks.mapTo(hashSetOf(), ::key)
         for (k in wanted) {
@@ -243,6 +243,8 @@ object Streams {
         // A fresh executor assigns its first tasks immediately, bypassing the LIFO queue.
         pool.prestartAllCoreThreads()
         val ordered = tracks.distinctBy(::key)
+        // Keep the three nearest streams ahead of speculative requests for off-screen rows.
+        ordered.take(3).forEach { t -> cachedFor(t)?.let { HeadCache.storeAsync(t,it) } }
         val jobs = ordered.mapNotNull { t -> prefetch(t, full = true)?.also { ahead[key(t)] = it } }
         jobs.asReversed().forEach { f ->
             if (f is Runnable && pool.remove(f)) pool.execute(f)

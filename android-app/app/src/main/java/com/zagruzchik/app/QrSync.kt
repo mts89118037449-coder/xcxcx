@@ -368,7 +368,7 @@ object QrSync {
         error("Подключитесь к общей сети Wi-Fi с локальным IPv4 или используйте JSON")
     }
 
-    fun showSheet(a: Activity, snack: (String) -> Unit, onRestored: () -> Unit = {}) {
+    fun showSheet(a: Activity, snack: (String) -> Unit, playlist: Library.Playlist? = null, onRestored: () -> Unit = {}) {
         val dlg = BottomSheetDialog(a)
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
@@ -395,7 +395,7 @@ object QrSync {
         root.addView(glassDragHandle(a))
 
         root.addView(TextView(a).apply {
-            text = "Перенос по QR"
+            text = playlist?.let { "Плейлист · ${it.name}" } ?: "Перенос по QR"
             textSize = 21f
             setTextColor(COLOR_TEXT_PRIMARY)
             typeface = fontSemi
@@ -418,7 +418,7 @@ object QrSync {
             }
         }
         val tabSend = TextView(a).apply {
-            text = "Отправить профиль"
+            text = if (playlist==null) "Отправить профиль" else "Отправить список"
             textSize = 13.5f
             typeface = fontMed
             gravity = Gravity.CENTER
@@ -551,7 +551,7 @@ object QrSync {
             codeLabel.text = "Готовлю профиль…"
             thread(name = "sa-profile") {
                 val result = runCatching {
-                    ProfileLink.serve(wifi(a).second, ProfileBackup.export(a.applicationContext))
+                    ProfileLink.serve(wifi(a).second, playlist?.let(ProfileBackup::playlistOnly) ?: ProfileBackup.export(a.applicationContext))
                 }
                 main.post {
                     if (id != generation || !dlg.isShowing || a.isDestroyed) {
@@ -748,7 +748,7 @@ object QrSync {
                                         imported.onSuccess {
                                             dlg.dismiss()
                                             onRestored()
-                                            snack("Новых лайков: ${it.added} · Настроек: ${it.settings}")
+                                            snack(if (summary.startsWith("Плейлист ·")) "Плейлист перенесён" else "Новых лайков: ${it.added} · Настроек: ${it.settings}")
                                         }.onFailure { syncBtn.text = "Ошибка записи. Проверьте свободное место" }
                                     }
                                 }

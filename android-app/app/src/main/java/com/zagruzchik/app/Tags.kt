@@ -49,6 +49,10 @@ object Tags {
     }
 
     /** Все теги песни: известные (жанр, темп) и те, что видны по названию. */
+    @Synchronized fun audio(t: Track): Pair<Int,Float> {
+        val data = map[Library.key(t)]
+        return (data?.optInt("bpm") ?: 0) to (data?.optDouble("bass",0.0)?.toFloat() ?: 0f)
+    }
     @Synchronized fun of(t: Track): List<String> {
         val o = map[Library.key(t)]
         val out = ArrayList(local(t))

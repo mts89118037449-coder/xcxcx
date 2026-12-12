@@ -429,6 +429,7 @@ object PlayerMenuSheet {
         
 
         val quick = listOf(
+            Action(R.drawable.ic_headphones, "Студия Ауры", "DJ, похожее звучание и капсулы") { AuraStudio.show(a) },
             Action(R.drawable.ic_queue_music, "Очередь", enabled = c != null, onClick = cb.onQueue),
 
         ).filter(Action::enabled)

@@ -15,7 +15,7 @@ object ProfileBackup {
         "quality", "source", "myService", "fx_preset", "fx_gains")
     private val boolKeys = setOf("coverSmoke", "lyricsInPlayer", "radio", "saveLiked",
         "fx_on", "fx_replay_gain", "fx_bypass", "fx_protect_peaks", "fx_level", "fx_skip_silence", "followSystemNetwork")
-    private val intLimits = mapOf("cacheMb" to 0..40960, "fx_exciter" to 0..2,
+    private val intLimits = mapOf("motion12" to 0..2, "cacheMb" to 0..40960, "fx_exciter" to 0..2,
         "fx_quiet_boost" to 0..AudioFx.MAX_QUIET_BOOST_DB, "fx_bass" to 0..1000, "fx_virt" to 0..1000)
 
     internal fun publicUrl(raw: String?): String? {
@@ -32,6 +32,12 @@ object ProfileBackup {
         .put("artist", album.artist).put("cover", publicUrl(album.cover).orEmpty())
         .put("year", album.year.orEmpty()).put("type", album.type).put("explicit", album.explicit)
 
+    internal fun playlistOnly(list:Library.Playlist):String {
+        val tracks = JSONArray(list.tracks.map { t -> Library.trackJson(t.copy(url=null,cover=null,preview=null)) })
+        val item = JSONObject().put("id",list.id).put("name",list.name).put("created",list.created).put("tracks",tracks)
+        return JSONObject().put("version",VERSION).put("format",FORMAT).put("favorites",JSONArray())
+            .put("albums",JSONArray()).put("playlists",JSONArray().put(item)).put("settings",JSONObject()).toString()
+    }
     fun export(ctx: Context): String {
         val preferences = ctx.getSharedPreferences("app", 0).all
         val settings = JSONObject()
@@ -83,6 +89,12 @@ object ProfileBackup {
         require(bytes.size <= MAX_BYTES)
         val doc = JSONObject(String(bytes, Charsets.UTF_8))
         require(doc.optString("format") == FORMAT && doc.optInt("version") == VERSION)
+        val lists = doc.getJSONArray("playlists")
+        if (lists.length()==1 && doc.getJSONArray("favorites").length()==0 && doc.getJSONObject("settings").length()==0 &&
+            doc.getJSONArray("albums").length()==0 && doc.length()==6) {
+            val list = lists.getJSONObject(0)
+            return "Плейлист · ${list.getString("name")}\nПесен · ${list.getJSONArray("tracks").length()}"
+        }
         return "Лайки · ${doc.getJSONArray("favorites").length()}\nПлейлисты · ${doc.getJSONArray("playlists").length()}\nАльбомы · ${doc.getJSONArray("albums").length()}\nНастройки · ${doc.getJSONObject("settings").length() + if (doc.has("aura")) 1 else 0}"
     }
 
