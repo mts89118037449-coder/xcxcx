@@ -1245,6 +1245,7 @@ object Playback {
     private const val READY_TRACKS = 6
     internal fun aheadCount(metered:Boolean, kbps:Int, lowRam:Boolean):Int = when {
         lowRam || metered || kbps < 4000 -> 5
+        kbps >= 60000 -> 15
         kbps >= 30000 -> 10
         else -> 7
     }

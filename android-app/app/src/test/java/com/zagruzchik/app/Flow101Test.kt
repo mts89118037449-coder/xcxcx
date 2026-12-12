@@ -15,7 +15,8 @@ class Flow101Test {
         assertEquals(5,Playback.aheadCount(true,90000,false))
         assertEquals(5,Playback.aheadCount(false,90000,true))
         assertEquals(7,Playback.aheadCount(false,5000,false))
-        assertEquals(10,Playback.aheadCount(false,90000,false))
+        assertEquals(10,Playback.aheadCount(false,30000,false))
+        assertEquals(15,Playback.aheadCount(false,90000,false))
     }
     @Test fun homeMigrates() {
         val items=FlowTools.order("mix,old,mix,ru")

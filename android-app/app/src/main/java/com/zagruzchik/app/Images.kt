@@ -191,7 +191,7 @@ object Images {
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) return null
         val q = listOf(t.artist, Match.base(t.title).ifEmpty { t.title }).filter { it.isNotBlank() }.joinToString(" ").trim()
         if (q.isEmpty()) return null
-        val found = findDeezerCover(t, q) ?: findItunesCover(t, q)
+        val found = findDeezerCover(t, q) ?: findItunesCover(t, q) ?: ArchiveArtwork.find(t)
         if (!found.isNullOrBlank()) {
             rememberArtwork("hd:$key", found)
             rememberArtwork(key, found)

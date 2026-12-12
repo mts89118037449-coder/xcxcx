@@ -129,13 +129,48 @@ object Library {
         return p
     }
 
+    internal fun mergeTracks(old: List<Track>, incoming: List<Track>): List<Track> {
+        fun id(t: Track) = Match.streamKey(t) to t.explicit
+        val known = old.mapTo(hashSetOf(), ::id)
+        return old + incoming.filter { known.add(id(it)) }
+    }
+
     internal fun mergePlaylists(incoming: List<Playlist>) {
         val added = synchronized(savedPlaylists) {
-            val ids = savedPlaylists.map { it.id }.toHashSet()
-            val fresh = incoming.filter { ids.add(it.id) }
-            savedPlaylists.addAll(fresh)
+            val positions = savedPlaylists.indices.associateBy { savedPlaylists[it].id }.toMutableMap()
+            var modified = false
+            for (list in incoming) {
+                val pos = positions[list.id]
+                if (pos == null) {
+                    positions[list.id] = savedPlaylists.size
+                    savedPlaylists.add(list)
+                    modified = true
+                } else {
+                    val old = savedPlaylists[pos]
+                    val merged = mergeTracks(old.tracks,list.tracks)
+                    if (merged.size > old.tracks.size) {
+                        savedPlaylists[pos] = Playlist(old.id,old.name,old.source,merged,old.created)
+                        modified = true
+                    }
+                }
+            }
+            modified
         }
         if (added) { savePlaylists(); changed() }
+    }
+
+    fun appendTrack(id: String,track: Track): Boolean {
+        synchronized(savedPlaylists) {
+            val index = savedPlaylists.indexOfFirst { it.id == id }
+            if (index < 0) return false
+            val old = savedPlaylists[index]
+            val merged = mergeTracks(old.tracks,listOf(track))
+            if (merged.size == old.tracks.size) return false
+            savedPlaylists[index] = Playlist(id,old.name,old.source,merged,old.created)
+        }
+        savePlaylists()
+        changed()
+        return true
     }
 
     fun removePlaylist(id: String) {
@@ -285,6 +320,7 @@ object Library {
         return splitCache.getOrPut(t.artist) { t.artist.split(artistSplit).map { fold(it.trim()) } }.any { it == who }
     }
 
+    fun hasFavorites() = synchronized(saved) { saved.isNotEmpty() }
     val favorites: List<Track> get() = synchronized(saved) { saved.toList() }
 
     fun isSaved(t: Track): Boolean {

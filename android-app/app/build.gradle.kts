@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,26 +14,24 @@ android {
         minSdk = 24 // Android 7.0+
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
         targetSdk = 35
-        versionCode = 213
-        versionName = "10.1.1"
+        versionCode = 214
+        versionName = "11.0"
     }
 
-    // Один постоянный ключ, чтобы новые версии ставились поверх старых без удаления.
-    signingConfigs {
-        create("app") {
-            storeFile = file("signing.jks")
-            storePassword = "zagruzchik"
-            keyAlias = "zagruzchik"
-            keyPassword = "zagruzchik"
+    val localSigning = file("signing.local.properties")
+    if (localSigning.isFile) {
+        val keys = Properties().apply { localSigning.inputStream().use { load(it) } }
+        signingConfigs.create("app") {
+            storeFile = file(keys.getProperty("storeFile", "signing.jks"))
+            storePassword = keys.getProperty("storePassword")
+            keyAlias = keys.getProperty("keyAlias")
+            keyPassword = keys.getProperty("keyPassword")
         }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("app")
-        }
-        debug {
-            signingConfig = signingConfigs.getByName("app")
+            signingConfig = signingConfigs.findByName("app")
         }
     }
 
@@ -50,6 +50,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.3")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")

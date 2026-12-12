@@ -665,7 +665,7 @@ object TasteMapSheet {
             setLineSpacing(a.dp(4).toFloat(), 1f)
             setPadding(a.dp(16), 0, a.dp(16), a.dp(16))
         }
-        val periods = listOf("Сегодня" to 1, "За неделю" to 7, "За 30 дней" to 30)
+        val periods = listOf("Сегодня" to 1, "За неделю" to 7, "За 30 дней" to 30, "За 365 дней" to 365)
         var request = 0
         fun updatePeriod(i: Int) {
             val gen = ++request

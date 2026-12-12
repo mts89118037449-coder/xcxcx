@@ -74,9 +74,24 @@ object AudioFx {
         prefs(ctx).edit().putString("fx_dev_$dev", presetName).apply()
     }
 
+    private fun saveManual(ctx: Context) {
+        val device = currentOutputDevice(ctx)
+        val p = prefs(ctx)
+        p.edit().putString("fx_dev_$device",preset(ctx))
+            .putString("curve_$device",gains(ctx).joinToString(","))
+            .putInt("bass_$device",bass(ctx)).putInt("virt_$device",virt(ctx)).apply()
+    }
+
     private fun restoreDeviceProfile(ctx: Context) {
         val dev = currentOutputDevice(ctx)
         val saved = prefs(ctx).getString("fx_dev_$dev", null) ?: return
+        val pref = prefs(ctx)
+        if (saved == CUSTOM) {
+            val curve = pref.getString("curve_$dev",null) ?: return
+            pref.edit().putString("fx_gains",curve).putString("fx_preset",CUSTOM)
+                .putInt("fx_bass",pref.getInt("bass_$dev",0)).putInt("fx_virt",pref.getInt("virt_$dev",0)).apply()
+            return
+        }
         val p = PRESETS.firstOrNull { it.name == saved } ?: return
         if (preset(ctx) != p.name) {
             prefs(ctx).edit().putString("fx_gains", p.gains.joinToString(",")).putInt("fx_bass", p.bass)
@@ -93,7 +108,7 @@ object AudioFx {
     fun preset(ctx: Context) = prefs(ctx).getString("fx_preset", "Обычный")!!
     fun gains(ctx: Context): FloatArray =
         prefs(ctx).getString("fx_gains", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 5 }?.toFloatArray()
-            ?: PRESETS.first { it.name == preset(ctx) || it.name == "Обычный" }.gains.copyOf()
+            ?: (PRESETS.firstOrNull { it.name == preset(ctx) } ?: PRESETS.first { it.name == "Обычный" }).gains.copyOf()
     fun protectPeaks(ctx: Context) = prefs(ctx).getBoolean("fx_protect_peaks", true)
     fun setProtectPeaks(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_protect_peaks", on).apply()
 
@@ -123,10 +138,18 @@ object AudioFx {
     @Volatile var onSkipSilence: ((Boolean) -> Unit)? = null
 
     fun setEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_on", on).apply()
-    fun setGains(ctx: Context, g: FloatArray, presetName: String = CUSTOM) =
+    fun setGains(ctx: Context, g: FloatArray, presetName: String = CUSTOM) {
         prefs(ctx).edit().putString("fx_gains", g.joinToString(",")).putString("fx_preset", presetName).apply()
-    fun setBass(ctx: Context, v: Int) = prefs(ctx).edit().putInt("fx_bass", v).putString("fx_preset", CUSTOM).apply()
-    fun setVirt(ctx: Context, v: Int) = prefs(ctx).edit().putInt("fx_virt", v).putString("fx_preset", CUSTOM).apply()
+        saveManual(ctx)
+    }
+    fun setBass(ctx: Context, v: Int) {
+        prefs(ctx).edit().putInt("fx_bass",v.coerceIn(0,1000)).putString("fx_preset",CUSTOM).apply()
+        saveManual(ctx)
+    }
+    fun setVirt(ctx: Context, v: Int) {
+        prefs(ctx).edit().putInt("fx_virt",v.coerceIn(0,1000)).putString("fx_preset",CUSTOM).apply()
+        saveManual(ctx)
+    }
 
     fun applyPreset(ctx: Context, p: Preset) {
         prefs(ctx).edit().putString("fx_gains", p.gains.joinToString(",")).putInt("fx_bass", p.bass).putInt("fx_virt", p.virt)

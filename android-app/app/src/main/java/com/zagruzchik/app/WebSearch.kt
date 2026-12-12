@@ -38,6 +38,7 @@ object WebSearch {
     private val gen = java.util.concurrent.atomic.AtomicInteger()
     private val processIds = ThreadLocal<String?>()
 
+    private val currentRadio = station("The Current", 211872343)
     private val kexp = station("KEXP", 121393815)
     private val kutx = station("KUTX", 599651321)
     private val kpsu = station("KPSU", 878736550)
@@ -65,6 +66,7 @@ object WebSearch {
         Source("Dailymotion", ::dailymotion),
         Source("Audius", ::audius),
         Source("Hearthis", ::hearthis),
+        Source("The Current", currentRadio),
         Source("KEXP", kexp),
         Source("Openverse", ::openverse),
         Source("Mixcloud", ::mixcloud),
@@ -89,6 +91,7 @@ object WebSearch {
                         val ep = episodes.getJSONObject(i)
                         val audio = ep.optString("episodeUrl")
                         if (!audio.startsWith("https://") || ep.optString("kind") != "podcast-episode") return@mapNotNull null
+                        if (ep.optLong("trackTimeMillis") > 720000L) return@mapNotNull null
                         val parts = ep.optString("trackName").split(": ", " – ", " - ", " — ", limit = 2)
                         val title = parts.last().replace("“", "").replace("”", "").trim()
                         if (title.isBlank()) return@mapNotNull null
@@ -149,6 +152,7 @@ object WebSearch {
         "Википедия RU" to ::russianFiles,
         "Dailymotion" to ::dailymotion,
         "Hearthis" to ::hearthis,
+        "The Current" to currentRadio,
         "KEXP" to kexp,
         "Openverse" to ::openverse,
         "Bandcamp" to ::bandcamp,

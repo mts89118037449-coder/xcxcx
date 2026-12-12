@@ -886,6 +886,25 @@ object SettingsHub {
                     dismiss()
                     onImportFile()
                 },
+                RowItem(icon = R.drawable.ic_schedule, title = "Копия перед импортом",
+                    value = "На устройстве", hint = "Вернуть настройки и добавить недостающие записи без удаления новых") {
+                    dismiss()
+                    val file = ProfileBackup.previous(a)
+                    if (!file.exists()) snack("Копия появится после первого импорта")
+                    else com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
+                        .setTitle("Применить предыдущую копию?")
+                        .setMessage("Текущие настройки и медиатека сохранятся в новой копии.")
+                        .setNegativeButton("Отмена",null)
+                        .setPositiveButton("Применить") { _,_ ->
+                            kotlin.concurrent.thread {
+                                val restored = runCatching { file.inputStream().use { ProfileBackup.restore(a,it) } }
+                                a.runOnUiThread {
+                                    if (!a.isDestroyed) restored.onSuccess { onQrRestored(); snack("Копия применена") }
+                                        .onFailure { snack("Не удалось применить копию") }
+                                }
+                            }
+                        }.show()
+                },
             )
         }
     }

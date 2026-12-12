@@ -36,6 +36,7 @@ class VkLoginActivity : Activity() {
     private lateinit var progressBar: ProgressBar
     private lateinit var mirrorBtn: Button
     private lateinit var out: Button
+    private lateinit var savedButton: Button
     private lateinit var libraryButton: Button
     private lateinit var checkAudio: Button
     private var checkingAudio = false
@@ -247,13 +248,12 @@ class VkLoginActivity : Activity() {
         options.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         options.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         libraryButton = styledButton("Мои треки ВК", accent = true) { showLibrary() }
-        VkSource.userId.takeIf { it>0 }?.let { id ->
-            Library.playlist("vk-music-$id")?.let { list ->
-                root.addView(styledButton("Сохранённые песни · "+list.tracks.size) {
-                    startActivity(CollectionActivity.playlist(this@VkLoginActivity,list.id))
-                },LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(4),dp(14),dp(6)) })
+        savedButton = styledButton("Сохранённые песни") {
+            Library.playlist("vk-music-${VkSource.userId}")?.let {
+                startActivity(CollectionActivity.playlist(this@VkLoginActivity,it.id))
             }
         }
+        root.addView(savedButton,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(4),dp(14),dp(6)) })
         root.addView(libraryButton, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(4), dp(14), 0) })
         options.addView(checkAudio)
         options.addView(styledButton("Обновить коллекцию") {
@@ -336,6 +336,11 @@ class VkLoginActivity : Activity() {
         } else {
             status.text = "Войдите на странице ВК. Доступ к личной музыке зависит от разрешений сервиса."
             out.visibility = View.GONE
+        }
+        if (::savedButton.isInitialized) {
+            val saved = VkSource.userId.takeIf { it > 0 }?.let { Library.playlist("vk-music-$it") }
+            savedButton.visibility = if (saved == null) View.GONE else View.VISIBLE
+            savedButton.text = "Сохранённые песни · ${saved?.tracks?.size ?: 0}"
         }
         if (::libraryButton.isInitialized) {
             libraryButton.visibility = if (VkSource.loggedIn) View.VISIBLE else View.GONE
@@ -500,9 +505,20 @@ class VkLoginActivity : Activity() {
                         if (nextOffset>0) setPositiveButton("Ещё") { _,_ -> showLibrary(true,true) }
                         if (owner > 0) setNeutralButton("В медиатеку") { _,_ ->
                             if (VkSource.loggedIn && VkSource.userId == owner) {
-                                val n = Library.syncVk(owner, items.map { Track(it.title,it.artist,it.durationSec,cover=it.cover) })
-                                audioResult = "В плейлисте «Моя музыка ВК» · $n"
+                                checkingAudio = true
+                                audioResult = "Сохраняю коллекцию…"
                                 render()
+                                kotlin.concurrent.thread {
+                                    val n = runCatching { Library.syncVk(owner, items.map { Track(it.title,it.artist,it.durationSec,cover=it.cover) }) }
+                                    runOnUiThread {
+                                        if (!isFinishing && !isDestroyed) {
+                                            checkingAudio = false
+                                            audioResult = if (VkSource.userId != owner) null else n.fold(
+                                                { "В плейлисте «Моя музыка ВК» · $it" }, { "Не удалось сохранить коллекцию" })
+                                            render()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }.setNegativeButton("Закрыть", null).show()

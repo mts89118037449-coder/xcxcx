@@ -1,6 +1,7 @@
 package com.zagruzchik.app
 
 import org.json.JSONObject
+import java.util.concurrent.*
 
 /**
  * Поиск песен по названию через открытые API (Deezer, Apple/iTunes) — без ключей, быстро.
@@ -23,6 +24,42 @@ object MusicSearch {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<Track>>>) = size > 50
     }
 
+    private val catalogsPool = ThreadPoolExecutor(6,6,30,TimeUnit.SECONDS,
+        ArrayBlockingQueue(18), ThreadPoolExecutor.AbortPolicy()).apply { allowCoreThreadTimeOut(true) }
+
+    internal fun parallelCatalogs(tasks: List<() -> List<Track>>): List<List<Track>> {
+        val results = MutableList(tasks.size) { emptyList<Track>() }
+        val completion = ExecutorCompletionService<Pair<Int,List<Track>>>(catalogsPool)
+        val jobs = tasks.mapIndexedNotNull { i, fetch ->
+            try { completion.submit(Callable { i to runCatching(fetch).getOrDefault(emptyList()) }) }
+            catch (_: RejectedExecutionException) { null }
+        }
+        var deadline = System.nanoTime() + 4500000000L
+        try {
+            for (n in jobs.indices) {
+                val next = completion.poll((deadline-System.nanoTime()).coerceAtLeast(0),TimeUnit.NANOSECONDS) ?: break
+                val (i,items) = next.get()
+                results[i] = items
+                if (i < 2 && items.isNotEmpty())
+                    deadline = minOf(deadline,System.nanoTime() + if (items.size >= 6) 350000000L else 950000000L)
+            }
+        } finally { jobs.forEach { if (!it.isDone) it.cancel(true) } }
+        return results
+    }
+
+    internal fun tokenMatches(token: String, words: List<String>): Boolean {
+        if (words.any { it.contains(token) }) return true
+        if (token.length < 5) return false
+        return words.any { word ->
+            if (Match.sound(word) == Match.sound(token)) return@any true
+            if (kotlin.math.abs(word.length-token.length) > 1) return@any false
+            val a = if (word.length >= token.length) word else token
+            val b = if (word.length >= token.length) token else word
+            val i = b.indices.firstOrNull { a[it] != b[it] } ?: return@any true
+            a.substring(i+1) == b.substring(if (a.length == b.length) i+1 else i)
+        }
+    }
+
     fun search(query: String, limit: Int = 20): List<Track> {
         val q = query.trim()
         if (q.length < 2) return emptyList()
@@ -31,18 +68,21 @@ object MusicSearch {
         synchronized(searchCache) {
             searchCache[cacheKey]?.let { (ts, list) -> if (now - ts < SEARCH_TTL_MS) return list }
         }
-        val deezer = runCatching { deezer(q, limit) }.getOrDefault(emptyList())
-        val apple = if (deezer.size < 8) runCatching { apple(q, limit) }.getOrDefault(emptyList()) else emptyList()
         val qw = Match.norm(q).split(' ').filter { it.length > 1 }
-        // Поиск по строчке из текста песни (LRCLIB): если в запросе 3+ слов или обычные каталоги нашли мало.
-        val byLyrics = if (qw.size >= 3 || deezer.size < 4) runCatching { lrclib(q, 8) }.getOrDefault(emptyList()) else emptyList()
+        val lookups = listOf<() -> List<Track>>({ deezer(q,limit) }, { apple(q,limit) }) +
+            if (qw.size >= 3) listOf({ lrclib(q,8) }) else emptyList()
+        val catalogs = parallelCatalogs(lookups)
+        val deezer = catalogs[0]
+        val apple = catalogs[1]
+        val byLyrics = catalogs.getOrNull(2) ?: if (deezer.isEmpty() && apple.isEmpty() && qw.isNotEmpty())
+            runCatching { lrclib(q,8) }.getOrDefault(emptyList()) else emptyList()
         // Без повторов: одна и та же песня из двух каталогов показывается один раз.
         // Каталоги сами ставят переделки (Piano, Remix…) выше оригинала — пересортировываем:
         // оригинал выше переделок, версия без цензуры выше «чистой», порядок каталога — при равенстве.
         fun coverage(t: Track): Double {
             if (qw.isEmpty()) return 1.0
-            val hay = Match.norm(t.title + " " + t.artist)
-            return qw.count { hay.contains(it) }.toDouble() / qw.size
+            val hay = Match.norm(t.title + " " + t.artist).split(' ')
+            return qw.count { tokenMatches(it,hay) }.toDouble() / qw.size
         }
         // Главное — похожесть на запрос; дальше оригинал выше переделок, без цензуры — чуть выше.
         val ranked = (deezer + apple).withIndex().sortedByDescending { (i, t) ->
@@ -58,12 +98,12 @@ object MusicSearch {
     }
 
     private fun deezer(q: String, limit: Int): List<Track> {
-        val data = Http.json("https://api.deezer.com/search?limit=$limit&q=" + Http.enc(q)).optJSONArray("data") ?: return emptyList()
+        val data = JSONObject(Http.get("https://api.deezer.com/search?limit=$limit&q=" + Http.enc(q), timeoutMs=4200)).optJSONArray("data") ?: return emptyList()
         return (0 until data.length()).map { DeezerSource.track(data.getJSONObject(it)) }
     }
 
     private fun apple(q: String, limit: Int): List<Track> {
-        val r = Http.json("https://itunes.apple.com/search?entity=song&country=us&limit=$limit&term=" + Http.enc(q)).getJSONArray("results")
+        val r = JSONObject(Http.get("https://itunes.apple.com/search?entity=song&country=us&limit=$limit&term=" + Http.enc(q), timeoutMs=4200)).getJSONArray("results")
         return (0 until r.length()).map { AppleSource.track(r.getJSONObject(it)) }
     }
 
@@ -196,14 +236,21 @@ object Streams {
                 if (ahead.remove(k, future) && !future.isDone && future.cancel(true)) pending.remove(k, future)
             }
         }
-        tracks.asReversed().forEach { t -> if (!pending.containsKey(key(t))) prefetch(t, full = true)?.let { ahead[key(t)] = it } } // очередь подготовки «последним пришёл — первым», поэтому с конца
+        pool.purge()
+        // A fresh executor assigns its first tasks immediately, bypassing the LIFO queue.
+        pool.prestartAllCoreThreads()
+        val ordered = tracks.distinctBy(::key)
+        val jobs = ordered.mapNotNull { t -> prefetch(t, full = true)?.also { ahead[key(t)] = it } }
+        jobs.asReversed().forEach { f ->
+            if (f is Runnable && pool.remove(f)) pool.execute(f)
+        } // очередь подготовки «последним пришёл — первым», поэтому с конца
     }
 
     /** Палец коснулся песни — начинаем искать сразу, без очереди: к отпусканию часть работы уже сделана. */
     @Synchronized fun touch(t: Track) {
         val k = key(t)
         if (cached(k) != null) return
-        pending[k]?.let { f -> if (!f.cancel(false)) return; pending.remove(k, f) }
+        pending[k]?.let { f -> if (f !is Runnable || !pool.remove(f) || !f.cancel(false)) return; pending.remove(k, f) }
         val task=object:java.util.concurrent.FutureTask<StreamInfo>(java.util.concurrent.Callable {
             fgStart()
             try { find(t).also { done[k] = System.currentTimeMillis() to it; HeadCache.storeAsync(t, it) } } finally { fgEnd() }
@@ -223,7 +270,7 @@ object Streams {
         val keys = visible.mapTo(hashSetOf(), ::key)
         synchronized(batch) {
             val stale = batch.filter { (k, f) -> k !in keys || f.isDone }
-            stale.forEach { (k, f) -> if (k !in keys && f.cancel(true)) pending.remove(k, f) }
+            stale.forEach { (k, f) -> if (k !in keys && ahead[k] !== f && f.cancel(true)) pending.remove(k, f) }
             batch.removeAll(stale.toSet())
             val active = batch.mapTo(hashSetOf()) { it.first }
             // Очередь LIFO: сначала ставим в очередь дальние строки.
@@ -245,7 +292,7 @@ object Streams {
             val it = batch.iterator()
             while (it.hasNext()) {
                 val (bk, bf) = it.next()
-                if (bk != k) { if (bf.cancel(true)) pending.remove(bk, bf); it.remove() }
+                if (bk != k) { if (ahead[bk] !== bf && bf.cancel(true)) pending.remove(bk, bf); it.remove() }
             }
         }
         // Недавно искали и не нашли (платная, удалена) — не ищем те же пару минут заново (авто-переходы в очереди).
@@ -256,10 +303,10 @@ object Streams {
         }
         pending[k]?.let { f ->
             // Ещё в очереди подготовки — не ждём её, ищем сами сразу; уже ищется — ждём (так быстрее).
-            if (f.cancel(false)) pending.remove(k, f)
+            if (f is Runnable && pool.remove(f) && f.cancel(false)) pending.remove(k, f)
             // Подготовка была лёгкой (без SoundCloud и YouTube): её неудача — не приговор, ищем полностью.
             else try {
-                return if (force) f.get(450, java.util.concurrent.TimeUnit.MILLISECONDS) else f.get()
+                return f.get(if (force) 450L else 900L, java.util.concurrent.TimeUnit.MILLISECONDS)
             } catch (_: java.util.concurrent.TimeoutException) {
                 // Ручное нажатие больше не ждёт полного фонового поиска.
             } catch (_: java.util.concurrent.ExecutionException) {
@@ -677,20 +724,8 @@ object Streams {
             }
         }
 
-        // 3. Приоритет HQ-площадок
-        when {
-            "telegram" in s -> score += 28
-            "vk" in s || "вк" in s -> score += 22
-            "soundcloud" in s && ("hq" in s || "aac" in s || "opus" in s || "256" in s || "320" in s || "hls" in u) -> score += 24
-            "soundcloud" in s -> score += 16
-            "youtube music" in s -> score += 18
-            "youtube" in s -> score += 14
-            "yandex" in s || "яндекс" in s -> score += 20
-            "zaycev" in s -> score += 12
-            "jiosaavn" in s -> score += 14
-            "audius" in s -> score += 16
-        }
-
+        // Availability is ranked separately. A provider name is not a codec.
+        if (kbps != null && kbps < 128) score -= 30
         return score
     }
 

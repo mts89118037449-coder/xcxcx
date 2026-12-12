@@ -934,7 +934,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             renderer.rebuildBottomFadeShader(h)
             return List(frameCount) { index ->
                 val angle = 2.0 * PI * index / frameCount
-                renderer.phase = 1.4f + 1.25f * sin(angle).toFloat()
+                renderer.phase = 1.4f + 1.55f * sin(angle).toFloat()
                 renderer.smoothCamX = 0.6f * cos(angle).toFloat()
                 val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(frame)
@@ -953,7 +953,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 val shader = checkNotNull(renderer.prepare(
                     w = width.toFloat(), h = height.toFloat(), timeSec = 12f + 1.6f * sin(phase).toFloat(),
                     bass = 0.35f + 0.21f * sin(phase).toFloat(), mid = 0.29f + 0.18f * cos(phase).toFloat(), high = 0.18f + 0.10f * sin(phase * 2).toFloat(),
-                    camX = 0.55f * cos(phase).toFloat(), camY = 0f,
+                    camX = 0.63f * cos(phase).toFloat(), camY = 0.23f * sin(phase * 2).toFloat(),
                     touchX = 0.5f, touchY = 0.5f, touchForce = 0f, dragX = 0f, dragY = 0f,
                     playerMode = true, note = 0f,
                     col1R = colorR(palette[0]), col1G = colorG(palette[0]), col1B = colorB(palette[0]),
@@ -1196,7 +1196,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 p -= u_drag * g * 0.48;
 
                 float t = u_time * 0.36;
-                p += (0.077 + 0.102 * u_bass) * float2(sin(p.y * 4.1 + t * 2.2), cos(p.x * 3.6 - t * 1.9));
+                p += (0.085 + 0.136 * u_bass) * float2(sin(p.y * 4.1 + t * 2.2), cos(p.x * 3.6 - t * 1.9));
 
                 // Domain-warping smoke
                 float2 q = float2(
@@ -1207,7 +1207,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                     fbm(p * 1.6 + 3.2 * q + float2(1.7 + u_bass * (0.45 + 0.35 * u_player_mode), 9.2 + t * 0.4)),
                     fbm(p * 1.6 + 3.2 * q + float2(8.3 - t * 0.35, 2.8 + u_mid * (0.35 + 0.30 * u_player_mode)))
                 );
-                float f = fbm(p * 1.5 + 2.95 * r);
+                float f = fbm(p * 1.5 + (2.95 + 0.16 * u_mid) * r);
                 float smoke = smoothstep(0.18, 0.92, f);
                 float body = smoothstep(0.05, 0.8, uv.y);
                 smoke *= 1.0 + u_bass * body * 0.14;

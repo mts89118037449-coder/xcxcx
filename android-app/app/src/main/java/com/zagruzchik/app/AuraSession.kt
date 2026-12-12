@@ -29,6 +29,7 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
     private val artistSkips = HashMap<String, Int>()
     private val artistPlays = HashMap<String, Int>()
     private val likedArtists = LinkedHashSet<String>()
+    private val lastArtists = ArrayDeque<String>()
     private val seenKeys = HashSet<String>()
 
     var consecutiveSkips: Int = 0
@@ -125,6 +126,10 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         seenKeys += key
         val f = featureFor(t)
         val ak = f.artistKey
+        if (ak.isNotEmpty()) {
+            lastArtists.addLast(ak)
+            if (lastArtists.size > 20) lastArtists.removeFirst()
+        }
         val tagsForUpdate = if (f.specificTags.isNotEmpty()) f.specificTags else f.tags
 
         if (!skipped || liked || listenedMs >= 30_000L) {
@@ -132,6 +137,7 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
             consecutiveSkips = 0
             val strength = when {
                 liked -> 2.0
+                !skipped && listenedMs >= 30000L -> 1.75
                 listenedMs >= 90_000L -> 1.5
                 else -> 1.0
             }
@@ -216,6 +222,9 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
             s -= 3.8 * Tags.cosineScore(negTagEma, f.specificTags)
         }
         if (f.artistKey.isNotEmpty()) {
+            val occurrences = lastArtists.count { it == f.artistKey }
+            s -= (occurrences - 2).coerceAtLeast(0) * 0.65
+            if (lastArtists.lastOrNull() == f.artistKey) s -= 0.9
             s += artistBoost[f.artistKey] ?: 0.0
             val sk = artistSkips[f.artistKey] ?: 0
             if (sk > 0 && (artistPlays[f.artistKey] ?: 0) == 0) s -= 2.2 * sk
@@ -303,7 +312,8 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
                     }))
         }
         if (filtered.size <= 1) return filtered
-        val ranked = filtered.sortedByDescending { score(trackOf(it)) }
+        val ranked = filtered.distinctBy { Match.streamKey(trackOf(it)) to trackOf(it).explicit }
+            .map { it to score(trackOf(it)) }.sortedByDescending { it.second }.map { it.first }
         val map = HashMap<String, ArrayDeque<T>>()
         for (item in ranked) {
             val k = Library.key(trackOf(item))

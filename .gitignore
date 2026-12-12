@@ -2,3 +2,6 @@ node_modules/
 dist/
 .env
 .env.local
+
+/android-app/app/signing.jks
+/android-app/app/signing.local.properties

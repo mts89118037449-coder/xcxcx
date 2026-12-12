@@ -401,7 +401,7 @@ object QrSync {
             typeface = fontSemi
         })
         root.addView(TextView(a).apply {
-            text = "Оба телефона должны быть в одной сети Wi-Fi и с версией 10.1.1 или новее. На втором телефоне скопируйте текст QR камерой и вставьте в «Принять по коду». Доступ к профилю есть у каждого, кто видит код."
+            text = "Оба телефона должны быть в одной сети Wi-Fi и с версией 11.0 или новее. На втором телефоне выберите «Принять по коду» и откройте сканер. Доступ к профилю есть у каждого, кто видит код."
             textSize = 13f
             setTextColor(COLOR_TEXT_SUBTITLE)
             typeface = fontReg
@@ -541,7 +541,7 @@ object QrSync {
             refreshBtn.text = "Создать QR"
             codeLabel.text = "Чтобы передать профиль, создайте новый QR"
         }
-        dlg.setOnDismissListener { stopSending() }
+
         refreshBtn.visibility = View.VISIBLE
         refreshBtn.text = "Создать QR"
         fun startUpload() {
@@ -686,6 +686,26 @@ object QrSync {
             background = neonButtonBg(16)
         }
 
+        val scanner = (a as? androidx.activity.ComponentActivity)?.activityResultRegistry?.register(
+            "profile-" + java.util.UUID.randomUUID(), androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            val code = result.data?.getStringExtra("profile")
+            if (dlg.isShowing && code != null && ProfileLink.valid(code)) {
+                codeInput.setText(code)
+                syncBtn.performClick()
+            }
+        }
+        dlg.setOnDismissListener { scanner?.unregister(); stopSending() }
+        if (scanner != null) receivePane.addView(TextView(a).apply {
+            text = "Сканировать QR камерой"
+            typeface = fontSemi
+            textSize = 16f
+            setTextColor(COLOR_TEXT_PRIMARY)
+            gravity = Gravity.CENTER
+            setPadding(0,a.dp(15),0,a.dp(15))
+            background = glassButtonBg()
+            setOnClickListener { scanner.launch(Intent(a,ProfileScanner::class.java)) }
+        },0,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = a.dp(12) })
         syncBtn.setOnClickListener {
             val entered = normalizeCode(codeInput.text?.toString().orEmpty())
             if (!ProfileLink.valid(entered.uppercase())) {
@@ -698,17 +718,41 @@ object QrSync {
             val appCtx = a.applicationContext
             thread(name = "sa-qr-download") {
                 val result = runCatching {
-                    val bytes = ProfileLink.receive(entered.uppercase(), wifi(appCtx).first.socketFactory.createSocket())
-                    ProfileBackup.restore(appCtx, bytes.inputStream())
+                    val bytes = ProfileLink.receive(entered.uppercase(), wifi(appCtx).first.socketFactory.createSocket()) { percent ->
+                        main.post {
+                            if (dlg.isShowing && !a.isDestroyed) syncBtn.text = "Получено · $percent%"
+                        }
+                    }
+                    bytes to ProfileBackup.preview(bytes)
                 }
                 main.post {
                     if (a.isDestroyed || !dlg.isShowing) return@post
                     syncBtn.isEnabled = true
                     syncBtn.alpha = 1f
-                    result.onSuccess {
-                        dlg.dismiss()
-                        onRestored()
-                        snack("Новых лайков: ${it.added} · Настроек: ${it.settings}")
+                    syncBtn.text = "Получить профиль"
+                    result.onSuccess { (bytes, summary) ->
+                        com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
+                            .setTitle("Объединить медиатеки?")
+                            .setMessage(summary + "\n\nВаши записи останутся. Настройки из копии заменят текущие. Перед импортом сохраним локальную копию.")
+                            .setNegativeButton("Отмена",null)
+                            .setPositiveButton("Объединить") { _,_ ->
+                                syncBtn.isEnabled = false
+                                syncBtn.text = "Сохраняю…"
+                                dlg.setCancelable(false)
+                                thread {
+                                    val imported = runCatching { ProfileBackup.restore(appCtx,bytes.inputStream()) }
+                                    main.post applyResult@{
+                                        if (a.isDestroyed) return@applyResult
+                                        dlg.setCancelable(true)
+                                        syncBtn.isEnabled = true
+                                        imported.onSuccess {
+                                            dlg.dismiss()
+                                            onRestored()
+                                            snack("Новых лайков: ${it.added} · Настроек: ${it.settings}")
+                                        }.onFailure { syncBtn.text = "Ошибка записи. Проверьте свободное место" }
+                                    }
+                                }
+                            }.show()
                     }.onFailure {
                         syncBtn.text = when (it) {
                             is java.io.IOException -> "Проверьте Wi-Fi и окно отправителя. Повторить"

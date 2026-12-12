@@ -62,7 +62,7 @@ internal object ProfileLink {
 
     fun valid(code: String) = code.matches(Regex("SA2[0-9A-F]{44}"))
 
-    fun receive(code: String, socket: Socket): ByteArray = socket.use {
+    fun receive(code: String, socket: Socket, progress: (Int) -> Unit = {}): ByteArray = socket.use {
         require(valid(code))
         val raw = ByteBuffer.wrap(code.drop(3).chunked(2).map { it.toInt(16).toByte() }.toByteArray())
         val host = InetAddress.getByAddress(ByteArray(4).also { raw.get(it) })
@@ -76,6 +76,21 @@ internal object ProfileLink {
         val size = input.readInt()
         require(size in 17..(LIMIT + 16))
         val iv = ByteArray(12).also { input.readFully(it) }
-        crypt(Cipher.DECRYPT_MODE, key, iv, ByteArray(size).also { input.readFully(it) })
+        val bytes = ByteArray(size)
+        var done = 0
+        var reported = -1
+        while (done < size) {
+            val n = minOf(size-done,65536)
+            input.readFully(bytes,done,n)
+            done += n
+            val pct = done * 100 / size
+            if (pct > reported && pct < 100) {
+                progress(pct)
+                reported = pct
+            }
+        }
+        val verified = crypt(Cipher.DECRYPT_MODE,key,iv,bytes)
+        progress(100)
+        verified
     }
 }

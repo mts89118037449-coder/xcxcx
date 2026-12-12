@@ -471,6 +471,7 @@ object VkSource {
                 if (error == 3 && hasCookies && offset==0) return webLibrary(userId)
                 throw UserError("ВК не разрешил читать личную музыку (код $error). Вход в аккаунт сохранён.")
             }
+            checkApiError(json)
             val records = parseApiSearch(raw)
             if (offset==0 && records.isEmpty() && json.optJSONObject("response")?.optInt("count", -1) != 0)
                 throw UserError("ВК не вернул список личных аудиозаписей.")

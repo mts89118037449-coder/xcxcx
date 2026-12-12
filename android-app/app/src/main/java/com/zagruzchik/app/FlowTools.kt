@@ -80,11 +80,11 @@ object FlowTools {
 
     fun recap(a:Activity) {
         thread {
-            val summaries=listOf(1,7,30).map { SoundDesk.summary(a,it) }
+            val summaries=listOf(1,7,30,365).map { SoundDesk.summary(a,it) }
             a.runOnUiThread {
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                 fun page(i:Int) {
-                    val titles = listOf("Сегодня","Неделя","Месяц")
+                    val titles = listOf("Сегодня","Неделя","Месяц","Год")
                     val d = com.google.android.material.bottomsheet.BottomSheetDialog(a)
                     val root=LinearLayout(a).apply { orientation=LinearLayout.VERTICAL;setPadding(a.dp(22),0,a.dp(22),a.dp(24)) }
                     root.addView(glassDragHandle(a))
@@ -97,9 +97,9 @@ object FlowTools {
                         })
                     }
                     val accent=0xFFC9B0FF.toInt()
-                    line(titles[i]+"   ·   "+(i+1)+"/3",16f,accent)
+                    line(titles[i]+"   ·   "+(i+1)+"/4",16f,accent)
                     summaries[i].lines().forEachIndexed { n,s -> line(s,if(n==0) 25f else 16f, if(n==0) 0xFF87EDDE.toInt() else -1) }
-                    line("Дальше   ·   "+titles[(i+1)%3]+"   ›",17f,accent){page((i+1)%3)}
+                    line("Дальше   ·   "+titles[(i+1)%4]+"   ›",17f,accent){page((i+1)%4)}
                     line("Карта вкуса   ›",16f,accent){TasteMapSheet.show(a){a.auraSnack(it)}}
                     line("Поделиться итогами",16f,0xFFFF9ECA.toInt()){
                         val share=Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"SoundAura · "+titles[i]+"\n"+summaries[i])

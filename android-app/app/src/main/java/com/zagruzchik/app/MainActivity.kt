@@ -95,6 +95,16 @@ class MainActivity : AppCompatActivity() {
         refreshSummary()
     }
 
+    private val saveM3u = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        if (uri != null) thread {
+            val ok = runCatching {
+                val songs = Library.favorites
+                checkNotNull(contentResolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(ProfileBackup.m3u(songs)) }
+            }.isSuccess
+            runOnUiThread { if (!isDestroyed) snack(if (ok) "Список сохранён" else "Не удалось записать M3U8") }
+        }
+    }
+
     private val saveProfile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@registerForActivityResult
         thread {
@@ -1878,6 +1888,10 @@ class MainActivity : AppCompatActivity() {
                 onExportFile = { findViewById<View>(R.id.exportProfile).performClick() },
                 onImportFile = { findViewById<View>(R.id.importProfile).performClick() },
             )
+        }
+
+        settingRow(libGroup,R.drawable.ic_queue_music,"Экспорт любимых","Список M3U8","",badgeColor = 0xFF0D9488.toInt()) {
+            saveM3u.launch("SoundAura.m3u8")
         }
 
         // --- Группа 3: ИСТОЧНИКИ И СИСТЕМА ---

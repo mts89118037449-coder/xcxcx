@@ -202,7 +202,7 @@ object ReleaseRadar {
     private fun follows(ctx: Context) = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         .getStringSet("follow", null)?.toSet()
     private fun artists(ctx: Context): List<String> = follows(ctx)?.sorted()
-        ?: topFavoriteArtists().takeIf { Library.favorites.isNotEmpty() }.orEmpty()
+        ?: topFavoriteArtists().takeIf { Library.hasFavorites() }.orEmpty()
     private fun identity(item: ReleaseItem) = dedupeKey(item.artist, item.title)
     fun weeklyTracks(ctx: Context): List<Track> {
         val albums = News.releases.associateBy { dedupeKey(it.album.artist, it.album.title) }
@@ -242,7 +242,10 @@ object ReleaseRadar {
             }.setNegativeButton("Отмена", null).show()
     }
 
+    @Volatile private var rankedArtists: Pair<Long,List<String>>? = null
     private fun topFavoriteArtists(limit: Int = MAX_ARTISTS): List<String> {
+        val version = Library.version
+        rankedArtists?.takeIf { it.first == version }?.let { return it.second.take(limit) }
         val fromFavorites = Library.favorites
             .map { it.artist.trim() }
             .filter { it.isNotEmpty() }
@@ -251,8 +254,11 @@ object ReleaseRadar {
             .entries
             .sortedByDescending { it.value }
             .map { it.key }
-            .take(limit)
-        if (fromFavorites.isNotEmpty()) return fromFavorites
+            .take(MAX_ARTISTS)
+        if (fromFavorites.isNotEmpty()) {
+            rankedArtists = version to fromFavorites
+            return fromFavorites.take(limit)
+        }
 
         val fromHistoryMusic = History.all
             .filter { it.kind == Kind.MUSIC }
@@ -314,7 +320,7 @@ object ReleaseRadar {
         }).distinctBy { dedupeKey(it.artist, it.title) }
     }.getOrDefault(emptyList())
 
-    private fun saveInbox(ctx: Context, releases: List<ReleaseItem>) {
+    @Synchronized private fun saveInbox(ctx: Context, releases: List<ReleaseItem>) {
         val data = org.json.JSONArray()
         (recent(releases) + inbox(ctx)).distinctBy { dedupeKey(it.artist, it.title) }
             .sortedByDescending { it.releaseDate }.take(60).forEach { item ->
@@ -334,7 +340,8 @@ object ReleaseRadar {
     }
 
     internal fun recentFavorites(items: List<ReleaseItem>, names: Set<String>, since: String, today: String) =
-        items.filter { it.releaseDate in since..today && it.artist.trim().lowercase() in names }
+        items.filter { it.releaseDate in since..today && (it.artist.trim().lowercase() in names ||
+            it.artist.lowercase().split(Regex("""(?i)\s+(?:feat\.?|ft\.?|&|x)\s+|,\s+""")).any { part -> part.trim() in names }) }
 
     private fun recent(items: List<ReleaseItem>) = recentFavorites(items,
         artists(App.instance).map { it.trim().lowercase() }.toSet(),
@@ -441,7 +448,7 @@ object ReleaseRadar {
         }.getOrNull()
     }
 
-    private fun filterAndMarkUnseen(ctx: Context, items: List<ReleaseItem>): List<ReleaseItem> {
+    @Synchronized private fun filterAndMarkUnseen(ctx: Context, items: List<ReleaseItem>): List<ReleaseItem> {
         val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val seen = prefs.getStringSet(KEY_SEEN, emptySet())?.toMutableSet() ?: mutableSetOf()
         val identities = seen.mapNotNull { entry ->
@@ -760,7 +767,7 @@ object ReleaseRadar {
             } else {
                 refreshBtn.isEnabled = false
                 refreshBtn.alpha = 0.6f
-                renderItems(emptyList(), loading = true)
+                renderItems(cached, loading = true)
                 checkAsync(a, notify = false, forceRefresh = false) { fresh ->
                     if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
                     refreshBtn.isEnabled = true

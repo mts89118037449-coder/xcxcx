@@ -141,7 +141,7 @@ internal object SoundDesk {
         if (ms <= 0) return
         io.execute {
             val p = prefs(App.instance)
-            val cutoff = "day_" + Taste.dayKey(end - 35 * 86400000L)
+            val cutoff = "day_" + Taste.dayKey(end - 365 * 86400000L)
             val today = Taste.dayKey(end)
             if (p.getString("purged", null) != today) {
                 val editor = p.edit().putString("purged", today)
@@ -163,7 +163,7 @@ internal object SoundDesk {
                 row.put("time", row.optLong("time") + part)
                 if (ms >= 30000 && until == end) row.put("plays", row.optInt("plays") + 1)
                 data.put(id, row)
-                p.edit().putString(k, data.toString()).remove("day_" + Taste.dayKey(until - 36 * 86400000L)).apply()
+                p.edit().putString(k, data.toString()).apply()
                 left -= part
                 until -= part
             }
@@ -223,8 +223,12 @@ internal object SoundDesk {
         if (total == 0L) return "После первой завершённой песни здесь появится статистика."
         val top = artists.maxByOrNull { it.value }?.key
         val song = songs.maxByOrNull { it.value }?.key
+        val artistTime = artists.values.sum().toDouble()
+        val diversity = if (artistTime > 0) 100 * (1 - artists.values.sumOf { val share = it / artistTime; share * share }) else null
         return listOfNotNull(
             "${total / 60000} мин ${total / 1000 % 60} с  ·  от 30 с — $plays",
+            "Треков · ${songs.size}   Исполнителей · ${artists.size}",
+            diversity?.let { "Разнообразие · %.0f%%".format(it) },
             moods.maxByOrNull { it.value }?.let { "Настроение · ${it.key}" },
             hours.indices.maxByOrNull { hours[it] }?.takeIf { hours[it]>0 }?.let { "Пик прослушивания · %02d:00".format(it) },
             repeats.maxByOrNull { it.value }?.takeIf { it.value>1 }?.let { "На повторе · "+it.key+" × "+it.value },

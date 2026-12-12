@@ -51,6 +51,15 @@ object ProfileBackup {
         }
         val document = JSONObject().put("format", FORMAT).put("version", VERSION).put("settings", settings)
             .put("aura", AuraTuner.encode(AuraTuner.current))
+            .put("auraPresets", JSONObject().apply {
+                val prefs = ctx.getSharedPreferences("aura_tuning",0)
+                for (i in 1..3) prefs.getString("preset$i",null)?.let { put("preset$i",it) }
+            })
+            .put("home",JSONObject().apply {
+                val prefs = ctx.getSharedPreferences("flow101",0)
+                put("order",FlowTools.order(prefs.getString("order","").orEmpty()).joinToString(","))
+                put("hidden",JSONArray(prefs.getStringSet("hidden",emptySet()).orEmpty().toList()))
+            })
             .put("favorites", JSONArray(favorites)).put("playlists", JSONArray(playlists))
             .put("albums", JSONArray(Library.albums.map(::art))).put("taste", Taste.backup()).put("tags", Tags.backup()).toString()
         require(document.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Файл профиля слишком большой" }
@@ -59,7 +68,26 @@ object ProfileBackup {
 
     data class Result(val added: Int, val settings: Int)
 
-    fun restore(ctx: Context, input: InputStream): Result {
+    internal fun m3u(songs: List<Track>) = buildString {
+        appendLine("#EXTM3U")
+        songs.forEach { t ->
+            val name = listOf(t.artist,t.title).filter { it.isNotBlank() }.joinToString(" - ").replace('\n',' ').replace('\r',' ')
+            appendLine("#EXTINF:${t.durationSec.takeIf { it > 0 } ?: -1},$name")
+            appendLine(publicUrl(t.url)?.takeIf { '?' !in it && '#' !in it }
+                ?: "https://musicbrainz.org/search?type=recording&query=" + java.net.URLEncoder.encode(name,"UTF-8"))
+        }
+    }
+
+    internal fun preview(bytes: ByteArray): String {
+        require(bytes.size <= MAX_BYTES)
+        val doc = JSONObject(String(bytes, Charsets.UTF_8))
+        require(doc.optString("format") == FORMAT && doc.optInt("version") == VERSION)
+        return "Лайки · ${doc.getJSONArray("favorites").length()}\nПлейлисты · ${doc.getJSONArray("playlists").length()}\nАльбомы · ${doc.getJSONArray("albums").length()}\nНастройки · ${doc.getJSONObject("settings").length() + if (doc.has("aura")) 1 else 0}"
+    }
+
+    fun previous(ctx: Context) = java.io.File(ctx.filesDir,"profile-before-import.json")
+
+    @Synchronized fun restore(ctx: Context, input: InputStream): Result {
         val bytes = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (true) {
@@ -97,6 +125,10 @@ object ProfileBackup {
             }
             imported++
         }
+        val snapshot = export(ctx)
+        val tmp = java.io.File(ctx.filesDir,"profile-before-import.tmp")
+        tmp.outputStream().use { it.write(snapshot.toByteArray()); it.fd.sync() }
+        check(tmp.renameTo(previous(ctx))) { "Не удалось создать резервную копию" }
         check(changes.commit()) { "Не удалось сохранить настройки" }
         val added = Library.addFavorites(songs.map { it.first })
         songs.forEach { (track, source) ->
@@ -113,6 +145,22 @@ object ProfileBackup {
                 AuraTuner.restore(ctx)
                 imported++
             }
+        }
+        root.optJSONObject("auraPresets")?.let { presets ->
+            val editor = ctx.getSharedPreferences("aura_tuning",0).edit()
+            for (i in 1..3) {
+                val raw = presets.optString("preset$i")
+                if (raw.length in 1..4096 && AuraTuner.encode(AuraTuner.decode(raw)) == raw)
+                    editor.putString("preset$i",raw)
+            }
+            editor.apply()
+        }
+        root.optJSONObject("home")?.let { home ->
+            val hidden = home.optJSONArray("hidden") ?: JSONArray()
+            val keys = (0 until hidden.length()).map { hidden.optString(it) }.filter { it in FlowTools.sections }.toSet()
+            if (keys.size < FlowTools.sections.size) ctx.getSharedPreferences("flow101",0).edit()
+                .putString("order",FlowTools.order(home.optString("order").take(1024)).joinToString(","))
+                .putStringSet("hidden",keys).apply()
         }
         Recs.invalidate(ctx)
         return Result(added, imported)

@@ -320,8 +320,8 @@ object PlayerMenuSheet {
         fun surface(color: Int, highlighted: Boolean, section: Boolean = false) = GradientDrawable().apply {
             cornerRadius = a.dp(if (section) 18 else 14).toFloat()
             setColor(when {
-                highlighted -> ColorUtils.setAlphaComponent(color, 0x19)
-                section -> 0x0CFFFFFF
+                highlighted -> ColorUtils.setAlphaComponent(color, 0x33)
+                section -> 0x16FFFFFF
                 else -> Color.TRANSPARENT
             })
         }
@@ -430,7 +430,7 @@ object PlayerMenuSheet {
 
         val quick = listOf(
             Action(R.drawable.ic_queue_music, "Очередь", enabled = c != null, onClick = cb.onQueue),
-            Action(R.drawable.ic_link, "Источник", enabled = track != null, onClick = cb.onSource),
+
         ).filter(Action::enabled)
         quick.forEach { addRow(root, actionRow(it, prominent = true), 6) }
 
@@ -449,13 +449,42 @@ object PlayerMenuSheet {
                 }, isRepeatActive(repeatMode), c != null, cb.onRepeat),
             )),
             Subgroup("Продолжение и таймер", buildList {
-                add(Action(R.drawable.ic_music_note, "Волна", enabled = track != null, onClick = cb.onTuner))
+                add(Action(R.drawable.ic_headphones, "Мои миксы", "6 подборок из медиатеки") { LibraryMixes.show(a) })
+                add(Action(R.drawable.ic_music_note, "Настроить Ауру", enabled = track != null, onClick = cb.onTuner))
                 cb.onTrackRadio?.let { add(Action(R.drawable.ic_play_arrow, "Радио трека", enabled = track != null, onClick = it)) }
                 add(Action(R.drawable.ic_schedule, "Таймер сна", sleepLabel ?: "Выключен", !sleepLabel.isNullOrBlank(), onClick = cb.onSleep))
             }),
         ))
 
-        section("Трек", "Текст, закладки, скачивание и отправка", R.drawable.ic_lyrics, 0xFF2DD4BF.toInt(), listOf(
+        section("Медиатека", "Плейлисты, текст, закладки и загрузка", R.drawable.ic_lyrics, 0xFF2DD4BF.toInt(), listOf(
+            Subgroup("Ваша музыка", buildList {
+                if (track != null) {
+                    add(Action(R.drawable.ic_queue_music,"Добавить в плейлист") {
+                        val lists = Library.playlists
+                        val options = listOf("Создать плейлист" to track.title) + lists.map { it.name to "Треков · ${it.tracks.size}" }
+                        showChoiceSheet(a,"Добавить в плейлист",options) { index ->
+                            if (index > 0) {
+                                val list = lists[index-1]
+                                kotlin.concurrent.thread {
+                                    val added = Library.appendTrack(list.id,track)
+                                    a.runOnUiThread {
+                                        if (!a.isDestroyed) a.auraSnack(if (added) "Добавлено в «${list.name}»" else "Песня уже добавлена или плейлист удалён")
+                                    }
+                                }
+                                return@showChoiceSheet
+                            }
+                            val name = android.widget.EditText(a).apply { hint = "Название"; isSingleLine = true }
+                            com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
+                                .setTitle("Новый плейлист").setView(name).setNegativeButton("Отмена",null)
+                                .setPositiveButton("Создать") { _,_ ->
+                                    Library.addPlaylist(name.text.toString().trim().ifBlank { track.title },"Мои треки",listOf(track))
+                                    a.auraSnack("Плейлист создан")
+                                }.show()
+                        }
+                    })
+                    if (track.artist.isNotBlank()) add(Action(R.drawable.ic_person_outline, "Исполнитель", track.artist) { Rows.openArtist(a,track.artist) })
+                }
+            }),
             Subgroup("Во время прослушивания", buildList {
                 add(Action(R.drawable.ic_lyrics, "Текст песни", enabled = track != null, onClick = cb.onLyrics))
                 cb.onBookmarks?.let { add(Action(R.drawable.ic_favorite_border, "Закладки", enabled = track != null, onClick = it)) }
@@ -473,6 +502,8 @@ object PlayerMenuSheet {
         ))
 
         section("Звук и оформление", "Эквалайзер и живая аура", R.drawable.ic_equalizer, 0xFFF472B6.toInt(), listOf(
+            Subgroup("Поток", listOf(Action(R.drawable.ic_link, "Источник и качество",
+                SoundDesk.quality.ifBlank { "Выбрать источник" }, enabled = track != null, onClick = cb.onSource))),
             Subgroup("Звук", listOf(Action(R.drawable.ic_equalizer, "Эквалайзер", eqSubtitle ?: "Выключен", !eqSubtitle.isNullOrBlank(), onClick = cb.onEqualizer))),
             Subgroup("Внешний вид плеера", buildList {
                 add(Action(R.drawable.ic_movie, "Живая аура", if (auraOn) "Включена" else "Выключена", auraOn) {
@@ -486,7 +517,13 @@ object PlayerMenuSheet {
             }),
         ))
 
-        section("Режимы", "За рулём и вместе с друзьями", R.drawable.ic_person_outline, 0xFFFBBF24.toInt(), listOf(
+        section("Дополнительно", "Рекомендации, за рулём и Jam", R.drawable.ic_person_outline, 0xFFFBBF24.toInt(), listOf(
+            Subgroup("Рекомендации", buildList {
+                if (track != null) {
+                    add(Action(R.drawable.ic_favorite_border,"Больше похожего") { FlowTools.feedback(a,track,0) })
+                    add(Action(R.drawable.ic_schedule,"Не предлагать неделю") { FlowTools.feedback(a,track,3) })
+                }
+            }),
             Subgroup("Режим плеера", listOf(Action(R.drawable.ic_play_arrow, "За рулём", enabled = c != null, onClick = cb.onCarMode))),
             Subgroup("Совместное прослушивание", listOf(Action(R.drawable.ic_person_outline, "Зал Jam", jamCode, !jamCode.isNullOrBlank(), onClick = cb.onJam))),
         ))
