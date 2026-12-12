@@ -54,6 +54,7 @@ object WebSearch {
         Source("YouTube") { q -> fast("YouTube") { NewPipeSource.search(false, q) } ?: ytdlp("ytsearch8:$q", "YouTube") },
         Source("Яндекс Музыка", ::yandex),
         Source("Rutube", ::rutube),
+        Source("PROMODJ", ::promoDj),
         Source("Русский архив", ::russianArchive),
         Source("Википедия RU", ::russianFiles),
         Source(ARCHIVE, ::archive),
@@ -141,6 +142,7 @@ object WebSearch {
      */
     val playbackSources: Map<String, (String) -> List<WebResult>> = linkedMapOf(
         "Rutube" to ::rutube,
+        "PROMODJ" to ::promoDj,
         "Русский архив" to ::russianArchive,
         "Википедия RU" to ::russianFiles,
         "Dailymotion" to ::dailymotion,
@@ -161,7 +163,7 @@ object WebSearch {
             .filter(String::isNotBlank).distinctBy(Match::norm)
 
     fun rankCandidates(t: Track, results: List<WebResult>) =
-        Match.ranked(t, results) { Triple(it.title, it.artist + " | " + it.title.substringBefore(" - ", ""), it.duration) }
+        Match.ranked(t, results.filter { !it.source.startsWith("PROMODJ") || fitsPromoDj(t, it) }) { Triple(it.title, it.artist + " | " + it.title.substringBefore(" - ", ""), it.duration) }
 
     fun extraCandidates(t: Track): List<WebResult> {
         val q = t.query
@@ -240,6 +242,43 @@ object WebSearch {
     }
 
     /** Internet Archive: ищем записи, берём аудиофайлы, чьё название похоже на запрос. Ссылки — прямые на MP3. */
+    private fun promoDj(q: String) = parsePromoDj(Http.get(
+        "https://promodj.com/search?mode=audio&results=1&searchfor=" + Http.enc(q), timeoutMs = 4200
+    ))
+
+    internal fun parsePromoDj(raw: String): List<WebResult> {
+        val results = JSONObject(raw).optJSONArray("results") ?: return emptyList()
+        return (0 until minOf(16, results.length())).mapNotNull { i ->
+            val row = results.optJSONObject(i) ?: return@mapNotNull null
+            val id = row.optString("kindID").toLongOrNull() ?: return@mapNotNull null
+            if (row.optString("kind") != "file" || id <= 0) return@mapNotNull null
+            val doc = Jsoup.parseBodyFragment(row.optString("html"))
+            val heading = doc.selectFirst(".title a.invert[href]") ?: return@mapNotNull null
+            val page = heading.attr("href")
+            if (!page.startsWith("https://promodj.com/") || "/$id/" !in page) return@mapNotNull null
+            val url = doc.selectFirst("a.player_standard_tool__downloads[href]")?.attr("href") ?: return@mapNotNull null
+            if (!url.startsWith("https://promodj.com/download/$id/") ||
+                !url.endsWith(".mp3", ignoreCase = true) || ".." in url.substringBeforeLast('/')) return@mapNotNull null
+            val time = doc.selectFirst(".player_standard_tool__time")?.text()?.split(':') ?: return@mapNotNull null
+            if (time.size != 2) return@mapNotNull null
+            val minutes = time[0].toIntOrNull() ?: return@mapNotNull null
+            val seconds = time[1].toIntOrNull() ?: return@mapNotNull null
+            if (minutes !in 0..180 || seconds !in 0..59) return@mapNotNull null
+            val duration = minutes * 60 + seconds
+            val parts = heading.text().split(" - ", " — ", " – ", limit = 2)
+            val title = parts.last().trim()
+            if (title.isEmpty() || duration < 30) return@mapNotNull null
+            val artist = if (parts.size == 2) parts.first().trim() else ""
+            val rate = doc.selectFirst(".player_standard_tool__bitrate")?.text()?.toIntOrNull()
+            val source = if (rate != null && rate in 64..320) "PROMODJ · $rate kbps" else "PROMODJ"
+            WebResult(url, title, artist, duration, source, direct = true, pageUrl = page)
+        }.distinctBy { it.url }
+    }
+
+    internal fun fitsPromoDj(t: Track, item: WebResult): Boolean =
+        (if (t.durationSec > 0) kotlin.math.abs(t.durationSec - item.duration) <= 12 else item.duration <= 600) &&
+            TrackMatcher.extractVersionTags(t.title) == TrackMatcher.extractVersionTags(item.title)
+
     private fun russianArchive(q: String): List<WebResult> =
         if (q.none { it in 'А'..'я' || it == 'ё' || it == 'Ё' }) emptyList()
         else archiveSearch(q, "Русский архив", "AND (language:rus OR language:Russian OR language:ru)")

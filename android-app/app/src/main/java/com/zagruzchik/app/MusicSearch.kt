@@ -1241,7 +1241,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Русский архив, Википедия RU, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }

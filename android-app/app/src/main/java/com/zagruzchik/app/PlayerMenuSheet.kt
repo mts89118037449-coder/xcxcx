@@ -68,8 +68,8 @@ object PlayerMenuSheet {
 
     internal fun visualModeSubtitle(mode: VisualMode): String = when (mode) {
         VisualMode.SMOKE -> "Мягкое свечение ауры трека"
-        VisualMode.SPECTRUM -> "Живой круговой спектр вокруг обложки"
-        VisualMode.BOTH -> "Аура трека и круговой спектр"
+        VisualMode.SPECTRUM -> "Живая аура в цветах обложки"
+        VisualMode.BOTH -> "Живая аура в ритме трека"
         VisualMode.EDGE_GLOW -> "Пульсирующее свечение по краям экрана"
         VisualMode.SMOKE_EDGE -> "Аура трека и свечение по краям"
     }

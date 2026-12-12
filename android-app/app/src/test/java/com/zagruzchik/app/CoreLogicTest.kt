@@ -7,6 +7,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreLogicTest {
+    @Test fun promoDjOnlyUsesPublishedDownloadsAndMatchesDuration() {
+        val html = """<div class="title"><a class="invert" href="https://promodj.com/band/tracks/123/song">Группа - Лето</a></div>
+            <span class="player_standard_tool__time">3:23</span>
+            <a class="player_standard_tool__downloads" href="https://promodj.com/download/123/song.mp3">10</a>
+            <a class="player_standard_tool__bitrate">320</a>"""
+        fun parse(value: String) = WebSearch.parsePromoDj(org.json.JSONObject().put("results",
+            org.json.JSONArray().put(org.json.JSONObject().put("kind", "file").put("kindID", "123").put("html", value))).toString())
+        val item = parse(html).single()
+        assertEquals("Лето", item.title)
+        assertEquals("Группа", item.artist)
+        assertEquals(203, item.duration)
+        assertTrue(item.direct)
+        assertTrue(WebSearch.fitsPromoDj(Track("Лето", "Группа", 201), item))
+        assertFalse(WebSearch.fitsPromoDj(Track("Лето", "Группа", 201), item.copy(duration = 3600)))
+        assertTrue(parse(html.replace("/download/", "/source/")).isEmpty())
+    }
+
     @Test fun vkLibraryKeepsMetadataWithoutDirectAudio() {
         val rows = VkSource.parseApiSearch("""{"response":{"count":1,"items":[{"id":88,"owner_id":5,"artist":"Артист","title":"Трек","duration":210}]}}""")
         assertEquals("Трек", rows.single().title)

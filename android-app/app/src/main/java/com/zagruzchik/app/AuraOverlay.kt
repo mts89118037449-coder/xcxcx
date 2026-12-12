@@ -25,7 +25,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
         isClickable = true // экран под заставкой не нажимается
         alpha = 0f
     }
-    private val smoke = CosmicAuroraHeaderView(a).apply { playerMode = true }
+    private val flow = CosmicAuroraHeaderView(a).apply { playerMode = true }
     private val title = TextView(a).apply {
         text = mixTitle; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         typeface = ResourcesCompat.getFont(a, R.font.onest_bold); letterSpacing = -0.02f
@@ -50,8 +50,8 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
     }
 
     init {
-        smoke.setPlaybackIntensity(true)
-        root.addView(smoke, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        flow.setPlaybackIntensity(true)
+        root.addView(flow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
             setPadding(a.dp(28), 0, a.dp(28), 0)
@@ -73,7 +73,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
         step.animate().cancel()
         step.animate().alpha(0f).setDuration(120).withEndAction {
             if (gone || cancelled || a.isFinishing || a.isDestroyed) return@withEndAction
-            smoke.nudgeCamera(0.35f)
+            flow.nudgeCamera(0.35f)
             step.text = text
             step.translationY = a.dp(6).toFloat()
             step.animate().alpha(1f).translationY(0f).setDuration(220).start()
@@ -89,12 +89,12 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
             runCatching { back.remove() }
             gone = true
             if (a.isFinishing || a.isDestroyed) {
-                smoke.setPlaybackIntensity(false)
+                flow.setPlaybackIntensity(false)
                 (root.parent as? ViewGroup)?.removeView(root)
                 return@postDelayed
             }
             root.animate().alpha(0f).setDuration(420).withEndAction {
-                smoke.setPlaybackIntensity(false)
+                flow.setPlaybackIntensity(false)
                 (root.parent as? ViewGroup)?.removeView(root)
             }.start()
         }, wait)

@@ -875,8 +875,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         baseWidthDp: Float
     ) {
         if (shader == null) return
-        val amp = ampDp * density
-        val p1 = phase + phaseOffset
+        val amp = ampDp * density * 1.26f
+        val p1 = phase * 1.22f + phaseOffset
         val dy1 = sin(p1.toDouble()).toFloat() * amp
         val dy2 = cos((p1 * 0.8f + 1.1f).toDouble()).toFloat() * amp
         val dy3 = sin((p1 * 0.65f + 2.3f).toDouble()).toFloat() * amp * 0.7f
@@ -884,8 +884,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         ribbonPath.reset()
         ribbonPath.moveTo(w * 0.04f, h * yStart + dy1 * 0.45f)
         ribbonPath.cubicTo(
-            w * 0.36f, h * yCtrl1 + dy1,
-            w * 0.68f, h * yCtrl2 + dy2,
+            w * 0.36f + dy2 * 0.6f, h * yCtrl1 + dy1,
+            w * 0.68f - dy1 * 0.6f, h * yCtrl2 + dy2,
             w * 1.06f, h * yEnd + dy3
         )
 
