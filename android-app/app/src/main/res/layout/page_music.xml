@@ -58,10 +58,22 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/releaseCenter"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/bg_glass_circle"
+                android:contentDescription="Новые релизы любимых исполнителей"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_ringtone"
+                app:tint="#FFD184" />
+
+            <ImageButton
                 android:id="@+id/searchOpen"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="12dp"
+                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Поиск"
                 android:padding="10dp"

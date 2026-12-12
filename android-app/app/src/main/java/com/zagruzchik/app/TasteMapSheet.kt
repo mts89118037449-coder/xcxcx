@@ -545,9 +545,24 @@ object TasteMapSheet {
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
 
-        val historyEntries = History.all.filter { it.kind == Kind.MUSIC }.sortedByDescending { it.time }
+        val midnight = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val today = midnight.timeInMillis
+        val now = System.currentTimeMillis()
+        val week = (0..6).map { back ->
+            (midnight.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -back) }.timeInMillis
+        }
+        val historyEntries = History.all.filter { it.kind == Kind.MUSIC && it.time in week.last()..now }.sortedByDescending { it.time }
         val historyTracks = historyEntries.map { it.track }
-        val favs = Library.favorites
+        val daily = historyEntries.takeWhile { it.time >= today }
+        val dailyArtists = daily.map { primaryArtist(it.track.artist) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
+        val leader = dailyArtists.maxByOrNull { it.value }
+        val recentKeys = historyTracks.map(Library::key).toHashSet()
+        val favs = Library.favorites.filterIndexed { i, t -> i < 12 || Library.key(t) in recentKeys }.take(32)
 
         // Считываем измеренные BPM и bass из локального хранилища Tags (если доступны)
         val tagsSnapshot = runCatching { Tags.backup() }.getOrNull()
@@ -564,7 +579,7 @@ object TasteMapSheet {
 
         val dna = analyzeDna(favs, historyTracks, tagsLookup)
         val topTags = runCatching {
-            Tags.profile().entries
+            (historyTracks + favs).flatMap { Tags.of(it) }.groupingBy { it }.eachCount().entries
                 .filter { it.key !in setOf("русский", "иностранный", "без цензуры") }
                 .sortedByDescending { it.value }
                 .take(6)
@@ -601,7 +616,7 @@ object TasteMapSheet {
             typeface = fontBold
         })
         titleCol.addView(TextView(a).apply {
-            text = "Ваша музыкальная ДНК в реальном времени"
+            text = "Последние 7 дней и свежие лайки"
             textSize = 13f
             setTextColor(COLOR_TEXT_MUTED)
             typeface = fontReg
@@ -636,6 +651,40 @@ object TasteMapSheet {
             isVerticalScrollBarEnabled = false
             addView(content)
         }
+
+        val counts = week.mapIndexed { i, start ->
+            historyEntries.count { it.time >= start && (i == 0 || it.time < week[i - 1]) }
+        }
+        content.addView(TextView(a).apply {
+            text = if (daily.isEmpty()) "Сегодня пока тихо" else "Сегодня  ·  ${daily.size} треков  ·  ${dailyArtists.size} артистов"
+            setTextColor(COLOR_TEXT_PRIMARY)
+            typeface = fontBold
+            textSize = 17f
+        })
+        val bars = LinearLayout(a).apply { gravity = Gravity.BOTTOM }
+        val peak = counts.maxOrNull()?.coerceAtLeast(1) ?: 1
+        for (i in counts.indices.reversed()) {
+            val label = java.text.SimpleDateFormat("EE", Locale("ru")).format(java.util.Date(week[i]))
+            bars.addView(TextView(a).apply {
+                text = label
+                gravity = Gravity.CENTER
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                contentDescription = "$label · ${counts[i]}"
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(9).toFloat()
+                    setColor(if (i == 0) Aura.PINK else if (counts[i] > 0) Aura.VIOLET else 0x18ffffff)
+                }
+            }, LinearLayout.LayoutParams(0, a.dp(26 + 48 * counts[i] / peak), 1f).apply { setMargins(3, 0, 3, 0) })
+        }
+        content.addView(bars, LinearLayout.LayoutParams(-1, a.dp(86)))
+        content.addView(TextView(a).apply {
+            text = (if (leader != null) "В фокусе сегодня · ${leader.key}  ×${leader.value}\n" else "") +
+                "Каждый трек учтён один раз, в день последнего включения."
+            setTextColor(COLOR_TEXT_MUTED)
+            textSize = 13f
+            setPadding(0, a.dp(8), 0, a.dp(18))
+        })
 
         // 1. Карточка музыкального архетипа
         val archetypeCard = LinearLayout(a).apply {

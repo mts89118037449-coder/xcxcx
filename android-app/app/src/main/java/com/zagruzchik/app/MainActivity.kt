@@ -297,6 +297,7 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         AmoledTheme.applyToActivity(this)
         resumeMusicWork()
+        ReleaseRadar.checkDue(applicationContext)
     }
 
     override fun onStop() {
@@ -319,6 +320,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra("release_center", false) == true) {
+            intent.removeExtra("release_center")
+            ReleaseRadar.showSheet(this, ::snack, true)
+        }
         intent?.getStringExtra("open_music_url")?.let { url ->
             intent.removeExtra("open_music_url")
             showPage(R.id.nav_music)
@@ -470,6 +475,7 @@ class MainActivity : AppCompatActivity() {
                 snack = ::snack,
             )
         }
+        findViewById<View?>(R.id.releaseCenter)?.setOnClickListener { ReleaseRadar.showSheet(this, ::snack, true) }
         findViewById<View?>(R.id.toolRadar)?.setOnClickListener { ReleaseRadar.showSheet(this, ::snack) }
         findViewById<View?>(R.id.toolBlend)?.setOnClickListener { AuraBlend.showSheet(this, ::snack) }
         findViewById<View?>(R.id.toolJam)?.setOnClickListener { AuraJam.showSheet(this) { snack(it); if (shownPage == R.id.nav_settings) refreshMusicSettings() } }
@@ -1540,7 +1546,7 @@ class MainActivity : AppCompatActivity() {
             val track = Track(title, m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
             val saved = Library.like(this, track, x?.getString(Playback.X_PAGE_URL), x?.getString(Playback.X_SOURCE_URL))
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
-            snack(TrackActions.favoriteMessage(saved))
+            v.announceForAccessibility(TrackActions.favoriteMessage(saved))
             updateMini()
         }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }

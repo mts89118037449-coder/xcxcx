@@ -112,7 +112,7 @@ object AudioFx {
     fun leveling(ctx: Context) = prefs(ctx).getBoolean("fx_level", false)
     fun setLeveling(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_level", on).apply()
     /** Восстановление верхов: 0 — выкл, 1 — легко, 2 — сильнее. */
-    fun exciter(ctx: Context) = prefs(ctx).getInt("fx_exciter", 0)
+    fun exciter(ctx: Context) = prefs(ctx).getInt("fx_exciter", 1)
     fun setExciter(ctx: Context, v: Int) = prefs(ctx).edit().putInt("fx_exciter", v.coerceIn(0, 2)).apply()
     /** Вырезать тишину — переходы без пауз. По умолчанию выключено: проигрыватель режет тишину и внутри песни тоже. */
     fun skipSilence(ctx: Context) = prefs(ctx).getBoolean("fx_skip_silence", false)

@@ -750,6 +750,21 @@ class NowPlayingActivity : AppCompatActivity() {
     private fun setCover(url: String?, data: ByteArray?, allowRemembered: Boolean = true) {
         val track = currentTrack()
         val trackKey = track?.let(Library::key)
+        if (data == null && url != null && track != null && trackKey != null && requestedCatalogCover != trackKey) {
+            requestedCatalogCover = trackKey
+            catalogCover = Images.trackArtwork("hd:$trackKey")
+            if (catalogCover == null) Images.resolveCover(track) { candidate ->
+                if (candidate == null || candidate == url || isDestroyed || isFinishing ||
+                    requestedCatalogCover != trackKey || currentTrack()?.let(Library::key) != trackKey) return@resolveCover
+                Images.loadCover(candidate) { bitmap ->
+                    if (bitmap != null && !isDestroyed && !isFinishing && requestedCatalogCover == trackKey &&
+                        currentTrack()?.let(Library::key) == trackKey) {
+                        catalogCover = candidate
+                        setCover(candidate, null)
+                    }
+                }
+            }
+        }
         val resolvedUrl = catalogCover.takeIf { requestedCatalogCover == trackKey } ?: url ?: Images.trackArtwork(trackKey).takeIf { allowRemembered }
         val key: Any? = (data?.let { it.size to it.contentHashCode() } ?: resolvedUrl)?.let { trackKey to it }
         if (key != null && key == coverKey) return
@@ -802,6 +817,9 @@ class NowPlayingActivity : AppCompatActivity() {
             if (bitmap != null) {
                 Images.rememberArtwork(trackKey, resolvedUrl)
                 applyCover(bitmap)
+            } else if (catalogCover != null && url != null && url != resolvedUrl) {
+                catalogCover = null
+                setCover(url, null)
             } else if (requestedCatalogCover != trackKey) {
                 coverKey = null
                 setCover(null, null, allowRemembered = false)
@@ -984,7 +1002,6 @@ class NowPlayingActivity : AppCompatActivity() {
             }.start()
         val msg = TrackActions.favoriteMessage(saved)
         heart.announceForAccessibility(msg)
-        auraSnack(msg)
     }
 
     private fun showActions(@Suppress("UNUSED_PARAMETER") anchor: View) {

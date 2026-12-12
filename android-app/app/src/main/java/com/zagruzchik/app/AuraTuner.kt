@@ -12,7 +12,7 @@ import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.chip.ChipGroup
+
 
 /**
  * Пульт живой настройки «Ауры дня»: характер, новизна, язык и эпоха (Машина времени).
@@ -96,50 +96,77 @@ object AuraTuner {
             setPadding(0, a.dp(3), 0, a.dp(14))
         })
 
-        fun styleChip(tv: TextView, active: Boolean) {
-            tv.background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
-                if (active) {
-                    setColor(0x428B5CF6)
-                    setStroke(a.dp(1), 0xCC9D7AFF.toInt())
-                } else {
-                    setColor(0x14FFFFFF)
-                    setStroke(a.dp(1), 0x1EFFFFFF)
-                }
-            }
-            tv.setTextColor(if (active) Color.WHITE else muted)
-        }
-
+        val icons = listOf(R.drawable.ic_favorite, R.drawable.ic_queue_music, R.drawable.ic_music_note_white, R.drawable.ic_schedule)
+        val colors = listOf(Aura.PINK, 0xFF71E0EF.toInt(), 0xFFB69AFF.toInt(), 0xFFFFC26B.toInt())
+        var index = 0
         fun <T> addSection(title: String, items: Array<T>, labelOf: (T) -> String, get: () -> T, set: (T) -> Unit) {
-            root.addView(TextView(a).apply {
-                text = title
-                textSize = 13f
+            val i = index++
+            val tint = colors[i]
+            if (i % 2 == 0) root.addView(TextView(a).apply {
+                text = if (i == 0) "ЗВУЧАНИЕ" else "ОТБОР ТРЕКОВ"
                 setTextColor(muted)
-                setPadding(a.dp(2), a.dp(10), 0, a.dp(8))
+                textSize = 11f
+                letterSpacing = 0.09f
+                setPadding(0, a.dp(10), 0, a.dp(6))
             })
-            val group = ChipGroup(a).apply {
-                isSingleLine = false
-                chipSpacingHorizontal = a.dp(8)
-                chipSpacingVertical = a.dp(6)
-            }
-            val views = mutableListOf<Pair<T, TextView>>()
-            items.forEach { item ->
-                val chip = TextView(a).apply {
-                    text = labelOf(item)
-                    textSize = 13.5f
-                    typeface = ResourcesCompat.getFont(a, R.font.onest_medium)
-                    setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
+            fun row(label: String, value: String, active: Boolean) = TextView(a).apply {
+                text = label
+                textSize = 16f
+                typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
+                gravity = Gravity.CENTER_VERTICAL
+                setTextColor(if (active) tint else Color.WHITE)
+                setPadding(a.dp(16), a.dp(15), a.dp(16), a.dp(15))
+                background = GradientDrawable().apply {
+                    cornerRadius = a.dp(16).toFloat()
+                    setColor(if (active) (tint and 0xffffff) or 0x27000000 else 0x12ffffff)
+                    if (active) setStroke(a.dp(1), tint)
                 }
-                group.addView(chip, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                views += item to chip
-                chip.setOnClickListener {
-                    it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    set(item)
-                    views.forEach { (k, v) -> styleChip(v, k == get()) }
+                if (value.isNotEmpty()) {
+                    val icon = androidx.core.content.ContextCompat.getDrawable(a, icons[i])?.mutate()
+                    icon?.setTint(tint)
+                    icon?.setBounds(0, 0, a.dp(22), a.dp(22))
+                    setCompoundDrawablesRelative(icon, null, null, null)
+                    compoundDrawablePadding = a.dp(14)
                 }
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(6) }
             }
-            views.forEach { (k, v) -> styleChip(v, k == get()) }
-            root.addView(group, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            val summary = row(title, title, false)
+            fun refresh() {
+                val line = android.text.SpannableString("$title    " + labelOf(get()) + "  ›")
+                line.setSpan(android.text.style.ForegroundColorSpan(tint), title.length, line.length, 0)
+                summary.text = line
+            }
+            refresh()
+            summary.setOnClickListener {
+                val picker = BottomSheetDialog(a)
+                val list = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(a.dp(20), 0, a.dp(20), a.dp(24))
+                    addView(glassDragHandle(a))
+                    addView(TextView(a).apply {
+                        text = title
+                        textSize = 21f
+                        setTextColor(Color.WHITE)
+                        setPadding(0, 0, 0, a.dp(16))
+                    })
+                }
+                items.forEach { item ->
+                    val active = item == get()
+                    list.addView(row(labelOf(item) + if (active) "   ✓" else "", "", active).apply {
+                        isSelected = active
+                        setOnClickListener { set(item); refresh(); picker.dismiss() }
+                    })
+                }
+                val pane = androidx.core.widget.NestedScrollView(a).apply { addView(list) }
+                picker.setContentView(pane)
+                picker.makeGlassSheet(pane) {
+                    picker.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let {
+                        BottomSheetBehavior.from(it).state = BottomSheetBehavior.STATE_EXPANDED
+                    }
+                }
+                picker.show()
+            }
+            root.addView(summary)
         }
 
         addSection("Характер", Mood.values(), { it.label }, { mood }, { mood = it })
@@ -163,7 +190,7 @@ object AuraTuner {
                 current = Config(mood, novelty, lang, era)
                 Playback.applyAuraTuning(a.applicationContext, current)
                 dlg.dismiss()
-                snack("Аура: ${current.summary()}")
+                a.window.decorView.announceForAccessibility(current.summary())
                 onApplied?.invoke()
             }
         }

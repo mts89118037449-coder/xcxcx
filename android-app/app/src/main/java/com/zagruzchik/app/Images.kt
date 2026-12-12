@@ -186,13 +186,14 @@ object Images {
     fun resolveCoverSync(t: Track): String? {
         if (t.title.isBlank()) return null
         val key = Library.key(t)
-        trackArtwork(key)?.takeIf { it.isNotBlank() }?.let { return it }
+        trackArtwork("hd:$key")?.takeIf { it.isNotBlank() }?.let { return it }
         val missedAt = coverMisses.get(key)
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) return null
         val q = listOf(t.artist, Match.base(t.title).ifEmpty { t.title }).filter { it.isNotBlank() }.joinToString(" ").trim()
         if (q.isEmpty()) return null
         val found = findDeezerCover(t, q) ?: findItunesCover(t, q)
         if (!found.isNullOrBlank()) {
+            rememberArtwork("hd:$key", found)
             rememberArtwork(key, found)
             return found
         }
@@ -241,7 +242,7 @@ object Images {
     fun resolveCover(t: Track, onFound: (String?) -> Unit) {
         if (t.title.isBlank()) { onFound(null); return }
         val key = Library.key(t)
-        trackArtwork(key)?.takeIf { it.isNotBlank() }?.let { onFound(it); return }
+        trackArtwork("hd:$key")?.takeIf { it.isNotBlank() }?.let { onFound(it); return }
         val missedAt = coverMisses.get(key)
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) { onFound(null); return }
         synchronized(coverPending) {
@@ -281,7 +282,9 @@ object Images {
     /** Обложка трека с универсальным фолбэком (Deezer → iTunes HD), если у источника нет картинки или она не загрузилась. */
     fun intoTrack(view: ImageView, t: Track, placeholder: Int, onReady: (Bitmap) -> Unit = {}) {
         val artKey = Library.key(t)
-        val initial = t.cover?.takeIf { it.isNotBlank() } ?: trackArtwork(artKey)
+        val hd = trackArtwork("hd:$artKey")
+        val original = t.cover?.takeIf { it.isNotBlank() } ?: trackArtwork(artKey)
+        val initial = hd ?: original
         fun fallback() {
             val marker = "resolve:$artKey"
             view.tag = marker
@@ -295,7 +298,12 @@ object Images {
             fallback()
             return
         }
-        into(view, initial, placeholder, onFailure = { fallback() }) { bmp ->
+        into(view, initial, placeholder, onFailure = {
+            if (hd == null) fallback() else {
+                artworkLinks.edit().remove(Http.sha1("hd:$artKey")).apply()
+                if (original != hd) into(view, original, placeholder, onReady = onReady)
+            }
+        }) { bmp ->
             rememberArtwork(artKey, initial)
             onReady(bmp)
         }

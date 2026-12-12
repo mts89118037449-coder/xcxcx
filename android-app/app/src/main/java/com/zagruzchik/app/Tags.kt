@@ -111,7 +111,10 @@ object Tags {
     /** Вкус: вес каждого тега по любимым и часто слушаемым песням (Taste.score). Чем больше вес — тем сильнее тег. */
     fun profile(): Map<String, Double> {
         val w = HashMap<String, Double>()
-        Library.favorites.forEach { t -> val s = 1.0 + maxOf(0.0, Taste.score(t)) * 0.3; of(t).forEach { w.merge(it, s, Double::plus) } }
+        val since = System.currentTimeMillis() - 14 * 86400000L
+        Library.favorites.forEachIndexed { index, t ->
+            val s = Taste.affinityWeight(index, Taste.heardSince(Library.key(t), since)) * (1.0 + maxOf(0.0, Taste.score(t)) * 0.3)
+            of(t).forEach { w.merge(it, s, Double::plus) } }
         val total = w.values.maxOrNull() ?: return emptyMap()
         return w.mapValues { it.value / total }
     }

@@ -180,7 +180,7 @@ object TrackActions {
         ) {
             val now = Library.like(a, t, pageUrl ?: directUrl, t.url)
             onLikeChanged(now)
-            snack(favoriteMessage(now))
+            a.window.decorView.announceForAccessibility(favoriteMessage(now))
         }
         item(R.drawable.ic_queue_music, "Играть следующим", neonColor = 0xFFA855F7.toInt()) {
             Playback.playNext(a, Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl))

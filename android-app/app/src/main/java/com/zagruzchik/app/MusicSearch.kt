@@ -1241,7 +1241,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }
@@ -1323,6 +1323,8 @@ object Streams {
                     when {
                         !preferredMatches && alternateMatches -> alternate
                         preferredMatches && alternateMatches && alternate.confirmedFlac && !preferred.confirmedFlac -> alternate
+                        preferredMatches && alternateMatches && !preferred.confirmedFlac &&
+                            fallbackScore >= bestPriorityScore + 25 -> alternate
                         else -> preferred
                     }
                 } else preferred
@@ -1332,7 +1334,7 @@ object Streams {
                 if (winner != null && readyToPlay) {
                     val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
                     val lookForFlac = wanted != null && !winner.confirmedFlac &&
-                        elapsed < totalMs && elapsed - readyAt < 140L && (priority + fallback).any { !it.isDone }
+                        elapsed < totalMs && elapsed - readyAt < 140L && (priority.any { !it.isDone } || fallback.any { !it.isDone })
                     if (!lookForFlac) {
                         return winner
                     }

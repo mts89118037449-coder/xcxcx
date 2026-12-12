@@ -29,6 +29,12 @@ class Exciter : BaseAudioProcessor() {
         fun notesAfter(after: Long) = BeatSink.notesAfter(after)
     }
 
+    private var brightness = 0f
+    private fun adaptive(amount: Float, peak: Float): Float {
+        brightness += (peak - brightness) * if (peak > brightness) 0.012f else 0.0004f
+        return amount / (1f + 14f * brightness)
+    }
+
     private var channels = 2
     private var alphaHigh = 0.5f            // фильтр верхних частот (~6.5 кГц)
     private var alphaLow = 0.02f            // фильтр суб-баса (~120 Гц, остаётся в моно)
@@ -88,8 +94,9 @@ class Exciter : BaseAudioProcessor() {
 
                 // Мягкое расширение стерео только выше 120 Гц (бас остаётся собранным по центру).
                 val sideHi = ((sl - loL) - (sr - loR)) * 0.5f * widthBoost
-                var yL = sl + mix * exL + sideHi + lowWarmth * (loL / (1f + abs(loL)))
-                var yR = sr + mix * exR - sideHi + lowWarmth * (loR / (1f + abs(loR)))
+                val amount = adaptive(mix, maxOf(abs(hiL), abs(hiR)))
+                var yL = sl + amount * exL + sideHi + lowWarmth * (loL / (1f + abs(loL)))
+                var yR = sr + amount * exR - sideHi + lowWarmth * (loR / (1f + abs(loR)))
 
                 yL = softLimit(yL)
                 yR = softLimit(yR)
@@ -104,7 +111,7 @@ class Exciter : BaseAudioProcessor() {
                 val high = s - lpHigh[ch]
                 val driven = high * 3.8f
                 val shaped = driven / (1f + abs(driven))
-                val y = softLimit(s + mix * (shaped - high * 0.45f))
+                val y = softLimit(s + adaptive(mix, abs(high)) * (shaped - high * 0.45f))
                 out.putShort((y * 32767f).toInt().toShort())
                 ch = if (ch + 1 >= channels) 0 else ch + 1
             }
@@ -113,6 +120,7 @@ class Exciter : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        brightness = 0f
         lpHigh = FloatArray(channels)
         lpLow = FloatArray(channels)
     }

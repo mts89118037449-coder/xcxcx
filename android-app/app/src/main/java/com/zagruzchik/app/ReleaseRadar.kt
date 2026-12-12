@@ -253,6 +253,21 @@ object ReleaseRadar {
         }
     }.getOrDefault(emptyList())
 
+    fun checkDue(ctx: Context) {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong("checked", 0L) in 0L until 6 * 3600000L || Library.favorites.isEmpty()) return
+        prefs.edit().putLong("checked", now).apply()
+        checkAsync(ctx, notify = true)
+    }
+
+    internal fun recentFavorites(items: List<ReleaseItem>, names: Set<String>, since: String, today: String) =
+        items.filter { it.releaseDate in since..today && it.artist.trim().lowercase() in names }
+
+    private fun recent(items: List<ReleaseItem>) = recentFavorites(items,
+        Library.favorites.map { it.artist.trim().lowercase() }.filter { it.isNotBlank() }.toSet(),
+        cutoffIso(7), cutoffIso(0))
+
     fun checkAsync(
         ctx: Context,
         notify: Boolean = true,
@@ -270,6 +285,11 @@ object ReleaseRadar {
         }
 
         io.execute {
+            if (!forceRefresh && cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 600000L) {
+                val snapshot = cached
+                main.post { onReady(snapshot) }
+                return@execute
+            }
             val artists = topFavoriteArtists(MAX_ARTISTS)
             val allArtistReleases = ArrayList<ReleaseItem>()
             artists.forEach { artist ->
@@ -318,7 +338,7 @@ object ReleaseRadar {
             lastCheckedAt = System.currentTimeMillis()
 
             if (notify && deduped.isNotEmpty()) {
-                val unseen = filterAndMarkUnseen(app, deduped)
+                val unseen = filterAndMarkUnseen(app, recent(mergedArtistReleases))
                 if (unseen.isNotEmpty()) {
                     postReleaseNotification(app, unseen)
                 }
@@ -357,7 +377,7 @@ object ReleaseRadar {
             fresh.forEach { item ->
                 seen += "${item.releaseDate}|${item.artist.lowercase()}|${item.title.lowercase()}"
             }
-            prefs.edit().putStringSet(KEY_SEEN, seen.take(200).toSet()).apply()
+            prefs.edit().putStringSet(KEY_SEEN, seen.sortedDescending().take(200).toSet()).apply()
         }
         return fresh
     }
@@ -386,7 +406,12 @@ object ReleaseRadar {
                 fresh.take(3).joinToString(", ") { "${it.artist} — ${it.title}" }
             }
             val smallIcon = ctx.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_media_play
+            val open = android.content.Intent(ctx, MainActivity::class.java)
+                .putExtra("release_center", true)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
+                .setContentIntent(android.app.PendingIntent.getActivity(ctx, NOTIFY_ID, open,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
                 .setSmallIcon(smallIcon)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -398,7 +423,9 @@ object ReleaseRadar {
         }
     }
 
-    fun showSheet(a: Activity, snack: (String) -> Unit) {
+    fun showSheet(a: Activity, snack: (String) -> Unit) = showSheet(a, snack, false)
+
+    fun showSheet(a: Activity, snack: (String) -> Unit, center: Boolean) {
         if (a.isFinishing || a.isDestroyed) return
 
         val dlg = BottomSheetDialog(a)
@@ -413,7 +440,7 @@ object ReleaseRadar {
         }
         root.addView(glassDragHandle(a))
         root.addView(TextView(a).apply {
-            text = "Радар релизов (Новинки)"
+            text = if (center) "Уведомления" else "Радар релизов"
             textSize = 20f
             setTextColor(Color.WHITE)
             typeface = fontBold
@@ -470,10 +497,12 @@ object ReleaseRadar {
             listScroll.visibility = View.GONE
         }
 
-        fun renderItems(items: List<ReleaseItem>) {
+        fun renderItems(all: List<ReleaseItem>) {
+            val items = if (center) recent(all) else all
             loadingBox.visibility = View.GONE
             listHost.removeAllViews()
             subtitleView.text = when {
+                center -> "За неделю · до $MAX_ARTISTS исполнителей из любимого"
                 usedLatestFallback && items.isNotEmpty() ->
                     "Последние релизы ваших любимых исполнителей"
                 usedExtendedWindow && items.isNotEmpty() ->
@@ -484,7 +513,7 @@ object ReleaseRadar {
 
             if (items.isEmpty()) {
                 statusView.visibility = View.VISIBLE
-                statusView.text = if (Library.favorites.isEmpty() && History.all.isEmpty()) {
+                statusView.text = if (center) "За неделю новых релизов не найдено" else if (Library.favorites.isEmpty() && History.all.isEmpty()) {
                     "Добавьте любимые треки или послушайте музыку, чтобы радар отслеживал ваших артистов"
                 } else {
                     "Новинок ваших артистов пока не найдено"
@@ -582,7 +611,7 @@ object ReleaseRadar {
                 refreshBtn.isEnabled = true
                 refreshBtn.alpha = 1f
                 renderItems(fresh)
-                snack(if (fresh.isEmpty()) "Новинок пока нет" else "Найдено релизов: ${fresh.size}")
+                if (!center) snack(if (fresh.isEmpty()) "Новинок пока нет" else "Найдено релизов: ${fresh.size}")
             }
         }
         root.addView(refreshBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {

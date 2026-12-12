@@ -97,13 +97,19 @@ object Taste {
      * Любимые исполнители: чьи песни под ♥ (каждая — как 3 прослушивания) и кого слушаете чаще.
      * Из них собираются «Новинки».
      */
+    internal fun affinityWeight(position: Int, recent: Boolean): Double =
+        if (recent) 1.0 else 1.0 / (1.0 + position.coerceAtLeast(0) / 12.0)
+
     @Synchronized fun favoriteArtists(n: Int): List<String> {
         val fav = Library.favorites
         favMemo?.let { (size, nn, r) -> if (size == fav.size && nn >= n && System.currentTimeMillis() - memoAt < 60_000) return r.take(n) }
         val w = HashMap<String, Double>()
         val shown = HashMap<String, String>()
-        fav.filter { it.artist.isNotBlank() }.forEach { t ->
-            val k = artistKey(t.artist); w.merge(k, 3.0, Double::plus); shown.putIfAbsent(k, mainName(t.artist))
+        val since = System.currentTimeMillis() - 14 * 86400000L
+        fav.forEachIndexed { index, t ->
+            if (t.artist.isBlank()) return@forEachIndexed
+            val weight = affinityWeight(index, heardSince(Library.key(t), since))
+            val k = artistKey(t.artist); w.merge(k, 3.0 * weight, Double::plus); shown.putIfAbsent(k, mainName(t.artist))
         }
         artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, c.toDouble(), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
         return w.entries.sortedByDescending { it.value }.mapNotNull { shown[it.key] }.filter { !artistDisliked(it) }.take(maxOf(n, 12))

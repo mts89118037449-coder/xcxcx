@@ -38,6 +38,7 @@ object WebSearch {
     private val gen = java.util.concurrent.atomic.AtomicInteger()
     private val processIds = ThreadLocal<String?>()
 
+    private val kexp = station("KEXP", 121393815)
     private val kutx = station("KUTX", 599651321)
     private val kpsu = station("KPSU", 878736550)
 
@@ -59,6 +60,8 @@ object WebSearch {
         Source("Wikimedia Commons", ::commons),
         Source("Dailymotion", ::dailymotion),
         Source("Audius", ::audius),
+        Source("Hearthis", ::hearthis),
+        Source("KEXP", kexp),
         Source("Openverse", ::openverse),
         Source("Mixcloud", ::mixcloud),
         Source("KUTX", kutx),
@@ -137,6 +140,8 @@ object WebSearch {
     val playbackSources: Map<String, (String) -> List<WebResult>> = linkedMapOf(
         "Rutube" to ::rutube,
         "Dailymotion" to ::dailymotion,
+        "Hearthis" to ::hearthis,
+        "KEXP" to kexp,
         "Openverse" to ::openverse,
         "Bandcamp" to ::bandcamp,
         ARCHIVE to ::archive,
@@ -156,7 +161,7 @@ object WebSearch {
 
     fun extraCandidates(t: Track): List<WebResult> {
         val q = t.query
-        val jobs = listOf(::yandex, ::muzofond, ::lightaudio, ::jiosaavn, ::rutube, ::dailymotion, ::audius, ::openverse, ::archive, ::netlabels, ::bandcamp, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
+        val jobs = listOf(::yandex, ::muzofond, ::lightaudio, ::jiosaavn, ::rutube, ::dailymotion, ::audius, ::hearthis, ::openverse, ::archive, ::netlabels, ::bandcamp, ::commons).map { f -> pool.submit<List<WebResult>> { runCatching { f(q) }.getOrDefault(emptyList()) } }
         // Ждём все площадки не дольше 6 с суммарно: медленная не задерживает остальных.
         val deadline = System.currentTimeMillis() + 6000
         val all = jobs.flatMap { j ->
@@ -303,7 +308,7 @@ object WebSearch {
         val audio = (0 until files.length()).map { files.getJSONObject(it) }
             .filter { it.optString("format") in setOf("VBR MP3", "MP3", "128Kbps MP3", "64Kbps MP3", "Ogg Vorbis", "FLAC", "AAC", "M4A") }
         val cover = "https://archive.org/services/img/$id"
-        val results = audio.map { f ->
+        val results = audio.sortedByDescending { it.optString("format") == "FLAC" }.map { f ->
             val name = f.optString("name")
             val title = f.optString("title").ifEmpty { name.substringAfterLast('/').substringBeforeLast('.') }
             WebResult(
@@ -314,6 +319,10 @@ object WebSearch {
         }
         // В записи-сборнике десятки песен — оставляем похожие на запрос.
         return results.sortedByDescending { relevance(q, it) }.take(3).filter { relevance(q, it) > 0.3 }
+    }
+
+    private fun hearthis(q: String) = HearthisSource.search(q).map {
+        WebResult(it.url, it.title, it.artist, it.durationSec, "Hearthis", it.cover, direct = true)
     }
 
     private fun audius(q: String): List<WebResult> =

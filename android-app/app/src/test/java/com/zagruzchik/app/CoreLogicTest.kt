@@ -7,6 +7,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoreLogicTest {
+    @Test fun oldLikesFadeUnlessRecentlyPlayed() {
+        assertTrue(Taste.affinityWeight(120, false) < 0.1)
+        assertEquals(1.0, Taste.affinityWeight(120, true), 0.0)
+    }
+
+    @Test fun onlyCurrentFavoriteReleasesReachCenter() {
+        fun release(name: String, date: String) = ReleaseRadar.ReleaseItem("Song", name, null, date, Track("Song", name))
+        val valid = release("Artist", "2026-12-10")
+        val items = listOf(valid, release("Artist", "2026-12-15"), release("Other", "2026-12-10"), release("Artist", "2026-01-01"))
+        assertEquals(listOf(valid), ReleaseRadar.recentFavorites(items, setOf("artist"), "2026-12-06", "2026-12-12"))
+    }
+
 
     @Test
     fun consecutiveSkipsMovePastUnpreparedTracks() {
