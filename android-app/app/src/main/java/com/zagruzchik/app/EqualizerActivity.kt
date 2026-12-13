@@ -338,6 +338,12 @@ class EqualizerActivity : AppCompatActivity() {
             text = "Пресеты"
             setPadding(0, dp(6), 0, dp(8))
         })
+        root.addView(com.google.android.material.button.MaterialButton(this, null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Импорт AutoEq · наушники"
+            isAllCaps = false
+            setOnClickListener { AutoEqImport.show(this@EqualizerActivity) { render() } }
+        })
         presets = choiceRow()
         root.addView(presets, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 

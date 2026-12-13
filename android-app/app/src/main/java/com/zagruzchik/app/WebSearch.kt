@@ -68,6 +68,9 @@ object WebSearch {
         Source("Hearthis", ::hearthis),
         Source("The Current", currentRadio),
         Source("KEXP", kexp),
+        Source("ccMixter", ::ccMixter),
+        Source("Musopen", ::musopen),
+        Source("Free Music Archive", ::freeMusic),
         Source("Openverse", ::openverse),
         Source("Mixcloud", ::mixcloud),
         Source("KUTX", kutx),
@@ -154,6 +157,8 @@ object WebSearch {
         "Hearthis" to ::hearthis,
         "The Current" to currentRadio,
         "KEXP" to kexp,
+        "Free Music Archive" to ::freeMusic,
+        "Musopen" to ::musopen,
         "Openverse" to ::openverse,
         "Bandcamp" to ::bandcamp,
         ARCHIVE to ::archive,
@@ -312,6 +317,21 @@ object WebSearch {
         if (q.none { it in 'А'..'я' || it == 'ё' || it == 'Ё' }) emptyList()
         else wikiAudio(q, "ru.wikipedia.org", "Википедия RU")
 
+    private fun freeMusic(q:String) = archiveSearch(q,"Free Music Archive","AND collection:freemusicarchive")
+    private fun musopen(q:String) = archiveSearch(q,"Musopen","AND collection:musopen")
+    private fun ccMixter(q:String) = parseMixter(Http.get(
+        "https://ccmixter.org/api/query?f=json&limit=10&search="+Http.enc(q),timeoutMs=4000))
+    internal fun parseMixter(raw:String):List<WebResult> {
+        val data=org.json.JSONArray(raw)
+        return (0 until minOf(10,data.length())).mapNotNull { i ->
+            val row=data.optJSONObject(i) ?: return@mapNotNull null
+            val files=row.optJSONArray("files") ?: return@mapNotNull null
+            val url=(0 until files.length()).map { files.optJSONObject(it)?.optString("download_url").orEmpty() }
+                .firstOrNull { it.startsWith("https://ccmixter.org/") && it.endsWith(".mp3",true) } ?: return@mapNotNull null
+            val title=row.optString("upload_name").trim().ifBlank { return@mapNotNull null }
+            WebResult(url,title,row.optString("user_real_name"),0,"ccMixter",direct=true)
+        }.distinctBy { it.url }
+    }
     private fun commons(q: String) = wikiAudio(q, "commons.wikimedia.org", "Wikimedia Commons")
 
     private fun wikiAudio(q: String, host: String, source: String): List<WebResult> {
@@ -365,7 +385,7 @@ object WebSearch {
             WebResult("https://$host$path", title, artist, 0, "Bandcamp")
         }.distinctBy { it.url }.take(8).toList()
 
-    private fun archive(q: String): List<WebResult> = archiveSearch(q, ARCHIVE, "AND NOT collection:netlabels")
+    private fun archive(q: String): List<WebResult> = archiveSearch(q, ARCHIVE, "AND NOT collection:(netlabels OR musopen OR freemusicarchive)")
 
     private fun netlabels(q: String): List<WebResult> = archiveSearch(q, NETLABELS, "AND collection:netlabels")
 
@@ -405,7 +425,7 @@ object WebSearch {
             )
         }
         // В записи-сборнике десятки песен — оставляем похожие на запрос.
-        return results.sortedByDescending { relevance(q, it) }.take(3).filter { relevance(q, it) > 0.3 }
+        return results.sortedByDescending { relevance(q, it) }.distinctBy { Match.streamKey(it.track()) }.take(3).filter { relevance(q, it) > 0.3 }
     }
 
     private fun hearthis(q: String) = HearthisSource.search(q).map {

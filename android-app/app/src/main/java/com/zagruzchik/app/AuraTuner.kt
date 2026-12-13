@@ -222,7 +222,7 @@ object AuraTuner {
         }
         root.addView(energy, LinearLayout.LayoutParams(-1,a.dp(46)))
         addSection("Характер", Mood.values(), { it.label }, { mood }, { mood = it })
-        addSection("Новизна", Novelty.values(), { it.label }, { novelty }, { novelty = it })
+        addSection("Новизна", Novelty.values(), { it.label+" · до "+AuraDay.discoveryCount(it)+" из 40" }, { novelty }, { novelty = it })
         addSection("Язык", Lang.values(), { it.label }, { lang }, { lang = it })
         addSection("Эпоха", Era.values(), { it.label }, { era }, { era = it })
 

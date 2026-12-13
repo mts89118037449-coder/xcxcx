@@ -55,7 +55,8 @@ object ProfileBackup {
             JSONObject().put("id", list.id).put("name", list.name).put("created", list.created)
                 .put("tracks", JSONArray(list.tracks.map { Library.trackJson(portable(it)) }))
         }
-        val document = JSONObject().put("format", FORMAT).put("version", VERSION).put("settings", settings)
+        val document = JSONObject().put("pinnedActions",JSONArray(ctx.getSharedPreferences("player_pins",0)
+            .getStringSet("items",emptySet()).orEmpty().toList())).put("format", FORMAT).put("version", VERSION).put("settings", settings)
             .put("aura", AuraTuner.encode(AuraTuner.current))
             .put("auraPresets", JSONObject().apply {
                 val prefs = ctx.getSharedPreferences("aura_tuning",0)
@@ -146,6 +147,10 @@ object ProfileBackup {
         val added = Library.addFavorites(songs.map { it.first })
         songs.forEach { (track, source) ->
             if (source != null && Streams.pinned(track) == null) Streams.pin(track, source)
+        }
+        root.optJSONArray("pinnedActions")?.let { pins ->
+            val items=(0 until minOf(pins.length(),3)).map { pins.optString(it) }.filter { it.length in 1..90 }
+            ctx.getSharedPreferences("player_pins",0).edit().putStringSet("items",items.toSet()).apply()
         }
         Library.mergeAlbums(albums)
         Library.mergePlaylists(lists)

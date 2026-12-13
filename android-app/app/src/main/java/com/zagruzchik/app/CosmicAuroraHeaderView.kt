@@ -747,7 +747,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
         val dimmed=FlowTools.dimUntil>android.os.SystemClock.elapsedRealtime() && SleepTimer.isActive()
         // На Samsung полноэкранный RuntimeShader может давать артефакты при композиции плеера.
-        val samsungPlayer = playerMode && Build.MANUFACTURER.equals("samsung", ignoreCase = true)
+        val samsungPlayer = playerMode && samsungDevice
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated && !samsungPlayer) {
             val renderer = shaderRenderer
             if (renderer != null && !renderer.failed) {
@@ -817,7 +817,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         canvas.restore()
 
         val playerBoost = if (playerMode) 1.65f else 1.24f
-        val audioBoost = 1f + (smoothBass * 0.48f + smoothMid * 0.34f + smoothNote * 0.45f) * playerBoost + smoothTouchForce * 0.85f
+        val audioBoost = 1f + (smoothBass * 0.58f + smoothMid * 0.42f + smoothNote * 0.54f) * playerBoost + smoothTouchForce * 0.85f
         val scrollYFrac = sin((smoothCamY * 0.75f).toDouble()).toFloat() * 0.11f
 
         // 2. Flowing translucent multi-layered neon silk ribbons
@@ -934,9 +934,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         internal fun widgetFrames(context: Context, cover: Bitmap?, frameCount: Int): List<Bitmap> {
             val colors = cover?.let { Images.auroraPalette(it) } ?: sharedCoverColors ?: TAB_PALETTES[0]
             val palette = visibleCoverPalette(colors[0], colors[1], colors[2])
-            val width = 256
-            val height = 64
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val width = 288
+            val height = 72
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !samsungDevice) {
                 runCatching { shaderWidgetFrames(palette, width, height, frameCount) }.getOrNull()?.let { return it }
             }
             val renderer = CosmicAuroraHeaderView(context).apply { playerMode = true }
@@ -946,7 +946,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             renderer.rebuildBottomFadeShader(h)
             return List(frameCount) { index ->
                 val angle = 2.0 * PI * index / frameCount
-                renderer.phase = 1.4f + 1.55f * sin(angle).toFloat()
+                renderer.phase = 1.4f + 2.05f * sin(angle).toFloat()
                 renderer.smoothCamX = 0.6f * cos(angle).toFloat()
                 val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(frame)
@@ -1010,6 +1010,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         private fun colorB(argb: Int): Float = (argb and 0xFF) / 255f
 
         // Shared global AuroraFlowState for seamless continuous flow across Main tabs & Player
+        private val samsungDevice by lazy { Build.MANUFACTURER.equals("samsung",ignoreCase=true) }
         internal var sharedElapsedSec: Float = 0f
         internal var sharedCamX: Float = 0f
         internal var sharedCamY: Float = 0f

@@ -202,6 +202,12 @@ object VpnSourceMemory {
         return active.map { it.value } + cooling.map { it.value }
     }
 
+    // Small tie-breaker, so that speed cannot outweigh a lossless recording.
+    internal fun rankAdjustment(h:SourceHealth?):Int {
+        if (h==null || h.totalCount<3) return 0
+        return ((scoreHealth(h)-0.78)*20).toInt().coerceIn(-10,4)
+    }
+
     private fun scoreHealth(h: SourceHealth?): Double {
         if (h == null || h.totalCount == 0) {
             // Нейтральный базовый рейтинг для ещё не опробованного источника.

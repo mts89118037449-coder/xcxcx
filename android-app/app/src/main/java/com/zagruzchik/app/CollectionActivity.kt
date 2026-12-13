@@ -197,6 +197,11 @@ class CollectionActivity : AppCompatActivity() {
                     }
                 }
                 tracks = list
+                if (list.isNotEmpty()) content.addView(MaterialButton(this@CollectionActivity).apply {
+                    text="Продолжить альбом похожей музыкой"
+                    isAllCaps=false
+                    setOnClickListener { AuraStudio.extend(this@CollectionActivity,list) }
+                })
                 showTracks(list, numbered = true)
                 Streams.prefetchMany(list, 6)
             }

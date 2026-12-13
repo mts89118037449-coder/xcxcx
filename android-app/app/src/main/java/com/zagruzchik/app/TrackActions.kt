@@ -305,7 +305,7 @@ internal fun showChoiceSheet(
     })
     val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     choices.forEachIndexed { index, (label, detail) ->
-        val isSelected = index == selected
+        val chosen = index == selected
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             minimumHeight = activity.dp(50)
@@ -313,20 +313,21 @@ internal fun showChoiceSheet(
             setPadding(activity.dp(14), activity.dp(11), activity.dp(14), activity.dp(11))
             isFocusable = true
             isClickable = true
+            isSelected = chosen
             background = GradientDrawable().apply {
                 cornerRadius = activity.dp(15).toFloat()
-                setColor(if (isSelected) 0x389D4EDD else 0xCC120E21.toInt())
+                setColor(if (chosen) 0x765328AA else 0xCF171524.toInt())
                 setStroke(
                     activity.dp(1).coerceAtLeast(1),
-                    if (isSelected) 0xB8C4B5FD.toInt() else 0x339D4EDD,
+                    if (chosen) 0xB8C4B5FD.toInt() else 0x20FFFFFF,
                 )
             }
             addView(TextView(activity).apply {
-                text = if (isSelected) "✓  $label" else label
+                text = if (chosen) "✓  $label" else label
                 textSize = 15.5f
-                if (isSelected && fontSemi != null) typeface = fontSemi
+                if (chosen && fontSemi != null) typeface = fontSemi
                 else if (fontMed != null) typeface = fontMed
-                setTextColor(if (isSelected) valueAccent else onSurface)
+                setTextColor(if (chosen) valueAccent else onSurface)
             })
             if (detail.isNotEmpty()) addView(TextView(activity).apply {
                 text = detail

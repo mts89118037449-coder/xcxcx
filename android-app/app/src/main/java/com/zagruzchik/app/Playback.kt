@@ -395,6 +395,9 @@ object Playback {
         waitingFull = null
         if (!auto) skips = 0
         tapAt = System.currentTimeMillis(); startInfo = null
+        startClock = android.os.SystemClock.elapsedRealtime()
+        readyAtTap = first.local!=null || first.directUrl!=null || MediaCache.has(first.track) ||
+            HeadCache.entry(first.track)?.let(HeadCache::ready)==true || Streams.cachedFor(first.track)!=null
         AppLog.add("НАЖАТИЕ «${items.getOrNull(start)?.track?.label}» (очередь ${items.size})")
         Streams.busy() // фон («Медиатека на телефоне», подготовка) уступает сеть нажатому
         queue = items
@@ -672,6 +675,8 @@ object Playback {
 
     // Замер «от нажатия до звука» — показываем в плеере, чтобы было видно, что и где тормозит.
     private var tapAt = 0L
+    private var startClock = 0L
+    private var readyAtTap = false
     private var startPosition = 0L
     private var startPath = ""
     @Volatile var startInfo: String? = null; private set
@@ -927,7 +932,8 @@ object Playback {
                     main.removeCallbacks(samplePosition)
                     if (isPlaying) samplePosition.run() else if (position(c) > 0L) lastPosition = position(c)
                 }
-                if (isPlaying && tapAt > 0) {
+                if (isPlaying && tapAt > 0 && activeQueueGen == queueGen) {
+                    Pulse.record(app, android.os.SystemClock.elapsedRealtime()-startClock, readyAtTap, Net.vpnActive())
                     startInfo = "$startPath · ${(System.currentTimeMillis() - tapAt) / 100 / 10.0} с"
                     AppLog.add("ЗВУК ПОШЁЛ «${c.mediaMetadata.title}» из ${c.mediaMetadata.extras?.getString(X_SOURCE)}: $startInfo")
                     tapAt = 0
@@ -1080,7 +1086,7 @@ object Playback {
                                 }
                             }
                         }
-                    }, 6_000L)
+                    }, if (c.currentPosition>1500) 3500L else 5000L)
                 } else if (state == androidx.media3.common.Player.STATE_READY && bufferingAt > 0) {
                     val ms = System.currentTimeMillis() - bufferingAt; bufferingAt = 0
                     if (ms > 700 && c.currentPosition > 1500) AppLog.add("ПОДГРУЗКА закончилась: ждали ${ms / 100 / 10.0} с")
@@ -1267,7 +1273,7 @@ object Playback {
             if (head != null && !HeadCache.ready(head)) HeadCache.resolveAsync(head)
             head == null
         }
-        Streams.prefetchAhead(unresolved.filter { it.pageUrl == null }.map { it.track })
+        Streams.prefetchAhead(unresolved.filter { it.pageUrl == null }.map { it.track }, if(count>=10) 7 else if(count>=7) 5 else 3)
         next.mapNotNull { q -> q.pageUrl?.let { Triple(it, Describe.site(it), q.track.title) } }
             .forEach { (u, site, title) -> Ytdlp.inBackground { Streams.prefetchPage(u, site, title) } }
     }

@@ -913,6 +913,26 @@ class MainActivity : AppCompatActivity() {
         }
         home.addView(TextView(this).apply {
             text = "Студия Ауры   ›\n$suggestion"
+            val seed = (Taste.dayKey(System.currentTimeMillis()) + Library.favorites.take(6).joinToString { it.artist }).hashCode()
+            val hue = (seed and Int.MAX_VALUE)%360
+            val disc = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setGradientType(android.graphics.drawable.GradientDrawable.SWEEP_GRADIENT)
+                val tint = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(),0.65f,1f))
+                setColors(intArrayOf(0xff271b49.toInt(),tint,0xffe7eaff.toInt(),0xff432863.toInt(),tint,0xff271b49.toInt()))
+                setSize(dp(52),dp(52))
+            }
+            val core = android.graphics.drawable.GradientDrawable().apply {
+                shape=android.graphics.drawable.GradientDrawable.OVAL
+                setColor(0xff151128.toInt())
+                setStroke(dp(2),0x99FFFFFF.toInt())
+            }
+            val emblem=android.graphics.drawable.LayerDrawable(arrayOf(disc,core)).apply {
+                setLayerInset(1,dp(19),dp(19),dp(19),dp(19))
+                setBounds(0,0,dp(52),dp(52))
+            }
+            compoundDrawablePadding=dp(14)
+            setCompoundDrawables(emblem,null,null,null)
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context,R.font.onest_semibold)
             textSize = 16f
             setPadding(dp(20),dp(16),dp(20),dp(16))

@@ -341,6 +341,9 @@ object PlayerMenuSheet {
             }, android.widget.FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER))
         }
 
+        val pins = a.getSharedPreferences("player_pins",0)
+        val pinned = pins.getStringSet("items",emptySet()).orEmpty().toMutableSet()
+        val shortcuts = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
         fun actionRow(action: Action, prominent: Boolean = false) = LinearLayout(a).apply {
             val color = SettingsHub.neonColorFor(action.icon, action.title)
             orientation = LinearLayout.HORIZONTAL
@@ -365,12 +368,26 @@ object PlayerMenuSheet {
             isSelected = action.active
             isFocusable = true
             setOnClickListener { dlg.dismiss(); action.onClick() }
+            if (!prominent || action.title in pinned) setOnLongClickListener {
+                val removed = pinned.remove(action.title)
+                if (!removed && pinned.size>=3) a.auraSnack("Можно закрепить до трёх действий")
+                else {
+                    if (!removed) pinned.add(action.title)
+                    pins.edit().putStringSet("items",pinned.toSet()).apply()
+                    dlg.dismiss()
+                    a.auraSnack(if(removed) "Убрано из избранного" else "Закреплено в меню плеера")
+                }
+                true
+            }
         }
 
         var closeSection: (() -> Unit)? = null
         fun section(title: String, summary: String, icon: Int, color: Int, groups: List<Subgroup>) {
             val sections = groups.map { it.copy(actions = it.actions.filter(Action::enabled)) }.filter { it.actions.isNotEmpty() }
             if (sections.isEmpty()) return
+            sections.flatMap { it.actions }.filter { it.title in pinned }.forEach {
+                addRow(shortcuts,actionRow(it,true),5)
+            }
             val body = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = View.GONE
@@ -435,6 +452,8 @@ object PlayerMenuSheet {
         ).filter(Action::enabled)
         quick.forEach { addRow(root, actionRow(it, prominent = true), 6) }
 
+        addRow(root,shortcuts,0)
+        if (pinned.isEmpty()) addRow(root,text("Удерживайте действие в разделе, чтобы закрепить",12.5f,0xFFC8BFD9.toInt()),8)
         val playbackSummary = listOfNotNull(
             "Перемешивание".takeIf { shuffleOn },
             "Повтор".takeIf { isRepeatActive(repeatMode) },

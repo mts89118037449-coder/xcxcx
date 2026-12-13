@@ -23,7 +23,13 @@ internal object ProfileLink {
         override fun close() = server.close()
     }
 
-    fun serve(address: Inet4Address, profile: String): Session {
+    internal fun receipt(key:ByteArray, iv:ByteArray) =
+        javax.crypto.Mac.getInstance("HmacSHA256").run {
+            init(javax.crypto.spec.SecretKeySpec(key,"HmacSHA256"))
+            doFinal(iv)
+        }
+
+    fun serve(address: Inet4Address, profile: String, received:()->Unit = {}): Session {
         require(address.isSiteLocalAddress)
         val key = ByteArray(16).also(random::nextBytes)
         val iv = ByteArray(12).also(random::nextBytes)
@@ -51,6 +57,9 @@ internal object ProfileLink {
                                     write(encrypted)
                                     flush()
                                 }
+                                val ack=ByteArray(32)
+                                DataInputStream(peer.getInputStream()).readFully(ack)
+                                if(java.security.MessageDigest.isEqual(ack,receipt(key,iv))) received()
                             }
                         }
                     }
@@ -90,6 +99,8 @@ internal object ProfileLink {
             }
         }
         val verified = crypt(Cipher.DECRYPT_MODE,key,iv,bytes)
+        // Older senders close immediately after writing the payload.
+        runCatching { socket.getOutputStream().apply { write(receipt(key,iv)); flush() } }
         progress(100)
         verified
     }

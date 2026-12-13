@@ -14,8 +14,8 @@ android {
         minSdk = 24 // Android 7.0+
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
         targetSdk = 35
-        versionCode = 216
-        versionName = "12.0"
+        versionCode = 217
+        versionName = "13.0"
     }
 
     val localSigning = file("signing.local.properties")

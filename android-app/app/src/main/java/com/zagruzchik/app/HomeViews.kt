@@ -1652,6 +1652,11 @@ object HomeViews {
  * песни двух прошлых наборов избегаются (повторов не больше четверти), исполнители и рекомендации каждый раз другие.
  */
 object AuraDay {
+    internal fun discoveryCount(mode:AuraTuner.Novelty)=when(mode) {
+        AuraTuner.Novelty.FAMILIAR -> 4
+        AuraTuner.Novelty.BALANCED -> 12
+        AuraTuner.Novelty.DISCOVERY -> 24
+    }
     private fun file(ctx: android.content.Context) = java.io.File(ctx.filesDir, "aura_next.json")
     @Volatile private var building = false
     // Радио исполнителей — помним 30 минут (прогревается при запуске): сборка по нажатию идёт из готового.
@@ -1757,16 +1762,17 @@ object AuraDay {
         val rankedFresh = Taste.smart(freshPool) { it }
         val rankedOld = Taste.smart(oldPool) { it }
         val baseAll = rankedFresh + rankedOld.take(8)
-        val base = baseAll.take(20)
+        val discoveries = discoveryCount(AuraTuner.current.novelty)
+        val base = baseAll.take(32-discoveries)
         val usedKeys = base.map { Library.key(it) }.toHashSet()
 
         progress("Подбираю треки…")
-        // 30% новые открытия (Recs, до 12 из 40).
+        // Доля открытий задаётся в настройках Ауры.
         val allRecs = runCatching { Recs.today(ctx, 60) }.getOrDefault(emptyList())
             .filter { Library.key(it) !in avoid && Library.key(it) !in usedKeys && !Taste.disliked(it) }
         val newRecs = allRecs.filter { Library.key(it) !in before }.shuffled(rnd)
         val oldBudget = maxOf(0, 10 - base.count { Library.key(it) in before })
-        val recs = (newRecs + allRecs.filter { Library.key(it) in before }.shuffled(rnd).take(oldBudget)).take(12)
+        val recs = (newRecs + allRecs.filter { Library.key(it) in before }.shuffled(rnd).take(oldBudget)).distinctBy(Match::streamKey).take(discoveries)
         recs.forEach { usedKeys += Library.key(it) }
 
         // 20% забытые любимые (до 8 из 40).
@@ -1793,7 +1799,7 @@ object AuraDay {
             if (ri.hasNext()) interleaved += ri.next()
             if (fi.hasNext()) interleaved += fi.next()
         }
-        val mixed = sequenceWithSpacing(interleaved, minGap = 4)
+        val mixed = sequenceWithSpacing(interleaved.distinctBy(Match::streamKey), minGap = 4)
 
         if (mixed.isNotEmpty()) AppLog.add("АУРА ДНЯ ($slotName): собрана — ${mixed.size} песен (исполнители: ${artists.joinToString(", ")}), " +
             "ядро ${baseFull.size}, открытий ${recs.size}, забытых ${forgotten.size}, из прошлых наборов ${mixed.count { Library.key(it) in before }} (услышанных исключено ${avoid.size})")

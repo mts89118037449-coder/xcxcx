@@ -62,10 +62,12 @@ class ElevenTest {
         val ip = java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .filterIsInstance<java.net.Inet4Address>().first { it.isSiteLocalAddress }
         val text = "Текст".repeat(50000)
-        ProfileLink.serve(ip,text).use { session ->
+        val confirmed=java.util.concurrent.CountDownLatch(1)
+        ProfileLink.serve(ip,text) { confirmed.countDown() }.use { session ->
             val updates = mutableListOf<Int>()
             val data = ProfileLink.receive(session.code,java.net.Socket()) { updates.add(it) }
             assertEquals(text,String(data))
+            assertTrue(confirmed.await(3,java.util.concurrent.TimeUnit.SECONDS))
             assertEquals(100,updates.last())
             assertTrue(updates.zipWithNext().all { it.first < it.second })
         }

@@ -548,10 +548,15 @@ object QrSync {
             stopSending()
             val id = generation
             refreshBtn.isEnabled = false
-            codeLabel.text = "Готовлю профиль…"
+            codeLabel.text = if(playlist==null) "Готовлю профиль…" else "Готовлю плейлист…"
             thread(name = "sa-profile") {
                 val result = runCatching {
-                    ProfileLink.serve(wifi(a).second, playlist?.let(ProfileBackup::playlistOnly) ?: ProfileBackup.export(a.applicationContext))
+                    ProfileLink.serve(wifi(a).second, playlist?.let(ProfileBackup::playlistOnly) ?: ProfileBackup.export(a.applicationContext)) {
+                        main.post {
+                            if(id==generation && dlg.isShowing && !a.isDestroyed)
+                                codeLabel.text="Копия получена и проверена. Подтвердите импорт на втором устройстве."
+                        }
+                    }
                 }
                 main.post {
                     if (id != generation || !dlg.isShowing || a.isDestroyed) {

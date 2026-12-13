@@ -272,7 +272,7 @@ object Taste {
                 x += 1.2 * (slotHits.toDouble() / totalSlots) * ln(1.0 + slotHits).coerceAtMost(2.0)
             }
             val days = ageMs / 86_400_000.0
-            if (s.plays > 0 && days < 7) x += 0.5 // недавно нравилось
+            x += Pulse.recentWeight(days,s.plays) // недавно нравилось
             if (s.plays > 3 && days < 1) x -= 0.7 // заслушано сегодня — чуть реже
         }
         if (ak.isNotEmpty()) {
@@ -287,8 +287,8 @@ object Taste {
                 x -= 3.0 * skipCnt
             }
         }
-        if (Library.isSaved(t)) x += 1.2 + (s?.let { 5.0 * periodWeight(now - it.lastPlay) } ?: 0.0)
-        x += 2.0 * artist / maxArtist
+        if (Library.isSaved(t)) x += 0.65 + (s?.let { 3.0 * periodWeight(now - it.lastPlay) } ?: 0.0)
+        x += 1.25 * artist / maxArtist
         return x
     }
 

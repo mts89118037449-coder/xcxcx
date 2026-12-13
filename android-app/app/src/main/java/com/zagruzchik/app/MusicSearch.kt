@@ -210,7 +210,12 @@ object Streams {
                 // [full] — следующие песни очереди: ищем везде, включая SoundCloud (через телефон это дёшево). Раньше только быстрые
                 // источники — песня, которая есть лишь на SoundCloud, не готовилась, и свайп «дальше» показывал загрузку.
                 bgOne { Ytdlp.inBackground { find(t, light = !full) } }
-                    .also { done[k] = System.currentTimeMillis() to it; HeadCache.storeAsync(t, it) }
+                    .also {
+                        if (!Thread.currentThread().isInterrupted && pending[k]?.isCancelled == false) {
+                            done[k] = System.currentTimeMillis() to it
+                            HeadCache.storeAsync(t, it)
+                        }
+                    }
         }) {
             override fun done() { pending.remove(k,this) }
         }
@@ -226,8 +231,8 @@ object Streams {
     private val ahead = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<StreamInfo>>()
     @Volatile private var nearest = emptySet<String>()
     fun isNear(t:Track) = key(t) in nearest
-    @Synchronized fun prefetchAhead(tracks: List<Track>) {
-        nearest = tracks.take(3).mapTo(hashSetOf(),::key)
+    @Synchronized fun prefetchAhead(tracks: List<Track>, warm:Int=3) {
+        nearest = tracks.take(warm).mapTo(hashSetOf(),::key)
         val wanted = tracks.mapTo(hashSetOf(), ::key)
         for (k in wanted) {
             val old=done[k] ?: continue
@@ -243,8 +248,8 @@ object Streams {
         // A fresh executor assigns its first tasks immediately, bypassing the LIFO queue.
         pool.prestartAllCoreThreads()
         val ordered = tracks.distinctBy(::key)
-        // Keep the three nearest streams ahead of speculative requests for off-screen rows.
-        ordered.take(3).forEach { t -> cachedFor(t)?.let { HeadCache.storeAsync(t,it) } }
+        // Keep the nearest streams ahead of speculative requests for off-screen rows.
+        ordered.take(warm).forEach { t -> cachedFor(t)?.let { HeadCache.storeAsync(t,it) } }
         val jobs = ordered.mapNotNull { t -> prefetch(t, full = true)?.also { ahead[key(t)] = it } }
         jobs.asReversed().forEach { f ->
             if (f is Runnable && pool.remove(f)) pool.execute(f)
@@ -258,7 +263,14 @@ object Streams {
         pending[k]?.let { f -> if (f !is Runnable || !pool.remove(f) || !f.cancel(false)) return; pending.remove(k, f) }
         val task=object:java.util.concurrent.FutureTask<StreamInfo>(java.util.concurrent.Callable {
             fgStart()
-            try { find(t).also { done[k] = System.currentTimeMillis() to it; HeadCache.storeAsync(t, it) } } finally { fgEnd() }
+            try {
+                find(t).also {
+                    if (!Thread.currentThread().isInterrupted && pending[k]?.isCancelled == false) {
+                        done[k] = System.currentTimeMillis() to it
+                        HeadCache.storeAsync(t, it)
+                    }
+                }
+            } finally { fgEnd() }
         }) {
             override fun done() { pending.remove(k,this) }
         }
@@ -311,9 +323,13 @@ object Streams {
             if (f is Runnable && pool.remove(f) && f.cancel(false)) pending.remove(k, f)
             // Подготовка была лёгкой (без SoundCloud и YouTube): её неудача — не приговор, ищем полностью.
             else try {
-                return f.get(if (force) 450L else 900L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                return f.get(if (force) 125L else 650L, java.util.concurrent.TimeUnit.MILLISECONDS)
             } catch (_: java.util.concurrent.TimeoutException) {
-                // Ручное нажатие больше не ждёт полного фонового поиска.
+                cached(k)?.let { return it }
+                if (force && ahead[k] === f && pending.remove(k,f)) {
+                    ahead.remove(k,f)
+                    f.cancel(true)
+                }
             } catch (_: java.util.concurrent.ExecutionException) {
             } catch (_: java.util.concurrent.CancellationException) {
             }
@@ -761,7 +777,8 @@ object Streams {
         extract: (T) -> Triple<String, String, Int>,
     ): List<T> {
         val matched = Match.ranked(wanted, candidates, extract).filter {
-            TrackMatcher.sameVersion(wanted.title, extract(it).first)
+            val (title,_,seconds) = extract(it)
+            TrackMatcher.sameVersion(wanted.title,title) && TrackMatcher.fullLength(wanted.durationSec,seconds)
         }
         if (matched.size <= 1) return matched
         val scored = matched.map { item ->
@@ -1195,12 +1212,13 @@ object Streams {
                         val startedAt = System.currentTimeMillis()
                         val candidates = LinkedHashSet<String>()
                         for (query in WebSearch.playbackQueries(t)) {
+                            if (Thread.currentThread().isInterrupted) break
                             val results = runCatching { lookup(query) }.getOrElse { error ->
                                 if (isBreakerFailure(error)) recordVpnFailure(vpnOn, name)
                                 emptyList()
                             }
                             val matches = WebSearch.rankCandidates(t, results)
-                                .filter { TrackMatcher.sameVersion(t.title, it.title) }
+                                .filter { TrackMatcher.sameVersion(t.title, it.title) && TrackMatcher.fullLength(t.durationSec,it.duration) }
                                 .filter { !it.source.startsWith("Openverse") || TrackMatcher.matchScore(t, it.title, it.artist, it.duration) >= 70 }
                                 .sortedWith(compareByDescending<WebResult> {
                                     TrackMatcher.matchScore(t, it.title, it.artist, it.duration)
@@ -1318,7 +1336,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }
@@ -1348,10 +1366,15 @@ object Streams {
         onTimeout: () -> Unit = {},
         wanted: Track? = null,
     ): StreamInfo? {
-        val wantedTags = wanted?.let { TrackMatcher.extractVersionTags(it.title) }
+        val vpnForRanking = runCatching { Net.vpnActive() }.getOrDefault(false)
+        val ratings = mutableMapOf<String,Int>()
         fun streamScore(stream: StreamInfo): Int {
             var sc = qualityScore(stream.url, stream.source) + if (stream.confirmedFlac) 60 else 0
-            if (wantedTags != null && TrackMatcher.extractVersionTags(stream.title) != wantedTags) {
+            val provider = stream.source.substringBefore(" ·").trim()
+            sc += ratings.getOrPut(provider) {
+                VpnSourceMemory.rankAdjustment(VpnSourceMemory.health(vpnForRanking,provider))
+            }
+            if (wanted != null && !TrackMatcher.sameVersion(wanted.title,stream.title)) {
                 sc -= 80
             }
             return sc
@@ -1364,7 +1387,7 @@ object Streams {
         try {
             while (true) {
                 val elapsed = System.currentTimeMillis() - started
-                if (!slowStarted && (elapsed >= 650 || priority.all { it.isDone })) {
+                if (!slowStarted && (elapsed >= 450 || priority.all { it.isDone })) {
                     slowStarted = true
                     priority = (priority + startSlow!!.invoke()).distinct()
                 }
@@ -1394,9 +1417,9 @@ object Streams {
                 val preferred = bestPriority
                 val winner = if (preferred == null) {
                     alternate
-                } else if (alternate != null && wantedTags != null) {
-                    val preferredMatches = TrackMatcher.extractVersionTags(preferred.title) == wantedTags
-                    val alternateMatches = TrackMatcher.extractVersionTags(alternate.title) == wantedTags
+                } else if (alternate != null && wanted != null) {
+                    val preferredMatches = TrackMatcher.sameVersion(wanted.title,preferred.title)
+                    val alternateMatches = TrackMatcher.sameVersion(wanted.title,alternate.title)
                     when {
                         !preferredMatches && alternateMatches -> alternate
                         preferredMatches && alternateMatches && alternate.confirmedFlac && !preferred.confirmedFlac -> alternate
@@ -1411,13 +1434,13 @@ object Streams {
                 if (winner != null && readyToPlay) {
                     val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
                     val lookForFlac = wanted != null && !winner.confirmedFlac &&
-                        elapsed < totalMs && elapsed - readyAt < 140L && (priority.any { !it.isDone } || fallback.any { !it.isDone })
+                        elapsed < totalMs && elapsed - readyAt < (if (streamScore(winner)>=110) 40L else 115L) && (priority.any { !it.isDone } || fallback.any { !it.isDone })
                     if (!lookForFlac) {
                         if (wanted != null) {
                             val candidates = (priority + fallback).asSequence().filter { it.isDone && !it.isCancelled }
                                 .mapNotNull { runCatching { it.get() }.getOrNull() }
                                 .filter { it.url != winner.url && it.url.startsWith("https://") &&
-                                    TrackMatcher.extractVersionTags(it.title) == wantedTags }
+                                    TrackMatcher.sameVersion(wanted.title,it.title) }
                                 .distinctBy { it.url }.sortedByDescending(::streamScore).take(2).toList()
                             if (candidates.isNotEmpty()) reserves.put(key(wanted),System.currentTimeMillis() to candidates)
                         }

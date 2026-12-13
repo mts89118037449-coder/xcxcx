@@ -61,6 +61,9 @@ object TrackMatcher {
         "8d" to Regex("""(?:^|\s)8d(?:\s|$)"""),
         "acoustic" to Regex("""(?:^|\s)acoustic(?:\s|$)"""),
         "mashup" to Regex("""(?:^|\s)mashup(?:\s|$)"""),
+        "edit" to Regex("""(?:^|\s)(?:radio edit|short edit|обрезанная|отрывок|фрагмент|snippet|preview)(?:\s|$)"""),
+        "sped up" to Regex("""(?:^|\s)(?:spedup|ускоренное)(?:\s|$)"""),
+        "slowed" to Regex("""(?:^|\s)(?:замедленная версия|замедленное|slower)(?:\s|$)"""),
         "bootleg" to Regex("""(?:^|\s)bootleg(?:\s|$)"""),
         "tribute" to Regex("""(?:^|\s)tribute(?:\s|$)"""),
         "vip" to Regex("""(?:^|\s)vip(?:\s|$)"""),
@@ -109,6 +112,9 @@ object TrackMatcher {
         }
         return found
     }
+
+    internal fun fullLength(expected:Int,actual:Int):Boolean =
+        expected < 60 || actual <= 0 || actual >= expected - maxOf(12,expected/10)
 
     internal fun sameVersion(a: String, b: String): Boolean =
         canonicalTags(extractVersionTags(a)) == canonicalTags(extractVersionTags(b))

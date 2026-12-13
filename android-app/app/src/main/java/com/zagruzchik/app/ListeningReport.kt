@@ -19,8 +19,9 @@ internal object ListeningReport {
             "Устройство" to AudioFx.currentOutputDevice(a),
             "ReplayGain" to gain,
             "Очередь" to "Файлы или ссылки готовы · $ready из ${next.size}",
+            "Время до старта  ›" to (Playback.startInfo ?: "Сравнить кеш и поиск"),
             "Состояние источников  ›" to if (vpn) "С VPN" else "Без VPN"
         )
-        showChoiceSheet(a,"Что сейчас звучит",rows) { if (it == rows.lastIndex) SoundDesk.showHealth(a,vpn) }
+        showChoiceSheet(a,"Что сейчас звучит",rows) { if (it == rows.lastIndex) SoundDesk.showHealth(a,vpn) else if (it==rows.lastIndex-1) Pulse.stats(a) }
     }
 }

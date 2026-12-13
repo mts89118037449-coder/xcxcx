@@ -67,7 +67,9 @@ object ReleaseRadar {
     private val separators = Regex("""[^\p{L}\p{N}]+""")
     internal fun dedupeKey(artist: String, title: String): String {
         fun norm(raw: String) = raw.lowercase().replace('ё', 'е').replace(separators, " ").trim()
-        return norm(artist) + "|" + norm(title.trim().replace(releaseSuffix, ""))
+        val clean = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKC)
+            .replace(Regex("""(?i)\s*(?:\[explicit]|\(explicit\)|🅴)\s*$"""),"")
+        return norm(artist) + "|" + norm(clean.trim().replace(releaseSuffix, ""))
     }
 
     /**

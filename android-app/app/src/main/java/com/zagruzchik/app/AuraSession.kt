@@ -224,7 +224,7 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         }
         if (f.artistKey.isNotEmpty()) {
             val occurrences = lastArtists.count { it == f.artistKey }
-            s -= (occurrences - 2).coerceAtLeast(0) * 0.65
+            s -= occurrences.coerceAtMost(4) * 0.55
             if (lastArtists.lastOrNull() == f.artistKey) s -= 0.9
             s += artistBoost[f.artistKey] ?: 0.0
             val sk = artistSkips[f.artistKey] ?: 0

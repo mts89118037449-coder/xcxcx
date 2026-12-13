@@ -258,11 +258,14 @@ internal object SoundDesk {
     fun showHealth(a: Activity, vpn: Boolean = Net.vpnActive()) {
         VpnSourceMemory.warmUp(a)
         val names = (WebSearch.playbackSources.keys + listOf("Zaycev","Hitmotop","Muzofond","LightAudio","JioSaavn","Audius","VK","Yandex","Telegram","SoundCloud","YouTube","YouTube Music")).distinct()
-        val sorted = VpnSourceMemory.orderSources(vpn, names)
+        val sorted = VpnSourceMemory.orderSources(vpn, names, skipCoolingDown=false)
         val rows = sorted.map { name ->
             val h = VpnSourceMemory.health(vpn,name)
-            val rate = if (h == null || h.totalCount == 0) "Нет замеров" else
-                "${h.okCount} из ${h.totalCount}  ·  ${h.avgMs} мс" + if (VpnSourceMemory.isCoolingDown(vpn,name)) "  ·  пауза" else ""
+            val rate = when {
+                h == null || h.totalCount == 0 -> "Нет замеров"
+                h.okCount == 0 -> "Нет успешных ответов · попыток ${h.totalCount}"
+                else -> "${(100*h.successRate).toInt()}% · ${h.okCount} из ${h.totalCount} · ${h.avgMs} мс"
+            } + if (VpnSourceMemory.isCoolingDown(vpn,name)) " · пауза" else ""
             val observed = prefs(a).getString("format_${vpn}_$name", null)
             name to listOfNotNull(rate, observed).joinToString(" · ")
         }

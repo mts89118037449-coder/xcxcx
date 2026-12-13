@@ -244,9 +244,9 @@ class VkLoginActivity : Activity() {
         }
         root.addView(controls,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(8),dp(14),dp(4)) })
         root.addView(options)
-        root.addView(webView, LinearLayout.LayoutParams(-1,dp(480)))
         options.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         options.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        options.addView(webView, LinearLayout.LayoutParams(-1,dp(420)))
         libraryButton = styledButton("Мои треки ВК", accent = true) { showLibrary() }
         savedButton = styledButton("Сохранённые песни") {
             Library.playlist("vk-music-${VkSource.userId}")?.let {
@@ -345,6 +345,12 @@ class VkLoginActivity : Activity() {
         if (::libraryButton.isInitialized) {
             libraryButton.visibility = if (VkSource.loggedIn) View.VISIBLE else View.GONE
             libraryButton.isEnabled = !checkingAudio
+            libraryButton.text = when {
+                checkingAudio -> "Проверка…"
+                loadedAccount==VkSource.userId && loaded.isNotEmpty() -> "Открыть коллекцию · ${loaded.size}"
+                audioResult!=null -> "Запросить музыку повторно"
+                else -> "Мои треки ВК"
+            }
         }
         checkAudio.visibility = if (VkSource.loggedIn || audioResult != null) View.VISIBLE else View.GONE
         checkAudio.isEnabled = !checkingAudio && VkSource.loggedIn
@@ -475,11 +481,34 @@ class VkLoginActivity : Activity() {
                     else -> "Доступно записей · ${items.size}"
                 }
                 render()
-                if (items.isNotEmpty()) web?.visibility = View.GONE
+                if (items.isNotEmpty() || result.isFailure) web?.visibility = View.GONE
                 if (items.isEmpty() || !open) return@runOnUiThread
+                val filter = EditText(this).apply {
+                    hint="Найти среди ${items.size} треков"
+                    setSingleLine()
+                    setPadding(dp(22),dp(10),dp(22),dp(10))
+                }
+                val visible = items.indices.toMutableList()
+                val adapter=android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,
+                    items.map { "${it.artist} — ${it.title}" }.toMutableList())
+                filter.addTextChangedListener(object:android.text.TextWatcher {
+                    override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+                    override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) {}
+                    override fun afterTextChanged(s:android.text.Editable?) {
+                        val query=s.toString().trim()
+                        visible.clear()
+                        items.indices.filterTo(visible) { i -> "${items[i].artist} ${items[i].title}".contains(query,true) }
+                        adapter.setNotifyOnChange(false)
+                        adapter.clear()
+                        adapter.addAll(visible.map { i -> "${items[i].artist} — ${items[i].title}" })
+                        adapter.notifyDataSetChanged()
+                    }
+                })
                 MaterialAlertDialogBuilder(this)
                     .setTitle("Мои треки ВК")
-                    .setItems(items.map { "${it.artist} — ${it.title}" }.toTypedArray()) { _, index ->
+                    .setView(filter)
+                    .setAdapter(adapter) { _, position ->
+                        val index=visible[position]
                         val item = items[index]
                         val track = Track(item.title, item.artist, item.durationSec, cover = item.cover)
                         checkingAudio = true
