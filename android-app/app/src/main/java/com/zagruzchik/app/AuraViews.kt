@@ -65,7 +65,7 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     var knob = true
     var seekable = true
     override var progress = 0f
-        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+        set(v) { val next=v.coerceIn(0f,1f); if (field!=next) {field=next; invalidate()} }
     override var onScrub: ((Float) -> Unit)? = null
     override var onSeek: ((Float) -> Unit)? = null
     override var isScrubbing = false; private set
@@ -83,6 +83,16 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     private var shaderH = -1
     private var shaderAccent: Int? = null
 
+    private var wave:FloatArray?=null
+    private val wavePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap=Paint.Cap.ROUND }
+    private val waveX=FloatArray(120) { kotlin.math.sin(it*2*PI/120).toFloat() }
+    private val waveY=FloatArray(120) { -kotlin.math.cos(it*2*PI/120).toFloat() }
+    fun setWave(values:FloatArray?) {
+        wave=values?.takeIf { it.isNotEmpty() }?.let { samples ->
+            FloatArray(120) { samples[it*samples.size/120].coerceIn(0f,1f) }
+        }
+        invalidate()
+    }
     fun trackColor(c: Int) { track.color = c; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
@@ -95,6 +105,16 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         canvas.drawOval(box, track)
         val cx = width / 2f; val cy = height / 2f
         val baseAccent = accent ?: AuraColors.c2(context)
+        wave?.let { samples ->
+            val edge=box.width()/2 - stroke*1.7f
+            wavePaint.strokeWidth=stroke*0.52f
+            val lit=androidx.core.graphics.ColorUtils.setAlphaComponent(baseAccent,215)
+            for(i in samples.indices) {
+                val inside=edge-stroke*(0.6f+samples[i]*2.7f)
+                wavePaint.color=if(i<progress*samples.size) lit else 0x55ffffff
+                canvas.drawLine(cx+waveX[i]*inside,cy+waveY[i]*inside,cx+waveX[i]*edge,cy+waveY[i]*edge,wavePaint)
+            }
+        }
         if (shaderW != width || shaderH != height || shaderAccent != accent) {
             shaderW = width; shaderH = height; shaderAccent = accent
             val g = accent?.let { shades(it) } ?: intArrayOf(AuraColors.c1(context), AuraColors.c2(context), AuraColors.c3(context))
@@ -154,7 +174,7 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
  */
 class WaveSeekView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs), AuraSeek {
     override var progress = 0f
-        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+        set(v) { val next=v.coerceIn(0f,1f); if (field!=next) {field=next; invalidate()} }
     override var onScrub: ((Float) -> Unit)? = null
     override var onSeek: ((Float) -> Unit)? = null
     override var isScrubbing = false; private set
@@ -292,12 +312,35 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     private val activeAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xAAC4B5FD.toInt()
     }
-    private var glowCx = -1f
+    private var glowTint = 0
     private var glowCy = -1f
     private var glowR = -1f
 
     var selectedItemId: Int = 0
-        set(v) { if (field != v) { field = v; paint(); listener?.invoke(v) } else { paint(); onReselect?.invoke(v) } }
+        set(v) {
+            if(field==v) { onReselect?.invoke(v); return }
+            val old = items.indexOfFirst { it.id==field }
+            field=v
+            val next=items.indexOfFirst { it.id==v }
+            glide?.cancel()
+            if(isLaidOut && old>=0 && next>=0 && isShown) {
+                glide=android.animation.ValueAnimator.ofFloat(if(marker>=0f) marker else old.toFloat(),next.toFloat()).apply {
+                    duration=205L
+                    interpolator=android.view.animation.DecelerateInterpolator()
+                    addUpdateListener { marker=it.animatedValue as Float; invalidate() }
+                    start()
+                }
+            } else marker=next.toFloat()
+            paint()
+            listener?.invoke(v)
+        }
+    private var marker = -1f
+    private var glide: android.animation.ValueAnimator? = null
+    override fun onDetachedFromWindow() {
+        glide?.end()
+        glide=null
+        super.onDetachedFromWindow()
+    }
     var listener: ((Int) -> Unit)? = null
     /** Нажали уже выбранную вкладку. */
     var onReselect: ((Int) -> Unit)? = null
@@ -311,7 +354,7 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         elevation = ctx.dp(8).toFloat()
     }
 
-    fun setItems(list: List<Item>) {
+    fun setItems(list: List<Item>,initial:Int=selectedItemId) {
         items.clear(); items += list; removeAllViews(); views.clear(); badges.clear()
         for ((index, it) in list.withIndex()) {
             val box = FrameLayout(context)
@@ -333,12 +376,6 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                 setOnClickListener { v ->
                     v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     selectedItemId = it.id
-                    v.animate().cancel()
-                    v.scaleX = 0.94f
-                    v.scaleY = 0.94f
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(180L)
-                        .setInterpolator(android.view.animation.OvershootInterpolator(1.6f))
-                        .start()
                 }
                 addView(ImageView(context).apply {
                     setImageResource(it.icon)
@@ -368,7 +405,8 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
             addView(box, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
             views[it.id] = cell; badges[it.id] = badge
         }
-        if (selectedItemId == 0 && list.isNotEmpty()) selectedItemId = list[0].id else paint()
+        val id=list.firstOrNull { it.id==initial }?.id ?: list.firstOrNull()?.id ?: 0
+        if(selectedItemId!=id) selectedItemId=id else paint()
     }
 
     fun setBadge(id: Int, count: Int) {
@@ -394,7 +432,6 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
             icon.setColorFilter(if (on) active else idle)
             cell.background = null
         }
-        glowCx = -1f
         invalidate()
     }
 
@@ -411,19 +448,26 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         val activeIndex = items.indexOfFirst { it.id == selectedItemId }
         if (activeIndex >= 0 && items.isNotEmpty()) {
             val slotW = w / items.size
-            val cx = slotW * (activeIndex + 0.5f)
+            val cx = slotW * ((if(marker>=0f) marker else activeIndex.toFloat()) + 0.5f)
             val cy = h * 0.34f
             val r = maxOf(slotW * 0.56f, context.dp(34).toFloat())
-            if (cx != glowCx || cy != glowCy || r != glowR) {
-                glowCx = cx; glowCy = cy; glowR = r
+            val tint=CosmicAuroraHeaderView.sharedCoverColors?.firstOrNull() ?: 0xff8b5cf6.toInt()
+            if (cy != glowCy || r != glowR || glowTint!=tint) {
+                glowTint=tint
+                val glow=androidx.core.graphics.ColorUtils.blendARGB(0xff8b5cf6.toInt(),tint,0.46f)
+                activeAccentPaint.color=androidx.core.graphics.ColorUtils.blendARGB(glow,Color.WHITE,0.48f)
+                glowCy = cy; glowR = r
                 activeGlowPaint.shader = RadialGradient(
-                    cx, cy, r,
-                    intArrayOf(0x528B5CF6, 0x24A855F7, 0x008B5CF6),
+                    0f, cy, r,
+                    intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(glow,82),androidx.core.graphics.ColorUtils.setAlphaComponent(glow,36),androidx.core.graphics.ColorUtils.setAlphaComponent(glow,0)),
                     floatArrayOf(0f, 0.48f, 1f),
                     Shader.TileMode.CLAMP
                 )
             }
-            canvas.drawCircle(cx, cy, r, activeGlowPaint)
+            canvas.save()
+            canvas.translate(cx,0f)
+            canvas.drawCircle(0f,cy,r,activeGlowPaint)
+            canvas.restore()
 
             // Crisp soft top indicator shimmer centered over active tab
             val barHalf = (slotW * 0.22f).coerceAtMost(context.dp(18).toFloat())

@@ -33,9 +33,9 @@ class CollectionActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
-            runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out) }
+            runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0,0) }
         } else {
-            @Suppress("DEPRECATION") runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+            @Suppress("DEPRECATION") runCatching { overridePendingTransition(0,0) }
         }
         VisiblePrefetch.install(this)
         setContentView(R.layout.activity_collection)
@@ -90,6 +90,7 @@ class CollectionActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.colTitle).text = title
         barTitleView?.text = title
         setHeadCover(i.getStringExtra(X_IMAGE))
+        if(savedInstanceState==null) CoverMotion.enter(this,findViewById(R.id.colImage))
         when (i.getStringExtra(X_KIND)) {
             KIND_LIST -> { AuraSkeleton.fill(content, 6); loadList(i.getStringExtra(X_ID_S).orEmpty()) }
             KIND_PLAYLIST -> loadPlaylist(i.getStringExtra(X_ID_S).orEmpty())
@@ -128,7 +129,7 @@ class CollectionActivity : AppCompatActivity() {
     override fun finish() {
         super.finish()
         @Suppress("DEPRECATION")
-        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        runCatching { overridePendingTransition(0,0) }
     }
 
     private fun applyCoverPalette(b: Bitmap?) {

@@ -89,6 +89,14 @@ object QueueSheet {
         }
         header.addView(saveBtn)
         root.addView(header)
+        root.addView(TextView(a).apply {
+            text="История очередей  ›"
+            textSize=15f
+            setTextColor(0xFFCEBAFF.toInt())
+            typeface=fontSemi
+            setPadding(a.dp(6),a.dp(12),a.dp(6),a.dp(14))
+            setOnClickListener { dlg.dismiss(); SoundDesk.queues(a) }
+        })
         root.addView(glassDivider(a))
 
         val list = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }

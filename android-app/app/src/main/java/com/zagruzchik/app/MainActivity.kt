@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity() {
     private val adapter = JobsAdapter()
     private lateinit var jobsEmpty: View
     private lateinit var kinds: MaterialButtonToggleGroup
-    private lateinit var siteChips: com.google.android.material.chip.ChipGroup
+    private lateinit var sitePicker: TextView
     private lateinit var playAll: MaterialButton
     private var kindFilter: Kind? = null
     private var siteFilter: String? = null
@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     // Мини-проигрыватель
     private lateinit var mini: View
     private var controller: androidx.media3.session.MediaController? = null
+    private val hideMini=Runnable { if (!MiniBar.present(controller)) mini.isVisible=false }
     private val miniTicker = object : Runnable {
         override fun run() {
             updateMiniProgress()
@@ -79,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
     private val playerListener = object : androidx.media3.common.Player.Listener {
-        override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) = updateMini()
+        override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) { if(MiniBar.relevant(events)) updateMini() }
     }
 
     // Вкладка «Настройки»
@@ -190,10 +191,9 @@ class MainActivity : AppCompatActivity() {
         attachScrollParallax(pages[R.id.nav_music])
         attachScrollParallax(pages[R.id.nav_download])
         attachScrollParallax(pages[R.id.nav_settings])
-        nav.setItems(navItems())
+        nav.setItems(navItems(), intent?.getIntExtra(EXTRA_PAGE,savedInstanceState?.getInt("page") ?: R.id.nav_music) ?: R.id.nav_music)
         nav.listener = { id ->
             applyPage(id)
-            if (id == R.id.nav_music) returnToMusicHome()
         }
         nav.onReselect = { id -> if (id == R.id.nav_music) returnToMusicHome() }
         toolbar.setOnMenuItemClickListener {
@@ -335,6 +335,7 @@ class MainActivity : AppCompatActivity() {
         controller?.removeListener(playerListener)
         controller = null
         mini.removeCallbacks(miniTicker)
+        mini.removeCallbacks(hideMini)
         super.onStop()
     }
 
@@ -357,7 +358,6 @@ class MainActivity : AppCompatActivity() {
         // Вкладка нижнего меню, нажатая на другом экране (подборка, эквалайзер…).
         intent?.getIntExtra(EXTRA_PAGE, 0)?.takeIf(pages::containsKey)?.let { id ->
             showPage(id)
-            if (id == R.id.nav_music) returnToMusicHome()
             intent.removeExtra(EXTRA_PAGE)
         }
         when (intent?.action) {
@@ -422,8 +422,8 @@ class MainActivity : AppCompatActivity() {
         incoming.bringToFront()
         incoming.translationX = 0f
         if (animate) {
-            incoming.alpha = 0f
-            incoming.translationY = dp(10).toFloat()
+            incoming.alpha = 0.6f
+            incoming.translationY = 0f
             incoming.visibility = View.VISIBLE
             incoming.animate().cancel()
             incoming.animate()
@@ -1331,7 +1331,16 @@ class MainActivity : AppCompatActivity() {
     private fun setupJobsPage() {
         jobsEmpty = findViewById(R.id.jobsEmpty)
         kinds = findViewById(R.id.kinds)
-        siteChips = findViewById(R.id.siteChips)
+        sitePicker = findViewById(R.id.jobsSource)
+        sitePicker.setOnClickListener {
+            val items=Jobs.all.filter { kindFilter==null || it.kind==kindFilter }
+            val sources=items.groupingBy { it.site }.eachCount().toList().sortedByDescending { it.second }
+            val choices=listOf("Все сервисы" to items.size.toString()) + sources.map { it.first to it.second.toString() }
+            showChoiceSheet(this,"Источник загрузки",choices,1+sources.indexOfFirst { it.first==siteFilter }) { pos ->
+                siteFilter=sources.getOrNull(pos-1)?.first
+                refreshJobs()
+            }
+        }
         playAll = findViewById(R.id.playAll)
         findViewById<View?>(R.id.jobsClearBtn)?.setOnClickListener { Jobs.clearFinished() }
         kinds.check(R.id.kindAll)
@@ -1379,26 +1388,11 @@ class MainActivity : AppCompatActivity() {
         if (!::jobsEmpty.isInitialized) return
         val all = Jobs.all
         val byKind = all.filter { kindFilter == null || it.kind == kindFilter }
-        // Чипы сервисов — только те, что есть в текущей вкладке, с количеством.
-        val counts = byKind.groupingBy { it.site }.eachCount().toList().sortedByDescending { it.second }
-        if (siteFilter != null && counts.none { it.first == siteFilter }) siteFilter = null
-        siteChips.setOnCheckedStateChangeListener(null)
-        siteChips.removeAllViews()
-        fun chip(label: String, value: String?) = com.google.android.material.chip.Chip(this).apply {
-            text = label
-            isCheckable = true
-            isCheckedIconVisible = false
-            isChecked = value == siteFilter
-            tag = value
-            siteChips.addView(this)
-        }
-        chip("Все сервисы · ${byKind.size}", null)
-        counts.forEach { (site, n) -> chip("$site · $n", site) }
-        siteChips.setOnCheckedStateChangeListener { group, ids ->
-            siteFilter = ids.firstOrNull()?.let { group.findViewById<View>(it)?.tag as String? }
-            refreshJobs()
-        }
-        (siteChips.parent as View).isVisible = counts.size > 1
+        val sites=byKind.mapTo(hashSetOf()) { it.site }
+        if(sites.none { it==siteFilter } || sites.size<2) siteFilter=null
+        sitePicker.isVisible=sites.size>1
+        val filterLabel=(siteFilter ?: "Все сервисы")+"  ▾"
+        if (sitePicker.text.toString()!=filterLabel) sitePicker.text=filterLabel
 
         val query = findViewById<android.widget.EditText>(R.id.jobsQuery).text.toString().trim()
         val shown = byKind.filter { j ->
@@ -1668,7 +1662,7 @@ class MainActivity : AppCompatActivity() {
             stroke = dp(2).toFloat(); knob = false; seekable = false
             trackColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.line))
         }
-        mini.setOnClickListener { startFadeActivity(Intent(this, NowPlayingActivity::class.java)) }
+        mini.setOnClickListener { MiniBar.openPlayer(this,findViewById(R.id.miniCover)) }
         findViewById<View>(R.id.miniPlay).setOnClickListener {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
@@ -1681,6 +1675,9 @@ class MainActivity : AppCompatActivity() {
             val saved = Library.like(this, track, x?.getString(Playback.X_PAGE_URL), x?.getString(Playback.X_SOURCE_URL))
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
             v.announceForAccessibility(TrackActions.favoriteMessage(saved))
+            v.animate().cancel()
+            v.scaleX=1.16f; v.scaleY=1.16f
+            v.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
             updateMini()
         }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }
@@ -1705,13 +1702,19 @@ class MainActivity : AppCompatActivity() {
     private fun updateMini() {
         mini.removeCallbacks(miniTicker)
         val c = controller
-        val has = c != null && c.mediaItemCount > 0 && c.playbackState != androidx.media3.common.Player.STATE_IDLE
-        mini.isVisible = has
+        val has = MiniBar.present(c)
+        mini.removeCallbacks(hideMini)
+        if(has) mini.isVisible=true else if(mini.isVisible) mini.postDelayed(hideMini,180)
+        nav.invalidate()
         if (!has || c == null) return
         val m = c.mediaMetadata
-        findViewById<TextView>(R.id.miniTitle).text = m.title ?: "Без названия"
+        findViewById<TextView>(R.id.miniTitle).apply {
+            val name=m.title ?: "Без названия"
+            if(!android.text.TextUtils.equals(text,name)) text=name
+        }
         if (!MiniBar.isScrubbing(mini)) {
-            findViewById<TextView>(R.id.miniArtist).text = listOfNotNull(m.artist, m.albumTitle).joinToString(" · ")
+            val sub=listOfNotNull(m.artist,m.albumTitle).joinToString(" · ")
+            findViewById<TextView>(R.id.miniArtist).apply { if(text.toString()!=sub) text=sub }
         }
         findViewById<ImageView?>(R.id.miniLike)?.apply {
             val t = Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
@@ -1726,7 +1729,7 @@ class MainActivity : AppCompatActivity() {
             setIconResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
             contentDescription = if (c.isPlaying) "Пауза" else "Играть"
         }
-        findViewById<View>(R.id.miniNext).isVisible = Playback.hasNext(c)
+        findViewById<View>(R.id.miniNext).visibility = if(Playback.hasNext(c)) View.VISIBLE else View.INVISIBLE
         val cover = findViewById<com.google.android.material.imageview.ShapeableImageView>(R.id.miniCover)
         val art = m.artworkData
         val url = m.artworkUri?.toString()

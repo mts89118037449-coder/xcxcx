@@ -6,7 +6,7 @@
     <dimen name="transport_side">48dp</dimen>
     <dimen name="section_nav_height">60dp</dimen>
     <dimen name="section_nav_edge">12dp</dimen>
-    <dimen name="section_nav_bottom">12dp</dimen>
+    <dimen name="section_nav_bottom">0dp</dimen>
     <dimen name="section_nav_cell">48dp</dimen>
     <dimen name="section_nav_label">10sp</dimen>
 </resources>

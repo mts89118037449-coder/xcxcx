@@ -69,6 +69,7 @@ class AuraWidgetProvider : AppWidgetProvider() {
         private var auroraCoverUrl: String? = null
         private var auroraGeneration = 0
         private val auroraWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private var widgetMode=-1
         private var auroraFrames: List<Bitmap> = emptyList()
         private val auroraFrameIds = intArrayOf(
             R.id.widgetAurora1, R.id.widgetAurora2, R.id.widgetAurora3, R.id.widgetAurora4,
@@ -94,7 +95,9 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widgetNext, navigationVisibility)
                 val bmp = Images.cached(coverUrl)
                 val frameCoverUrl = coverUrl.takeIf { bmp != null }
-                if (auroraGeneration == 0 || auroraCoverUrl != frameCoverUrl) {
+                val mode=ctx.getSharedPreferences("app",0).getInt("motion12",1)
+                if (auroraGeneration == 0 || auroraCoverUrl != frameCoverUrl || mode!=widgetMode) {
+                    widgetMode=mode
                     auroraCoverUrl = frameCoverUrl
                     val generation = ++auroraGeneration
                     val app = ctx.applicationContext

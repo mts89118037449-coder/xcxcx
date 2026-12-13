@@ -19,16 +19,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:paddingHorizontal="18dp"
             android:paddingTop="14dp"
             android:paddingBottom="4dp">
 
             <TextView
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
-                android:layout_weight="1"
                 android:ellipsize="end"
                 android:fontFamily="@font/onest_bold"
                 android:letterSpacing="-0.02"
@@ -39,72 +38,82 @@
             android:shadowDy="1"
             android:shadowRadius="7"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="24sp" />
+                android:textSize="26sp" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/playAll"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:fontFamily="@font/onest_medium"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:minWidth="0dp"
-                android:minHeight="0dp"
-                android:paddingHorizontal="10dp"
-                android:text="Слушать всё"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="11.5sp"
-                android:visibility="gone"
-                app:backgroundTint="#18FFFFFF"
-                app:cornerRadius="17dp"
-                app:icon="@drawable/ic_play_arrow"
-                app:iconPadding="4dp"
-                app:iconSize="15dp"
-                app:iconTint="@color/aura3"
-                app:strokeColor="#20FFFFFF"
-                app:strokeWidth="1dp" />
-
-            <TextView
-                android:id="@+id/jobsClearBtn"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:background="@drawable/bg_glass_pill"
-                android:clickable="true"
-                android:focusable="true"
-                android:fontFamily="@font/onest_medium"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="7dp"
-                android:shadowColor="#E606040D"
-                android:shadowDx="0"
-                android:shadowDy="1"
-                android:shadowRadius="5"
-                android:text="Очистить"
-                android:textColor="#B8FFFFFF"
-                android:textSize="11.5sp"
-                android:visibility="gone" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/jobsSource"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:minHeight="44dp"
+                    android:gravity="start|center_vertical"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:fontFamily="@font/onest_medium"
+                    android:textSize="13sp"
+                    android:visibility="gone"
+                    android:textColor="#DDD2FF" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/playAll"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/onest_medium"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minWidth="0dp"
+                    android:minHeight="44dp"
+                    android:paddingHorizontal="10dp"
+                    android:text="Слушать всё"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="13sp"
+                    android:visibility="gone"
+                    app:backgroundTint="#18FFFFFF"
+                    app:cornerRadius="22dp"
+                    app:icon="@drawable/ic_play_arrow"
+                    app:iconPadding="4dp"
+                    app:iconSize="15dp"
+                    app:iconTint="@color/aura3"
+                    app:strokeColor="#20FFFFFF"
+                    app:strokeWidth="1dp" />
+
+                <TextView
+                    android:id="@+id/jobsClearBtn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/bg_glass_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:fontFamily="@font/onest_medium"
+                    android:paddingHorizontal="10dp"
+                    android:minHeight="44dp"
+                    android:gravity="center"
+                    android:paddingVertical="7dp"
+                    android:shadowColor="#E606040D"
+                    android:shadowDx="0"
+                    android:shadowDy="1"
+                    android:shadowRadius="5"
+                    android:text="Очистить"
+                    android:textColor="#B8FFFFFF"
+                    android:textSize="13sp"
+                    android:visibility="gone" />
+            </LinearLayout>
         </LinearLayout>
 
     <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/jobsSearchLayout"
                 android:layout_marginHorizontal="16dp" android:layout_marginTop="10dp"
-                style="?attr/textInputOutlinedStyle"
+                style="@style/AuraSearchField"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:boxBackgroundColor="#18FFFFFF"
-                app:boxCornerRadiusBottomEnd="26dp"
-                app:boxCornerRadiusBottomStart="26dp"
-                app:boxCornerRadiusTopEnd="26dp"
-                app:boxCornerRadiusTopStart="26dp"
-                app:boxStrokeColor="#30C4B5FD"
-                app:boxStrokeWidth="1dp"
-                app:boxStrokeWidthFocused="1.5dp"
-                app:endIconMode="clear_text"
-                app:endIconTint="#A8A1BC"
-                app:hintEnabled="false"
-                app:startIconDrawable="@drawable/ic_search"
-                app:startIconTint="#C4B5FD">
+                android:layout_height="wrap_content">
 
                 <com.google.android.material.textfield.TextInputEditText
                     android:id="@+id/jobsQuery"
@@ -126,7 +135,7 @@
             android:id="@+id/kinds"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginHorizontal="18dp"
+            android:layout_marginHorizontal="16dp"
             android:layout_marginTop="10dp"
             app:selectionRequired="true"
             app:singleSelection="true">
@@ -144,6 +153,7 @@
                 android:text="Все"
                 android:textColor="@color/download_tab_text"
                 android:textSize="14sp"
+                android:paddingHorizontal="3dp"
                 app:backgroundTint="@color/download_tab_bg"
                 app:cornerRadius="12dp"
                 app:strokeColor="@color/download_tab_stroke"
@@ -162,6 +172,7 @@
                 android:text="Музыка"
                 android:textColor="@color/download_tab_text"
                 android:textSize="14sp"
+                android:paddingHorizontal="3dp"
                 app:backgroundTint="@color/download_tab_bg"
                 app:cornerRadius="12dp"
                 app:strokeColor="@color/download_tab_stroke"
@@ -180,35 +191,13 @@
                 android:text="Видео"
                 android:textColor="@color/download_tab_text"
                 android:textSize="14sp"
+                android:paddingHorizontal="3dp"
                 app:backgroundTint="@color/download_tab_bg"
                 app:cornerRadius="12dp"
                 app:strokeColor="@color/download_tab_stroke"
                 app:strokeWidth="1dp" />
         </com.google.android.material.button.MaterialButtonToggleGroup>
     </LinearLayout>
-
-    <!-- Hidden legacy domain chip strip kept intact for findViewById + parent.isVisible safety -->
-    <FrameLayout
-        android:layout_width="0dp"
-        android:layout_height="0dp"
-        android:visibility="gone">
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none"
-            android:visibility="gone">
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/siteChips"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="6dp"
-                app:selectionRequired="true"
-                app:singleLine="true"
-                app:singleSelection="true" />
-        </HorizontalScrollView>
-    </FrameLayout>
 
     <FrameLayout
         android:layout_width="match_parent"

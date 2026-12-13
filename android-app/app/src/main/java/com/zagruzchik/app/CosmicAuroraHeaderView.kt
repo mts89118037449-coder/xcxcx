@@ -934,10 +934,15 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         internal fun widgetFrames(context: Context, cover: Bitmap?, frameCount: Int): List<Bitmap> {
             val colors = cover?.let { Images.auroraPalette(it) } ?: sharedCoverColors ?: TAB_PALETTES[0]
             val palette = visibleCoverPalette(colors[0], colors[1], colors[2])
+            val amplitude=when(context.getSharedPreferences("app",0).getInt("motion12",1)) {
+                0 -> 0.55f
+                2 -> 1.35f
+                else -> 1f
+            }
             val width = 288
             val height = 72
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !samsungDevice) {
-                runCatching { shaderWidgetFrames(palette, width, height, frameCount) }.getOrNull()?.let { return it }
+                runCatching { shaderWidgetFrames(palette, width, height, frameCount,amplitude) }.getOrNull()?.let { return it }
             }
             val renderer = CosmicAuroraHeaderView(context).apply { playerMode = true }
             val w = width * renderer.density
@@ -946,7 +951,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             renderer.rebuildBottomFadeShader(h)
             return List(frameCount) { index ->
                 val angle = 2.0 * PI * index / frameCount
-                renderer.phase = 1.4f + 2.05f * sin(angle).toFloat()
+                renderer.phase = 1.4f + amplitude * 2.05f * sin(angle).toFloat()
                 renderer.smoothCamX = 0.6f * cos(angle).toFloat()
                 val frame = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(frame)
@@ -958,12 +963,12 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         }
 
         @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-        private fun shaderWidgetFrames(palette: IntArray, width: Int, height: Int, count: Int): List<Bitmap> {
+        private fun shaderWidgetFrames(palette: IntArray, width: Int, height: Int, count: Int, amplitude:Float): List<Bitmap> {
             val renderer = AuroraShaderRenderer()
             return List(count) { index ->
                 val phase = 2.0 * PI * index / count
                 val shader = checkNotNull(renderer.prepare(
-                    w = width.toFloat(), h = height.toFloat(), timeSec = 12f + 1.6f * sin(phase).toFloat(),
+                    w = width.toFloat(), h = height.toFloat(), timeSec = 12f + amplitude * 1.6f * sin(phase).toFloat(),
                     bass = 0.35f + 0.21f * sin(phase).toFloat(), mid = 0.29f + 0.18f * cos(phase).toFloat(), high = 0.18f + 0.10f * sin(phase * 2).toFloat(),
                     camX = 0.63f * cos(phase).toFloat(), camY = 0.23f * sin(phase * 2).toFloat(),
                     touchX = 0.5f, touchY = 0.5f, touchForce = 0f, dragX = 0f, dragY = 0f,

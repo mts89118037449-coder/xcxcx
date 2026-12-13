@@ -54,6 +54,7 @@ object PlayerGestures {
         onSeekDelta: (Long) -> Unit,
         onDoubleLike: () -> Unit,
         onSwipeDown: () -> Unit,
+        onHorizontal: (Boolean) -> Unit = {},
     ) {
         val ctx = target.context
         val swipeThresholdPx = ctx.dp(SWIPE_DOWN_DP).toFloat()
@@ -107,6 +108,13 @@ object PlayerGestures {
                 MotionEvent.ACTION_UP -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
+                    if (!swipeTriggered && kotlin.math.abs(dx)>=ctx.dp(52) &&
+                        kotlin.math.abs(dx)>kotlin.math.abs(dy)*1.5f) {
+                        swipeTriggered=true
+                        target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onHorizontal(dx>0)
+                        return@setOnTouchListener true
+                    }
                     if (!swipeTriggered && isSwipeDown(dx, dy, swipeThresholdPx)) {
                         swipeTriggered = true
                         target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

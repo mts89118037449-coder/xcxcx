@@ -10,7 +10,6 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.graphics.drawable.Drawable
-import android.os.SystemClock
 
 /**
  * Обратная сторона диска — как у компакт-диска на свету: серебро, два радужных «веера» отражения и тонкие дорожки.
@@ -18,8 +17,13 @@ import android.os.SystemClock
  */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DiscBack : Drawable() {
-    var playing = false
-        set(v) { if (field != v) { field = v; last = 0L; invalidateSelf() } }
+    var pulse = 0f
+        set(value) {
+            if (kotlin.math.abs(field-value)>0.008f || value==0f && field!=0f) {
+                field=value
+                invalidateSelf()
+            }
+        }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -28,10 +32,6 @@ class DiscBack : Drawable() {
     private var rainbow: Shader? = null
     private var gloss: Shader? = null
     private var builtFor = 0f
-    private var angle = 24f
-    private var flash = 0f
-    private var last = 0L
-
     private fun build(cx: Float, cy: Float, r: Float) {
         builtFor = r
         base = RadialGradient(cx, cy, r, intArrayOf(0xFFB9BCC6.toInt(), 0xFFE9EAF0.toInt(), 0xFFC4C7D1.toInt(), 0xFFF4F5F8.toInt(), 0xFFAEB1BC.toInt()),
@@ -54,13 +54,9 @@ class DiscBack : Drawable() {
         val r = minOf(b.width(), b.height()) / 2f
         if (r <= 0f) return
         if (builtFor != r) build(cx, cy, r)
-        val now = SystemClock.uptimeMillis()
-        val dt = if (last == 0L) 0f else minOf(64L, now - last) / 1000f
-        last = now
-        val beat = if (playing) Exciter.beatNow() ?: 0f else 0f
-        flash += (beat - flash) * (if (beat > flash) 0.7f else minOf(1f, dt * 5f))
-        if (playing) angle = (angle + dt * (22f + 60f * flash)) % 360f
-
+        paint.color = Color.WHITE
+        val flash = pulse
+        val angle = 24f + 7f * flash
         paint.shader = base; paint.alpha = 255
         canvas.drawCircle(cx, cy, r, paint)
         turn.setRotate(angle, cx, cy)
@@ -72,13 +68,13 @@ class DiscBack : Drawable() {
         paint.shader = null
 
         // Дорожки: тонкие концентрические линии.
-        line.strokeWidth = maxOf(1f, r * 0.004f)
+        line.strokeWidth = maxOf(1f, r * 0.0025f)
         var k = 0.36f
         var i = 0
         while (k < 0.97f) {
             line.color = if (i % 2 == 0) 0x16000000 else 0x20FFFFFF
             canvas.drawCircle(cx, cy, r * k, line)
-            k += 0.022f; i++
+            k += 0.014f; i++
         }
         // Прозрачная середина диска и ободок.
         paint.color = 0x55E9EAF0; canvas.drawCircle(cx, cy, r * 0.33f, paint)
@@ -86,7 +82,7 @@ class DiscBack : Drawable() {
         line.strokeWidth = r * 0.012f
         line.color = 0x40000000; canvas.drawCircle(cx, cy, r * 0.33f, line)
         line.color = 0x55FFFFFF; canvas.drawCircle(cx, cy, r * 0.994f, line)
-        if (playing) invalidateSelf()
+
     }
 
     override fun setAlpha(alpha: Int) {}

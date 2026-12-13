@@ -28,6 +28,23 @@ import java.util.WeakHashMap
  * на экране плеера и видео полоска не нужна.
  */
 object MiniBar {
+    internal fun openPlayer(a:Activity,art:View) {
+        val intent=Intent(a,NowPlayingActivity::class.java)
+            .putExtra("discOrigin",CoverMotion.origin(art))
+        a.startActivity(intent)
+        @Suppress("DEPRECATION")
+        a.overridePendingTransition(0,0)
+    }
+
+    internal fun relevant(events:Player.Events) = events.containsAny(
+        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_TIMELINE_CHANGED,
+        Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_PLAY_WHEN_READY_CHANGED,
+        Player.EVENT_POSITION_DISCONTINUITY, Player.EVENT_AVAILABLE_COMMANDS_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED,
+        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED)
+
+    internal fun present(c:MediaController?) = c!=null && c.mediaItemCount>0 &&
+        (c.playbackState!=Player.STATE_IDLE || c.playWhenReady || c.playerError!=null)
+
     private val skip = setOf<Class<*>>(
         MainActivity::class.java, PlayerActivity::class.java,
         ShareActivity::class.java, LoginActivity::class.java,
@@ -92,9 +109,16 @@ object MiniBar {
             return f to d
         }
 
+        val activity=bar.context as? Activity
+        if(activity!=null) bar.setOnLongClickListener {
+            QueueSheet.show(activity) { msg -> activity.auraSnack(msg) }
+            true
+        }
+        var vertical=false
         bar.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
+                    vertical=false
                     downX = e.x
                     downY = e.y
                     scrubbing = false
@@ -105,8 +129,10 @@ object MiniBar {
                     if (!scrubbing) {
                         val dx = kotlin.math.abs(e.x - downX)
                         val dy = kotlin.math.abs(e.y - downY)
+                        if(dy>slop && dy>dx && !scrubbing) vertical=true
+                        if(vertical || dx>slop) v.cancelLongPress()
                         val c = getController()
-                        if (dx > slop && dx > dy && c != null && Playback.duration(c) > 0L) {
+                        if (!vertical && dx > slop && dx > dy && c != null && Playback.duration(c) > 0L) {
                             scrubbing = true
                             scrubbingViews[v] = true
                             fillView?.scrubbing = true
@@ -124,13 +150,24 @@ object MiniBar {
                     } else false
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val gesture=if(activity!=null && e.actionMasked==android.view.MotionEvent.ACTION_UP)
+                        BarGeometry.gesture(e.x-downX,e.y-downY,e.eventTime-e.downTime,activity.dp(52).toFloat()) else 0
+                    if(gesture!=0 && activity!=null) {
+                        v.isPressed=false
+                        when(gesture) {
+                            1 -> v.performClick()
+                            2 -> Playback.next(activity)
+                            3 -> Playback.previous(activity)
+                        }
+                    }
                     if (scrubbing) {
                         scrubbing = false
+                        v.isPressed=false
                         scrubbingViews[v] = false
                         fillView?.scrubbing = false
                         progressLine.animate().scaleY(1f).setDuration(120L).start()
                         savedArtistColor?.let { artistView.setTextColor(it) }
-                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        if (gesture==0 && e.actionMasked == android.view.MotionEvent.ACTION_UP) {
                             val c = getController()
                             val res = applyFraction(v, e.x)
                             if (c != null && res != null) {
@@ -140,7 +177,7 @@ object MiniBar {
                         }
                         restoreArtist()
                         true
-                    } else false
+                    } else if(vertical || gesture!=0) { v.isPressed=false; true } else false
                 }
                 else -> false
             }
@@ -190,9 +227,7 @@ object MiniBar {
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(progressLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(2), Gravity.BOTTOM))
             setOnClickListener {
-                a.startActivity(Intent(a, NowPlayingActivity::class.java))
-                @Suppress("DEPRECATION")
-                a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                openPlayer(a,cover)
             }
             attachScrub(this, progressLine, artist, null, progressFill, { controller }) { update() }
         }
@@ -201,7 +236,7 @@ object MiniBar {
         private var coverUrl: String? = null
         private var coverArtKey: String? = null
         private val listener = object : Player.Listener {
-            override fun onEvents(player: Player, events: Player.Events) = update()
+            override fun onEvents(player: Player, events: Player.Events) { if(relevant(events)) update() }
         }
         private val tick = object : Runnable {
             override fun run() {
@@ -219,13 +254,12 @@ object MiniBar {
 
         // Нижнее меню — как на главном экране: раньше при переходе в раздел оно пропадало.
         private val nav = PillNav(a).apply {
-            setItems(MainActivity.navItems())
-            selectedItemId = MainActivity.currentPage
+            setItems(MainActivity.navItems(),MainActivity.currentPage)
             val go = { id: Int ->
                 a.startActivity(Intent(a, MainActivity::class.java).putExtra(MainActivity.EXTRA_PAGE, id)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                 @Suppress("DEPRECATION")
-                a.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+                a.overridePendingTransition(0,0)
             }
             listener = go; onReselect = go
         }
@@ -236,20 +270,22 @@ object MiniBar {
 
         init {
             content.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(HEIGHT), Gravity.BOTTOM).apply {
-                marginStart = navEdge; marginEnd = navEdge; bottomMargin = a.dp(8)
+                marginStart = navEdge; marginEnd = navEdge; bottomMargin = navHeight + a.dp(6)
             })
             content.addView(nav, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, navHeight, Gravity.BOTTOM).apply {
-                marginStart = navEdge; marginEnd = navEdge; bottomMargin = navBottom
+                bottomMargin = navBottom
             })
             if (navOnly && (a.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
                 android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) {
                 a.findViewById<View>(R.id.npPlay).nextFocusDownId = nav.selectedItemId
                 nav.linkToPlayer(R.id.npPlay)
             }
-            Swipe.attach(view, onRight = { Playback.next(a) }, onLeft = { Playback.previous(a) })
-            // Экран может уходить под системную панель навигации — поднимаем полоску над ней.
-            ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets -> place(); insets }
-            content.post { place() }
+            // Reserve space before drawing, even when the mini player is hidden.
+            ViewCompat.setOnApplyWindowInsetsListener(nav) { _, insets -> place(); insets }
+            content.addOnLayoutChangeListener { _,l,t,r,b,ol,ot,oright,ob ->
+                if(l!=ol || t!=ot || r!=oright || b!=ob) place()
+            }
+            place()
         }
 
         private fun button(icon: Int, label: String, click: () -> Unit) = ImageView(a).apply {
@@ -262,6 +298,9 @@ object MiniBar {
 
         fun start() {
             started = true
+            place()
+            nav.invalidate()
+            if(navOnly) return
             Playback.controller(a) { c ->
                 if (!started) return@controller
                 controller?.removeListener(listener)
@@ -273,35 +312,34 @@ object MiniBar {
 
         fun stop() {
             started = false
+            view.removeCallbacks(hide)
             view.removeCallbacks(tick)
             controller?.removeListener(listener)
             controller = null
         }
 
-        fun currentBottomInset(): Int {
-            val navInset = ViewCompat.getRootWindowInsets(content)?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
-            val under = content.rootView.height > 0 && run {
-                val at = IntArray(2); content.getLocationInWindow(at)
-                at[1] + content.height >= content.rootView.height
-            }
-            val sys = if (under) navInset else 0
-            val bottom = navBottom + navHeight + a.dp(8) + sys
-            return bottom + if (view.isVisible) a.dp(HEIGHT + 8) else 0
+        private val hide=Runnable {
+            if(started && !present(controller)) { view.isVisible=false; place() }
         }
+        private val location=IntArray(2)
+        private fun systemBottom():Int {
+            val inset=ViewCompat.getRootWindowInsets(content)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+            content.getLocationInWindow(location)
+            return BarGeometry.bottom(location[1],content.height,content.rootView.height,inset)
+        }
+        private fun reserved(sys:Int) = navBottom + navHeight + sys +
+            if(view.isVisible) a.dp(HEIGHT+12) else 0
+        fun currentBottomInset():Int = reserved(systemBottom())
 
-        /** Отступ снизу: над панелью навигации, если экран рисуется под ней; содержимое экрана полоской не закрываем. */
         private fun place() {
-            val navInset = ViewCompat.getRootWindowInsets(content)?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
-            val under = content.rootView.height > 0 && run {
-                val at = IntArray(2); content.getLocationInWindow(at)
-                at[1] + content.height >= content.rootView.height
+            val sys=systemBottom()
+            fun margin(v:View,b:Int) {
+                val params=v.layoutParams as? FrameLayout.LayoutParams ?: return
+                if(params.bottomMargin!=b) { params.bottomMargin=b; v.layoutParams=params }
             }
-            val sys = if (under) navInset else 0
-            (this.nav.layoutParams as FrameLayout.LayoutParams).let { val b = navBottom + sys; if (it.bottomMargin != b) { it.bottomMargin = b; this.nav.layoutParams = it } }
-            // Полоска «сейчас играет» — над меню.
-            val bottom = navBottom + navHeight + a.dp(8) + sys
-            (view.layoutParams as FrameLayout.LayoutParams).let { if (it.bottomMargin != bottom) { it.bottomMargin = bottom; view.layoutParams = it } }
-            val room = bottom + if (view.isVisible) a.dp(HEIGHT + 8) else 0
+            margin(nav,navBottom+sys)
+            margin(view,navBottom+sys+navHeight+a.dp(6))
+            val room=reserved(sys)
             for (i in 0 until content.childCount) {
                 val child = content.getChildAt(i)
                 if (child === view || child === this.nav || child.javaClass.name.contains("Snackbar")) continue
@@ -312,20 +350,28 @@ object MiniBar {
 
         private fun update() {
             val c = controller
-            val has = !navOnly && c != null && c.mediaItemCount > 0 && c.playbackState != Player.STATE_IDLE
-            if (view.isVisible != has) { view.isVisible = has; view.bringToFront(); nav.bringToFront() }
-            place()
+            val has = !navOnly && present(c)
+            view.removeCallbacks(hide)
+            if (has && !view.isVisible) { view.isVisible=true; place() }
+            if (!has && view.isVisible) view.postDelayed(hide,180)
             view.removeCallbacks(tick)
             if (!has || c == null) return
+            nav.invalidate()
             val m = c.mediaMetadata
-            title.text = m.title ?: "Без названия"
-            artist.text = listOfNotNull(m.artist, m.albumTitle).joinToString(" · ")
+            val name=m.title ?: "Без названия"
+            if(!TextUtils.equals(title.text,name)) title.text=name
+            val sub=listOfNotNull(m.artist,m.albumTitle).joinToString(" · ")
+            if(!isScrubbing(view) && artist.text.toString()!=sub) artist.text=sub
             artist.isVisible = artist.text.isNotEmpty()
             play.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
             play.contentDescription = if (c.isPlaying) "Пауза" else "Играть"
-            next.isVisible = Playback.hasNext(c)
-            val d = Playback.duration(c)
-            progressLine.progress = if (d > 0) Playback.position(c).toFloat() / d else 0f
+            next.visibility=if(Playback.hasNext(c)) View.VISIBLE else View.INVISIBLE
+            if(!isScrubbing(view)) {
+                val d = Playback.duration(c)
+                val p=if(d>0) Playback.position(c).toFloat()/d else 0f
+                progressLine.progress=p
+                progressFill.progress=p
+            }
             if (started && c.isPlaying) view.postDelayed(tick, 500L)
             val art = m.artworkData
             val url = m.artworkUri?.toString()
@@ -349,5 +395,5 @@ object MiniBar {
         }
     }
 
-    private const val HEIGHT = 60
+    private const val HEIGHT = 58
 }

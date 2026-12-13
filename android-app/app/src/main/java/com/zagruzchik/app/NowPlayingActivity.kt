@@ -26,6 +26,7 @@ import com.google.android.material.R as M
  * управление и три главных действия — скачать, сервисы, отправить.
  * Видео показывается в [PlayerActivity].
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class NowPlayingActivity : AppCompatActivity() {
 
     private var preparingShare = false
@@ -44,6 +45,7 @@ class NowPlayingActivity : AppCompatActivity() {
     private lateinit var retry: View
     private var coverBitmap: Bitmap? = null
     private var coverKey: Any? = null
+    private var waveformKey:String?=null
     private var requestedCatalogCover: String? = null
     private var catalogCover: String? = null
     private var emptyCoverTrack: String? = null
@@ -82,18 +84,28 @@ class NowPlayingActivity : AppCompatActivity() {
 
     private lateinit var glow: Aura.Glow
 
+    private var collapsing=false
     override fun finish() {
+        if(collapsing) return
+        if(::cover.isInitialized && !isFinishing && !isDestroyed &&
+            CoverMotion.fly(this,cover,true) { closePlayer() }) {
+            collapsing=true
+            return
+        }
+        closePlayer()
+    }
+    private fun closePlayer() {
         super.finish()
         @Suppress("DEPRECATION")
-        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        overridePendingTransition(0,0)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
-            runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out) }
+            runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0,0) }
         } else {
-            @Suppress("DEPRECATION") runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+            @Suppress("DEPRECATION") runCatching { overridePendingTransition(0,0) }
         }
         // Два вида плеера — выбираются в настройках: «Кольцо» (диск и кольцо ауры) или «Волна».
         val wave = Settings.playerStyle(this) == Settings.PlayerStyle.WAVE
@@ -103,6 +115,7 @@ class NowPlayingActivity : AppCompatActivity() {
             else -> R.layout.activity_now_playing
         })
         cover = findViewById(R.id.npCover)
+        if(savedInstanceState==null && !isTv) CoverMotion.enter(this,cover)
         title = findViewById(R.id.npTitle)
         artist = findViewById(R.id.npArtist)
         source = findViewById(R.id.npSource)
@@ -167,6 +180,7 @@ class NowPlayingActivity : AppCompatActivity() {
                     },
                     onDoubleLike = { toggleLike() },
                     onSwipeDown = { finish() },
+                    onHorizontal = { right -> if(right) Playback.next(this) else Playback.previous(this) },
                 )
             }
         }
@@ -203,7 +217,9 @@ class NowPlayingActivity : AppCompatActivity() {
             Playback.next(this)
         }
         // Свайп по обложке: вправо — следующая песня из текущего списка, влево — предыдущая.
-        Swipe.attach(findViewById(R.id.npCoverFrame), onRight = { Playback.next(this) }, onLeft = { Playback.previous(this) })
+        if (isTv || findViewById<View>(R.id.npAura).parent !is android.widget.FrameLayout) {
+            Swipe.attach(frame,onRight={ Playback.next(this) },onLeft={ Playback.previous(this) })
+        }
         seekView.isFocusable = true
         findViewById<View>(R.id.npCoverFrame).apply {
             setOnClickListener { flipDisc() }
@@ -211,6 +227,8 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         // Перемотка: по кольцу пальцем по кругу или по волне — влево-вправо.
         seek.onScrub = { f ->
+            if(lastScrub>=0f) scrubDrive=maxOf(scrubDrive,(kotlin.math.abs(f-lastScrub)*28f).coerceAtMost(1f))
+            lastScrub=f
             progressAnimator.cancel()
             positionSecond = -1L
             val d = controller?.let { Playback.duration(it) } ?: 0
@@ -218,6 +236,7 @@ class NowPlayingActivity : AppCompatActivity() {
             playerAurora?.setScrollOffset((f * 1800f).toInt())
         }
         seek.onSeek = { f ->
+            lastScrub=-1f
             controller?.let { c -> val d = Playback.duration(c); if (d > 0) Playback.seek(c, (f * d).toLong()) }
         }
         retry.setOnClickListener { Playback.retry(this) }
@@ -428,26 +447,29 @@ class NowPlayingActivity : AppCompatActivity() {
         }
     }
 
-    private var discVelocity = 0f
+    private val motion = DiscMotion(lastDiscAngle)
     private var discRequested = false
+    private var scrubDrive = 0f
+    private var lastScrub = -1f
     private var discSpinning = false
     private var discSpinLastMs = 0L
-    private var discAngle = 0f
     private val discSpinTick = object : Runnable {
         override fun run() {
             if (!discSpinning || !ring || isDestroyed || isFinishing) return
             val now = android.os.SystemClock.uptimeMillis()
             val dt = if (discSpinLastMs == 0L) 0f else minOf(64L, now - discSpinLastMs) / 1000f
             discSpinLastMs = now
-            val target = if (discRequested) 22f else 0f
-            discVelocity += (target - discVelocity) * (1f - kotlin.math.exp(-dt * 6f))
-            if (!discRequested && discVelocity < 0.25f) {
+            val beat = if (discRequested) Exciter.beatNow() ?: 0f else 0f
+            scrubDrive *= kotlin.math.exp(-dt*5f)
+            motion.step(dt,discRequested,maxOf(beat,scrubDrive))
+            lastDiscAngle = motion.degrees
+            cover.rotation = motion.degrees
+            discBack.pulse = motion.pulse
+            coverStyleOverlay?.reflect(motion.degrees + 3f * motion.pulse)
+            if (!discRequested && motion.speed == 0f) {
                 updateDiscSpin(false,immediate=true)
                 return
             }
-            discAngle = (discAngle + dt * discVelocity) % 360f
-            cover.rotation = discAngle
-            coverStyleOverlay?.reflect(discAngle)
             cover.postOnAnimation(this)
         }
     }
@@ -462,8 +484,8 @@ class NowPlayingActivity : AppCompatActivity() {
                 cover.removeCallbacks(discSpinTick)
                 cover.postOnAnimation(discSpinTick)
             }
-        } else if (discSpinning && (immediate || discFlipped)) {
-            discVelocity = 0f
+        } else if (discSpinning && immediate) {
+            motion.stop()
             discSpinning = false
             discSpinLastMs = 0L
             cover.removeCallbacks(discSpinTick)
@@ -487,7 +509,7 @@ class NowPlayingActivity : AppCompatActivity() {
         glow.stop()
         playerAurora?.setPlaybackIntensity(false)
         coverStyleOverlay?.setPlaying(false)
-        discBack.playing = false
+        discBack.pulse = 0f
         findViewById<EqBarsView>(R.id.npEq).playing(false)
         super.onStop()
     }
@@ -682,8 +704,9 @@ class NowPlayingActivity : AppCompatActivity() {
             val isPreview = x?.getBoolean(Playback.X_PREVIEW) == true
             val tv = Cast.deviceName(this)
             // Никакого системного шума под артистом («Играет из памяти · старт…») — источник уже есть на верхней кнопке.
-            source.text = if (tv != null) "На телевизоре: $tv" else ""
-            source.isVisible = tv != null
+            val format = if (isPreview) "" else SoundDesk.quality
+            source.text = if (tv != null) "На телевизоре: $tv" else format
+            source.visibility = if(tv!=null || format.isNotBlank()) View.VISIBLE else View.INVISIBLE
             setCover(m.artworkUri?.toString(), m.artworkData)
             // Вверху — чистое название источника (без падежных «Памяти» и технических суффиксов вроде «· MP3 320»).
             findViewById<TextView>(R.id.npHeader).text = when {
@@ -696,6 +719,18 @@ class NowPlayingActivity : AppCompatActivity() {
             if (!isPreview) loadLyrics(Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(),
                 (Playback.duration(c) / 1000).toInt().coerceAtLeast(0)))
             // Рисунок «волны» — свой у каждой песни (мгновенно заглушка + реальная огибающая из файла/кэша).
+            (seekView as? RingProgressView)?.let { ringView ->
+                val t=Track(titleStr,m.artist?.toString().orEmpty())
+                val key=Library.key(t)
+                if(waveformKey!=key) {
+                    waveformKey=key
+                    ringView.setWave(null)
+                    val path=TrackWaveform.resolveLocalPath(this,t,c.currentMediaItem?.localConfiguration?.uri)
+                    TrackWaveform.load(this,key,path) { samples ->
+                        if(!isDestroyed && waveformKey==key) ringView.setWave(samples)
+                    }
+                }
+            }
             (seekView as? WaveSeekView)?.let { w ->
                 val tTitle = m.title?.toString().orEmpty()
                 val tArtist = m.artist?.toString().orEmpty()
@@ -720,8 +755,7 @@ class NowPlayingActivity : AppCompatActivity() {
         glow.playing(visualPlaying && !isTv && playerAurora?.isVisible != true)
         playerAurora?.setPlaybackIntensity(visualPlaying)
         coverStyleOverlay?.setPlaying(visualPlaying)
-        discBack.playing = visualPlaying
-        updateDiscSpin(playing && !discFlipped && CoverStyle.current(this).rotatesDisc)
+        updateDiscSpin(playing && CoverStyle.current(this).rotatesDisc)
         play.contentDescription = if (playRequested) "Пауза" else "Играть"
         play.isEnabled = !pending && c?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
         updateProgress()
@@ -833,6 +867,7 @@ class NowPlayingActivity : AppCompatActivity() {
     /** Лицевая сторона диска (обложка или заглушка); если диск перевёрнут — на экране остаётся обратная. */
     private fun setFront(d: android.graphics.drawable.Drawable) {
         front = d
+        cover.rotation = motion.degrees
         cover.setImageDrawable(if (discFlipped) discBack else d)
     }
 
@@ -847,7 +882,7 @@ class NowPlayingActivity : AppCompatActivity() {
             cover.animate().rotationY(0f).setDuration(190).setInterpolator(android.view.animation.DecelerateInterpolator())
                 .withEndAction {
                     flipping = false
-                    updateDiscSpin(controller?.isPlaying == true && !discFlipped)
+                    updateDiscSpin(controller?.isPlaying == true)
                 }.start()
         }.start()
     }
@@ -862,11 +897,11 @@ class NowPlayingActivity : AppCompatActivity() {
 
     private fun applyCover(b: Bitmap) {
         // Новая обложка проявляется поверх старой (старая не сбрасывается на заглушку — экран не мигает).
-        if (coverFade || coverBitmap != null && coverBitmap !== b) {
+        if (!flipping && !discFlipped && (coverFade || coverBitmap != null && coverBitmap !== b)) {
             coverFade = false
             cover.animate().cancel()
             cover.rotationY = 0f; flipping = false
-            cover.alpha = 0.35f; cover.scaleX = 0.96f; cover.scaleY = 0.96f
+            cover.alpha = 0.72f; cover.scaleX = 0.985f; cover.scaleY = 0.985f
             cover.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).start()
         }
         coverBitmap = b
@@ -1154,6 +1189,7 @@ class NowPlayingActivity : AppCompatActivity() {
 }
 
 /** Диск перевёрнут обратной стороной — помним, пока приложение открыто. */
+private var lastDiscAngle = 0f
 private var discFlipped = false
 
 /** Песня без обложки: нейтральные цвета фона и бегунка. */

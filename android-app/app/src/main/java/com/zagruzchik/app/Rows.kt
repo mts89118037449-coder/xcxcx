@@ -48,6 +48,13 @@ object Rows {
             else Playback.playQueue(act, listOf(Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl, directSource)), 0)
         }
         row.setOnClickListener(play)
+        if(!video) {
+            val sample=local?.uri ?: t.preview?.takeIf { it.startsWith("https://") }
+            if(sample!=null) row.findViewById<View>(R.id.srCover).apply {
+                setOnClickListener(play)
+                setOnLongClickListener { TrackSample.show(act,t,android.net.Uri.parse(sample)); true }
+            }
+        }
         // Палец задержался на песне (не листание) — уже ищем полную версию, к отпусканию часть работы сделана.
         // При прокрутке ничего не запускаем: иначе десятки поисков забивали очередь и нажатая песня ждала.
         val doPrefetch = !video && local == null && directUrl == null
@@ -171,8 +178,15 @@ object Rows {
         return v
     }
 
-    fun albumCard(act: Activity, parent: ViewGroup, a: Album) =
-        card(act, parent, a.title + if (a.explicit) " 🅴" else "", listOfNotNull(a.artist.ifBlank { null }, a.year).joinToString(" · "), a.cover, false) { openAlbum(act, a) }
+    fun albumCard(act: Activity, parent: ViewGroup, a: Album):View {
+        val row=card(act,parent,a.title+if(a.explicit) " 🅴" else "",
+            listOfNotNull(a.artist.ifBlank { null },a.year).joinToString(" · "),a.cover,false) { openAlbum(act,a) }
+        row.setOnClickListener {
+            val origin=CoverMotion.origin(row.findViewById(R.id.cardImage))
+            act.startActivity(CollectionActivity.album(act,a).putExtra("discOrigin",origin))
+        }
+        return row
+    }
 
     fun artistCard(act: Activity, parent: ViewGroup, a: Artist) =
         card(act, parent, a.name, null, a.picture, true) { openArtist(act, a) }
