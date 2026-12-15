@@ -32,8 +32,27 @@ def main():
     compromised = "017d34904706ef088195bf2ce3a15b30a021d67fd295e8b20392ce728dd9c9cb"
     if compromised in {cert.lower() for cert in new[2]}:
         raise SystemExit("Release blocked: historical signing key exposed. Review migration.")
-    if old[0]!=new[0] or old[2]!=new[2]:
+    rotated = "c9961a3e348fdb19d0456262e269e2eb7999db0310b24e2ffd7759115971a9cc"
+    if old[0] != "com.zagruzchik.app" or old[0] != new[0] or new[2] != {rotated}:
+        raise SystemExit("Unexpected package or current signing key")
+    if old[2] == {compromised}:
+        # Only accept a verified transition to the pinned successor. The exposed
+        # certificate alone must never authorize an arbitrary replacement.
+        lineage = subprocess.check_output([args.build_tools/"apksigner", "lineage", "--in",
+            args.candidate, "--print-certs", "-v"], text=True)
+        chain = re.findall(r"in lineage certificate SHA-256 digest: ([0-9a-f]{64})", lineage)
+        parent = lineage.split("Signer #2 in lineage", 1)[0]
+        if (chain != [compromised, rotated] or
+            not re.search(r"Has installed data capability\s*:\s*true", parent) or
+            not re.search(r"Has rollback capability\s*:\s*false", parent)):
+            raise SystemExit("Invalid signing lineage or migration capabilities")
+    elif old[2] != new[2]:
         raise SystemExit("Package name or signing certificates changed. Review before release.")
+    for lo, hi, expected in [(24, 27, compromised), (28, 32, rotated), (33, 35, rotated)]:
+        result = subprocess.check_output([args.build_tools/"apksigner", "verify", "--print-certs",
+            "--min-sdk-version", str(lo), "--max-sdk-version", str(hi), args.candidate], text=True)
+        if re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})", result) != [expected]:
+            raise SystemExit(f"Unexpected signer on API {lo}-{hi}")
     if new[1]<=old[1]:
         raise SystemExit("Expected a newer version code")
     sha = hashlib.sha256()
