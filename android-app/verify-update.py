@@ -44,11 +44,14 @@ def main():
         parent = lineage.split("Signer #2 in lineage", 1)[0]
         if (chain != [compromised, rotated] or
             not re.search(r"Has installed data capability\s*:\s*true", parent) or
+            # Android checks PERMISSION separately when the package redeclares
+            # AndroidX DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION after rotation.
+            not re.search(r"Has permission capability\s*:\s*true", parent) or
             not re.search(r"Has rollback capability\s*:\s*false", parent)):
             raise SystemExit("Invalid signing lineage or migration capabilities")
     elif old[2] != new[2]:
         raise SystemExit("Package name or signing certificates changed. Review before release.")
-    for lo, hi, expected in [(24, 27, compromised), (28, 32, rotated), (33, 35, rotated)]:
+    for lo, hi, expected in [(24, 27, compromised), (28, 32, rotated), (33, 36, rotated), (37, 37, rotated)]:
         result = subprocess.check_output([args.build_tools/"apksigner", "verify", "--print-certs",
             "--min-sdk-version", str(lo), "--max-sdk-version", str(hi), args.candidate], text=True)
         if re.findall(r"Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})", result) != [expected]:
