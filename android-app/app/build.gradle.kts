@@ -16,12 +16,12 @@ android {
         minSdk = 24 // Android 7.0+
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
         targetSdk = 35
-        versionCode = 219
-        versionName = "14.0-dev"
+        versionCode = 220
+        versionName = "14.0-beta.1"
     }
 
     val localSigning = file("signing.local.properties")
-    if (localSigning.isFile) {
+    if (localSigning.isFile && !providers.gradleProperty("unsignedForExternalSigning").isPresent) {
         val keys = Properties().apply { localSigning.inputStream().use { load(it) } }
         val signingFile = file(keys.getProperty("storeFile", "signing.jks"))
         val checkKey = tasks.register("verifyReleaseCertificate") {
