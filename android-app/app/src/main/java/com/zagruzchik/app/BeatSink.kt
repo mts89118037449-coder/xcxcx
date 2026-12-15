@@ -116,6 +116,7 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         /** Метка последнего уже прозвучавшего удара (меняется — значит, был новый удар). */
         fun lastBeat(): Long { beatNow(); return lastPlayed }
         /** Сколько мс назад прозвучал последний удар. */
+        internal fun presentedBeatUs()=lastPlayed
         fun lastBeatAgeMs(): Long = SystemClock.uptimeMillis() - lastPlayedAt
     }
 

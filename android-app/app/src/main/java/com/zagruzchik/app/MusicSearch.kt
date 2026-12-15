@@ -803,6 +803,7 @@ object Streams {
         // SoundCloud получает небольшую фору, затем берём доступный источник.
         val bg = Ytdlp.isBackground // подготовка заранее не мешает нажатому
         val appCtx = runCatching { App.instance }.getOrNull()
+        runCatching { appCtx?.getSystemService(android.net.ConnectivityManager::class.java)?.let { VpnSourceMemory.network(it.isActiveNetworkMetered) } }
         val vpnOn = appCtx?.let { runCatching { Net.vpnOn(it) }.getOrDefault(false) } ?: false
         val networkIndex = if (vpnOn) 1 else 0
         val ytBreaker = ytBreakers[networkIndex]
@@ -1219,7 +1220,7 @@ object Streams {
                             }
                             val matches = WebSearch.rankCandidates(t, results)
                                 .filter { TrackMatcher.sameVersion(t.title, it.title) && TrackMatcher.fullLength(t.durationSec,it.duration) }
-                                .filter { !it.source.startsWith("Openverse") || TrackMatcher.matchScore(t, it.title, it.artist, it.duration) >= 70 }
+                                .filter { !it.source.startsWith("Openverse") && it.source !in setOf("ccMixter","Scott Buckley") || TrackMatcher.matchScore(t, it.title, it.artist, it.duration) >= 70 }
                                 .sortedWith(compareByDescending<WebResult> {
                                     TrackMatcher.matchScore(t, it.title, it.artist, it.duration)
                                 }.thenByDescending { qualityScore(it.url, it.source) })
@@ -1336,7 +1337,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse, ccMixter, Scott Buckley," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }

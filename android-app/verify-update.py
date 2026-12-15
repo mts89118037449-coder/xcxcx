@@ -29,6 +29,9 @@ def main():
     args = parser.parse_args()
     old = describe(args.installed,args.build_tools)
     new = describe(args.candidate,args.build_tools)
+    compromised = "017d34904706ef088195bf2ce3a15b30a021d67fd295e8b20392ce728dd9c9cb"
+    if compromised in {cert.lower() for cert in new[2]}:
+        raise SystemExit("Release blocked: historical signing key exposed. Review migration.")
     if old[0]!=new[0] or old[2]!=new[2]:
         raise SystemExit("Package name or signing certificates changed. Review before release.")
     if new[1]<=old[1]:

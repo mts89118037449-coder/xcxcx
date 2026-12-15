@@ -14,7 +14,7 @@ object ProfileBackup {
     private val textKeys = setOf("playerStyle", "startMode", "warm", "theme", "playMode", "sync",
         "quality", "source", "myService", "fx_preset", "fx_gains")
     private val boolKeys = setOf("coverSmoke", "lyricsInPlayer", "radio", "saveLiked",
-        "fx_on", "fx_replay_gain", "fx_bypass", "fx_protect_peaks", "fx_level", "fx_skip_silence", "followSystemNetwork")
+        "fx_on", "fx_album_gain", "fx_replay_gain", "fx_bypass", "fx_protect_peaks", "fx_level", "fx_skip_silence", "followSystemNetwork")
     private val intLimits = mapOf("motion12" to 0..2, "cacheMb" to 0..40960, "fx_exciter" to 0..2,
         "fx_quiet_boost" to 0..AudioFx.MAX_QUIET_BOOST_DB, "fx_bass" to 0..1000, "fx_virt" to 0..1000)
 
@@ -38,6 +38,21 @@ object ProfileBackup {
         return JSONObject().put("version",VERSION).put("format",FORMAT).put("favorites",JSONArray())
             .put("albums",JSONArray()).put("playlists",JSONArray().put(item)).put("settings",JSONObject()).toString()
     }
+    // A queue is data, never an instruction to start playback or open a remote URL.
+    internal fun cleanQueue(source:JSONObject):JSONObject {
+        val rows=source.getJSONArray("items")
+        val index=source.getInt("index")
+        require(rows.length() in 1..100 && index in 0 until rows.length()) { "Повреждена очередь" }
+        val songs=objects(rows).map {
+            val t=Library.trackFrom(it)
+            require(t.title.isNotBlank() && t.durationSec>=0)
+            Library.trackJson(t.copy(cover=null,url=null,preview=null))
+        }
+        return JSONObject().put("items",JSONArray(songs)).put("index",index)
+            .put("label",Library.trackFrom(songs[index]).label)
+            .put("position",source.optLong("position").coerceIn(0L,604800000L))
+    }
+
     fun export(ctx: Context): String {
         val preferences = ctx.getSharedPreferences("app", 0).all
         val settings = JSONObject()
@@ -55,7 +70,14 @@ object ProfileBackup {
             JSONObject().put("id", list.id).put("name", list.name).put("created", list.created)
                 .put("tracks", JSONArray(list.tracks.map { Library.trackJson(portable(it)) }))
         }
-        val document = JSONObject().put("pinnedActions",JSONArray(ctx.getSharedPreferences("player_pins",0)
+        val desk = ctx.getSharedPreferences("sounddesk",0).all
+        val queue = runCatching { cleanQueue(JSONObject()
+            .put("items",JSONArray(desk["queue"] as String)).put("index",desk["idx"])
+            .put("position",desk["position"])) }.getOrNull()
+        val history = JSONArray(History.all.filter { it.kind==Kind.MUSIC }.map {
+            Library.trackJson(it.track.copy(cover=null,url=null,preview=null)).put("time",it.time)
+        })
+        val document = JSONObject().put("listeningHistory",history).put("resumeQueue",queue).put("pinnedActions",JSONArray(ctx.getSharedPreferences("player_pins",0)
             .getStringSet("items",emptySet()).orEmpty().toList())).put("format", FORMAT).put("version", VERSION).put("settings", settings)
             .put("aura", AuraTuner.encode(AuraTuner.current))
             .put("auraPresets", JSONObject().apply {
@@ -96,7 +118,9 @@ object ProfileBackup {
             val list = lists.getJSONObject(0)
             return "Плейлист · ${list.getString("name")}\nПесен · ${list.getJSONArray("tracks").length()}"
         }
-        return "Лайки · ${doc.getJSONArray("favorites").length()}\nПлейлисты · ${doc.getJSONArray("playlists").length()}\nАльбомы · ${doc.getJSONArray("albums").length()}\nНастройки · ${doc.getJSONObject("settings").length() + if (doc.has("aura")) 1 else 0}"
+        return "Лайки · ${doc.getJSONArray("favorites").length()}\nПлейлисты · ${doc.getJSONArray("playlists").length()}\nАльбомы · ${doc.getJSONArray("albums").length()}\nНастройки · ${doc.getJSONObject("settings").length() + if (doc.has("aura")) 1 else 0}" +
+            (doc.optJSONArray("listeningHistory")?.let { "\nИстория · ${it.length()} записей" } ?: "") +
+            (if(doc.has("resumeQueue")) "\nСохранённая очередь будет заменена" else "")
     }
 
     fun previous(ctx: Context) = java.io.File(ctx.filesDir,"profile-before-import.json")
@@ -125,6 +149,16 @@ object ProfileBackup {
             Album(o.optLong("id").takeIf { it > 0 }, o.getString("title"), o.optString("artist"), publicUrl(o.optString("cover")),
                 o.optString("year").ifBlank { null }, o.optBoolean("explicit"), o.optString("type", "album"))
         }
+        val resume=root.optJSONObject("resumeQueue")?.let(::cleanQueue)
+        val now=System.currentTimeMillis()
+        val history=root.optJSONArray("listeningHistory")?.let { rows ->
+            require(rows.length()<=200)
+            objects(rows).map { row ->
+                val t=Library.trackFrom(row).copy(url=null,cover=null,preview=null)
+                require(t.title.isNotBlank())
+                History.Entry(t,Kind.MUSIC,null,null,null,row.getLong("time").coerceIn(0L,now))
+            }
+        }.orEmpty()
         val settings = root.getJSONObject("settings")
         val changes = ctx.getSharedPreferences("app", 0).edit()
         var imported = 0
@@ -185,6 +219,12 @@ object ProfileBackup {
             if (keys.size < FlowTools.sections.size) ctx.getSharedPreferences("flow101",0).edit()
                 .putString("order",FlowTools.order(home.optString("order").take(1024)).joinToString(","))
                 .putStringSet("hidden",keys).apply()
+        }
+        History.mergeMusic(history)
+        resume?.let {
+            ctx.getSharedPreferences("sounddesk",0).edit().putString("queue",it.getJSONArray("items").toString())
+                .putInt("idx",it.getInt("index")).putLong("position",it.getLong("position"))
+                .putString("label",it.getString("label")).apply()
         }
         Recs.invalidate(ctx)
         return Result(added, imported)

@@ -203,6 +203,7 @@ internal object SoundDesk {
         val artists = mutableMapOf<String, Long>()
         val songs = mutableMapOf<String, Long>()
         val previous = mutableSetOf<String>()
+        val earlierSongs = mutableMapOf<String,Long>()
         val moods = mutableMapOf<String, Long>()
         val hours = LongArray(24)
         val repeats = mutableMapOf<String,Int>()
@@ -210,7 +211,7 @@ internal object SoundDesk {
         var last = 0L
         var plays = 0
         val date = Calendar.getInstance()
-        repeat(maxOf(14, days)) { i ->
+        repeat(if(days<=30) days*2 else days) { i ->
             val data = runCatching { JSONObject(p.getString("day_" + Taste.dayKey(date.timeInMillis), "{}") ?: "{}") }.getOrDefault(JSONObject())
             data.keys().forEach { key ->
                 val row = data.getJSONObject(key)
@@ -233,7 +234,11 @@ internal object SoundDesk {
                     if (artist.isNotBlank()) artists.merge(artist, time, Long::plus)
                     songs.merge(row.optString("name") + " · " + artist, time, Long::plus)
                 }
-                if (i in 7..13) { last += time; previous += artist }
+                if (i>=days) {
+                    last += time
+                    if(artist.isNotBlank()) previous += artist
+                    earlierSongs.merge(row.optString("name")+" · "+artist,time,Long::plus)
+                }
             }
             date.add(Calendar.DAY_OF_YEAR, -1)
         }
@@ -250,7 +255,10 @@ internal object SoundDesk {
             hours.indices.maxByOrNull { hours[it] }?.takeIf { hours[it]>0 }?.let { "Пик прослушивания · %02d:00".format(it) },
             repeats.maxByOrNull { it.value }?.takeIf { it.value>1 }?.let { "На повторе · "+it.key+" × "+it.value },
             top?.let { "Исполнитель · $it" }, song?.let { "Трек · $it" },
-            if (days == 7 && last > 0) "К прошлой неделе · %+.0f%%".format((total.toDouble() / last - 1) * 100) else null,
+            if (last > 0) "К предыдущему периоду · %+.0f%%".format((total.toDouble() / last - 1) * 100) else null,
+            if(previous.isNotEmpty() && artists.isNotEmpty()) "Новые относительно прошлого периода · ${100*artists.keys.count { it !in previous }/artists.size}% артистов" else null,
+            if(last>0) songs.entries.filter { it.key in earlierSongs }.map { it.key to it.value-earlierSongs.getValue(it.key) }
+                .maxByOrNull { it.second }?.takeIf { it.second>=60000 }?.let { "Рост · ${it.first} (+${it.second/60000} мин)" } else null,
             if (days == 7 && previous.isNotEmpty()) artists.entries.filter { it.key !in previous }.maxByOrNull { it.value }?.let { "Открытие недели · ${it.key}" } else null
         ).joinToString("\n")
     }

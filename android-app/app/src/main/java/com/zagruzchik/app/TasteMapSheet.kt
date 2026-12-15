@@ -684,6 +684,21 @@ object TasteMapSheet {
             setOnClickListener { showChoiceSheet(a, "Период", periods.map { it.first to "Время и лидеры" }) { updatePeriod(it) } }
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(16) })
         updatePeriod(0)
+        if(historyTracks.map { Library.mainArtist(it.artist) }.filter { it.isNotBlank() }.distinct().size>=2) {
+            content.addView(TextView(a).apply {
+                text="Связи за неделю"
+                textSize=18f
+                typeface=fontBold
+                setTextColor(COLOR_TEXT_PRIMARY)
+            })
+            content.addView(TextView(a).apply {
+                text="Линии соединяют исполнителей с общими тегами. Нажмите на имя, чтобы выбрать трек."
+                textSize=14f
+                typeface=fontReg
+                setTextColor(COLOR_TEXT_MUTED)
+            })
+            content.addView(ArtistSky(a,historyTracks), LinearLayout.LayoutParams(-1,a.dp(292)))
+        }
         val plays = Taste.weeklyPlays()
         val counts = if (plays.isNotEmpty()) week.map { plays[Taste.dayKey(it)] ?: 0 } else week.mapIndexed { i, start ->
             historyEntries.count { it.time >= start && (i == 0 || it.time < week[i - 1]) }

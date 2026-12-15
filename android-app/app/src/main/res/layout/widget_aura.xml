@@ -115,6 +115,18 @@
         </LinearLayout>
 
         <ImageButton
+            android:id="@+id/widgetLike"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="В избранное"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_favorite_border"
+            android:tint="#FFFFFFFF"
+            android:visibility="gone" />
+
+        <ImageButton
             android:id="@+id/widgetPrevious"
             android:layout_width="48dp"
             android:layout_height="48dp"

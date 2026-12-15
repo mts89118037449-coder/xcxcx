@@ -7,16 +7,20 @@ import kotlin.math.log10
 
 internal object ReplayGain {
     @Volatile var trackDb: Float? = null
-    internal fun calculate(tags: Map<String,String>): Float? {
+    @Volatile var albumDb: Float? = null
+    fun selected(ctx:android.content.Context) =
+        if(ctx.getSharedPreferences("app",0).getBoolean("fx_album_gain",false)) albumDb ?: trackDb else trackDb
+    internal fun calculate(tags: Map<String,String>,album:Boolean=false): Float? {
         fun number(name: String) = tags[name]?.trim()?.substringBefore(' ')?.replace(',','.')
             ?.toDoubleOrNull()?.takeIf { it.isFinite() }
-        val gain = number("REPLAYGAIN_TRACK_GAIN")?.coerceIn(-24.0, 9.0) ?: return null
-        val peak = number("REPLAYGAIN_TRACK_PEAK")?.takeIf { it in 0.00001..32.0 }
+        val prefix = if(album) "REPLAYGAIN_ALBUM_" else "REPLAYGAIN_TRACK_"
+        val gain = number(prefix+"GAIN")?.coerceIn(-24.0, 9.0) ?: return null
+        val peak = number(prefix+"PEAK")?.takeIf { it in 0.00001..32.0 }
         return minOf(gain, if (peak == null) 0.0 else -20.0 * log10(peak)).toFloat()
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun read(metadata: androidx.media3.common.Metadata?): Float? {
+    fun read(metadata: androidx.media3.common.Metadata?,album:Boolean=false): Float? {
         if (metadata == null) return null
         val tags = mutableMapOf<String,String>()
         for (i in 0 until metadata.length()) {
@@ -27,6 +31,6 @@ internal object ReplayGain {
                 is InternalFrame -> tags[entry.description.uppercase()] = entry.text
             }
         }
-        return calculate(tags)
+        return calculate(tags,album)
     }
 }

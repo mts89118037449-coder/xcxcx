@@ -59,7 +59,10 @@ internal object ProfileLink {
                                 }
                                 val ack=ByteArray(32)
                                 DataInputStream(peer.getInputStream()).readFully(ack)
-                                if(java.security.MessageDigest.isEqual(ack,receipt(key,iv))) received()
+                                if(java.security.MessageDigest.isEqual(ack,receipt(key,iv))) {
+                                    server.close()
+                                    received()
+                                }
                             }
                         }
                     }

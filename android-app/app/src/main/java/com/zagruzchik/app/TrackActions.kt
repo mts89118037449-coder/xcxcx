@@ -243,6 +243,7 @@ object TrackActions {
         // Песня есть на нескольких площадках — выбрать, откуда играть; выбор запоминается за песней.
         item(R.drawable.ic_music_note_white, "Почему этот трек?", neonColor = 0xFFAD9AFF.toInt()) {
             val reasons = mutableListOf<Pair<String,String>>()
+            Recs.reason(t)?.let { reasons.add("Почему в «Может понравиться»" to it) }
             val n = Taste.repeats(t)
             if (n > 0) reasons.add("В вашей истории" to "Прослушиваний · $n")
             if (Library.isSaved(t)) reasons.add("В любимых" to "Вы сохранили эту песню")

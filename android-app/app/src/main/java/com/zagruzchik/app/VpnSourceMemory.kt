@@ -21,6 +21,7 @@ object VpnSourceMemory {
         val consecutiveFails: Int = 0,
         val avgMs: Long = 0L,
         val cooldownUntilMs: Long = 0L,
+        val updated:Long = 0L,
     ) {
         val totalCount: Int get() = okCount + failCount
         val successRate: Double
@@ -31,8 +32,17 @@ object VpnSourceMemory {
     private val stats = HashMap<String, SourceHealth>()
     private var loaded = false
 
+    @Volatile private var transport = "unknown"
+    internal fun network(metered:Boolean) { transport=if(metered) "metered" else "unmetered" }
+    internal fun aged(health:SourceHealth,now:Long):SourceHealth {
+        if(health.updated<=0 || now<=health.updated) return health
+        val weeks=((now-health.updated)/604800000L).coerceAtMost(5).toInt()
+        if(weeks==0) return health
+        return health.copy(okCount=health.okCount shr weeks,failCount=health.failCount shr weeks,
+            consecutiveFails=0,cooldownUntilMs=0,updated=now)
+    }
     private fun key(vpnOn: Boolean, source: String): String =
-        "${if (vpnOn) "vpn" else "direct"}:${source.trim().lowercase()}"
+        "$transport:${if (vpnOn) "vpn" else "direct"}:${source.trim().lowercase()}"
 
     private fun ensureLoadedLocked(ctx: Context?) {
         if (loaded || ctx == null) return
@@ -51,6 +61,7 @@ object VpnSourceMemory {
                     failCount = o.optInt("fail", 0).coerceAtLeast(0),
                     consecutiveFails = o.optInt("cf", 0).coerceAtLeast(0),
                     avgMs = o.optLong("avg", 0L).coerceAtLeast(0L),
+                    updated = o.optLong("at"),
                     cooldownUntilMs = o.optLong("cd", 0L).coerceAtLeast(0L),
                 )
             }
@@ -67,6 +78,7 @@ object VpnSourceMemory {
                 o.put("fail", h.failCount)
                 o.put("cf", h.consecutiveFails)
                 o.put("avg", h.avgMs)
+                o.put("at",h.updated)
                 o.put("cd", h.cooldownUntilMs)
                 root.put(k, o)
             }
@@ -92,13 +104,14 @@ object VpnSourceMemory {
         synchronized(lock) {
             ensureLoadedLocked(ctx)
             val k = key(vpnOn, source)
-            val prev = stats[k] ?: SourceHealth()
+            val prev = aged(stats[k] ?: SourceHealth(),System.currentTimeMillis())
             val nextAvg = if (prev.avgMs <= 0L) {
                 clampedMs
             } else {
                 (prev.avgMs * 0.7 + clampedMs * 0.3).toLong().coerceAtLeast(1L)
             }
             stats[k] = prev.copy(
+                updated=System.currentTimeMillis(),
                 okCount = prev.okCount + 1,
                 consecutiveFails = 0,
                 avgMs = nextAvg,
@@ -122,7 +135,7 @@ object VpnSourceMemory {
         synchronized(lock) {
             ensureLoadedLocked(ctx)
             val k = key(vpnOn, source)
-            val prev = stats[k] ?: SourceHealth()
+            val prev = aged(stats[k] ?: SourceHealth(),nowMs)
             val fails = prev.consecutiveFails + 1
             val cooldownUntil = when {
                 fails >= 3 -> nowMs + COOLDOWN_3_PLUS_FAILS_MS
@@ -130,6 +143,7 @@ object VpnSourceMemory {
                 else -> prev.cooldownUntilMs
             }
             stats[k] = prev.copy(
+                updated=nowMs,
                 failCount = prev.failCount + 1,
                 consecutiveFails = fails,
                 cooldownUntilMs = cooldownUntil,
@@ -177,7 +191,7 @@ object VpnSourceMemory {
             return sources
         }
         val snapshot: Map<String, SourceHealth> = synchronized(lock) {
-            HashMap(stats)
+            stats.mapValues { aged(it.value,nowMs) }
         }
         val active = ArrayList<IndexedValue<String>>(sources.size)
         val cooling = ArrayList<IndexedValue<String>>()

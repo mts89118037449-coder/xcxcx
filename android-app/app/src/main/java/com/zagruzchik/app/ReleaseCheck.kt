@@ -19,11 +19,14 @@ object ReleaseCheck {
         for (i in 0 until json.length()) {
             val r = json.getJSONObject(i)
             if (r.optBoolean("draft") || (!beta && r.optBoolean("prerelease"))) continue
+            val tag=r.optString("tag_name")
+            if(!tag.matches(Regex("soundaura-[0-9]+([.][0-9]+){1,2}(-[a-z0-9.]+)*",RegexOption.IGNORE_CASE))) continue
             val assets = r.optJSONArray("assets") ?: continue
             for (j in 0 until assets.length()) {
                 val f = assets.getJSONObject(j)
                 val url = f.optString("browser_download_url")
-                if (!url.startsWith("https://github.com/$repo/releases/download/") || !url.endsWith(".apk",true)) continue
+                val prefix="https://github.com/$repo/releases/download/$tag/"
+                if(!url.startsWith(prefix) || !url.removePrefix(prefix).matches(Regex("SoundAura(-[a-z0-9.-]+)?[.]apk",RegexOption.IGNORE_CASE))) continue
                 val hash = f.optString("digest").removePrefix("sha256:")
                 if (!hash.matches(Regex("[a-fA-F0-9]{64}")) || f.optLong("size") !in 1L..400000000L) continue
                 add(Asset(r.optString("tag_name"),url,hash,f.getLong("size"),r.optString("body").take(320)))

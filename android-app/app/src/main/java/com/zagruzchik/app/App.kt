@@ -39,6 +39,7 @@ class App : Application() {
         MiniBar.install(this)
         Jobs.init(this)
         Library.init(this)
+        Library.listen { AuraWidgetProvider.refreshLike(this) }
         History.init(this)
         Taste.init(this)
         News.init(this)

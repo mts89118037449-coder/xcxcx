@@ -183,18 +183,23 @@ object Images {
      * Универсальный поиск HD-обложки по названию и исполнителю — не зависит от источника аудио.
      * Каскад: запомненная ссылка → Deezer (cover_xl/cover_big) → Apple iTunes (600×600).
      */
+    internal fun artworkKey(t:Track):String {
+        val isrc=t.isrc?.uppercase()?.replace("-","")?.takeIf { it.matches(Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")) }
+        return "art14:"+(isrc ?: Match.streamKey(t)+"|"+t.explicit)
+    }
+
     fun resolveCoverSync(t: Track): String? {
         if (t.title.isBlank()) return null
-        val key = Library.key(t)
+        val key = artworkKey(t)
         trackArtwork("hd:$key")?.takeIf { it.isNotBlank() }?.let { return it }
         val missedAt = coverMisses.get(key)
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) return null
         val q = listOf(t.artist, Match.base(t.title).ifEmpty { t.title }).filter { it.isNotBlank() }.joinToString(" ").trim()
         if (q.isEmpty()) return null
-        val found = findDeezerCover(t, q) ?: findItunesCover(t, q) ?: ArchiveArtwork.find(t)
+        val found = (if(!t.isrc.isNullOrBlank()) ArchiveArtwork.find(t) else null) ?: findDeezerCover(t, q) ?: findItunesCover(t, q)
         if (!found.isNullOrBlank()) {
             rememberArtwork("hd:$key", found)
-            rememberArtwork(key, found)
+            rememberArtwork(Library.key(t), found)
             return found
         }
         coverMisses.put(key, android.os.SystemClock.elapsedRealtime())
@@ -210,6 +215,7 @@ object Images {
             val o = arr.optJSONObject(i) ?: continue
             val title = o.optString("title")
             val artist = o.optJSONObject("artist")?.optString("name").orEmpty()
+            if (!TrackMatcher.sameVersion(t.title,title)) continue
             val sc = Match.score(t, title, artist, o.optInt("duration")) ?: continue
             val alb = o.optJSONObject("album")
             val u = alb?.optString("cover_xl")?.ifBlank { null }
@@ -230,6 +236,7 @@ object Images {
             val o = arr.optJSONObject(i) ?: continue
             val title = o.optString("trackName")
             val artist = o.optString("artistName")
+            if (!TrackMatcher.sameVersion(t.title,title)) continue
             val sc = Match.score(t, title, artist, (o.optLong("trackTimeMillis") / 1000L).toInt()) ?: continue
             val raw = o.optString("artworkUrl100")
             if (raw.isBlank()) continue
@@ -241,7 +248,7 @@ object Images {
 
     fun resolveCover(t: Track, onFound: (String?) -> Unit) {
         if (t.title.isBlank()) { onFound(null); return }
-        val key = Library.key(t)
+        val key = artworkKey(t)
         trackArtwork("hd:$key")?.takeIf { it.isNotBlank() }?.let { onFound(it); return }
         val missedAt = coverMisses.get(key)
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) { onFound(null); return }

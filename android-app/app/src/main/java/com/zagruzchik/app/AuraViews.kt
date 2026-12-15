@@ -350,7 +350,7 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         gravity = Gravity.CENTER_VERTICAL
         setWillNotDraw(false)
         setPadding(0, ctx.dp(4), 0, ctx.dp(4))
-        setBackgroundColor(0xEB080612.toInt())
+        setBackgroundColor(0xFF090712.toInt())
         elevation = ctx.dp(8).toFloat()
     }
 
@@ -382,14 +382,21 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                     layoutParams = LayoutParams(context.dp(22), context.dp(22))
                 })
                 addView(TextView(context).apply {
-                    text = it.label
-                    setTextColor(0xFF7C748F.toInt())
+                    text = if(resources.configuration.screenWidthDp < 380 || resources.configuration.fontScale > 1.1f)
+                        when(it.id) {
+                            R.id.nav_download -> "Сервисы"
+                            R.id.nav_library -> "Моё"
+                            R.id.nav_jobs -> "Файлы"
+                            R.id.nav_settings -> "Опции"
+                            else -> it.label
+                        } else it.label
+                    setTextColor(0xFFAFA6BF.toInt())
                     maxLines = 1
-                    textSize = 9.5f
+                    textSize = 10.5f
                     letterSpacing = -0.02f
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
-                    typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(context,R.font.onest_medium)
                     setPadding(0, context.dp(3), 0, 0)
                 })
             }
@@ -410,7 +417,11 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     }
 
     fun setBadge(id: Int, count: Int) {
-        badges[id]?.apply { visibility = if (count > 0) VISIBLE else GONE; text = count.toString() }
+        badges[id]?.apply {
+            val next = if (count > 0) VISIBLE else GONE
+            if(visibility != next) visibility=next
+            if(count>0 && text.toString()!=count.toString()) text=count.toString()
+        }
     }
 
     fun linkToPlayer(playId: Int) {
@@ -420,8 +431,8 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     fun focusSelected() { views[selectedItemId]?.requestFocus() }
 
     private fun paint() {
-        val active = 0xFFC4B5FD.toInt()
-        val idle = 0xFF7C748F.toInt()
+        val active = 0xFFE1D5FF.toInt()
+        val idle = 0xFFAFA6BF.toInt()
         for (it in items) {
             val cell = views[it.id] ?: continue
             val on = it.id == selectedItemId

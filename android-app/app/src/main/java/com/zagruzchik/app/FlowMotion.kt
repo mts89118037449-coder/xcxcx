@@ -11,11 +11,11 @@ internal class DiscMotion(initial:Float = 0f) {
     var pulse = 0f
         private set
 
-    fun step(seconds:Float, playing:Boolean, beat:Float) {
+    fun step(seconds:Float, playing:Boolean, beat:Float, base:Float=22f) {
         val dt = seconds.coerceIn(0f,0.064f)
         val power = if (playing && beat.isFinite()) beat.coerceIn(0f,1f) else 0f
         pulse += (power-pulse)*(1f-exp(-dt*(if(power>pulse) 38f else 8f)))
-        val target = if(playing) 22f + 48f*pulse else 0f
+        val target = if(playing) base + 48f*pulse else 0f
         val old = speed
         speed += (target-speed)*(1f-exp(-dt*(if(playing && speed>17f) 15f else 6f)))
         if(!playing && speed<0.25f) speed=0f
@@ -35,5 +35,36 @@ internal object BarGeometry {
         ms in 1..300 && kotlin.math.abs(dx)>=threshold && kotlin.math.abs(dx)>kotlin.math.abs(dy)*1.5f ->
             if(dx>0) 2 else 3
         else -> 0
+    }
+}
+
+/** Trust a pulse train only after three consistent intervals. Reset on a new audio timeline. */
+internal class DiscTempo {
+    private var timeline = -1L
+    private var last = 0L
+    private var period = 0L
+    private var consistent = 0
+    fun speed(epoch:Long,beatUs:Long,ageMs:Long):Float {
+        if (timeline!=epoch || beatUs<last) {
+            timeline=epoch
+            last=0
+            period=0
+            consistent=0
+        }
+        if(beatUs>last) {
+            val delta=beatUs-last
+            if(last>0 && delta in 300000L..1000000L) {
+                if(kotlin.math.abs(delta-period)<=period/7) {
+                    consistent=(consistent+1).coerceAtMost(3)
+                    period=(period*3+delta)/4
+                } else {
+                    period=delta
+                    consistent=1
+                }
+            } else consistent=0
+            last=beatUs
+        }
+        if(consistent<3 || ageMs !in 0..period*2/1000) return 22f
+        return (360_000_000f/(32*period)).coerceIn(14f,36f)
     }
 }

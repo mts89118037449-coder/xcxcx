@@ -361,7 +361,7 @@ object Playback {
         if (given.isEmpty()) return
         cancelPendingQueueWork()
         // Источник, выбранный человеком для песни, главнее страницы, запомненной в истории.
-        val items = given.map { if (it.pageUrl != null && it.directUrl == null && Streams.chosen(it.track) != null) QItem(it.track, it.local, it.sourceUrl) else it }
+        val items = if (given === queue) given else given.map { if (it.pageUrl != null && it.directUrl == null && Streams.chosen(it.track) != null) QItem(it.track, it.local, it.sourceUrl) else it }
         val clampedStart = start.coerceIn(0, items.lastIndex)
         val first = items[clampedStart]
         if (pushHistory) {
@@ -396,8 +396,8 @@ object Playback {
         if (!auto) skips = 0
         tapAt = System.currentTimeMillis(); startInfo = null
         startClock = android.os.SystemClock.elapsedRealtime()
-        readyAtTap = first.local!=null || first.directUrl!=null || MediaCache.has(first.track) ||
-            HeadCache.entry(first.track)?.let(HeadCache::ready)==true || Streams.cachedFor(first.track)!=null
+        readyAtTap = first.local!=null || MediaCache.has(first.track) ||
+            (first.pageUrl==null && first.directUrl==null && HeadCache.entry(first.track)?.let(HeadCache::ready)==true)
         AppLog.add("НАЖАТИЕ «${items.getOrNull(start)?.track?.label}» (очередь ${items.size})")
         Streams.busy() // фон («Медиатека на телефоне», подготовка) уступает сеть нажатому
         queue = items
@@ -827,6 +827,9 @@ object Playback {
                 currentGen = if (current != null) queueGen else -1
                 SoundDesk.clock(c.isPlaying, reset = true)
                 mediaItem?.let { remember(it) }
+                mediaItem?.mediaMetadata?.let { m ->
+                    AuraWidgetProvider.updateAll(app,m.title?.toString(),m.artist?.toString(),c.isPlaying,m.artworkUri?.toString())
+                }
                 if (c.playbackState == androidx.media3.common.Player.STATE_READY) fill(app, queueGen)
             }
             // Фрагмент не открылся — показываем «готовлю», полная версия включится сама, как только найдётся.
@@ -928,6 +931,7 @@ object Playback {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (hooked === c) {
                     SoundDesk.clock(isPlaying)
+                    if(isPlaying) ensureCrossfadeMonitor(app,c)
                     if (!isPlaying) savePosition(position(c))
                     main.removeCallbacks(samplePosition)
                     if (isPlaying) samplePosition.run() else if (position(c) > 0L) lastPosition = position(c)
@@ -956,6 +960,8 @@ object Playback {
 
             // Остановки посреди песни: кто поставил на паузу и почему.
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if(playWhenReady || reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    BtScenarios.manualPause = !playWhenReady
                 if (!playWhenReady && reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
                     focusLostAt = System.currentTimeMillis()
                     resumeAfterFocus = true
@@ -1216,13 +1222,24 @@ object Playback {
         return History.all.any { it.kind == Kind.MUSIC && (curKey == null || Library.key(it.track) != curKey) }
     }
 
+    internal fun pendingBack(pending:Int?, first:Int, active:Boolean):Int? =
+        (pending ?: first.takeUnless { active })?.let { (it-1).coerceAtLeast(0) }
+
     fun previous(ctx: Context) = previous(ctx, restartCurrent = true)
 
     fun previous(ctx: Context, restartCurrent: Boolean) {
         val app = ctx.applicationContext
         controller(app) { c ->
+            val back = pendingBack(skipTarget,startIndex,activeQueueGen==queueGen)
             cancelPendingSkip()
             requestedIndex = null
+            if(back!=null && back in queue.indices) {
+                if(activeQueueGen!=queueGen || playingIndex()!=back) {
+                    playQueue(app,queue,back,openScreen=false,auto=false,retainHistory=retainHistoryGen==queueGen,
+                        pushHistory=false,keepAura=true)
+                }
+                return@controller
+            }
             if (restartCurrent && c.currentPosition > 4_000L) {
                 c.seekTo(0L)
                 return@controller
@@ -1428,6 +1445,7 @@ object Playback {
         crossfadeTickPosted = true
         val task = object : Runnable {
             override fun run() {
+                if(hooked !== c || !c.isConnected) { crossfadeTickPosted=false; return }
                 val cfSec = Settings.crossfadeSec(app)
                 if (cfSec <= 0 || !c.isPlaying || SleepTimer.isActive()) {
                     if (!SleepTimer.isActive() && c.volume < 0.99f) c.volume = 1f
@@ -1519,6 +1537,37 @@ object Playback {
     }
 
     private var radioGen = -1 // для какой очереди уже искали радио (чтобы не искать по кругу)
+
+    internal fun fromCar(ctx:Context, tracks:List<Track>, index:Int):com.google.common.util.concurrent.ListenableFuture<MutableList<MediaItem>> {
+        val result = com.google.common.util.concurrent.SettableFuture.create<MutableList<MediaItem>>()
+        val app = ctx.applicationContext
+        val expected = queueGen
+        val ticket = ++carRequest
+        val task = worker.submit {
+            try {
+                val selected = tracks[index]
+                val q = QItem(selected,Library.localFor(selected),selected.url)
+                val first = requireNotNull(queueItem(q)) { "Источник недоступен" }
+                val list = tracks.map { QItem(it,Library.localFor(it),it.url) }
+                main.post {
+                    if (expected!=queueGen || ticket!=carRequest || result.isCancelled) result.cancel(false)
+                    else {
+                        resetQueue()
+                        queue = list
+                        startIndex = index
+                        nextToAdd = index+1
+                        activeQueueGen = queueGen
+                        controller(app) { c -> if (queueGen==activeQueueGen && c.playbackState==androidx.media3.common.Player.STATE_READY) fill(app,queueGen) }
+                        result.set(mutableListOf(first))
+                    }
+                }
+            } catch (e:Exception) { result.setException(e) }
+        }
+        result.addListener({ if(result.isCancelled) task.cancel(true) },com.google.common.util.concurrent.MoreExecutors.directExecutor())
+        main.postDelayed({ if(!result.isDone) result.cancel(true) },30000)
+        return result
+    }
+    private var carRequest = 0L
 
     private fun queueItem(q: QItem, cacheIn: Context? = null): MediaItem? {
         return q.local?.let { item(it).withTrack(q.track) }

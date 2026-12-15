@@ -51,6 +51,7 @@ object ReleaseRadar {
         val cover: String?,
         val releaseDate: String,
         val track: Track,
+        val single:Boolean = false,
     )
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
@@ -100,13 +101,15 @@ object ReleaseRadar {
                     ?.takeIf { it.isNotEmpty() }
                     ?: artistName.trim().ifEmpty { "Неизвестный исполнитель" }
 
-                val key = dedupeKey(resolvedArtist, title)
+                val single = o.optString("record_type") in setOf("single","ep") ||
+                    releaseSuffix.containsMatchIn(title) || o.optInt("trackCount")==1
+                val key = editionKey(resolvedArtist,title,single)
                 if (!seen.add(key)) continue
 
                 val cover = listOf(
+                    o.optString("cover_xl", ""),
                     o.optString("cover_big", ""),
                     o.optString("cover_medium", ""),
-                    o.optString("cover_xl", ""),
                     o.optString("cover", ""),
                 ).firstOrNull { it.isNotBlank() && it != "null" }
 
@@ -121,7 +124,7 @@ object ReleaseRadar {
                     artist = resolvedArtist,
                     cover = cover,
                     releaseDate = isoDate,
-                    track = track,
+                    track = track, single = single,
                 )
             }
             out.sortedByDescending { it.releaseDate }
@@ -159,7 +162,9 @@ object ReleaseRadar {
                     if (!resNorm.contains(artistNorm) && !artistNorm.contains(resNorm)) continue
                 }
 
-                val key = dedupeKey(resolvedArtist, title)
+                val single = o.optString("record_type") in setOf("single","ep") ||
+                    releaseSuffix.containsMatchIn(title) || o.optInt("trackCount")==1
+                val key = editionKey(resolvedArtist,title,single)
                 if (!seen.add(key)) continue
 
                 val cover = listOf(
@@ -180,7 +185,7 @@ object ReleaseRadar {
                     artist = resolvedArtist,
                     cover = cover,
                     releaseDate = isoDate,
-                    track = track,
+                    track = track, single = single,
                 )
             }
             out.sortedByDescending { it.releaseDate }
@@ -205,9 +210,11 @@ object ReleaseRadar {
         .getStringSet("follow", null)?.toSet()
     private fun artists(ctx: Context): List<String> = follows(ctx)?.sorted()
         ?: topFavoriteArtists().takeIf { Library.hasFavorites() }.orEmpty()
-    private fun identity(item: ReleaseItem) = dedupeKey(item.artist, item.title)
+    internal fun editionKey(artist:String,title:String,single:Boolean) =
+        dedupeKey(artist,title) + if(single) "|single" else ""
+    private fun identity(item: ReleaseItem) = editionKey(item.artist,item.title,item.single)
     fun weeklyTracks(ctx: Context): List<Track> {
-        val albums = News.releases.associateBy { dedupeKey(it.album.artist, it.album.title) }
+        val albums = News.releases.associateBy { editionKey(it.album.artist,it.album.title,it.album.isSingle) }
         return inbox(ctx).flatMap { release ->
             albums[identity(release)]?.tracks?.takeIf { it.isNotEmpty() } ?: listOf(release.track)
         }
@@ -305,7 +312,7 @@ object ReleaseRadar {
                 artist = artist,
                 cover = alb.cover ?: track.cover,
                 releaseDate = date,
-                track = track,
+                track = track, single = alb.isSingle,
             )
         }
     }.getOrDefault(emptyList())
@@ -318,16 +325,16 @@ object ReleaseRadar {
             val artist = o.getString("artist")
             val cover = o.optString("cover").takeIf { it.isNotEmpty() }
             ReleaseItem(title, artist, cover, o.getString("date"),
-                Track(title, artist, cover = cover, url = o.optString("url").takeIf { it.isNotEmpty() }))
-        }).distinctBy { dedupeKey(it.artist, it.title) }
+                Track(title, artist, cover = cover, url = o.optString("url").takeIf { it.isNotEmpty() }),o.optBoolean("single",releaseSuffix.containsMatchIn(title)))
+        }).distinctBy(::identity)
     }.getOrDefault(emptyList())
 
     @Synchronized private fun saveInbox(ctx: Context, releases: List<ReleaseItem>) {
         val data = org.json.JSONArray()
-        (recent(releases) + inbox(ctx)).distinctBy { dedupeKey(it.artist, it.title) }
+        (recent(releases) + inbox(ctx)).distinctBy(::identity)
             .sortedByDescending { it.releaseDate }.take(60).forEach { item ->
                 data.put(JSONObject().put("title", item.title).put("artist", item.artist)
-                    .put("date", item.releaseDate).put("cover", item.cover.orEmpty())
+                    .put("date", item.releaseDate).put("single",item.single).put("cover", item.cover.orEmpty())
                     .put("url", item.track.url.orEmpty()))
             }
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("inbox", data.toString()).apply()
@@ -387,7 +394,7 @@ object ReleaseRadar {
             }
 
             val mergedArtistReleases = allArtistReleases
-                .distinctBy { dedupeKey(it.artist, it.title) }
+                .distinctBy(::identity)
                 .sortedByDescending { it.releaseDate }
 
             val cutoff30 = cutoffIso(LOOKBACK_DAYS)
@@ -412,7 +419,7 @@ object ReleaseRadar {
             }
 
             val deduped = collected
-                .distinctBy { dedupeKey(it.artist, it.title) }
+                .distinctBy(::identity)
                 .sortedByDescending { it.releaseDate }
 
             usedExtendedWindow = widened
@@ -455,14 +462,15 @@ object ReleaseRadar {
         val seen = prefs.getStringSet(KEY_SEEN, emptySet())?.toMutableSet() ?: mutableSetOf()
         val identities = seen.mapNotNull { entry ->
             val parts = entry.split('|', limit = 3)
-            if (parts.size == 3) dedupeKey(parts[1], parts[2]) else null
+            if (parts.size != 3) null else if(parts[1]=="v14") parts[2]
+            else editionKey(parts[1],parts[2],releaseSuffix.containsMatchIn(parts[2]))
         }.toMutableSet()
         val fresh = items.filter { item ->
-            identities.add(dedupeKey(item.artist, item.title))
+            identities.add(identity(item))
         }
         if (fresh.isNotEmpty()) {
             fresh.forEach { item ->
-                seen += "${item.releaseDate}|${item.artist.lowercase()}|${item.title.lowercase()}"
+                seen += "${item.releaseDate}|v14|${identity(item)}"
             }
             prefs.edit().putStringSet(KEY_SEEN, seen.sortedDescending().take(200).toSet()).apply()
         }

@@ -219,7 +219,9 @@ object Tags {
  */
 object Recs {
     private fun file(ctx: Context) = File(ctx.filesDir, "recs.json")
-    internal fun invalidate(ctx: Context) { file(ctx).delete() }
+    private val explanations=java.util.concurrent.ConcurrentHashMap<String,String>()
+    internal fun reason(t:Track)=explanations[Library.key(t)]
+    internal fun invalidate(ctx: Context) { explanations.clear(); file(ctx).delete() }
     private fun day() = System.currentTimeMillis() / 86_400_000L
 
     // Жанры Deezer для чарта любимого жанра (номера из api.deezer.com/genre).
@@ -230,7 +232,7 @@ object Recs {
     fun today(ctx: Context, n: Int = 30): List<Track> {
         val favoriteArtists = Taste.favoriteArtists(8)
         val profileKey = listOf(
-            favoriteArtists.map(Match::norm),
+            "ranking14",favoriteArtists.map(Match::norm),
             Library.favorites.map(Library::key),
             History.all.take(10).map { Library.key(it.track) },
             System.currentTimeMillis() / 1800000L,
@@ -239,13 +241,18 @@ object Recs {
             val o = JSONObject(file(ctx).readText())
             if (o.optLong("day") == day() && o.optInt("profile", Int.MIN_VALUE) == profileKey) {
                 val a = o.getJSONArray("t")
-                return (0 until a.length()).map { trackFrom(a.getJSONObject(it)) }.filterNot(Taste::disliked).take(n)
+                return (0 until a.length()).map { i ->
+                    val row=a.getJSONObject(i)
+                    val song=trackFrom(row)
+                    row.optString("why").takeIf { it.isNotBlank() }?.let { explanations[Library.key(song)]=it }
+                    song
+                }.filterNot { Taste.disliked(it) || Taste.hidden(it,true) || Taste.hidden(it,false) }.take(n)
             }
         }
         return build(maxOf(n, 30), favoriteArtists).also { list ->
             if (list.isNotEmpty()) runCatching {
                 val payload = JSONObject().put("day", day()).put("profile", profileKey)
-                    .put("t", JSONArray(list.map(::trackTo)))
+                    .put("t", JSONArray(list.map { trackTo(it).put("why",reason(it)) }))
                 file(ctx).writeText(payload.toString())
             }
         }.take(n)
@@ -328,8 +335,9 @@ object Recs {
                 candidates += chart.filter { (track, _) -> Tags.cosineScore(profile, Tags.of(track)) >= 0.35 }.take(5)
             }
 
+            val why = HashMap<String,String>()
             val scored = candidates.sortedByDescending { it.second }.distinctBy { Library.key(it.first) }
-                .filter { (track, _) -> Library.key(track) !in known && !Taste.disliked(track) && track.title.isNotBlank() }
+                .filter { (track, _) -> Library.key(track) !in known && !Taste.disliked(track) && !Taste.hidden(track,true) && !Taste.hidden(track,false) && track.title.isNotBlank() }
                 .map { (t, base) ->
                     val cos = Tags.cosineScore(profile, Tags.of(t))
                     val artist = Match.norm(t.artist.substringBefore(","))
@@ -339,6 +347,13 @@ object Recs {
                     val affinity = Taste.mixScore(freshness, repeats, likes[artist]?.maxOrNull() ?: 0.0,
                         cos, if (artist in favKeys) 1.0 else 0.0)
                     val live = Tags.cosineScore(liveTags, Tags.of(t))
+                    why[Library.key(t)] = buildList {
+                        if (history.isNotEmpty()) add("Слушали исполнителя за последние 14 дней")
+                        if (artist in likes) add("Есть в недавних лайках")
+                        if (live>0) add("Общие теги с текущей сессией")
+                        if (cos>0) add("Совпадения с профилем · "+Tags.of(t).filter { it in profile }.sortedByDescending { profile[it] }.take(3).joinToString())
+                        if (isEmpty()) add("Открытие вне привычного круга")
+                    }.joinToString("\n")
                     t to (live * 0.9 + FlowTools.vote(t) + base * 0.45 + 4.0 * (affinity + if (artist !in favKeys && history.isEmpty()) 0.05 else 0.0))
                 }
                 .toMutableList()
@@ -366,6 +381,8 @@ object Recs {
                 val ak = Match.sound(Match.norm(Library.mainArtist(chosen.artist)))
                 if (ak.isNotEmpty()) artistCount[ak] = (artistCount[ak] ?: 0) + 1
             }
+            if(explanations.size>500) explanations.clear()
+            picked.forEach { t -> why[Library.key(t)]?.let { explanations[Library.key(t)] = it } }
             return picked
         } finally {
             pool.shutdownNow()

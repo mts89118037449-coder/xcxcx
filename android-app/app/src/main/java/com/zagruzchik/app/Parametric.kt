@@ -1,6 +1,7 @@
 package com.zagruzchik.app
 
 import android.app.Activity
+import androidx.core.widget.doAfterTextChanged
 import android.content.Context
 import android.widget.EditText
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -40,9 +41,40 @@ object Parametric {
             minLines=4
             maxLines=8
         }
+        fun display(bands:List<Band>) {
+            val reserve=preamp(field.text.toString())
+            field.setText(buildString {
+                if(reserve!=null) appendLine("Preamp: $reserve dB")
+                bands.forEach { appendLine("PK Fc ${it.hz} Hz Gain ${it.db} dB Q ${it.q}") }
+            })
+        }
+        val curve=EqCurve(a,::display)
+        fun redraw() { curve.update(runCatching { parse(field.text.toString()) }.getOrDefault(emptyList())) }
+        field.doAfterTextChanged { redraw() }
+        redraw()
+        val editor=android.widget.LinearLayout(a).apply {
+            orientation=android.widget.LinearLayout.VERTICAL
+            val dp=resources.displayMetrics.density
+            setPadding((16*dp).toInt(),0,(16*dp).toInt(),0)
+            addView(curve,-1,(160*dp).toInt())
+            addView(android.widget.TextView(a).apply { text="20 Гц                 200 Гц                 2 кГц                20 кГц" })
+            addView(android.widget.Button(a).apply {
+                text="Добавить полосу"
+                setOnClickListener {
+                    val existing=runCatching { parse(field.text.toString()) }.getOrNull()
+                    if(existing==null || existing.size>=10) field.error="Проверьте формат и лимит 10 полос"
+                    else {
+                        val hz=listOf(1000,100,8000,400,2500,60,600,4000,12000,180)
+                            .first { f -> existing.none { it.hz==f.toDouble() } }
+                        display(existing+Band(hz.toDouble(),0.0,1.0))
+                    }
+                }
+            })
+            addView(field)
+        }
         val dialog=MaterialAlertDialogBuilder(a).setTitle("Параметрический EQ")
-            .setMessage(AudioFx.currentOutputDevice(a)+" · до 10 фильтров PK из AutoEq и Preamp от −30 до 0 дБ. Диапазон ±12 дБ, Q от 0.1 до 10. Заменяет графические полосы для этого выхода. Пустое поле возвращает обычный режим.")
-            .setView(field).setPositiveButton("Применить",null).setNegativeButton("Отмена",null).show()
+            .setMessage(AudioFx.currentOutputDevice(a)+" · Перетащите точку или введите значения. ±12 дБ, Q 0.1–10. График фильтров при 48 кГц без предусиления. Очистите поле для сброса.")
+            .setView(android.widget.ScrollView(a).apply { addView(editor) }).setPositiveButton("Применить",null).setNegativeButton("Отмена",null).show()
         dialog.getButton(-1).setOnClickListener {
             val raw=field.text.toString()
             if (dev!=key(a)) { field.error="Сменилось устройство вывода";return@setOnClickListener }

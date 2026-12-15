@@ -58,6 +58,19 @@ object History {
         listeners.forEach { it() }
     }
 
+    internal fun mergeMusic(incoming:List<Entry>) {
+        if (incoming.isEmpty()) return
+        synchronized(list) {
+            val merged=(list+incoming).sortedByDescending { it.time }
+                .distinctBy { it.kind to Library.key(it.track) }.take(MAX)
+            list.clear()
+            list.addAll(merged)
+            save(merged)
+            revision.incrementAndGet()
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).post { listeners.forEach { it() } }
+    }
+
     fun clear() {
         synchronized(list) { list.clear() }
         save(emptyList())

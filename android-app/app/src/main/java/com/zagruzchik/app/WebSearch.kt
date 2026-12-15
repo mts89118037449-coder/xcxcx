@@ -69,6 +69,7 @@ object WebSearch {
         Source("The Current", currentRadio),
         Source("KEXP", kexp),
         Source("ccMixter", ::ccMixter),
+        Source("Scott Buckley", ::buckley),
         Source("Musopen", ::musopen),
         Source("Free Music Archive", ::freeMusic),
         Source("Openverse", ::openverse),
@@ -160,6 +161,8 @@ object WebSearch {
         "Free Music Archive" to ::freeMusic,
         "Musopen" to ::musopen,
         "Openverse" to ::openverse,
+        "ccMixter" to ::ccMixter,
+        "Scott Buckley" to ::buckley,
         "Bandcamp" to ::bandcamp,
         ARCHIVE to ::archive,
         NETLABELS to ::netlabels,
@@ -319,6 +322,26 @@ object WebSearch {
 
     private fun freeMusic(q:String) = archiveSearch(q,"Free Music Archive","AND collection:freemusicarchive")
     private fun musopen(q:String) = archiveSearch(q,"Musopen","AND collection:musopen")
+    private fun buckley(q:String):List<WebResult> {
+        if (!q.contains("Scott Buckley",true)) return emptyList()
+        val title=q.replace("Scott Buckley","",true).trim(' ','-','—')
+        if(title.isBlank()) return emptyList()
+        return parseBuckley(Http.get("https://www.scottbuckley.com.au/library/wp-json/wp/v2/posts?search="+Http.enc(title),timeoutMs=4000))
+    }
+    internal fun parseBuckley(raw:String):List<WebResult> {
+        val posts=org.json.JSONArray(raw)
+        val mp3=Regex("""https://www[.]scottbuckley[.]com[.]au/library/wp-content/uploads/[0-9]{4}/[0-9]{2}/sb_[a-zA-Z0-9_-]+[.]mp3""")
+        return (0 until minOf(posts.length(),10)).mapNotNull { i ->
+            val row=posts.optJSONObject(i) ?: return@mapNotNull null
+            val page=row.optString("link").takeIf { it.startsWith("https://www.scottbuckley.com.au/library/") } ?: return@mapNotNull null
+            val title=Jsoup.parse(row.optJSONObject("title")?.optString("rendered").orEmpty()).text()
+            if(title.isBlank()) return@mapNotNull null
+            val html=row.optJSONObject("content")?.optString("rendered") ?: return@mapNotNull null
+            val audio=mp3.find(html)?.value ?: return@mapNotNull null
+            WebResult(audio,title,"Scott Buckley",0,"Scott Buckley",direct=true,pageUrl=page)
+        }.distinctBy { it.url }
+    }
+
     private fun ccMixter(q:String) = parseMixter(Http.get(
         "https://ccmixter.org/api/query?f=json&limit=10&search="+Http.enc(q),timeoutMs=4000))
     internal fun parseMixter(raw:String):List<WebResult> {

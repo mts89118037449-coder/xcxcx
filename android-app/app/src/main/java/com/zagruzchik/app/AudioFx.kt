@@ -238,7 +238,7 @@ object AudioFx {
         val bassNow = bass(ctx)
         val virtNow = virt(ctx)
         val protectNow = protectPeaks(ctx)
-        val replay = ReplayGain.trackDb?.takeIf { !bypass && prefs(ctx).getBoolean("fx_replay_gain",false) }
+        val replay = ReplayGain.selected(ctx)?.takeIf { !bypass && prefs(ctx).getBoolean("fx_replay_gain",false) }
         val levelNow = !bypass && replay == null && leveling(ctx)
         val boostNow = if (bypass) 0 else quietBoost(ctx)
         DspEqProcessor.configure(

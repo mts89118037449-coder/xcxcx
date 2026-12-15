@@ -286,6 +286,14 @@ object MiniBar {
                 if(l!=ol || t!=ot || r!=oright || b!=ob) place()
             }
             place()
+            content.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw():Boolean {
+                    place()
+                    if(nav.isLayoutRequested) return false
+                    content.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+            })
         }
 
         private fun button(icon: Int, label: String, click: () -> Unit) = ImageView(a).apply {
@@ -296,10 +304,14 @@ object MiniBar {
             setOnClickListener { click() }
         }
 
+        private val jobBadge:(Job?)->Unit = {
+            nav.post { if(started) nav.setBadge(R.id.nav_jobs,Jobs.all.count { it.active }) }
+        }
         fun start() {
             started = true
+            Jobs.listen(jobBadge)
+            nav.setBadge(R.id.nav_jobs,Jobs.all.count { it.active })
             place()
-            nav.invalidate()
             if(navOnly) return
             Playback.controller(a) { c ->
                 if (!started) return@controller
@@ -311,6 +323,7 @@ object MiniBar {
         }
 
         fun stop() {
+            Jobs.unlisten(jobBadge)
             started = false
             view.removeCallbacks(hide)
             view.removeCallbacks(tick)

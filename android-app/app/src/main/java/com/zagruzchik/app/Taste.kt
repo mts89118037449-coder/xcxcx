@@ -41,6 +41,7 @@ object Taste {
         0.30 * recent.coerceIn(0.0, 1.0) + 0.25 * repeats.coerceIn(0.0, 1.0) +
         0.20 * likes.coerceIn(0.0, 1.0) + 0.15 * similar.coerceIn(0.0, 1.0) + 0.10 * lifetime.coerceIn(0.0, 1.0)
 
+    private val windows = ListeningWindows()
     private val tracks = HashMap<String, Stat>()
     private val artists = HashMap<String, Int>()
     private val names = HashMap<String, String>() // ключ → имя как пишется (для поиска новинок)
@@ -84,6 +85,7 @@ object Taste {
     }
 
     @Synchronized private fun merge(o: JSONObject) {
+        windows.merge(o.optJSONArray("completed14"),System.currentTimeMillis())
         o.optJSONObject("daily")?.let { days ->
             days.keys().forEach { day ->
                 if (day.length == 10 && day <= dayKey(System.currentTimeMillis())) {
@@ -144,22 +146,23 @@ object Taste {
         val fav = Library.favorites
         favMemo?.let { (size, nn, r) -> if (size == fav.size && nn >= n && System.currentTimeMillis() - memoAt < 60_000) return r.take(n) }
         val w = HashMap<String, Double>()
+        val recentProfile = windows.profile(System.currentTimeMillis())
         val shown = HashMap<String, String>()
         val since = System.currentTimeMillis() - 14 * 86400000L
         fav.forEachIndexed { index, t ->
             if (t.artist.isBlank()) return@forEachIndexed
             val weight = affinityWeight(index, playedSince(Library.key(t), since))
-            val k = artistKey(t.artist); w.merge(k, 3.0 * weight, Double::plus); shown.putIfAbsent(k, mainName(t.artist))
+            val k = artistKey(t.artist); w[k] = ((w[k] ?: 0.0) + 3.0 * weight).coerceAtMost(6.0); shown.putIfAbsent(k, mainName(t.artist))
         }
         History.all.asSequence().filter { it.kind == Kind.MUSIC && it.time >= since && it.track.artist.isNotBlank() }
             .forEach { e ->
                 val k = artistKey(e.track.artist)
                 val s = tracks[Library.key(e.track)] ?: return@forEach
                 if (s.lastPlay < since || s.skips > s.plays) return@forEach
-                w.merge(k, 2.5 * timeDecay(System.currentTimeMillis() - s.lastPlay) + ln(1.0 + s.plays), Double::plus)
+                w.merge(k, 2.5 * timeDecay(System.currentTimeMillis() - s.lastPlay) + 10.0 * (recentProfile[Library.key(e.track)] ?: 0.0), Double::plus)
                 shown.putIfAbsent(k, mainName(e.track.artist))
             }
-        artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, ln(1.0 + c), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
+        artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, ln(1.0 + c).coerceAtMost(3.0), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
         return w.entries.sortedByDescending { it.value }.mapNotNull { shown[it.key] }.filter { !artistDisliked(it) }.take(maxOf(n, 12))
             .also { favMemo = Triple(fav.size, maxOf(n, 12), it); memoAt = System.currentTimeMillis() }.take(n)
     }
@@ -170,8 +173,8 @@ object Taste {
      * Нет готового — пустой список, а подсчёт уходит в фон; [onReady] позовут, когда будет.
      */
     fun favoriteArtistsFast(n: Int, onReady: (() -> Unit)? = null): List<String> {
-        favMemo?.let { (_, nn, r) -> if (nn >= n) return r.take(n) }
-        if (!warming) { warming = true; Thread({ try { favoriteArtists(12) } finally { warming = false }; onReady?.let { android.os.Handler(android.os.Looper.getMainLooper()).post(it) } }, "taste").start() }
+        favMemo?.let { (_, nn, r) -> if (nn >= n && System.currentTimeMillis() - memoAt < 60_000) return r.take(n) }
+        if (!warming) { warming = true; Thread({ try { favoriteArtists(maxOf(12,n)) } finally { warming = false }; onReady?.let { android.os.Handler(android.os.Looper.getMainLooper()).post(it) } }, "taste").start() }
         return emptyList()
     }
     @Volatile private var warming = false
@@ -182,6 +185,7 @@ object Taste {
         s.plays++
         s.last = System.currentTimeMillis()
         s.lastPlay = s.last
+        windows.record(Library.key(t), s.last)
         daily.merge(dayKey(s.last), 1, Int::plus)
         while (daily.size > 7) daily.pollFirstEntry()
         favMemo = null
@@ -258,7 +262,7 @@ object Taste {
     @Synchronized fun score(t: Track): Double {
         val now = System.currentTimeMillis()
         val s = tracks[Library.key(t)]
-        val maxArtist = (artists.values.maxOrNull() ?: 0).coerceAtLeast(1)
+        val profile = windows.profile(now)
         val ak = if (t.artist.isNotBlank()) artistKey(t.artist) else ""
         val artist = if (ak.isNotEmpty()) (artists[ak] ?: 0) else 0
         var x = FlowTools.vote(t)
@@ -288,7 +292,9 @@ object Taste {
             }
         }
         if (Library.isSaved(t)) x += 0.65 + (s?.let { 3.0 * periodWeight(now - it.lastPlay) } ?: 0.0)
-        x += 1.25 * artist / maxArtist
+        val share = profile[Library.key(t)] ?: 0.0
+        x += 3.0 * kotlin.math.sqrt(share)
+        x += ln(1.0 + artist).coerceAtMost(3.0) * if (profile.isEmpty()) 0.4 else 0.12
         return x
     }
 
@@ -337,7 +343,7 @@ object Taste {
         artistSkipCounts.forEach { (k, c) -> if (c > 0) sc.put(k, c) }
         val blk = JSONArray()
         blockedArtists.forEach { blk.put(it) }
-        return JSONObject().put("hidden", JSONArray(exclusions.toList())).put("daily", JSONObject(daily)).put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc).put("blk", blk)
+        return JSONObject().put("completed14",windows.export()).put("hidden", JSONArray(exclusions.toList())).put("daily", JSONObject(daily)).put("t", t).put("a", a).put("n", n).put("as", sk).put("asc", sc).put("blk", blk)
     }
 
     private val saveRevision = java.util.concurrent.atomic.AtomicLong()

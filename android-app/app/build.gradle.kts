@@ -1,4 +1,6 @@
 import java.util.Properties
+import java.security.KeyStore
+import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
@@ -14,21 +16,34 @@ android {
         minSdk = 24 // Android 7.0+
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
         targetSdk = 35
-        versionCode = 218
-        versionName = "13.5"
+        versionCode = 219
+        versionName = "14.0-dev"
     }
 
     val localSigning = file("signing.local.properties")
     if (localSigning.isFile) {
         val keys = Properties().apply { localSigning.inputStream().use { load(it) } }
+        val signingFile = file(keys.getProperty("storeFile", "signing.jks"))
+        val checkKey = tasks.register("verifyReleaseCertificate") {
+            doLast {
+                val store = KeyStore.getInstance(signingFile, keys.getProperty("storePassword").toCharArray())
+                val cert = requireNotNull(store.getCertificate(keys.getProperty("keyAlias")))
+                val digest = MessageDigest.getInstance("SHA-256").digest(cert.encoded).joinToString("") { "%02x".format(it) }
+                check(digest != "017d34904706ef088195bf2ce3a15b30a021d67fd295e8b20392ce728dd9c9cb") {
+                    "Release signing blocked: the 218 signing key was committed to repository history."
+                }
+            }
+        }
+        tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(checkKey) }
         signingConfigs.create("app") {
-            storeFile = file(keys.getProperty("storeFile", "signing.jks"))
+            storeFile = signingFile
             storePassword = keys.getProperty("storePassword")
             keyAlias = keys.getProperty("keyAlias")
             keyPassword = keys.getProperty("keyPassword")
         }
     }
     buildTypes {
+        debug { applicationIdSuffix = ".internal" }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("app")

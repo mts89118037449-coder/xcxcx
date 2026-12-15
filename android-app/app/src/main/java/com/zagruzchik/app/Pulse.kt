@@ -64,7 +64,7 @@ internal object Pulse {
         val s=values.filter { it>0 }.sorted()
         if(s.isEmpty()) return "Пока нет замеров"
         val median=(s[s.size/2]+s[(s.size-1)/2])/2
-        return "Медиана ${median} мс · 90% до ${s[(s.size*9-1)/10]} мс · всего ${s.size}"
+        return "Медиана ${median} мс · 90% до ${s[(s.size*9-1)/10]} мс · 95% до ${s[(s.size*19-1)/20]} мс · всего ${s.size}"
     }
     private fun times(ctx:Context,key:String)=ctx.getSharedPreferences("starts13",0)
         .getString(key,"").orEmpty().split(',').mapNotNull { it.toLongOrNull() }

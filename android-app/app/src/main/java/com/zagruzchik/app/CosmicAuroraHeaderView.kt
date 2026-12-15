@@ -347,8 +347,15 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             val dt = computeDeltaSeconds(lastFrameNanos, frameTimeNanos)
             lastFrameNanos = frameTimeNanos
 
-            elapsedSec = (elapsedSec + dt * motionScale) % TIME_WRAP_SEC
-            phase = (phase + dt * motionScale * 0.55f) % (200f * PI.toFloat())
+            // Multiple visible surfaces may render the same Choreographer frame.
+            if(frameTimeNanos > sharedFrameNanos) {
+                val step=computeDeltaSeconds(sharedFrameNanos,frameTimeNanos)
+                val energy=(smoothBass-IDLE_BASS).coerceIn(0f,1f)
+                sharedElapsedSec=(sharedElapsedSec+step*motionScale*(1f+0.42f*energy))%TIME_WRAP_SEC
+                sharedFrameNanos=frameTimeNanos
+            }
+            elapsedSec=sharedElapsedSec
+            phase=(elapsedSec*0.55f)%(200f*PI.toFloat())
 
             // On all 5 main tabs, blend 72% active cover colors + 28% tab palette whenever a track is active
             if (!playerMode) {
@@ -1016,6 +1023,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
 
         // Shared global AuroraFlowState for seamless continuous flow across Main tabs & Player
         private val samsungDevice by lazy { Build.MANUFACTURER.equals("samsung",ignoreCase=true) }
+        private var sharedFrameNanos=0L
         internal var sharedElapsedSec: Float = 0f
         internal var sharedCamX: Float = 0f
         internal var sharedCamY: Float = 0f

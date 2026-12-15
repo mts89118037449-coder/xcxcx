@@ -39,7 +39,7 @@ object VkSource {
     /** Диагностика последнего поиска при 0 результатах (без токенов и кук). */
     @Volatile var lastSearchNote: String = ""; private set
 
-    fun init(ctx: Context) {
+    @Synchronized fun init(ctx: Context) {
         if (::app.isInitialized) return
         app = ctx.applicationContext
         userId = prefs.getLong("user_id", 0)
@@ -101,7 +101,10 @@ object VkSource {
     /** Сохранить куки из встроенного браузера после входа. */
     fun saveCookies(manager: android.webkit.CookieManager) {
         val e = prefs.edit()
-        HOSTS.forEach { h -> manager.getCookie("https://$h")?.takeIf { it.isNotBlank() }?.let { e.putString("cookies_$h", it) } }
+        HOSTS.forEach { h ->
+            val value=manager.getCookie("https://$h")
+            if(value.isNullOrBlank()) e.remove("cookies_$h") else e.putString("cookies_$h",value)
+        }
         e.apply()
     }
 

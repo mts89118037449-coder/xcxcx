@@ -17,7 +17,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -27,8 +27,8 @@ import com.google.common.util.concurrent.ListenableFuture
  * управление — в уведомлении, на экране блокировки и с наушников.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
     private var local: ExoPlayer? = null
     private var cast: androidx.media3.cast.CastPlayer? = null
 
@@ -153,7 +153,9 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : androidx.media3.common.Player.Listener {
             private fun updateGain(format: androidx.media3.common.Format?) {
                 val db = ReplayGain.read(format?.metadata)
-                if (ReplayGain.trackDb == db) return
+                val album = ReplayGain.read(format?.metadata,true)
+                if (ReplayGain.trackDb == db && ReplayGain.albumDb == album) return
+                ReplayGain.albumDb = album
                 ReplayGain.trackDb = db
                 AudioFx.apply(this@PlaybackService)
             }
@@ -201,9 +203,7 @@ class PlaybackService : MediaSessionService() {
         AudioFx.onSkipSilence = { on -> android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { player.skipSilenceEnabled = on } } }
         Exciter.level = if (AudioFx.bypass(this)) 0 else AudioFx.exciter(this)
         local = player
-        session = MediaSession.Builder(this, player)
-            .setSessionActivity(open)
-            .setCallback(object : MediaSession.Callback {
+        session = MediaLibrarySession.Builder(this, player, object : CarLibrary() {
                 override fun onPlayerCommandRequest(
                     session: MediaSession, controller: MediaSession.ControllerInfo, command: Int,
                 ): Int {
@@ -222,6 +222,11 @@ class PlaybackService : MediaSessionService() {
                 override fun onAddMediaItems(
                     mediaSession: MediaSession, controller: MediaSession.ControllerInfo, mediaItems: MutableList<MediaItem>,
                 ): ListenableFuture<MutableList<MediaItem>> {
+                    if (controller.packageName != packageName) {
+                        val choice = if(controller.isTrusted) mediaItems.singleOrNull()?.let { selection(it) } else null
+                        if(choice==null) return Futures.immediateFailedFuture(IllegalArgumentException("Недоступный элемент медиатеки"))
+                        return Playback.fromCar(this@PlaybackService,choice.first,choice.second)
+                    }
                     val restored = mediaItems.map { item ->
                         if (item.localConfiguration != null) item
                         else item.buildUpon().setUri(item.requestMetadata.mediaUri ?: Uri.parse(item.mediaId)).build()
@@ -230,7 +235,7 @@ class PlaybackService : MediaSessionService() {
                     val ready = if (mediaSession.player === cast) restored.mapNotNull { Cast.castable(this@PlaybackService, it) } else restored
                     return Futures.immediateFuture(ready.toMutableList())
                 }
-            })
+            }).setSessionActivity(open)
             .build()
         setupCast()
     }
@@ -308,6 +313,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        ReplayGain.albumDb = null
         ReplayGain.trackDb = null
         Cast.isPlayingRemotely = false
         cast?.setSessionAvailabilityListener(null)

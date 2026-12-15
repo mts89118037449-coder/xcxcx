@@ -1705,7 +1705,6 @@ class MainActivity : AppCompatActivity() {
         val has = MiniBar.present(c)
         mini.removeCallbacks(hideMini)
         if(has) mini.isVisible=true else if(mini.isVisible) mini.postDelayed(hideMini,180)
-        nav.invalidate()
         if (!has || c == null) return
         val m = c.mediaMetadata
         findViewById<TextView>(R.id.miniTitle).apply {

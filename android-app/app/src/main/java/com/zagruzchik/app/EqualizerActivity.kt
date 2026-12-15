@@ -420,11 +420,16 @@ class EqualizerActivity : AppCompatActivity() {
             gainPrefs.edit().putBoolean("fx_replay_gain",it).apply()
             AudioFx.apply(this)
         }
+        toggle("Громкость альбома", "При включённом ReplayGain сохраняет разницу громкости между песнями. Без тегов альбома используется уровень трека.",
+            gainPrefs.getBoolean("fx_album_gain",false)) {
+            gainPrefs.edit().putBoolean("fx_album_gain",it).apply()
+            AudioFx.apply(this)
+        }
         toggle("Без обработки", "Обойти эффекты без сброса настроек", AudioFx.bypass(this)) { AudioFx.setBypass(this, it) }
         toggle("Выравнивание громкости", "Тихие песни громче, громкие тише — не нужно крутить громкость между песнями", AudioFx.leveling(this)) { AudioFx.setLeveling(this, it) }
         toggle("Защита от перегруза", "Оставляет запас при усилении частот и баса", AudioFx.protectPeaks(this)) { AudioFx.setProtectPeaks(this, it) }
 
-        root.addView(TextView(this).apply { text = "Восстановление верхов"; textSize = 16f; setTextColor(onSurface); setPadding(0, dp(10), 0, 0) })
+        root.addView(TextView(this).apply { text = "Яркость высоких частот"; textSize = 16f; setTextColor(onSurface); setPadding(0, dp(10), 0, 0) })
         root.addView(TextView(this).apply {
             text = "Подчёркивает высокие частоты в приглушённых записях."
             textSize = 13f; setTextColor(muted); setPadding(0, dp(2), 0, dp(6))

@@ -448,6 +448,7 @@ class NowPlayingActivity : AppCompatActivity() {
     }
 
     private val motion = DiscMotion(lastDiscAngle)
+    private val tempo = DiscTempo()
     private var discRequested = false
     private var scrubDrive = 0f
     private var lastScrub = -1f
@@ -461,7 +462,8 @@ class NowPlayingActivity : AppCompatActivity() {
             discSpinLastMs = now
             val beat = if (discRequested) Exciter.beatNow() ?: 0f else 0f
             scrubDrive *= kotlin.math.exp(-dt*5f)
-            motion.step(dt,discRequested,maxOf(beat,scrubDrive))
+            val speed=if(discRequested) tempo.speed(BeatSink.timeline,BeatSink.presentedBeatUs(),BeatSink.lastBeatAgeMs()) else 22f
+            motion.step(dt,discRequested,maxOf(beat,scrubDrive),speed)
             lastDiscAngle = motion.degrees
             cover.rotation = motion.degrees
             discBack.pulse = motion.pulse

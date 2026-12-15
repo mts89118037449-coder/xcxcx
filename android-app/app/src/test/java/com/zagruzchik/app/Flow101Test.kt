@@ -43,8 +43,8 @@ class Flow101Test {
         assertTrue(runCatching { Parametric.parse("PK Fc 200 Hz Gain -2 dB Q 1\n".repeat(11)) }.isFailure)
     }
     @Test fun releaseFiltering() {
-        val url="https://github.com/"+ReleaseCheck.repo+"/releases/download/test/SoundAura.apk"
-        fun item(link:String,digest:String,pre:Boolean)=JSONObject().put("prerelease",pre).put("assets",JSONArray().put(
+        val url="https://github.com/"+ReleaseCheck.repo+"/releases/download/soundaura-14.0-beta/SoundAura.apk"
+        fun item(link:String,digest:String,pre:Boolean)=JSONObject().put("tag_name","soundaura-14.0-beta").put("prerelease",pre).put("assets",JSONArray().put(
             JSONObject().put("browser_download_url",link).put("size",12000).put("digest",digest)))
         val hash="sha256:"+"f".repeat(64)
         val feed=JSONArray().put(item(url,hash,true)).put(item(url,"",false)).put(item("https://example.org/x.apk",hash,false)).put(JSONObject())

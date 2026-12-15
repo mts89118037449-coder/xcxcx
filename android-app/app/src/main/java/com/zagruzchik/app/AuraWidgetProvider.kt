@@ -21,6 +21,10 @@ class AuraWidgetProvider : AppWidgetProvider() {
         updateAll(ctx, lastTitle, lastArtist, lastPlaying, lastCover)
     }
 
+    override fun onAppWidgetOptionsChanged(ctx:Context,mgr:AppWidgetManager,id:Int,options:android.os.Bundle) {
+        updateAll(ctx,lastTitle,lastArtist,lastPlaying,lastCover)
+    }
+
     override fun onReceive(ctx: Context, intent: Intent) {
         super.onReceive(ctx, intent)
         when (intent.action) {
@@ -46,6 +50,11 @@ class AuraWidgetProvider : AppWidgetProvider() {
                     }
                 }
             }
+            ACTION_LIKE -> {
+                val item=Playback.currentItem() ?: return
+                if (Library.key(item.track)!=intent.getStringExtra("song")) return
+                Library.like(ctx,item.track,item.pageUrl,item.sourceUrl)
+            }
             ACTION_PREVIOUS -> {
                 if (Playback.currentItem() != null) Playback.previous(ctx, restartCurrent = false)
             }
@@ -58,6 +67,7 @@ class AuraWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val ACTION_PLAY_PAUSE = "com.zagruzchik.app.WIDGET_PLAY_PAUSE"
         private const val ACTION_PREVIOUS = "com.zagruzchik.app.WIDGET_PREVIOUS"
+        private const val ACTION_LIKE = "com.zagruzchik.app.WIDGET_LIKE"
         private const val ACTION_NEXT = "com.zagruzchik.app.WIDGET_NEXT"
 
         @Volatile private var lastTitle: String? = null
@@ -75,6 +85,11 @@ class AuraWidgetProvider : AppWidgetProvider() {
             R.id.widgetAurora1, R.id.widgetAurora2, R.id.widgetAurora3, R.id.widgetAurora4,
             R.id.widgetAurora5, R.id.widgetAurora6, R.id.widgetAurora7, R.id.widgetAurora8,
         )
+
+        fun refreshLike(ctx:Context) {
+            val title=lastTitle ?: return
+            updateAll(ctx,title,lastArtist,lastPlaying,lastCover)
+        }
 
         @Synchronized
         fun updateAll(ctx: Context, title: String?, artist: String?, playing: Boolean, coverUrl: String? = null) {
@@ -146,7 +161,20 @@ class AuraWidgetProvider : AppWidgetProvider() {
                 val previousIntent = Intent(ctx, AuraWidgetProvider::class.java).setAction(ACTION_PREVIOUS)
                 views.setOnClickPendingIntent(R.id.widgetPrevious, PendingIntent.getBroadcast(ctx, 4, previousIntent, flags))
 
-                mgr.updateAppWidget(ids, views)
+                val song=title?.takeIf { it.isNotBlank() }?.let { Track(it,artist.orEmpty()) }
+                val liked=song?.let(Library::isSaved)==true
+                views.setImageViewResource(R.id.widgetLike,if(liked) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+                views.setContentDescription(R.id.widgetLike,if(liked) "Убрать из любимого" else "В любимое")
+                val like=Intent(ctx,AuraWidgetProvider::class.java).setAction(ACTION_LIKE).putExtra("song",song?.let(Library::key))
+                views.setOnClickPendingIntent(R.id.widgetLike,PendingIntent.getBroadcast(ctx,5,like,flags))
+                for (id in ids) {
+                    val width=mgr.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,320)
+                    @Suppress("DEPRECATION")
+                    val sized=views.clone()
+                    sized.setViewVisibility(R.id.widgetLike,if(width>=368 && song!=null) View.VISIBLE else View.GONE)
+                    sized.setViewVisibility(R.id.widgetCover,if(width in 1..295) View.GONE else View.VISIBLE)
+                    mgr.updateAppWidget(id,sized)
+                }
                 if (bmp == null && !coverUrl.isNullOrBlank() && coverUrl != loadingCover) {
                     loadingCover = coverUrl
                     Images.loadCover(coverUrl) { loaded ->

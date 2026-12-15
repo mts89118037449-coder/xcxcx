@@ -182,7 +182,10 @@ object BtScenarios {
         }
     }
 
+    @Volatile internal var manualPause=false
+
     private fun triggerPlayback(ctx: Context, s: BtScenario) {
+        if(manualPause) return
         if (s.launchAura) {
             val favs = Library.favorites
             if (favs.isNotEmpty()) {

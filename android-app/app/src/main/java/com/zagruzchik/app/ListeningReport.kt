@@ -10,7 +10,7 @@ internal object ListeningReport {
         val gain = when {
             AudioFx.bypass(a) -> "Обработка отключена"
             !a.getSharedPreferences("app",0).getBoolean("fx_replay_gain",false) -> "Выключен"
-            else -> ReplayGain.trackDb?.let { "%+.1f дБ".format(it) } ?: "Нет тега в текущем потоке"
+            else -> ReplayGain.selected(a)?.let { "%+.1f дБ".format(it) } ?: "Нет тега в текущем потоке"
         }
         val vpn = Net.vpnActive()
         val rows = listOf(

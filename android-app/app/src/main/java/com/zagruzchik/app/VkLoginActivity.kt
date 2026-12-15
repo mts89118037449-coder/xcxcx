@@ -237,6 +237,12 @@ class VkLoginActivity : Activity() {
         root.addView(status, LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(16),dp(14),dp(12)) })
         root.addView(progressBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
         val options = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        actionsRow.visibility=View.GONE
+        val advanced=styledButton("Другие способы входа  ⌄") {
+            val expand=actionsRow.visibility!=View.VISIBLE
+            actionsRow.visibility=if(expand) View.VISIBLE else View.GONE
+            text=if(expand) "Скрыть способы входа  ⌃" else "Другие способы входа  ⌄"
+        }
         val controls = styledButton("Управление подключением  ⌄") {
             options.visibility = if (options.visibility == View.GONE) View.VISIBLE else View.GONE
             text = if (options.visibility == View.VISIBLE) "Скрыть настройки  ⌃" else "Управление подключением  ⌄"
@@ -245,6 +251,7 @@ class VkLoginActivity : Activity() {
         root.addView(controls,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),dp(8),dp(14),dp(4)) })
         root.addView(options)
         options.addView(primaryRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        options.addView(advanced,LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(14),0,dp(14),0) })
         options.addView(actionsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         options.addView(webView, LinearLayout.LayoutParams(-1,dp(420)))
         libraryButton = styledButton("Мои треки ВК", accent = true) { showLibrary() }
@@ -318,8 +325,11 @@ class VkLoginActivity : Activity() {
 
     private fun checkLogin(web: WebView) {
         val cm = CookieManager.getInstance()
-        val sid = cm.getCookie("https://m.vk.ru")?.contains("remixsid") == true ||
-            cm.getCookie("https://vk.ru")?.contains("remixsid") == true
+        val sid = listOf("m.vk.ru","vk.ru","m.vk.com","vk.com").any { host ->
+            cm.getCookie("https://$host")?.split(';')?.any {
+                it.trim().substringBefore('=') in setOf("remixsid","remixsid6") && it.substringAfter('=',"").isNotBlank()
+            } == true
+        }
         if (!sid) return
         VkSource.saveCookies(cm)
         // ВК привязывает сессию к браузеру: запоминаем UA браузера, запросы пойдут с ним же.
@@ -481,7 +491,8 @@ class VkLoginActivity : Activity() {
                     else -> "Доступно записей · ${items.size}"
                 }
                 render()
-                if (items.isNotEmpty() || result.isFailure) web?.visibility = View.GONE
+                web?.visibility = View.GONE
+                progressBar.visibility = View.GONE
                 if (items.isEmpty() || !open) return@runOnUiThread
                 val filter = EditText(this).apply {
                     hint="Найти среди ${items.size} треков"

@@ -31,17 +31,19 @@ object PersonalMixes {
             "Сейчас на повторе" to "Повторные включения за последние две недели",
             "Твоё новое звучание" to "Новые песни с близкими тегами",
             "Похожие на последние любимые" to "По мотивам последних десяти лайков",
-            "Забытые любимые" to "Давно не включали",
-            "Вне привычного" to "Другие исполнители и жанры",
+            "Забытое любимое" to "Давно не включали",
+            "За пределами" to "Другие исполнители и жанры",
             "Вечерняя аура" to "Соул, джаз и акустика",
             "Открытия недели" to "Недавно вышедшие песни из радара",
             "Новые имена" to "Похожие по звучанию незнакомые артисты",
-            "В твоём настроении" to "По последним прослушиваниям",
+            "В твоём ритме" to "По последним прослушиваниям",
             "Продолжить вечер" to (SoundDesk.last(a) ?: "Очередь пока не сохранена"),
             "Мои итоги" to "Сегодня, неделя, месяц",
             "История очередей" to "Вернуться к прошлой сессии",
             "Капсула времени" to "Музыка месячной давности",
-            "Ночной режим" to "Вечерняя подборка и таймер на 30 минут"
+            "Ночной режим" to "Вечерняя подборка и таймер на 30 минут",
+            "Глубже" to "Редкие в вашей истории песни любимых исполнителей",
+            "Ночной поток" to "От ритмичных песен к акустике и спокойной музыке"
         )
         showChoiceSheet(a, "Персональные подборки", choices) { index ->
             if (index == 9) {
@@ -78,6 +80,27 @@ object PersonalMixes {
                             val profile = Tags.profile()
                             Recs.today(a).filter { Match.norm(it.artist) !in familiar }.sortedBy { Tags.cosineScore(profile, Tags.of(it)) }
                         }
+                        14 -> {
+                            val artists = Taste.favoriteArtists(12).map(Match::norm).toSet()
+                            (Recs.today(a) + ReleaseRadar.weeklyTracks(a) + likes).filter {
+                                Match.norm(Library.mainArtist(it.artist)) in artists &&
+                                    !Taste.heardSince(Library.key(it),since) && Taste.repeats(it) <= 2
+                            }.sortedBy(Taste::repeats)
+                        }
+                        15 -> {
+                            val pool = (likes + recent + Recs.today(a)).distinctBy(Library::key)
+                            val groups = pool.groupBy { t ->
+                                val signals = Tags.of(t)
+                                when {
+                                    signals.any { it in Mood.CALM.match } -> 0
+                                    signals.any { it in Mood.EVENING.match } -> 1
+                                    signals.any { it in Mood.DANCE.match } -> 2
+                                    signals.any { it in Mood.ENERGY.match } -> 3
+                                    else -> -1
+                                }
+                            }
+                            (3 downTo 0).flatMap { groups[it].orEmpty().shuffled().take(8) }
+                        }
                         12 -> History.all.filter { it.kind == Kind.MUSIC &&
                             (System.currentTimeMillis()-it.time)/86400000L in 24L..38L }.map { it.track }
                         7 -> {
@@ -91,7 +114,7 @@ object PersonalMixes {
                         }
                         else -> ReleaseRadar.weeklyTracks(a)
                     }
-                    tracks.distinctBy(Library::key).filterNot(Taste::disliked).take(35).map { Playback.QItem(it, Library.localFor(it), it.url) }
+                    tracks.distinctBy(Library::key).filterNot { Taste.disliked(it) || Taste.hidden(it,false) || Taste.hidden(it,true) }.take(35).map { Playback.QItem(it, Library.localFor(it), it.url) }
                 }.getOrDefault(emptyList())
                 a.runOnUiThread {
                     if (overlay.cancelled || a.isFinishing || a.isDestroyed) return@runOnUiThread
