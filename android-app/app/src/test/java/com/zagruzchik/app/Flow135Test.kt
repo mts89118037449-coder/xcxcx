@@ -4,6 +4,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class Flow135Test {
+    @Test fun earlyInsetsSkipUnmeasuredWindow() {
+        assertEquals(0, BarGeometry.windowBottom(0, 2000, 80) { error("before layout") })
+        assertEquals(0, BarGeometry.windowBottom(1900, 0, 80) { error("no root size") })
+        assertEquals(0, BarGeometry.windowBottom(1900, 2000, 0) { error("no inset") })
+    }
+
+    @Test fun initialAndNestedInsetsHaveIndependentCoordinateBuffers() {
+        val result = BarGeometry.windowBottom(1910, 2000, 80) { xy ->
+            assertEquals(2, xy.size)
+            xy[1] = 50
+            assertEquals(80, BarGeometry.windowBottom(1910, 2000, 80) { it[1] = 90 })
+        }
+        assertEquals(40, result)
+    }
+
     @Test fun inertiaAndPause() {
         val m=DiscMotion()
         repeat(60) { m.step(1f/60,true,0f) }

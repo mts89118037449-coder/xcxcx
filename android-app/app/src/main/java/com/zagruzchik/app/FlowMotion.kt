@@ -25,6 +25,15 @@ internal class DiscMotion(initial:Float = 0f) {
 }
 
 internal object BarGeometry {
+    // Insets can be dispatched while Bar is still being constructed. Keep the
+    // two coordinates local so early and nested callbacks always have storage.
+    inline fun windowBottom(height: Int, rootHeight: Int, inset: Int, locate: (IntArray) -> Unit): Int {
+        if (height <= 0 || rootHeight <= 0 || inset <= 0) return 0
+        val xy = IntArray(2)
+        locate(xy)
+        return bottom(xy[1], height, rootHeight, inset)
+    }
+
     fun bottom(contentY:Int, contentHeight:Int, windowHeight:Int, inset:Int):Int {
         if (windowHeight<=0 || contentHeight<=0) return 0
         val consumed=(windowHeight-contentY-contentHeight).coerceAtLeast(0)

@@ -334,11 +334,11 @@ object MiniBar {
         private val hide=Runnable {
             if(started && !present(controller)) { view.isVisible=false; place() }
         }
-        private val location=IntArray(2)
         private fun systemBottom():Int {
             val inset=ViewCompat.getRootWindowInsets(content)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
-            content.getLocationInWindow(location)
-            return BarGeometry.bottom(location[1],content.height,content.rootView.height,inset)
+            return BarGeometry.windowBottom(content.height, content.rootView.height, inset) {
+                content.getLocationInWindow(it)
+            }
         }
         private fun reserved(sys:Int) = navBottom + navHeight + sys +
             if(view.isVisible) a.dp(HEIGHT+12) else 0
