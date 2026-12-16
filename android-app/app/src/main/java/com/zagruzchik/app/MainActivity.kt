@@ -318,6 +318,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        PlaybackReport.offer(this)
         AmoledTheme.applyToActivity(this)
         resumeMusicWork()
         ReleaseRadar.checkDue(applicationContext) { if (!isFinishing && !isDestroyed) updateReleaseBadge() }

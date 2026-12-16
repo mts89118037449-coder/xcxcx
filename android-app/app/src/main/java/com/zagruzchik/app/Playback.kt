@@ -20,14 +20,37 @@ object Playback {
     internal var enabled = true
 
     fun controller(ctx: Context, onReady: (MediaController) -> Unit) {
+        connect(ctx.applicationContext, true, {}, onReady)
+    }
+
+    private fun connect(app: Context, retry: Boolean, unavailable: () -> Unit, onReady: (MediaController) -> Unit) {
         if (!enabled) return
-        val app = ctx.applicationContext
-        val f = future ?: MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
-            .buildAsync().also { future = it }
+        // The controller and every callback must share the UI looper, even after a cold start.
+        if (android.os.Looper.myLooper() !== main.looper) {
+            main.post { connect(app, retry, unavailable, onReady) }
+            return
+        }
+        fun failed(error: Exception?) {
+            AppLog.add("ОШИБКА подключения Media3: " + (error?.javaClass?.simpleName ?: "нет соединения"))
+            if (retry) main.postDelayed({ connect(app, false, unavailable, onReady) }, 200L)
+            else unavailable()
+        }
+        val f = try {
+            future ?: MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
+                .buildAsync().also { future = it }
+        } catch (error: RuntimeException) {
+            failed(error)
+            return
+        }
         f.addListener({
-            val c = runCatching { f.get() }.getOrNull()
-            if (c == null || !c.isConnected) {
-                future = null
+            val c = try { f.get() } catch (error: Exception) {
+                if (future === f) future = null
+                failed(error)
+                return@addListener
+            }
+            if (!c.isConnected || future !== f) {
+                if (future === f) future = null
+                failed(null)
                 return@addListener
             }
             hook(app, c)
@@ -682,19 +705,31 @@ object Playback {
     @Volatile var startInfo: String? = null; private set
 
     private fun start(app: Context, gen: Int, item: MediaItem, fill: Boolean = true) {
-        controller(app) { c ->
-            if (gen != queueGen) return@controller
+        fun unavailable() {
+            if (gen != queueGen) return
+            activeQueueGen = -1
+            Pending.set(queue.getOrNull(startIndex)?.track, false, "Не удалось запустить плеер. Нажмите на трек ещё раз.")
+        }
+        connect(app, true, ::unavailable) { c ->
+            if (gen != queueGen) return@connect
             activeQueueGen = gen
-            if (retainHistoryGen == gen && c.currentMediaItem != null && c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(X_VIDEO) != true) {
-                val next = c.currentMediaItemIndex + 1
-                c.replaceMediaItems(next, c.mediaItemCount, listOf(item))
-                c.seekTo(next, startPosition)
-            } else {
-                c.setMediaItem(item, startPosition)
+            try {
+                val current = c.currentMediaItemIndex
+                if (retainHistoryGen == gen && current in 0 until c.mediaItemCount &&
+                    c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(X_VIDEO) != true) {
+                    val next = current + 1
+                    c.replaceMediaItems(next, c.mediaItemCount, listOf(item))
+                    c.seekTo(next, startPosition)
+                } else {
+                    c.setMediaItem(item, startPosition)
+                }
+                c.prepare()
+                c.play()
+            } catch (error: RuntimeException) {
+                AppLog.add("ОШИБКА запуска Media3: " + PlaybackReport.describe(error))
+                unavailable()
+                return@connect
             }
-            c.prepare()
-            c.play()
-            hook(app, c)
             if (fill && !Cast.isPlayingRemotely) fill(app, gen)
         }
     }
