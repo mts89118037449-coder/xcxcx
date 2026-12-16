@@ -277,37 +277,16 @@ object TrackActions {
     }
 }
 
-internal fun showChoiceSheet(
-    activity: Activity,
-    title: String,
-    choices: List<Pair<String, String>>,
-    selected: Int = -1,
-    action: (Int) -> Unit,
-) {
-    val dialog = BottomSheetDialog(activity)
-    val onSurface = 0xFFF8F7FC.toInt()
-    val muted = 0xFFB8B3C8.toInt()
-    val valueAccent = 0xFFD8B4FE.toInt()
-    val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
-    val fontMed = ResourcesCompat.getFont(activity, R.font.onest_medium)
-    val fontReg = ResourcesCompat.getFont(activity, R.font.onest_regular)
+internal class ChoiceCards(private val activity: Activity) {
+    private val onSurface = 0xFFF8F7FC.toInt()
+    private val muted = 0xFFB8B3C8.toInt()
+    private val valueAccent = 0xFFD8B4FE.toInt()
+    private val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
+    private val fontMed = ResourcesCompat.getFont(activity, R.font.onest_medium)
+    private val fontReg = ResourcesCompat.getFont(activity, R.font.onest_regular)
 
-    val root = LinearLayout(activity).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(activity.dp(18), 0, activity.dp(18), activity.dp(20))
-    }
-    root.addView(glassDragHandle(activity))
-    root.addView(TextView(activity).apply {
-        text = title
-        textSize = 21f
-        setTextColor(onSurface)
-        if (fontSemi != null) typeface = fontSemi
-        setPadding(activity.dp(6), 0, activity.dp(6), activity.dp(12))
-    })
-    val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-    choices.forEachIndexed { index, (label, detail) ->
-        val chosen = index == selected
-        val card = LinearLayout(activity).apply {
+    fun row(label: String, detail: String, chosen: Boolean, click: () -> Unit): View {
+        return LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             minimumHeight = activity.dp(50)
             gravity = Gravity.CENTER_VERTICAL
@@ -337,8 +316,40 @@ internal fun showChoiceSheet(
                 setTextColor(muted)
                 setPadding(0, activity.dp(3), 0, 0)
             })
-            setOnClickListener { dialog.dismiss(); action(index) }
+            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33C4B5FD), null,
+                GradientDrawable().apply { cornerRadius = activity.dp(15).toFloat(); setColor(Color.WHITE) })
+            setOnClickListener { click() }
         }
+    }
+}
+
+internal fun showChoiceSheet(
+    activity: Activity,
+    title: String,
+    choices: List<Pair<String, String>>,
+    selected: Int = -1,
+    action: (Int) -> Unit,
+) {
+    val dialog = BottomSheetDialog(activity)
+    val cards = ChoiceCards(activity)
+    val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
+    val onSurface = 0xFFF8F7FC.toInt()
+    val root = LinearLayout(activity).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(activity.dp(18), 0, activity.dp(18), activity.dp(20))
+    }
+    root.addView(glassDragHandle(activity))
+    root.addView(TextView(activity).apply {
+        text = title
+        textSize = 21f
+        setTextColor(onSurface)
+        if (fontSemi != null) typeface = fontSemi
+        setPadding(activity.dp(6), 0, activity.dp(6), activity.dp(12))
+    })
+    val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+    choices.forEachIndexed { index, (label, detail) ->
+        val chosen = index == selected
+        val card = cards.row(label, detail, chosen) { dialog.dismiss(); action(index) }
         list.addView(card, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,

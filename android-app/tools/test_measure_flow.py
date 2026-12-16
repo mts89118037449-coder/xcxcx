@@ -24,3 +24,14 @@ Flags,IntendedVsync,FrameCompleted,
     def test_ignore_other_preferences(self):
         raw = '<map><string name="true-false">23,42</string><string name="other">0</string></map>'
         self.assertEqual(starts(raw), {"vpn_resolve":summary([23,42])})
+
+    def test_release_detects_restart_and_does_not_read_preferences(self):
+        import measure_flow
+        from unittest.mock import patch
+        with patch("sys.argv", ["measure_flow", "--variant", "release", "--hz", "120"]), \
+             patch("measure_flow.time.sleep"), patch("builtins.print"), \
+             patch("measure_flow.subprocess.check_output", side_effect=["11", "", "12", "Phone", "37"]) as adb:
+            with self.assertRaises(SystemExit) as exit_result:
+                measure_flow.main()
+            self.assertEqual(exit_result.exception.code, 1)
+            self.assertFalse(any("run-as" in call.args[0] for call in adb.call_args_list))

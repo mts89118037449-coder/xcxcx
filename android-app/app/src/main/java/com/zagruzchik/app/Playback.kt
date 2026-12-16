@@ -441,6 +441,7 @@ object Playback {
         } else {
             main.postDelayed({ if (aheadGen == gen) { aheadGen = -1; prefetchAhead(nextToAdd) } }, 1500)
         }
+        PlaybackReport.mark(PlaybackReport.Stage.RESOLVE)
         if (openScreen) {
             val intent = Intent(ctx, NowPlayingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
             if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -713,6 +714,7 @@ object Playback {
         connect(app, true, ::unavailable) { c ->
             if (gen != queueGen) return@connect
             activeQueueGen = gen
+            PlaybackReport.mark(PlaybackReport.Stage.PREPARE)
             try {
                 val current = c.currentMediaItemIndex
                 if (retainHistoryGen == gen && current in 0 until c.mediaItemCount &&
@@ -855,7 +857,10 @@ object Playback {
                         if (j > 0 && c.currentMediaItem == mediaItem && c.getMediaItemAt(j - 1) == preview) c.removeMediaItem(j - 1)
                     }
                 }
-                learn(reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK)
+                learn(reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK,
+                    reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                        reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT)
+                listenedDuration = duration(c)
                 nowPlayingKey = mediaItem?.mediaMetadata?.title?.toString()?.let { Library.key(Track(it, mediaItem.mediaMetadata.artist?.toString().orEmpty())) }
                 current = mediaItem?.takeIf { it.mediaMetadata.extras?.getBoolean(X_PREVIEW) != true }
                     ?.mediaMetadata?.let { m -> m.title?.toString()?.let { Track(it, m.artist?.toString().orEmpty()) } }
@@ -965,8 +970,12 @@ object Playback {
             // Фрагмент закончился, а полная версия ещё не готова — не тишина, а «подхватываю».
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (hooked === c) {
+                    PlaybackReport.mark(if (isPlaying) PlaybackReport.Stage.PLAYING else PlaybackReport.Stage.PAUSE)
                     SoundDesk.clock(isPlaying)
-                    if(isPlaying) ensureCrossfadeMonitor(app,c)
+                    if (isPlaying) {
+                        listenedDuration = duration(c)
+                        ensureCrossfadeMonitor(app,c)
+                    }
                     if (!isPlaying) savePosition(position(c))
                     main.removeCallbacks(samplePosition)
                     if (isPlaying) samplePosition.run() else if (position(c) > 0L) lastPosition = position(c)
@@ -1132,7 +1141,7 @@ object Playback {
                     val ms = System.currentTimeMillis() - bufferingAt; bufferingAt = 0
                     if (ms > 700 && c.currentPosition > 1500) AppLog.add("ПОДГРУЗКА закончилась: ждали ${ms / 100 / 10.0} с")
                 } else if (state == androidx.media3.common.Player.STATE_ENDED) AppLog.add("ОЧЕРЕДЬ ПРОИГРЫВАТЕЛЯ КОНЧИЛАСЬ (следующая не была готова)")
-                if (state == androidx.media3.common.Player.STATE_ENDED) { learn(skipped = false); current = null }
+                if (state == androidx.media3.common.Player.STATE_ENDED) { learn(skipped = false, naturalEnd = true); current = null }
                 if (state == androidx.media3.common.Player.STATE_ENDED &&
                     c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(X_PREVIEW) == true && waitingFull != null
                 ) Pending.set(waitingFull, loading = true, error = null)
@@ -1145,20 +1154,22 @@ object Playback {
 
     // Что играет и с какого момента — чтобы понять, дослушали песню или пролистнули.
     private var current: Track? = null
+    private var listenedDuration = 0L
 
 
     /** Предпочтения: дослушано (больше 30 с) — нравится, переключено раньше — нет. В Ауре — живая перестройка очереди. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun learn(skipped: Boolean) {
+    private fun learn(skipped: Boolean, naturalEnd: Boolean) {
         val t = current?.takeIf { it.title.isNotBlank() && !it.artist.equals("Скачано") } ?: return
         val wasPrev = skipped && ignoreNextSkip
         if (wasPrev) ignoreNextSkip = false
         val listened = SoundDesk.elapsed()
         SoundDesk.record(t, listened)
         if (!wasPrev) {
+            val finished = naturalEnd && Taste.completed(listened, listenedDuration)
             when {
-                skipped && listened < 30_000 -> Taste.skipped(t)
-                listened >= 30_000 -> Taste.played(t)
+                finished || listened >= 30_000 -> Taste.played(t, finished)
+                skipped -> Taste.skipped(t)
             }
         }
         // Темп и доля баса, измеренные в звуке, — в теги песни (только если дослушали хотя бы 30 с).
@@ -1242,7 +1253,11 @@ object Playback {
                     } else cancelPendingSkip()
                 }
                 skipDispatch = dispatch
-                main.postDelayed(dispatch, if (Streams.cachedFor(queue[target].track) != null || queue[target].local != null) 35L else 75L)
+                val q = queue[target]
+                val ready = q.local != null || q.directUrl != null || MediaCache.has(q.track) ||
+                    (q.pageUrl == null && (Streams.cachedFor(q.track) != null ||
+                        HeadCache.entry(q.track)?.let(HeadCache::ready) == true))
+                if (ready) main.post(dispatch) else main.postDelayed(dispatch, 65L)
             } else if (radioGen == queueGen || auraGen == queueGen) {
                 requestedIndex = nextToAdd
                 if (auraGen == queueGen) maybeRefillAura(app, queueGen, force = true)

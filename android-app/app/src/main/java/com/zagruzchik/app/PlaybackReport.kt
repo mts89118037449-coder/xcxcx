@@ -9,6 +9,10 @@ import java.io.File
 internal object PlaybackReport {
     private const val NAME = "last-failure.txt"
     private var shown = false
+    @Volatile private var stage = "startup"
+
+    enum class Stage { OPEN_PLAYER, RESOLVE, PREPARE, PLAYING, PAUSE }
+    fun mark(value: Stage) { stage = value.name }
 
     // Never include messages, paths, URLs, queue contents or account identifiers.
     fun describe(error: Throwable): String = buildString {
@@ -30,7 +34,7 @@ internal object PlaybackReport {
         Thread.setDefaultUncaughtExceptionHandler { thread, failure ->
             try {
                 runCatching {
-                    file.writeText("SoundAura $version / API ${android.os.Build.VERSION.SDK_INT}\n" + describe(failure))
+                    file.writeText("SoundAura $version / API ${android.os.Build.VERSION.SDK_INT} / $stage\n" + describe(failure))
                 }
             } finally {
                 previous.uncaughtException(thread, failure)

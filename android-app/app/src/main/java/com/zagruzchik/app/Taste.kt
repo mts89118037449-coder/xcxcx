@@ -14,7 +14,7 @@ import kotlin.math.pow
  * Отсюда «умная» сортировка медиатеки и порядок песен в радио. Хранится только на телефоне.
  */
 object Taste {
-    private class Stat(var plays: Int = 0, var skips: Int = 0, var last: Long = 0, var lastPlay: Long = 0, val slots: IntArray = IntArray(4))
+    private class Stat(var plays: Int = 0, var skips: Int = 0, var last: Long = 0, var lastPlay: Long = 0, val slots: IntArray = IntArray(4), var finishes: Int = 0)
 
     private const val HALF_LIFE_MS = 21.0 * 86_400_000.0
     private const val ARTIST_COOLDOWN_MS = 2 * 3_600_000.0
@@ -99,6 +99,7 @@ object Taste {
                 val a = t.optJSONArray(k) ?: return@forEach
                 val stat = tracks.getOrPut(k) { Stat() }
                 stat.plays = maxOf(stat.plays, a.optInt(0).coerceIn(0, 1_000_000))
+                stat.finishes = maxOf(stat.finishes, a.optInt(8).coerceIn(0, stat.plays))
                 stat.skips = maxOf(stat.skips, a.optInt(1).coerceIn(0, 1_000_000))
                 stat.last = maxOf(stat.last, a.optLong(2).coerceAtMost(System.currentTimeMillis()))
                 stat.lastPlay = maxOf(stat.lastPlay, a.optLong(7, if (stat.skips == 0 && stat.plays > 0) stat.last else 0L).coerceAtMost(stat.last))
@@ -180,9 +181,15 @@ object Taste {
     @Volatile private var warming = false
 
     /** Дослушали (или почти) — плюс песне и исполнителю. */
-    @Synchronized fun played(t: Track) {
+    internal fun completed(ms: Long, duration: Long) =
+        duration in 10_000L..86_400_000L && ms >= duration * 9 / 10
+
+    @Synchronized fun finishes(t: Track) = tracks[Library.key(t)]?.finishes ?: 0
+
+    @Synchronized fun played(t: Track, finished: Boolean = false) {
         val s = tracks.getOrPut(Library.key(t)) { Stat() }
         s.plays++
+        if (finished) s.finishes++
         s.last = System.currentTimeMillis()
         s.lastPlay = s.last
         windows.record(Library.key(t), s.last)
@@ -270,6 +277,7 @@ object Taste {
             val ageMs = (now - s.lastPlay).coerceAtLeast(0L)
             val decay = timeDecay(ageMs)
             x += 2.0 * ln(1.0 + s.plays) * (0.65 * periodWeight(ageMs) / 0.35 + 0.35 * decay) - 1.5 * s.skips * timeDecay(now - s.last)
+            x += 1.25 * decay * s.finishes / (s.plays + 2.0)
             val totalSlots = s.slots.sum()
             val slotHits = s.slots[currentDaySlot()]
             if (totalSlots > 0 && slotHits > 0) {
@@ -330,7 +338,7 @@ object Taste {
         val t = JSONObject()
         tracks.forEach { (k, s) ->
             t.put(k, JSONArray().put(s.plays).put(s.skips).put(s.last)
-                .put(s.slots[0]).put(s.slots[1]).put(s.slots[2]).put(s.slots[3]).put(s.lastPlay))
+                .put(s.slots[0]).put(s.slots[1]).put(s.slots[2]).put(s.slots[3]).put(s.lastPlay).put(s.finishes))
         }
         val a = JSONObject()
         artists.forEach { (k, n) -> a.put(k, n) }

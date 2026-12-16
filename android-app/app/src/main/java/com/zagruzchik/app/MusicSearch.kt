@@ -1207,6 +1207,7 @@ object Streams {
             val sources = WebSearch.playbackSources
             val names = VpnSourceMemory.orderSources(vpnOn, sources.keys.toList())
             return names.mapNotNull { name ->
+                if (name == "Live Music Archive" && !TrackMatcher.sameVersion(t.title, t.title + " live")) return@mapNotNull null
                 val lookup = sources.getValue(name)
                 launchIfHealthy(name) {
                     searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) {
@@ -1337,7 +1338,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse, ccMixter, Scott Buckley," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive и Netlabels.")
+            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse, ccMixter, Scott Buckley," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive, Live Music Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }

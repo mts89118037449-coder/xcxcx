@@ -35,6 +35,13 @@ object ReleaseCheck {
         }
     }
 
+    internal fun newer(assets: List<Asset>, installed: Long): List<Asset> {
+        fun build(asset: Asset) = Regex("-([0-9]{3,})(?:-fix)?[.]apk$", RegexOption.IGNORE_CASE)
+            .find(asset.url)?.groupValues?.get(1)?.toLongOrNull()
+        return assets.filter { (build(it) ?: Long.MAX_VALUE) > installed }
+            .sortedByDescending { build(it) ?: 0L }
+    }
+
     fun show(a:Activity) {
         val p = a.getSharedPreferences("releases",0)
         val beta = p.getBoolean("beta",false)
@@ -51,8 +58,10 @@ object ReleaseCheck {
                         val result = runCatching { releases(JSONArray(Http.get("https://api.github.com/repos/$repo/releases?per_page=20",timeoutMs=8000)),beta) }
                         a.runOnUiThread {
                             if (a.isDestroyed || a.isFinishing) return@runOnUiThread
-                            val items = result.getOrNull().orEmpty()
-                            if (items.isEmpty()) a.auraSnack(if(result.isFailure) "GitHub не ответил" else "Нет подходящих APK с контрольной суммой")
+                            val installed = a.packageManager.getPackageInfo(a.packageName, 0)
+                            val items = newer(result.getOrNull().orEmpty(),
+                                if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong())
+                            if (items.isEmpty()) a.auraSnack(if(result.isFailure) "GitHub не ответил" else "В этом канале нет подходящих новых APK")
                             else showChoiceSheet(a,"Выпуски · проверка перед установкой",items.map { it.name to (it.size/1048576).toString()+" МБ · "+it.notes }) { download(a,items[it]) }
                         }
                     }

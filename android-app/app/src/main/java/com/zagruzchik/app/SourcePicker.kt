@@ -82,19 +82,11 @@ object SourcePicker {
             }
             onChosen()
         }
+        val cards = ChoiceCards(a)
         fun row(text: String, sub: String?, selected: Boolean, click: () -> Unit) {
-            rows.addView(LinearLayout(a).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11)); isClickable = true; isFocusable = true
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = a.dp(16).toFloat()
-                    setColor(if (selected) 0x383D9AFD else 0x0DFFFFFF)
-                    if (selected) setStroke(a.dp(1), 0x808BC6FF.toInt())
-                }
-                addView(TextView(a).apply { this.text = if (selected) "✓  $text" else text; typeface = ResourcesCompat.getFont(a, R.font.onest_medium); textSize = 16f; setTextColor(if (selected) Color.WHITE else onSurface) })
-                if (!sub.isNullOrBlank()) addView(TextView(a).apply { this.text = sub; textSize = 12f; setTextColor(if (selected) 0xDDFFFFFF.toInt() else muted) })
-                setOnClickListener { click() }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(6) })
+            rows.addView(cards.row(text, sub.orEmpty(), selected, click), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = a.dp(8) })
         }
         if (SoundDesk.playingKey == Library.key(t)) row("Текст песни", "Открыть с переводом или в оригинале", false) {
             dialog.dismiss()

@@ -19,7 +19,7 @@ class App : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0
             override fun onActivityStarted(activity: Activity) { started++; UiWatchdog.visible(true) }
-            override fun onActivityStopped(activity: Activity) { started--; UiWatchdog.visible(started > 0) }
+            override fun onActivityStopped(activity: Activity) { started--; UiWatchdog.visible(started > 0); if (started == 0) LocalSnapshots.schedule(this@App) }
             override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
             override fun onActivityResumed(activity: Activity) = Unit
             override fun onActivityPaused(activity: Activity) = Unit
@@ -40,10 +40,11 @@ class App : Application() {
         MiniBar.install(this)
         Jobs.init(this)
         Library.init(this)
-        Library.listen { AuraWidgetProvider.refreshLike(this) }
+        Library.listen { AuraWidgetProvider.refreshLike(this); LocalSnapshots.schedule(this) }
         History.init(this)
         Taste.init(this)
         News.init(this)
+        LocalSnapshots.schedule(this)
         SoundJobs.schedule(this)
         // Всё, что не нужно в первую секунду, — не в главном потоке: окно открывается быстрее.
         Thread({

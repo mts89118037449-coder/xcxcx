@@ -32,6 +32,8 @@ class DiscBack : Drawable() {
     private var rainbow: Shader? = null
     private var gloss: Shader? = null
     private var builtFor = 0f
+    private var centerX = Float.NaN
+    private var centerY = Float.NaN
     private fun build(cx: Float, cy: Float, r: Float) {
         builtFor = r
         base = RadialGradient(cx, cy, r, intArrayOf(0xFFB9BCC6.toInt(), 0xFFE9EAF0.toInt(), 0xFFC4C7D1.toInt(), 0xFFF4F5F8.toInt(), 0xFFAEB1BC.toInt()),
@@ -53,9 +55,13 @@ class DiscBack : Drawable() {
         val cx = b.exactCenterX(); val cy = b.exactCenterY()
         val r = minOf(b.width(), b.height()) / 2f
         if (r <= 0f) return
-        if (builtFor != r) build(cx, cy, r)
+        if (builtFor != r || centerX != cx || centerY != cy) {
+            centerX = cx
+            centerY = cy
+            build(cx, cy, r)
+        }
         paint.color = Color.WHITE
-        val flash = pulse
+        val flash = pulse.coerceIn(0f, 1f)
         val angle = 24f + 7f * flash
         paint.shader = base; paint.alpha = 255
         canvas.drawCircle(cx, cy, r, paint)
@@ -75,6 +81,15 @@ class DiscBack : Drawable() {
             line.color = if (i % 2 == 0) 0x16000000 else 0x20FFFFFF
             canvas.drawCircle(cx, cy, r * k, line)
             k += 0.014f; i++
+        }
+        // Opposite highlights on the moulded rim follow the reflection.
+        line.strokeWidth = maxOf(1f, r * 0.006f)
+        for (side in 0..1) {
+            val start = angle + 180f * side
+            line.color = 0x99F7FAFF.toInt()
+            canvas.drawArc(cx-r*.984f, cy-r*.984f, cx+r*.984f, cy+r*.984f, start, 34f, false, line)
+            line.color = 0x55173057
+            canvas.drawArc(cx-r*.974f, cy-r*.974f, cx+r*.974f, cy+r*.974f, start+3f, 31f, false, line)
         }
         // Прозрачная середина диска и ободок.
         paint.color = 0x55E9EAF0; canvas.drawCircle(cx, cy, r * 0.33f, paint)

@@ -61,6 +61,7 @@ object WebSearch {
         Source("Википедия RU", ::russianFiles),
         Source(ARCHIVE, ::archive),
         Source(NETLABELS, ::netlabels),
+        Source("Live Music Archive", ::liveMusic),
         Source("Bandcamp", ::bandcamp),
         Source("Wikimedia Commons", ::commons),
         Source("Dailymotion", ::dailymotion),
@@ -166,6 +167,7 @@ object WebSearch {
         "Bandcamp" to ::bandcamp,
         ARCHIVE to ::archive,
         NETLABELS to ::netlabels,
+        "Live Music Archive" to ::liveMusic,
         "Wikimedia Commons" to ::commons,
         "Mixcloud" to ::mixcloud,
         "KUTX" to kutx,
@@ -408,14 +410,27 @@ object WebSearch {
             WebResult("https://$host$path", title, artist, 0, "Bandcamp")
         }.distinctBy { it.url }.take(8).toList()
 
-    private fun archive(q: String): List<WebResult> = archiveSearch(q, ARCHIVE, "AND NOT collection:(netlabels OR musopen OR freemusicarchive)")
+    private fun archive(q: String): List<WebResult> = archiveSearch(q, ARCHIVE, "AND NOT collection:(netlabels OR musopen OR freemusicarchive OR etree)")
+
+    private fun liveMusic(q: String) = archiveSearch(q, "Live Music Archive",
+        """AND collection:etree AND (format:"Flac" OR format:"VBR MP3") AND NOT access-restricted-item:true""", "etree")
+
+    internal fun archiveTitle(source: String, title: String): String =
+        if (source == "Live Music Archive" && "live" !in TrackMatcher.extractVersionTags(title))
+            "$title (Live)" else title
+
+    internal fun archiveAudio(files: org.json.JSONArray) = (0 until files.length()).mapNotNull { files.optJSONObject(it) }
+        .filterNot { it.optBoolean("private") || it.optString("name").isBlank() ||
+            it.optString("name").split('/').any { part -> part == ".." || part == "." } }
+        .filter { it.optString("format").uppercase() in setOf("VBR MP3", "MP3", "128KBPS MP3", "64KBPS MP3", "OGG VORBIS", "FLAC", "AAC", "M4A") }
+        .sortedByDescending { it.optString("format").equals("FLAC", true) }
 
     private fun netlabels(q: String): List<WebResult> = archiveSearch(q, NETLABELS, "AND collection:netlabels")
 
-    private fun archiveSearch(q: String, source: String, collectionFilter: String): List<WebResult> {
+    private fun archiveSearch(q: String, source: String, collectionFilter: String, media: String = "audio"): List<WebResult> {
         val docs = JSONObject(Http.get(
             "https://archive.org/advancedsearch.php?rows=6&output=json&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&q=" +
-                Http.enc("($q) AND mediatype:audio $collectionFilter"), timeoutMs = 3500,
+                Http.enc("($q) AND mediatype:$media $collectionFilter"), timeoutMs = 3500,
         )).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
         val ids = (0 until docs.length()).map { docs.getJSONObject(it).optString("identifier") }.filter { it.isNotEmpty() }
         val items = ids.map { id -> archivePool.submit<List<WebResult>> { runCatching { archiveItem(id, q, source) }.getOrDefault(emptyList()) } }
@@ -433,17 +448,17 @@ object WebSearch {
     private fun archiveItem(id: String, q: String, source: String): List<WebResult> {
         val m = JSONObject(Http.get("https://archive.org/metadata/$id", timeoutMs = 5000))
         val meta = m.optJSONObject("metadata") ?: JSONObject()
+        if (m.optBoolean("is_dark") || meta.optBoolean("access-restricted-item")) return emptyList()
         val creator = meta.optString("creator")
         val files = m.optJSONArray("files") ?: return emptyList()
-        val audio = (0 until files.length()).map { files.getJSONObject(it) }
-            .filter { it.optString("format") in setOf("VBR MP3", "MP3", "128Kbps MP3", "64Kbps MP3", "Ogg Vorbis", "FLAC", "AAC", "M4A") }
+        val audio = archiveAudio(files)
         val cover = "https://archive.org/services/img/$id"
-        val results = audio.sortedByDescending { it.optString("format") == "FLAC" }.map { f ->
+        val results = audio.map { f ->
             val name = f.optString("name")
             val title = f.optString("title").ifEmpty { name.substringAfterLast('/').substringBeforeLast('.') }
             WebResult(
                 "https://archive.org/download/$id/" + name.split('/').joinToString("/") { android.net.Uri.encode(it) },
-                title, f.optString("creator").ifEmpty { f.optString("artist").ifEmpty { creator } },
+                archiveTitle(source, title), f.optString("creator").ifEmpty { f.optString("artist").ifEmpty { creator } },
                 f.optString("length").toDoubleOrNull()?.toInt() ?: 0, source, cover, direct = true, pageUrl = "https://archive.org/details/$id",
             )
         }

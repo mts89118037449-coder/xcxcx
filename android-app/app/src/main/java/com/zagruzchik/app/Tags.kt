@@ -232,7 +232,7 @@ object Recs {
     fun today(ctx: Context, n: Int = 30): List<Track> {
         val favoriteArtists = Taste.favoriteArtists(8)
         val profileKey = listOf(
-            "ranking14",favoriteArtists.map(Match::norm),
+            "ranking14-completions",favoriteArtists.map(Match::norm),
             Library.favorites.map(Library::key),
             History.all.take(10).map { Library.key(it.track) },
             System.currentTimeMillis() / 1800000L,
@@ -343,18 +343,22 @@ object Recs {
                     val artist = Match.norm(t.artist.substringBefore(","))
                     val history = recent[artist].orEmpty()
                     val freshness = history.maxOfOrNull { Taste.periodWeight(System.currentTimeMillis() - it.time) / 0.35 } ?: 0.0
-                    val repeats = history.sumOf { (Taste.repeats(it.track) - 1).coerceAtLeast(0) } / 6.0
+                    val unique = history.distinctBy { Library.key(it.track) }
+                    val finishes = unique.sumOf { Taste.finishes(it.track) }
+                    val repeats = unique.sumOf { (Taste.repeats(it.track) - 1).coerceAtLeast(0) } / 6.0
                     val affinity = Taste.mixScore(freshness, repeats, likes[artist]?.maxOrNull() ?: 0.0,
                         cos, if (artist in favKeys) 1.0 else 0.0)
                     val live = Tags.cosineScore(liveTags, Tags.of(t))
                     why[Library.key(t)] = buildList {
                         if (history.isNotEmpty()) add("Слушали исполнителя за последние 14 дней")
+                        if (finishes > 0) add("Дослушивали песни исполнителя до конца")
+                        if (repeats > 0) add("Возвращались к песням исполнителя")
                         if (artist in likes) add("Есть в недавних лайках")
                         if (live>0) add("Общие теги с текущей сессией")
                         if (cos>0) add("Совпадения с профилем · "+Tags.of(t).filter { it in profile }.sortedByDescending { profile[it] }.take(3).joinToString())
                         if (isEmpty()) add("Открытие вне привычного круга")
                     }.joinToString("\n")
-                    t to (live * 0.9 + FlowTools.vote(t) + base * 0.45 + 4.0 * (affinity + if (artist !in favKeys && history.isEmpty()) 0.05 else 0.0))
+                    t to (0.35 * freshness * finishes.coerceAtMost(3) / 3 + live * 0.9 + FlowTools.vote(t) + base * 0.45 + 4.0 * (affinity + if (artist !in favKeys && history.isEmpty()) 0.05 else 0.0))
                 }
                 .toMutableList()
 

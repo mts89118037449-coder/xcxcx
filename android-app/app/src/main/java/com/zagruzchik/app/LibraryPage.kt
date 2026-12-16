@@ -490,7 +490,7 @@ class LibraryPage(
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
         actionLine("Сортировка   ·   " + sort.label + "  ⌄") {
-            showChoiceSheet(a, "Сортировка", Sort.entries.map { it.label to if (it == sort) "Выбрано" else "" }) { i ->
+            showChoiceSheet(a, "Сортировка", Sort.entries.map { it.label to "" }, sort.ordinal) { i ->
                 sort = Sort.entries[i]
                 libPrefs.edit().putString("sort",sort.name).apply()
                 refresh(true)

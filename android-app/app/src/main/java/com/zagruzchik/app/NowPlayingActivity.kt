@@ -101,6 +101,7 @@ class NowPlayingActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        PlaybackReport.mark(PlaybackReport.Stage.OPEN_PLAYER)
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0,0) }

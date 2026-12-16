@@ -1,4 +1,4 @@
-"""Measure an already-running internal build. Never taps the device or reads track names."""
+"""Measure an already-running internal or release build. Never taps the device or reads track names."""
 import argparse
 import csv
 import json
@@ -7,7 +7,7 @@ import subprocess
 import time
 from xml.etree import ElementTree
 
-PACKAGE = "com.zagruzchik.app.internal"
+PACKAGES = {"internal": "com.zagruzchik.app.internal", "release": "com.zagruzchik.app"}
 
 
 def summary(values):
@@ -58,6 +58,7 @@ def starts(xml):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial")
+    parser.add_argument("--variant", choices=PACKAGES, default="internal")
     parser.add_argument("--hz", type=int, choices=[60, 90, 120, 144], required=True)
     parser.add_argument("--seconds", type=int, default=15)
     args = parser.parse_args()
@@ -68,20 +69,33 @@ def main():
     def shell(*cmd):
         return subprocess.check_output(adb + ["shell", *cmd], text=True, timeout=20)
 
-    if not shell("pidof", PACKAGE).strip():
-        parser.error("Start SoundAura 14 Dev first.")
-    shell("dumpsys", "gfxinfo", PACKAGE, "reset")
+    package = PACKAGES[args.variant]
+    def process():
+        try:
+            return shell("pidof", package).strip()
+        except subprocess.CalledProcessError:
+            return ""
+
+    initial = process()
+    if not initial:
+        parser.error(f"Start {package} first.")
+    shell("dumpsys", "gfxinfo", package, "reset")
     time.sleep(args.seconds)
-    result = frames(shell("dumpsys", "gfxinfo", PACKAGE, "framestats"), args.hz)
+    same_process = process() == initial
+    result = frames(shell("dumpsys", "gfxinfo", package, "framestats"), args.hz) if same_process else None
     report = {"model": shell("getprop", "ro.product.model").strip(),
               "api": shell("getprop", "ro.build.version.sdk").strip(),
+              "package": package, "same_process": same_process,
               "fallback_hz": args.hz, "recent_frames": result}
-    try:
-        xml = shell("run-as", PACKAGE, "cat", "shared_prefs/starts13.xml")
-        report["recent_player_starts"] = starts(xml)
-    except (subprocess.CalledProcessError, ElementTree.ParseError):
-        report["recent_player_starts"] = None
+    if args.variant == "internal" and same_process:
+        try:
+            xml = shell("run-as", package, "cat", "shared_prefs/starts13.xml")
+            report["recent_player_starts"] = starts(xml)
+        except (subprocess.CalledProcessError, ElementTree.ParseError):
+            report["recent_player_starts"] = None
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    if not result or not result["count"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

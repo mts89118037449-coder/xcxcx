@@ -350,7 +350,9 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             // Multiple visible surfaces may render the same Choreographer frame.
             if(frameTimeNanos > sharedFrameNanos) {
                 val step=computeDeltaSeconds(sharedFrameNanos,frameTimeNanos)
-                val energy=(smoothBass-IDLE_BASS).coerceIn(0f,1f)
+                val energy = ((smoothBass-IDLE_BASS).coerceAtLeast(0f) +
+                    0.45f * (smoothMid-IDLE_MID).coerceAtLeast(0f) +
+                    0.2f * (smoothHigh-IDLE_HIGH).coerceAtLeast(0f)).coerceAtMost(1f)
                 sharedElapsedSec=(sharedElapsedSec+step*motionScale*(1f+0.42f*energy))%TIME_WRAP_SEC
                 sharedFrameNanos=frameTimeNanos
             }
@@ -388,7 +390,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             val beatNow = runCatching { BeatSink.beatNow() }.getOrNull()
             val bandBass = if (bands != null && bands.size >= 3) bands[0].coerceIn(0f, 1f) else IDLE_BASS
             val rawBass = maxOf(bandBass, (beatNow ?: 0f) * 1.15f).coerceIn(0f, 1f)
-            val rawMid = if (bands != null && bands.size >= 3) bands[1].coerceIn(0f, 1f) else IDLE_MID
+            val rawMid = if (bands != null && bands.size >= 3)
+                maxOf(bands[1], bands.getOrNull(3) ?: 0f).coerceIn(0f, 1f) else IDLE_MID
             val rawHigh = if (bands != null && bands.size >= 3) bands[2].coerceIn(0f, 1f) else IDLE_HIGH
 
             val targetBass = IDLE_BASS + (rawBass - IDLE_BASS) * smoothPlaybackIntensity

@@ -63,7 +63,7 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
         // Три полосы — бас (до ~150 Гц), середина (голос, гитары, клавиши — до ~2 кГц) и верх (тарелки, хэты, шипящие).
         // Уровень каждой (0..1, относительно её собственного среднего) и «ноты» — всплески в каждой полосе, по шкале записи.
-        private val silentBands = FloatArray(3)
+        private val silentBands = FloatArray(4)
         private val levels = ConcurrentLinkedDeque<Pair<Long, FloatArray>>()
         private val notes = ConcurrentLinkedDeque<Triple<Long, Int, Float>>()   // (время в записи, полоса 0..2, сила)
 
@@ -130,6 +130,8 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     // Детектор: энергия баса (ниже ~150 Гц) в окнах ~23 мс; всплеск над средним уровнем — удар.
     private var bassLp = FloatArray(2)
     private var energy = 0f
+    private var floating = false
+    private var centerEnergy = 0f
     private var inWindow = 0
     private var average = 0f
     private var lastBeatUs = Long.MIN_VALUE / 2
@@ -141,7 +143,8 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private val lastNoteUs = LongArray(3) { Long.MIN_VALUE / 2 }
 
     override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
-        enabled = MimeTypes.AUDIO_RAW == inputFormat.sampleMimeType && inputFormat.pcmEncoding == C.ENCODING_PCM_16BIT &&
+        floating = inputFormat.pcmEncoding == C.ENCODING_PCM_FLOAT
+        enabled = MimeTypes.AUDIO_RAW == inputFormat.sampleMimeType && (floating || inputFormat.pcmEncoding == C.ENCODING_PCM_16BIT) &&
             inputFormat.channelCount > 0 && inputFormat.sampleRate > 0
         if (enabled) {
             channels = inputFormat.channelCount
@@ -168,19 +171,22 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
     private fun analyze(b: ByteBuffer, ptsUs: Long) {
         val draw = visualActive()
-        val step = channels * 2
+        val step = channels * (if (floating) 4 else 2)
         var frame = 0L
         while (b.remaining() >= step) {
+            var midSum = 0f
             for (ch in 0 until channels) {
-                val sample = b.short / 32768f
+                val sample = AudioMotion.sample(b, floating)
                 bassLp[ch] += bassAlpha * (sample - bassLp[ch])
                 midLp[ch] += midAlpha * (sample - midLp[ch])
                 val mid = midLp[ch] - bassLp[ch]
                 val high = sample - midLp[ch]
+                midSum += mid
                 energy += bassLp[ch] * bassLp[ch]
                 bandE[1] += mid * mid
                 bandE[2] += high * high
             }
+            centerEnergy += midSum * midSum
             frame++
             if (++inWindow >= window) {
                 val samples = window * channels
@@ -202,10 +208,12 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
                 synchronized(intervals) {
                     bassSum += e; allSum += e + bandE[1] / samples + bandE[2] / samples
                 }
-                val lv = if (draw) FloatArray(3) else null
+                val lv = if (draw) FloatArray(4) else null
                 // Вес полосы — её доля в общем звуке: раньше каждая полоса мерилась сама с собой, и тихая гитара давала столько же
                 // «нот», сколько громкая, а тяжёлый бас среди них терялся (владелец 20.11: «гитара перебивает всё, бассы не чувствуются»).
                 val total = bandE.sum() / samples + 1e-9f
+                if (lv != null) lv[3] = AudioMotion.centerPresence(centerEnergy / samples / channels, bandE[1] / samples, total)
+                centerEnergy = 0f
                 for (b in 0..2) {
                     val eb = bandE[b] / samples
                     val floor = if (b == 2) 0.00002f else 0.0001f
@@ -247,7 +255,7 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         // Перемотка или новая запись: прежние удары больше не прозвучат, шкала времени начинается заново.
         beats.clear(); levels.clear(); notes.clear(); midLp.fill(0f); previousEnergy.fill(0f); bandE.fill(0f); bandAvg.fill(0f); lastNoteUs.fill(Long.MIN_VALUE / 2); lastPts = Long.MIN_VALUE; lastBeatUs = Long.MIN_VALUE / 2
         timeline++
-        bassLp.fill(0f); energy = 0f; inWindow = 0; average = 0f
+        bassLp.fill(0f); centerEnergy = 0f; energy = 0f; inWindow = 0; average = 0f
         lastPlayed = 0L; posAt = 0L
         super.flush()
     }

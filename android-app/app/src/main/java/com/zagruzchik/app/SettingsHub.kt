@@ -886,6 +886,10 @@ object SettingsHub {
                     dismiss()
                     onImportFile()
                 },
+                RowItem(icon = R.drawable.ic_schedule, title = "Автокопии профиля",
+                    value = "На устройстве", hint = "После изменений медиатеки и выхода из приложения. Удаляются вместе с приложением.") {
+                    openChildSheet(a, dismiss) { LocalSnapshots.show(a, onQrRestored) }
+                },
                 RowItem(icon = R.drawable.ic_schedule, title = "Копия перед импортом",
                     value = "На устройстве", hint = "Вернуть настройки и добавить недостающие записи без удаления новых") {
                     dismiss()

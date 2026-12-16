@@ -176,23 +176,32 @@ class PlaybackService : MediaLibraryService() {
                 SoundModes.setPlaying(isPlaying)
                 pushDiscordPresence()
             }
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (player.playbackState != Player.STATE_READY || !events.containsAny(
+                        Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TRACKS_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED)) return
+                val selected = player.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                val format = selected?.let { g ->
+                    (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { g.getTrackFormat(it) }
+                } ?: (player as? ExoPlayer)?.audioFormat
+                format?.let { f ->
+                    if (f.metadata != null) updateGain(f)
+                    SoundDesk.quality = listOfNotNull(
+                        f.sampleMimeType?.substringAfter('/')?.uppercase()?.replace("MP4A-LATM", "AAC")?.replace("MPEG", "MP3"),
+                        AudioEvidence.rate(f.averageBitrate, f.peakBitrate),
+                        f.channelCount.takeIf { it > 0 }?.let { when (it) { 1 -> "моно"; 2 -> "стерео"; else -> "$it каналов" } },
+                        f.sampleRate.takeIf { it > 0 }?.let { "${it / 1000.0} кГц" }
+                    ).joinToString(" · ")
+                    val source = player.mediaMetadata.extras?.getString(Playback.X_SOURCE)?.substringBefore(" ·")
+                    SoundDesk.activeSource = source.orEmpty()
+                    if (!source.isNullOrEmpty() && SoundDesk.quality.isNotEmpty()) {
+                        val key = when (source) { "ВК", "VK Музыка" -> "VK"; "Яндекс Музыка" -> "Yandex"; else -> source }
+                        getSharedPreferences("sounddesk", 0).edit().putString("format_${Net.vpnActive()}_$key", SoundDesk.quality).apply()
+                    }
+                }
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
-                    player.audioFormat?.let { f ->
-                        if (f.metadata != null) updateGain(f)
-                        val rate = f.averageBitrate.takeIf { it > 0 }
-                        SoundDesk.quality = listOfNotNull(
-                            f.sampleMimeType?.substringAfter('/')?.uppercase()?.replace("MP4A-LATM", "AAC")?.replace("MPEG", "MP3"),
-                            rate?.let { "${it / 1000} кбит/с" } ?: f.peakBitrate.takeIf { it > 0 }?.let { "до ${it / 1000} кбит/с" },
-                            f.sampleRate.takeIf { it > 0 }?.let { "${it / 1000.0} кГц" }
-                        ).joinToString(" · ")
-                        val source = player.mediaMetadata.extras?.getString(Playback.X_SOURCE)?.substringBefore(" ·")
-                        SoundDesk.activeSource = source.orEmpty()
-                        if (!source.isNullOrEmpty() && SoundDesk.quality.isNotEmpty()) {
-                            val key = when (source) { "ВК", "VK Музыка" -> "VK"; "Яндекс Музыка" -> "Yandex"; else -> source }
-                            getSharedPreferences("sounddesk", 0).edit().putString("format_${Net.vpnActive()}_$key", SoundDesk.quality).apply()
-                        }
-                    }
                     PlayerRecovery.clearPending()
                     pushDiscordPresence()
                 }

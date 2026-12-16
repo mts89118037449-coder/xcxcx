@@ -576,13 +576,20 @@ class VkLoginActivity : Activity() {
         checkingAudio = true
         audioResult = "Проверяю поиск и загрузку аудио…"
         render()
+        val account = VkSource.userId
         Thread {
+            val vpn = Net.vpnActive()
+            val start = android.os.SystemClock.elapsedRealtime()
+            var hits = 0
+            var urls = 0
             val result = runCatching {
                 val found = VkSource.search(query)
+                hits = found.size
                 if (found.isEmpty()) return@runCatching "ВК не вернул треки по этому запросу." to null
                 for (candidate in found.take(3)) {
                     val track = Track(candidate.title, candidate.artist, candidate.durationSec, cover = candidate.cover)
                     val stream = VkSource.streamOf(track, listOf(candidate))?.second ?: continue
+                    urls++
                     if (Http.canReadAudio(stream.url)) {
                         val message = "Аудио доступно: ${track.label}"
                         return@runCatching message to Playback.QItem(track, directUrl = stream.url, directSource = stream.source)
@@ -592,17 +599,25 @@ class VkLoginActivity : Activity() {
             }.getOrElse { error ->
                 ((error as? UserError)?.message ?: "ВК не ответил на проверку музыки.") to null
             }
+            val elapsed = android.os.SystemClock.elapsedRealtime() - start
+            val mode = if (vpn) "VPN" else "Без VPN"
+            val report = "$mode · $elapsed мс\nНайдено · $hits   Проверено ссылок · $urls\n" + result.first
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
                 checkingAudio = false
-                audioResult = result.first
+                if (!VkSource.loggedIn || account != VkSource.userId) {
+                    audioResult = "Сессия изменилась. Повторите проверку."
+                    render()
+                    return@runOnUiThread
+                }
+                audioResult = report
                 render()
                 result.second?.let { item ->
                     MaterialAlertDialogBuilder(this)
                         .setTitle("Трек из ВК")
-                        .setMessage(result.first)
+                        .setMessage(report)
                         .setNegativeButton("Закрыть", null)
-                        .setPositiveButton("Включить") { _, _ -> Playback.playQueue(this, listOf(item), 0) }
+                        .setPositiveButton("Включить") { _, _ -> if (VkSource.loggedIn && account == VkSource.userId) Playback.playQueue(this, listOf(item), 0) }
                         .show()
                 }
             }

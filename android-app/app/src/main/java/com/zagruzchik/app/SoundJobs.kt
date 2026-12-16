@@ -64,6 +64,14 @@ class SoundJobs : JobService() {
     }
 }
 
+internal object AudioEvidence {
+    fun rate(average: Int, peak: Int): String? = when {
+        average >= 1000 -> "${average / 1000} кбит/с в среднем"
+        peak >= 1000 -> "до ${peak / 1000} кбит/с"
+        else -> null
+    }
+}
+
 internal object SoundDesk {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("sounddesk", 0)
     fun autoCache(ctx: Context) = prefs(ctx).getBoolean("auto", false)
@@ -280,6 +288,23 @@ internal object SoundDesk {
         showChoiceSheet(a, if (vpn) "Источники · VPN" else "Источники · без VPN",
             listOf((if (vpn) "Показать без VPN" else "Показать с VPN") to "Успешные ответы и среднее время") + rows) {
             if (it == 0) showHealth(a, !vpn)
+            else {
+                val name = sorted[it - 1]
+                val details = listOf(false, true).map { mode ->
+                    val h = VpnSourceMemory.health(mode, name)
+                    val label = if (mode) "С VPN" else "Без VPN"
+                    label to buildList {
+                        if (h == null || h.totalCount == 0) add("Нет замеров")
+                        else {
+                            add("Успешно ${h.okCount} из ${h.totalCount}")
+                            if (h.okCount > 0) add("В среднем ${h.avgMs} мс")
+                            if (h.updated > 0) add("Замер · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(h.updated)))
+                        }
+                        prefs(a).getString("format_${mode}_$name", null)?.let { add("Последний формат · $it") }
+                    }.joinToString("\n")
+                }
+                showChoiceSheet(a, name, details + ("К списку источников" to "По данным этого устройства")) { showHealth(a, vpn) }
+            }
         }
     }
 }
