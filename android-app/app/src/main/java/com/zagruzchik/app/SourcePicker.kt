@@ -54,7 +54,7 @@ object SourcePicker {
         if (SoundDesk.playingKey == Library.key(t)) {
             root.addView(TextView(a).apply {
                 val source = SoundDesk.activeSource.takeIf { it.isNotBlank() }
-                text = listOfNotNull(source, SoundDesk.quality.ifBlank { "Формат пока неизвестен" }).joinToString("  ·  ")
+                text = listOfNotNull(source, SoundDesk.displayedQuality().ifBlank { "Формат пока неизвестен" }).joinToString("  ·  ")
                 typeface = ResourcesCompat.getFont(a,R.font.onest_medium)
                 setTextColor(0xFF92EEE2.toInt())
                 textSize = 14f

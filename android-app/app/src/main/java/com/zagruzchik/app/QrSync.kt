@@ -553,8 +553,10 @@ object QrSync {
                 val result = runCatching {
                     ProfileLink.serve(wifi(a).second, playlist?.let(ProfileBackup::playlistOnly) ?: ProfileBackup.export(a.applicationContext)) {
                         main.post {
-                            if(id==generation && dlg.isShowing && !a.isDestroyed)
-                                codeLabel.text="Копия получена и проверена. Подтвердите импорт на втором устройстве."
+                            if (id == generation && dlg.isShowing && !a.isDestroyed) {
+                                stopSending()
+                                codeLabel.text = "Копия получена и проверена. Подтвердите импорт на втором устройстве."
+                            }
                         }
                     }
                 }
@@ -634,7 +636,7 @@ object QrSync {
                 setColor(0x1CFFFFFF)
                 setStroke(a.dp(1), 0x38FFFFFF)
             }
-        }
+        }.also { it.auraField() }
 
         val pastePillBtn = TextView(a).apply {
             text = "Вставить из буфера"
@@ -723,12 +725,14 @@ object QrSync {
             val appCtx = a.applicationContext
             thread(name = "sa-qr-download") {
                 val result = runCatching {
-                    val bytes = ProfileLink.receive(entered.uppercase(), wifi(appCtx).first.socketFactory.createSocket()) { percent ->
+                    var preview = ""
+                    val bytes = ProfileLink.receive(entered.uppercase(), wifi(appCtx).first.socketFactory.createSocket(),
+                        validate = { preview = ProfileBackup.preview(it) }) { percent ->
                         main.post {
                             if (dlg.isShowing && !a.isDestroyed) syncBtn.text = "Получено · $percent%"
                         }
                     }
-                    bytes to ProfileBackup.preview(bytes)
+                    bytes to preview
                 }
                 main.post {
                     if (a.isDestroyed || !dlg.isShowing) return@post

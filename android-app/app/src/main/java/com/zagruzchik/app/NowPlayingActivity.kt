@@ -707,7 +707,7 @@ class NowPlayingActivity : AppCompatActivity() {
             val isPreview = x?.getBoolean(Playback.X_PREVIEW) == true
             val tv = Cast.deviceName(this)
             // Никакого системного шума под артистом («Играет из памяти · старт…») — источник уже есть на верхней кнопке.
-            val format = if (isPreview) "" else SoundDesk.quality
+            val format = if (isPreview) "" else SoundDesk.displayedQuality()
             source.text = if (tv != null) "На телевизоре: $tv" else format
             source.visibility = if(tv!=null || format.isNotBlank()) View.VISIBLE else View.INVISIBLE
             setCover(m.artworkUri?.toString(), m.artworkData)
@@ -955,6 +955,11 @@ class NowPlayingActivity : AppCompatActivity() {
     private fun updateProgress() {
         val c = controller ?: return
         val pending = showingPending()
+        if (!pending && SoundDesk.measuredKbps != null && !Cast.isPlayingRemotely &&
+            c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(Playback.X_PREVIEW) != true) {
+            val label = SoundDesk.displayedQuality()
+            if (source.text != label) source.text = label
+        }
         val d = if (pending) 0L else Playback.duration(c).coerceAtLeast(0)
         val p = if (pending) 0L else Playback.position(c).coerceAtLeast(0)
         if (!pending) AbLoopController.checkAndLoop(c, currentTrack()?.let(Library::key))

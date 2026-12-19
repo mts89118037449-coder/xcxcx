@@ -227,7 +227,7 @@ object CustomStations {
             setSingleLine(true)
             setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
             background = inputBg()
-        }
+        }.also { it.auraField() }
         form.addView(nameInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val artistsInput = EditText(a).apply {
@@ -239,7 +239,7 @@ object CustomStations {
             maxLines = 2
             setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
             background = inputBg()
-        }
+        }.also { it.auraField() }
         form.addView(artistsInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = a.dp(10)
         })

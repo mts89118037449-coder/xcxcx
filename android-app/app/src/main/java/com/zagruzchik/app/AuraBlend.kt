@@ -635,7 +635,7 @@ object AuraBlend {
                 setColor(0x1AFFFFFF)
                 setStroke(a.dp(1), 0x30FFFFFF)
             }
-        }
+        }.also { it.auraField() }
         val compareBtn = TextView(a).apply {
             text = "Сравнить"
             textSize = 14f

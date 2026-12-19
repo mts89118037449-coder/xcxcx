@@ -803,7 +803,7 @@ object DiscordPresence {
                 setColor(0x22000000)
                 setStroke(a.dp(1).coerceAtLeast(1), 0x33A78BFA)
             }
-        }
+        }.also { it.auraField() }
         tokenCard.addView(
             tokenInput,
             LinearLayout.LayoutParams(

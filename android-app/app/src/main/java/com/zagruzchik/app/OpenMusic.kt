@@ -15,7 +15,7 @@ object OpenMusic {
             orientation = LinearLayout.VERTICAL
             setPadding(activity.dp(24), activity.dp(8), activity.dp(24), 0)
         }
-        fun field(label: String) = EditText(activity).apply { this.hint = label; setSingleLine(); fields.addView(this) }
+        fun field(label: String) = EditText(activity).apply { this.hint = label; setSingleLine(); auraField(); fields.addView(this) }
         val link = field("Ссылка на песню или аудиофайл").apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setText(initial)

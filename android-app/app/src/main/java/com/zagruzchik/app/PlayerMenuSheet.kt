@@ -525,7 +525,7 @@ object PlayerMenuSheet {
             Subgroup("Диагностика",listOf(Action(R.drawable.ic_headphones,"Что сейчас звучит",
                 SoundDesk.activeSource.ifBlank { "Проверить звук и сеть" }) { ListeningReport.show(a) })),
             Subgroup("Поток", listOf(Action(R.drawable.ic_link, "Источник и качество",
-                SoundDesk.quality.ifBlank { "Выбрать источник" }, enabled = track != null, onClick = cb.onSource))),
+                SoundDesk.displayedQuality().ifBlank { "Выбрать источник" }, enabled = track != null, onClick = cb.onSource))),
             Subgroup("Звук", listOf(Action(R.drawable.ic_equalizer, "Эквалайзер", eqSubtitle ?: "Выключен", !eqSubtitle.isNullOrBlank(), onClick = cb.onEqualizer))),
             Subgroup("Внешний вид плеера", buildList {
                 add(Action(R.drawable.ic_movie, "Живая аура", if (auraOn) "Включена" else "Выключена", auraOn) {

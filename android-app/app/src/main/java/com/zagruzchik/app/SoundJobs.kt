@@ -78,7 +78,13 @@ internal object SoundDesk {
     fun toggleCache(ctx: Context) = prefs(ctx).edit().putBoolean("auto", !autoCache(ctx)).apply()
     @Volatile var playing = false
     @Volatile var activeSource = ""
+    @Volatile var measuredKbps: Int? = null
     @Volatile var quality = ""
+    fun displayedQuality(): String {
+        val measured = measuredKbps ?: return quality
+        val parts = quality.split(" · ").filter { it.isNotBlank() && "кбит/с" !in it }
+        return (parts + "≈$measured кбит/с за 3 с").joinToString(" · ")
+    }
     @Volatile var playingKey: String? = null
     private val io = Executors.newSingleThreadExecutor()
     private val active = java.util.concurrent.atomic.AtomicLong()

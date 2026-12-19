@@ -240,7 +240,7 @@ object AuraTuner {
             textSize = 14f
             setHintTextColor(muted)
             setTextColor(Color.WHITE)
-        }
+        }.also { it.auraField() }
         root.addView(exclude)
         fun draft() = Config(mood,novelty,lang,era,strict.isChecked,genre,energy.progress,exclude.text.toString().trim())
         fun load(c: Config) {

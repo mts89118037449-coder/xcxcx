@@ -699,7 +699,7 @@ object AuraJam {
                     filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(48))
                     setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
                     background = pillBg(0x14FFFFFF, 0x2EFFFFFF, 16)
-                }
+                }.also { it.auraField() }
                 bodyHost.addView(codeInput, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
                 val joinBtn = makeButton("Присоединиться", primary = false) {

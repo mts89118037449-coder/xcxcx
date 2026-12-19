@@ -28,7 +28,7 @@ def main():
     build = root / "app/build"
     apk = build / "outputs/apk/debug/app-debug.apk"
     package, version, certs = verify.describe(apk, args.build_tools)
-    check(package == "com.zagruzchik.app.internal" and version == 223, "Unexpected variant")
+    check(package == "com.zagruzchik.app.internal" and version == 224, "Unexpected variant")
     check("017d34904706ef088195bf2ce3a15b30a021d67fd295e8b20392ce728dd9c9cb" not in certs, "Exposed signer")
     meta = subprocess.check_output([args.build_tools / "aapt", "dump", "badging", apk], text=True)
     check("application-label:'SoundAura 14 Dev'" in meta, "Incorrect launcher label")

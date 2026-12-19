@@ -49,7 +49,7 @@ internal object ProfileLink {
                         catch (_: IOException) { break }
                     runCatching {
                         peer.use {
-                            peer.soTimeout = 3000
+                            peer.soTimeout = 15000
                             if (DataInputStream(peer.getInputStream()).readInt() == 0x53413221) {
                                 DataOutputStream(peer.getOutputStream()).apply {
                                     writeInt(encrypted.size)
@@ -74,7 +74,7 @@ internal object ProfileLink {
 
     fun valid(code: String) = code.matches(Regex("SA2[0-9A-F]{44}"))
 
-    fun receive(code: String, socket: Socket, progress: (Int) -> Unit = {}): ByteArray = socket.use {
+    fun receive(code: String, socket: Socket, validate: (ByteArray) -> Unit = {}, progress: (Int) -> Unit = {}): ByteArray = socket.use {
         require(valid(code))
         val raw = ByteBuffer.wrap(code.drop(3).chunked(2).map { it.toInt(16).toByte() }.toByteArray())
         val host = InetAddress.getByAddress(ByteArray(4).also { raw.get(it) })
@@ -102,6 +102,7 @@ internal object ProfileLink {
             }
         }
         val verified = crypt(Cipher.DECRYPT_MODE,key,iv,bytes)
+        validate(verified)
         // Older senders close immediately after writing the payload.
         runCatching { socket.getOutputStream().apply { write(receipt(key,iv)); flush() } }
         progress(100)

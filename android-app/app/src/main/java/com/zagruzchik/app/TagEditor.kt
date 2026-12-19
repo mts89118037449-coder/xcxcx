@@ -251,7 +251,7 @@ object TagEditor {
                         bottomMargin = a.dp(4)
                     },
                 )
-            }
+            }.also { it.auraField() }
         }
 
         val titleInput = labeledInput("Название", current.title, "Название трека", InputType.TYPE_CLASS_TEXT)

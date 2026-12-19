@@ -45,6 +45,25 @@ class PlaybackService : MediaLibraryService() {
         val isTv = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
             Configuration.UI_MODE_TYPE_TELEVISION
         val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(this) {
+            override fun buildAudioRenderers(
+                context: android.content.Context, extensionRendererMode: Int,
+                mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+                enableDecoderFallback: Boolean, audioSink: androidx.media3.exoplayer.audio.AudioSink,
+                eventHandler: android.os.Handler, eventListener: androidx.media3.exoplayer.audio.AudioRendererEventListener,
+                out: ArrayList<androidx.media3.exoplayer.Renderer>
+            ) {
+                out.add(MeteredRenderer(context, mediaCodecSelector, enableDecoderFallback, eventHandler,
+                    eventListener, audioSink) { uid, rate ->
+                    val active = local ?: return@MeteredRenderer
+                    val timeline = active.currentTimeline
+                    val index = active.currentPeriodIndex
+                    if (session?.player === active && index in 0 until timeline.periodCount &&
+                        timeline.getUidOfPeriod(index) == uid && active.audioFormat?.sampleMimeType?.let { it != "audio/raw" } == true) {
+                        SoundDesk.measuredKbps = rate
+                    }
+                })
+            }
+
             override fun buildAudioSink(
                 context: android.content.Context,
                 enableFloatOutput: Boolean,
@@ -112,6 +131,8 @@ class PlaybackService : MediaLibraryService() {
             )
             .setHandleAudioBecomingNoisy(true) // пауза, если выдернули наушники
             .build()
+        // Media3 loads the next actual media period after the playing period has buffered.
+        player.setPreloadConfiguration(ExoPlayer.PreloadConfiguration(if (metered) 2_000_000L else 5_000_000L))
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, NowPlayingActivity::class.java), // для видео он сам переключит на PlayerActivity
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -166,6 +187,7 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateGain(null)
                 SoundDesk.activeSource = ""
+                SoundDesk.measuredKbps = null
                 SoundDesk.quality = ""
                 SoundDesk.playingKey = mediaItem?.mediaMetadata?.let { Library.key(Track(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty())) }
                 videoOff(mediaItem)
@@ -331,6 +353,7 @@ class PlaybackService : MediaLibraryService() {
         PlayerRecovery.stopWatching(this)
         DiscordPresence.disconnect()
         SoundDesk.playing = false
+        SoundDesk.measuredKbps = null
         SoundDesk.quality = ""
         SoundDesk.playingKey = null
         AudioFx.release()

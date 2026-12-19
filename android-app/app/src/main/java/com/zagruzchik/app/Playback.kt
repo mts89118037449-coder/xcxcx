@@ -177,7 +177,10 @@ object Playback {
         )
     } ?: Streams.resolve(q.track, force)
 
-    private val queueWorker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // A cancelled resolver can remain inside a blocking network call. Keep one
+    // spare worker for the new generation, still serializing fills via fillTicket.
+    private val queueWorker = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private var radioTask: java.util.concurrent.Future<*>? = null
     private var queue: List<QItem> = emptyList()
     @Volatile private var queueGen = 0
     private var retainHistoryGen = -1
@@ -1223,6 +1226,8 @@ object Playback {
 
     private fun cancelPendingQueueWork() {
         cancelPendingSkip()
+        radioTask?.cancel(true)
+        radioTask = null
         resolvingStart?.cancel(true)
         resolvingStart = null
         fillingTrack?.cancel(true)
@@ -1231,6 +1236,12 @@ object Playback {
 
     internal fun nextUnpreparedIndex(next: Int, pending: Int?, last: Int): Int? =
         if (pending != null) (pending + 1).coerceAtMost(last).takeIf { it >= 0 } else next.takeIf { it in 0..last }
+
+    internal fun hasStart(q: QItem) = q.local != null || MediaCache.has(q.track) ||
+        (q.pageUrl == null && q.directUrl == null && HeadCache.entry(q.track)?.let(HeadCache::ready) == true)
+
+    internal fun hasLink(q: QItem) = q.directUrl != null ||
+        (q.pageUrl?.let { Streams.pageIfReady(it) } ?: if (q.pageUrl == null) Streams.cachedFor(q.track) else null) != null
 
     fun next(ctx: Context) {
         val app = ctx.applicationContext
@@ -1254,9 +1265,7 @@ object Playback {
                 }
                 skipDispatch = dispatch
                 val q = queue[target]
-                val ready = q.local != null || q.directUrl != null || MediaCache.has(q.track) ||
-                    (q.pageUrl == null && (Streams.cachedFor(q.track) != null ||
-                        HeadCache.entry(q.track)?.let(HeadCache::ready) == true))
+                val ready = hasStart(q) || hasLink(q)
                 if (ready) main.post(dispatch) else main.postDelayed(dispatch, 65L)
             } else if (radioGen == queueGen || auraGen == queueGen) {
                 requestedIndex = nextToAdd
@@ -1699,11 +1708,11 @@ object Playback {
         // Раньше бралась только последняя: её исполнителя нет в каталоге или сеть моргнула — и музыка просто кончалась.
         val seeds = (listOf(queue.last().track) + played.dropLast(1).shuffled().take(4) + Library.favorites.shuffled().take(4))
             .filter { it.artist.isNotBlank() }.distinctBy { Library.mainArtist(it.artist).lowercase() }
-        queueWorker.execute {
+        radioTask = queueWorker.submit {
             var more = emptyList<Track>()
             var from = ""
             for (seed in seeds) {
-                if (gen != queueGen) return@execute
+                if (gen != queueGen) return@submit
                 more = runCatching { Catalog.radio(seed, played) }.getOrDefault(emptyList())
                 if (more.isNotEmpty()) { from = seed.artist; break }
             }
