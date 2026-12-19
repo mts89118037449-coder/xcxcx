@@ -1292,7 +1292,7 @@ object Streams {
             VpnSourceMemory.orderSources(vpnOn, namedFallback.keys.toList())
         }.getOrDefault(namedFallback.keys.toList())
         val fallback = orderedNames.mapNotNull { namedFallback[it] } + publicSources
-        val graceMs = if (preferSoundCloud) 450L else 220L
+        val graceMs = if (preferSoundCloud) 450L else 130L
         awaitStream(
             started = started,
             graceMs = graceMs,
@@ -1381,6 +1381,10 @@ object Streams {
             }
             return sc
         }
+        val consumed = java.util.Collections.newSetFromMap(
+            java.util.IdentityHashMap<java.util.concurrent.Future<StreamInfo?>, Boolean>())
+        var bestPriority: StreamInfo? = null
+        var bestPriorityScore = Int.MIN_VALUE
         var slowStarted = startSlow == null
         var priority = fastPriority
         var fallbackStream: StreamInfo? = null
@@ -1388,15 +1392,14 @@ object Streams {
         var firstReadyAt: Long? = null
         try {
             while (true) {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 val elapsed = System.currentTimeMillis() - started
                 if (!slowStarted && (elapsed >= 450 || priority.all { it.isDone })) {
                     slowStarted = true
                     priority = (priority + startSlow!!.invoke()).distinct()
                 }
-                var bestPriority: StreamInfo? = null
-                var bestPriorityScore = Int.MIN_VALUE
                 for (f in priority) {
-                    if (!f.isDone) continue
+                    if (!f.isDone || !consumed.add(f) || f.isCancelled) continue
                     val stream = runCatching { f.get() }.getOrNull() ?: continue
                     val sc = streamScore(stream)
                     if (bestPriority == null || sc > bestPriorityScore) {
@@ -1406,7 +1409,7 @@ object Streams {
                 }
                 if (fallback.isNotEmpty()) {
                     for (f in fallback) {
-                        if (!f.isDone) continue
+                        if (!f.isDone || !consumed.add(f) || f.isCancelled) continue
                         val stream = runCatching { f.get() }.getOrNull() ?: continue
                         val sc = streamScore(stream)
                         if (fallbackStream == null || sc > fallbackScore) {
@@ -1436,7 +1439,7 @@ object Streams {
                 if (winner != null && readyToPlay) {
                     val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
                     val lookForFlac = wanted != null && !winner.confirmedFlac &&
-                        elapsed < totalMs && elapsed - readyAt < (if (streamScore(winner)>=110) 40L else 115L) && (priority.any { !it.isDone } || fallback.any { !it.isDone })
+                        elapsed < totalMs && elapsed - readyAt < (if (winner === preferred && bestPriorityScore >= 110 || winner === alternate && fallbackScore >= 110) 40L else 115L) && (priority.any { !it.isDone } || fallback.any { !it.isDone })
                     if (!lookForFlac) {
                         if (wanted != null) {
                             val candidates = (priority + fallback).asSequence().filter { it.isDone && !it.isCancelled }

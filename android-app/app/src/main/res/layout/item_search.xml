@@ -81,8 +81,8 @@
     <com.google.android.material.button.MaterialButton
         android:id="@+id/srMore"
         style="?attr/materialIconButtonStyle"
-        android:layout_width="40dp"
-        android:layout_height="40dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:contentDescription="Действия"
         android:insetLeft="0dp"
         android:insetTop="0dp"

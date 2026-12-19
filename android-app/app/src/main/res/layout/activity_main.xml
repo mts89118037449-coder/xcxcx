@@ -135,8 +135,8 @@
 
                 <ImageButton
                     android:id="@+id/miniLike"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="В любимое"
                     android:src="@drawable/ic_favorite_border"
@@ -155,8 +155,8 @@
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/miniPlay"
                         style="?attr/materialIconButtonStyle"
-                        android:layout_width="44dp"
-                        android:layout_height="44dp"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
                         android:layout_gravity="center"
                         android:contentDescription="Пауза"
                         android:insetTop="0dp"

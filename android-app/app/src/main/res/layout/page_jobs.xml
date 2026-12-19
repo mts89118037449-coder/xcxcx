@@ -126,7 +126,7 @@
                     android:maxLines="1"
                     android:minHeight="52dp"
                     android:textColor="#F4F4F5"
-                    android:textColorHint="#85FFFFFF"
+                    android:textColorHint="@color/aura_hint"
                     android:textSize="15sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -265,7 +265,7 @@
                 android:shadowDy="1"
                 android:shadowRadius="5"
                 android:text="Скачанные треки и видео появятся здесь"
-                android:textColor="#88FFFFFF"
+                android:textColor="@color/aura_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
     </FrameLayout>

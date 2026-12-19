@@ -38,7 +38,7 @@
         android:id="@+id/npRetry"
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="wrap_content"
-        android:layout_height="40dp"
+        android:layout_height="48dp"
         android:layout_marginStart="10dp"
         android:insetTop="0dp"
         android:insetBottom="0dp"

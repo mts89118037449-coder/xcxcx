@@ -66,6 +66,6 @@
         android:layout_height="wrap_content"
         android:importantForAccessibility="no"
         android:text="›"
-        android:textColor="#44FFFFFF"
+        android:textColor="@color/aura_secondary"
         android:textSize="18sp" />
 </LinearLayout>

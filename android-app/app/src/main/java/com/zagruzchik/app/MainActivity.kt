@@ -1518,7 +1518,7 @@ class MainActivity : AppCompatActivity() {
             val canPlayNow = job.status == Status.RUNNING && job.playable
             btnOpen.isVisible = job.status == Status.DONE || canPlayNow
             btnExternal.isVisible = job.status == Status.DONE
-            (btnOpen as MaterialButton).text = when {
+            btnOpen.contentDescription = when {
                 canPlayNow && job.kind == Kind.MUSIC -> if (job.files.isNotEmpty()) "Слушать готовое" else "Слушать сейчас"
                 canPlayNow -> "Смотреть сейчас"
                 job.kind == Kind.MUSIC -> "Слушать"

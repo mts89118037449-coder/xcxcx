@@ -109,7 +109,7 @@
                         android:shadowDx="0"
                         android:shadowDy="1"
                         android:shadowRadius="5"
-                        android:textColor="#66FFFFFF" />
+                        android:textColor="@color/aura_secondary" />
 
                     <TextView
                         android:id="@+id/npDur"
@@ -121,7 +121,7 @@
                         android:shadowDx="0"
                         android:shadowDy="1"
                         android:shadowRadius="5"
-                        android:textColor="#88FFFFFF" />
+                        android:textColor="@color/aura_secondary" />
                 </LinearLayout>
 
                 <TextView

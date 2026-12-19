@@ -1288,6 +1288,12 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                     col = mix(baseBg, min(col, float3(0.94)), fade * leftSafe * mix(0.58, 1.0, topSafe));
                 }
 
+                // Compress only bright peaks. One multiplier keeps the artwork hue intact.
+                float luma = dot(col, float3(0.2126, 0.7152, 0.0722));
+                float knee = mix(0.19, 0.32, u_player_mode);
+                float room = mix(0.11, 0.17, u_player_mode);
+                float excess = max(luma - knee, 0.0);
+                col *= (min(luma, knee) + room * excess / (room + excess)) / max(luma, 0.0001);
                 return half4(half3(clamp(col, 0.0, 1.0)), 1.0);
             }
         """

@@ -16,4 +16,6 @@
     <color name="aura1">#FF6A3DF0</color>
     <color name="aura2">#FFA843C8</color>
     <color name="aura3">#FFFF4F9A</color>
+    <color name="aura_hint">#D1CCDF</color>
+    <color name="aura_secondary">#C6C0D7</color>
 </resources>

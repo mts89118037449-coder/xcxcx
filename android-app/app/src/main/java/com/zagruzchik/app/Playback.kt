@@ -188,6 +188,7 @@ object Playback {
     private var requestedIndex: Int? = null
     private var skipTarget: Int? = null
     private var skipDispatch: Runnable? = null
+    private var previewRefresh: java.util.concurrent.Future<*>? = null
     private var resolvingStart: java.util.concurrent.Future<StreamInfo>? = null
     private var fillTicket = 0L
     private var fillingTrack: java.util.concurrent.Future<*>? = null
@@ -529,20 +530,31 @@ object Playback {
         if (!canPreview || (preview != null && Previews.fresh(preview))) return previewThenFull(app, gen, first, fullSoon, auto)
         // Фрагмента нет или ссылка устарела (Deezer даёт её на ~15 минут) — берём свежую, это доли секунды.
         Pending.set(first.track, loading = true, error = null)
-        worker.execute {
-            val fresh = runCatching { Previews.refresh(first.track) }.getOrNull()
+        // Both completions arrive on the UI thread. A slow preview provider must
+        // never delay a playable full track or restart a superseded selection.
+        var delivered = false
+        fun deliver(fresh: String?) {
+            if (gen != queueGen || delivered) return
+            delivered = true
+            previewRefresh?.cancel(true)
+            previewRefresh = null
             val ready = if (fullSoon.isDone) runCatching { fullSoon.get() }.getOrNull() else null
-            main.post {
-                if (gen != queueGen) return@post
-                if (ready != null) {
-                    Pending.set(null, loading = false, error = null)
-                    startPath = if (tapAt > 0 && System.currentTimeMillis() - tapAt < 150) "ссылка была готова" else "нашёл по нажатию"; start(app, gen, streamItem(first, ready))
-                    cacheAndUpgrade(app, first, ready)
-                } else {
-                    val q = QItem(first.track.copy(preview = fresh), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
-                    previewThenFull(app, gen, q, fullSoon, auto)
-                }
+            if (ready != null) {
+                Pending.set(null, loading = false, error = null)
+                startPath = "нашёл по нажатию"
+                start(app, gen, streamItem(first, ready))
+                cacheAndUpgrade(app, first, ready)
+            } else {
+                val q = QItem(first.track.copy(preview = fresh), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
+                previewThenFull(app, gen, q, fullSoon, auto)
             }
+        }
+        previewRefresh = worker.submit {
+            val fresh = runCatching { Previews.refresh(first.track) }.getOrNull()
+            main.post { deliver(fresh) }
+        }
+        worker.execute {
+            if (runCatching { fullSoon.get() }.isSuccess) main.post { deliver(null) }
         }
     }
 
@@ -1228,6 +1240,8 @@ object Playback {
         cancelPendingSkip()
         radioTask?.cancel(true)
         radioTask = null
+        previewRefresh?.cancel(true)
+        previewRefresh = null
         resolvingStart?.cancel(true)
         resolvingStart = null
         fillingTrack?.cancel(true)

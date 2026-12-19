@@ -88,7 +88,7 @@
                     android:maxLines="1"
                     android:minHeight="52dp"
                     android:textColor="#F4F4F5"
-                    android:textColorHint="#85FFFFFF"
+                    android:textColorHint="@color/aura_hint"
                     android:textSize="15sp" />
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -97,7 +97,7 @@
                 android:id="@+id/paste"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
+                android:layout_height="48dp"
                 android:layout_marginTop="10dp"
                 android:fontFamily="@font/onest_medium"
                 android:insetTop="0dp"
@@ -145,7 +145,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:fontFamily="@font/onest_regular"
-                    android:textColor="#99FFFFFF"
+                    android:textColor="@color/aura_secondary"
                     android:textSize="14sp"
                     android:visibility="gone" />
 

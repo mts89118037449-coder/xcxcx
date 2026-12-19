@@ -110,7 +110,7 @@ class CarModeActivity : AppCompatActivity() {
         hintView = TextView(this).apply {
             text = "Свайп влево/вправо — трек  ·  Двойной тап — ♥"
             textSize = 12.5f
-            setTextColor(0x66FFFFFF)
+            setTextColor(0xFFC6C0D7.toInt())
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, 0)
         }

@@ -57,11 +57,11 @@
                     android:visibility="gone" />
             </LinearLayout>
 
-            <FrameLayout android:layout_width="46dp" android:layout_height="44dp">
+            <FrameLayout android:layout_width="48dp" android:layout_height="48dp">
             <ImageButton
                 android:id="@+id/releaseCenter"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="4dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Новые релизы любимых исполнителей"
@@ -78,8 +78,8 @@
             </FrameLayout>
             <ImageButton
                 android:id="@+id/searchOpen"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="6dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Поиск"
@@ -90,8 +90,8 @@
 
             <ImageButton
                 android:id="@+id/searchVoiceBtn"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Распознать музыку"
@@ -140,7 +140,7 @@
                     android:maxLines="1"
                     android:minHeight="52dp"
                     android:textColor="#F4F4F5"
-                    android:textColorHint="#85FFFFFF"
+                    android:textColorHint="@color/aura_hint"
                     android:textSize="15sp" />
             </com.google.android.material.textfield.TextInputLayout>
 

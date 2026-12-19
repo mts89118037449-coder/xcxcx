@@ -177,8 +177,8 @@
 
                 <ImageButton
                     android:id="@+id/colShuffle"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="12dp"
                     android:background="@drawable/bg_glass_circle"
                     android:contentDescription="Перемешать"
@@ -187,8 +187,8 @@
 
                 <ImageButton
                     android:id="@+id/colLike"
-                    android:layout_width="44dp"
-                    android:layout_height="44dp"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="10dp"
                     android:background="@drawable/bg_glass_circle"
                     android:contentDescription="В медиатеку"
@@ -200,7 +200,7 @@
                     android:id="@+id/colRadio"
                     style="@style/Widget.Material3.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
+                    android:layout_height="48dp"
                     android:layout_marginStart="10dp"
                     android:fontFamily="@font/onest_medium"
                     android:insetTop="0dp"
@@ -267,8 +267,8 @@
 
             <ImageButton
                 android:id="@+id/colBack"
-                android:layout_width="44dp"
-                android:layout_height="44dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Назад"
                 android:src="@drawable/ic_arrow_back"

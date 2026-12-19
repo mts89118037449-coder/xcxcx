@@ -287,9 +287,13 @@ object MiniBar {
             }
             place()
             content.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener {
+                private var retried = false
                 override fun onPreDraw():Boolean {
                     place()
-                    if(nav.isLayoutRequested) return false
+                    if (!retried && nav.isLayoutRequested) {
+                        retried = true
+                        return false
+                    }
                     content.viewTreeObserver.removeOnPreDrawListener(this)
                     return true
                 }
