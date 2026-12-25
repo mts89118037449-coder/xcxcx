@@ -383,8 +383,14 @@ object Images {
         fun chroma(c: Int): Int { val r=(c ushr 16) and 0xFF; val g=(c ushr 8) and 0xFF; val b=c and 0xFF; return maxOf(r,g,b)-minOf(r,g,b) }
         val ordered = colors.sortedByDescending { if (chroma(it) >= 90) chroma(it) else -1 }
         val accent = ordered.firstOrNull()?.takeIf { chroma(it) >= 90 }
-        fun mixGray(c: Int, k: Float): Int { val r=(c ushr 16) and 0xFF; val g=(c ushr 8) and 0xFF; val b=c and 0xFF; val gray=(r*30+g*59+b*11)/100;
-            fun m(v:Int)=(v+(gray-v)*k).toInt().coerceIn(0,255); return (0xFF shl 24) or (m(r) shl 16) or (m(g) shl 8) or m(b) }
+        fun mixGray(c: Int, k: Float): Int {
+            val r = (c ushr 16) and 0xFF; val g = (c ushr 8) and 0xFF; val b = c and 0xFF
+            val gray = (r * 30 + g * 59 + b * 11) / 100
+            val mr = (r + (gray - r) * k).toInt().coerceIn(0, 255)
+            val mg = (g + (gray - g) * k).toInt().coerceIn(0, 255)
+            val mb = (b + (gray - b) * k).toInt().coerceIn(0, 255)
+            return (0xFF shl 24) or (mr shl 16) or (mg shl 8) or mb
+        }
         // При акценте филлеры — его приглушённые варианты, а не фирменный
         // фиолетовый, который топил акцент на нейтральной обложке.
         val fallbacks = if (accent != null) intArrayOf(0xFF9B97AC.toInt(), mixGray(accent,0.55f), mixGray(accent,0.3f), 0xFF6B7280.toInt(), mixGray(accent,0.7f))
