@@ -17,6 +17,8 @@ data class Track(
     val preview: String? = null,
     /** Версия без цензуры (по данным каталога). */
     val explicit: Boolean = false,
+    /** Популярность по каталогу (Deezer rank): больше — популярнее. 0 — неизвестно. */
+    val popularity: Int = 0,
 ) {
     val label get() = if (artist.isEmpty()) title else "$artist — $title"
     val query get() = "$artist $title".trim()
@@ -123,6 +125,19 @@ object Match {
         val editions = editions(track.title)
         return if (editions.isEmpty() && !isUncensored(track.title)) base
         else base + "|" + norm(track.title)
+    }
+
+    /**
+     * build 258: единый ключ дедупликации поиска. Раньше каталог, веб и
+     * полки дедуплицировались тремя разными ключами, а между секциями
+     * дедупликации не было — одна песня показывалась по два-три раза.
+     * Версии (remix/live) остаются разными, clean/explicit — одна запись
+     * (explicit ранжируется выше), feat. в исполнителе не плодит дубль.
+     */
+    internal fun searchKey(track: Track): String {
+        val mainArtist = norm(track.artist).split(" feat", " ft", ",", "&").first().trim()
+        val eds = editions(track.title).filter { it != "clean" }.sorted().joinToString(",")
+        return base(track.title) + "|" + mainArtist + "|" + eds
     }
 
     /** Слова «другой версии» в названии, которых нет в исходном названии/запросе. */
@@ -441,6 +456,8 @@ object DeezerSource {
         url = o.optString("link").takeIf { it.isNotEmpty() },
         preview = o.optString("preview").takeIf { it.isNotEmpty() },
         explicit = o.optBoolean("explicit_lyrics"),
+        // rank — популярность трека в Deezer; без него «Популярное» нельзя честно сортировать.
+        popularity = o.optInt("rank"),
     )
 
     fun resolve(url: String): MusicItem {

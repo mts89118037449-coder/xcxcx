@@ -51,8 +51,8 @@ object AuraJam {
 
     private val REACTIONS = listOf(
         "🔥" to 0xFFF59E0B.toInt(),
-        "❤️" to 0xFFFF4D94.toInt(),
-        "🤯" to 0xFF9D4EDD.toInt(),
+        "❤️" to Ui.PINK,
+        "🤯" to 0xFF8B5CF6.toInt(),
         "🕺" to 0xFF00F5D4.toInt(),
     )
 
@@ -470,8 +470,8 @@ object AuraJam {
         val app = a.applicationContext
         appCtx = app
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF8F7FC.toInt()
-        val muted = 0xFFB8B3C8.toInt()
+        val onSurface = Ui.TEXT
+        val muted = Ui.MUTED
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
@@ -505,7 +505,7 @@ object AuraJam {
 
         fun gradientBg(radiusDp: Int = 20) = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0xFF7C3AED.toInt(), 0xFFEC4899.toInt()),
+            intArrayOf(0xFF7C3AED.toInt(), Ui.PINK),
         ).apply { cornerRadius = a.dp(radiusDp).toFloat() }
 
         fun makeButton(label: String, primary: Boolean, onClick: () -> Unit): TextView = TextView(a).apply {
@@ -583,9 +583,9 @@ object AuraJam {
                     setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16))
                     background = GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(0x309D4EDD, 0x1800F5D4),
+                        intArrayOf(0x308B5CF6, 0x1800F5D4),
                     ).apply {
-                        cornerRadius = a.dp(20).toFloat()
+                        cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                         setStroke(a.dp(1).coerceAtLeast(1), 0x38C4B5FD)
                     }
                 }

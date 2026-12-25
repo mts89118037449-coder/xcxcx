@@ -24,8 +24,8 @@ import java.util.WeakHashMap
 
 /**
  * Полоска «сейчас играет» внизу любого экрана приложения (подборка, перенос, эквалайзер, Telegram…):
- * обложка, название, пауза и «следующая»; нажатие открывает плеер. На главном экране — свой мини-плеер,
- * на экране плеера и видео полоска не нужна.
+ * тот же мини-плеер, что на главном экране, — обложка с лайком поверх, название, назад, кольцо прогресса вокруг паузы,
+ * «следующая»; нажатие открывает плеер. На экране плеера и видео полоска не нужна.
  */
 object MiniBar {
     internal fun openPlayer(a:Activity,art:View) {
@@ -141,7 +141,7 @@ object MiniBar {
                             savedArtistColor = artistView.textColors
                             artistView.setTextColor(0xFFE2C8FF.toInt())
                             progressLine.pivotY = progressLine.height.toFloat().coerceAtLeast(1f)
-                            progressLine.animate().scaleY(2.0f).setDuration(100L).start()
+                            progressLine.animate().scaleY(2.0f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
                         }
                     }
                     if (scrubbing) {
@@ -165,7 +165,7 @@ object MiniBar {
                         v.isPressed=false
                         scrubbingViews[v] = false
                         fillView?.scrubbing = false
-                        progressLine.animate().scaleY(1f).setDuration(120L).start()
+                        progressLine.animate().scaleY(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
                         savedArtistColor?.let { artistView.setTextColor(it) }
                         if (gesture==0 && e.actionMasked == android.view.MotionEvent.ACTION_UP) {
                             val c = getController()
@@ -196,7 +196,7 @@ object MiniBar {
             scaleType = ImageView.ScaleType.CENTER_CROP
             clipToOutline = true
             outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, a.dp(12).toFloat())
+                override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, a.dp(Ui.RADIUS_S).toFloat())
             }
             setImageResource(R.drawable.ph_cover)
         }
@@ -204,6 +204,25 @@ object MiniBar {
         private val artist = TextView(a).apply { textSize = 12f; setTextColor(muted); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         private val play = button(R.drawable.ic_pause, "Пауза") { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
         private val next = button(R.drawable.ic_skip_next, "Следующая") { Playback.next(a) }
+        // build 257: на месте лайка — кнопка назад; лайк поверх обложки, клик по обложке.
+        private val prev = button(R.drawable.ic_skip_previous, "Предыдущая") { Playback.previous(a) }
+        private val likeBadge = ImageView(a).apply {
+            setImageResource(R.drawable.ic_favorite_border)
+            setColorFilter(0xFFFFFFFF.toInt())
+            setBackgroundResource(R.drawable.bg_mini_like_badge)
+            setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        private val coverWrap = FrameLayout(a).apply {
+            isClickable = true; isFocusable = true
+            contentDescription = "В любимое"
+            setOnClickListener { toggleLike() }
+            addView(cover, FrameLayout.LayoutParams(a.dp(44), a.dp(44), Gravity.CENTER))
+            addView(likeBadge, FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.BOTTOM or Gravity.END))
+        }
+        private val ring = RingProgressView(a).apply {
+            stroke = a.dp(2).toFloat(); knob = false; seekable = false
+        }
         private val progressLine = AuraProgressLine(a)
         private val progressFill = AuraMiniFillView(a)
         private val view = FrameLayout(a).apply {
@@ -217,19 +236,23 @@ object MiniBar {
             addView(LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(a.dp(8), 0, a.dp(4), 0)
-                addView(cover, LinearLayout.LayoutParams(a.dp(44), a.dp(44)))
+                addView(coverWrap, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
                 addView(LinearLayout(a).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(title); addView(artist)
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = a.dp(12) })
-                addView(play, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = a.dp(10) })
+                addView(prev, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
+                addView(FrameLayout(a).apply {
+                    addView(ring, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                    addView(play, FrameLayout.LayoutParams(a.dp(48), a.dp(48)))
+                }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
                 addView(next, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
             }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(progressLine, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(2), Gravity.BOTTOM))
             setOnClickListener {
                 openPlayer(a,cover)
             }
-            attachScrub(this, progressLine, artist, null, progressFill, { controller }) { update() }
+            attachScrub(this, progressLine, artist, ring, progressFill, { controller }) { update() }
         }
         private var controller: MediaController? = null
         private var started = false
@@ -247,8 +270,9 @@ object MiniBar {
                     val p = if (d > 0) Playback.position(c).toFloat() / d else 0f
                     progressLine.progress = p
                     progressFill.progress = p
+                    ring.progress = p
                 }
-                if (c.isPlaying) view.postDelayed(this, 500L)
+                if (c.isPlaying) view.postDelayed(this, 1000L)
             }
         }
 
@@ -336,7 +360,22 @@ object MiniBar {
         }
 
         private val hide=Runnable {
-            if(started && !present(controller)) { view.isVisible=false; place() }
+            if (started && !present(controller)) {
+                Ui.slideOut(view) { view.isVisible = false; animateReserve(0) }
+            }
+        }
+        // Резерв места под мини-плеер меняется плавно, контент под ним не прыгает.
+        private var reserveExtra = 0
+        private var reserveAnim: android.animation.ValueAnimator? = null
+        private fun animateReserve(target: Int) {
+            if (reserveExtra == target) { place(); return }
+            reserveAnim?.cancel()
+            reserveAnim = android.animation.ValueAnimator.ofInt(reserveExtra, target).apply {
+                duration = Ui.NORMAL
+                interpolator = Ui.curve()
+                addUpdateListener { reserveExtra = it.animatedValue as Int; place() }
+                start()
+            }
         }
         private fun systemBottom():Int {
             val inset=ViewCompat.getRootWindowInsets(content)?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
@@ -344,8 +383,7 @@ object MiniBar {
                 content.getLocationInWindow(it)
             }
         }
-        private fun reserved(sys:Int) = navBottom + navHeight + sys +
-            if(view.isVisible) a.dp(HEIGHT+12) else 0
+        private fun reserved(sys:Int) = navBottom + navHeight + sys + reserveExtra
         fun currentBottomInset():Int = reserved(systemBottom())
 
         private fun place() {
@@ -365,11 +403,28 @@ object MiniBar {
             }
         }
 
+        /** Лайк как на главном экране: то же действие, то же сердце с Overshoot. */
+        private fun toggleLike() {
+            val m = controller?.mediaMetadata ?: return
+            val title = m.title?.toString()?.trim().orEmpty()
+            if (title.isEmpty()) return
+            val x = m.extras
+            val track = Track(title, m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
+            val saved = Library.like(a, track, x?.getString(Playback.X_PAGE_URL), x?.getString(Playback.X_SOURCE_URL))
+            coverWrap.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
+            coverWrap.announceForAccessibility(TrackActions.favoriteMessage(saved))
+            likeBadge.animate().cancel()
+            likeBadge.scaleX = 1.35f; likeBadge.scaleY = 1.35f
+            likeBadge.animate().scaleX(1f).scaleY(1f).setDuration(Ui.FAST)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+            update()
+        }
+
         private fun update() {
             val c = controller
             val has = !navOnly && present(c)
             view.removeCallbacks(hide)
-            if (has && !view.isVisible) { view.isVisible=true; place() }
+            if (has && !view.isVisible) { Ui.slideIn(view); animateReserve(a.dp(HEIGHT + 12)) }
             if (!has && view.isVisible) view.postDelayed(hide,180)
             view.removeCallbacks(tick)
             if (!has || c == null) return
@@ -380,6 +435,10 @@ object MiniBar {
             val sub=listOfNotNull(m.artist,m.albumTitle).joinToString(" · ")
             if(!isScrubbing(view) && artist.text.toString()!=sub) artist.text=sub
             artist.isVisible = artist.text.isNotEmpty()
+            val likeTrack = Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
+            val saved = likeTrack.title.isNotBlank() && Library.isSaved(likeTrack)
+            likeBadge.setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            likeBadge.setColorFilter(if (saved) Ui.PINK else 0xFFFFFFFF.toInt())
             play.setImageResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
             play.contentDescription = if (c.isPlaying) "Пауза" else "Играть"
             next.visibility=if(Playback.hasNext(c)) View.VISIBLE else View.INVISIBLE
@@ -388,10 +447,13 @@ object MiniBar {
                 val p=if(d>0) Playback.position(c).toFloat()/d else 0f
                 progressLine.progress=p
                 progressFill.progress=p
+                ring.progress=p
             }
-            if (started && c.isPlaying) view.postDelayed(tick, 500L)
-            val art = m.artworkData
-            val url = m.artworkUri?.toString()
+            if (started && c.isPlaying) view.postDelayed(tick, 1000L)
+            // Обложка LightAudio с логотипом не показывается: донор или плейсхолдер.
+            val isLightAudio = m.extras?.getString(Playback.X_SOURCE)?.startsWith("LightAudio") == true
+            val art = if (isLightAudio) null else m.artworkData
+            val url = m.artworkUri?.toString()?.takeUnless { Images.isLogoCover(it) }
             when {
                 art != null -> {
                     coverUrl = null
@@ -407,7 +469,11 @@ object MiniBar {
                     }
                 }
                 url != null && url != coverUrl -> { coverArtKey = null; coverUrl = url; Images.into(cover, url, R.drawable.ph_cover) }
-                url == null -> { coverArtKey = null; coverUrl = null; cover.tag = null; cover.setImageResource(R.drawable.ph_cover) }
+                url == null && coverUrl != "donor:${m.title}|${m.artist}" -> {
+                    coverArtKey = null; coverUrl = "donor:${m.title}|${m.artist}"; cover.tag = null
+                    val donorTrack = Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty())
+                    Images.intoTrack(cover, donorTrack, R.drawable.ph_cover)
+                }
             }
         }
     }

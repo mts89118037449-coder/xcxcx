@@ -130,7 +130,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:indeterminate="true"
-                    app:indicatorColor="#E040FB"
+                    app:indicatorColor="#C084FC"
                     app:trackColor="#1AFFFFFF"
                     app:trackCornerRadius="4dp"
                     app:trackThickness="4dp" />
@@ -415,7 +415,7 @@
                         app:cardBackgroundColor="#0DFFFFFF"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#26E040FB"
+                        app:rippleColor="#26C084FC"
                         app:strokeWidth="0dp">
 
                         <LinearLayout
@@ -433,7 +433,7 @@
                                 <com.zagruzchik.app.NeonHaloView
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent"
-                                    android:tag="#E040FB" />
+                                    android:tag="#C084FC" />
 
                                 <ImageView
                                     android:layout_width="21dp"

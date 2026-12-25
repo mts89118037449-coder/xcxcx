@@ -127,12 +127,84 @@ object ArtistUtils {
         return r
     }
 
+    private val TITLE_FEAT = Regex(
+        """(?i)[\(\[]\s*(?:feat\.?|ft\.?|featuring|при\s+уч\.?|with)\s+([^\)\]]+)[\)\]]"""
+    )
+    private val TITLE_FEAT_TAIL = Regex(
+        """(?i)\s+(?:feat\.?|ft\.?|featuring|при\s+уч\.?)\s+(.+)$"""
+    )
+
+    /**
+     * Все исполнители трека: поле artist ПЛЮС feat из названия.
+     * Build 257 (Аймори + Алекс Террибл): каталоги часто кладут второго
+     * только в название «… (feat. …)», а в заголовке оставался один.
+     */
+    fun allArtists(rawArtist: String, title: String = ""): List<String> {
+        val out = splitFeatArtists(sanitizeArtist(rawArtist, title)).toMutableList()
+        val feat = TITLE_FEAT.find(title)?.groupValues?.get(1)
+            ?: TITLE_FEAT_TAIL.find(title)?.groupValues?.get(1)
+        if (feat != null) {
+            splitFeatArtists(feat).forEach { name ->
+                if (out.none { it.equals(name, true) }) out += name
+            }
+        }
+        // Каталоги кладут обоих после тире в названии:
+        // «Rumbling — Аймори, Алекс Террибл», а в artist только первый.
+        // Берём хвост, только если он содержит уже известного исполнителя —
+        // тогда это точно список имён, а не подзаголовок песни.
+        val tail = title.substringAfterLast(" — ", "").ifBlank { title.substringAfterLast(" - ", "") }
+        if (tail.isNotBlank() && (',' in tail || '&' in tail)) {
+            val names = splitFeatArtists(tail.removeSurrounding("(", ")"))
+            if (names.any { n -> out.any { it.equals(n, true) } }) {
+                names.forEach { name ->
+                    if (out.none { it.equals(name, true) }) out += name
+                }
+            }
+        }
+        return out
+    }
+
+    /** Строка исполнителей для заголовка: все, через запятую. */
+    fun displayArtists(rawArtist: String, title: String = ""): String =
+        allArtists(rawArtist, title).joinToString(", ").ifBlank { sanitizeArtist(rawArtist, title) }
+
+    /**
+     * build 257: каждый исполнитель в заголовке кликабелен отдельно —
+     * щёлкнул по Аймори, попал к Аймори; по Алексу — к Алексу.
+     * Раньше весь заголовок открывал выбор из списка.
+     */
+    fun setArtistLinks(tv: TextView, rawArtist: String, title: String = "", suffix: String? = null) {
+        val artists = allArtists(rawArtist, title)
+        val a = tv.context as? Activity
+        if (artists.isEmpty() || a == null) {
+            tv.text = listOfNotNull(displayArtists(rawArtist, title).ifBlank { null }, suffix)
+                .joinToString(" · ")
+            return
+        }
+        val sb = android.text.SpannableStringBuilder()
+        artists.forEachIndexed { i, name ->
+            if (i > 0) sb.append(", ")
+            val start = sb.length
+            sb.append(name)
+            sb.setSpan(object : android.text.style.ClickableSpan() {
+                override fun onClick(widget: View) = Rows.openArtist(a, name)
+                override fun updateDrawState(ds: android.text.TextPaint) {
+                    ds.isUnderlineText = false
+                }
+            }, start, sb.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (!suffix.isNullOrBlank()) sb.append(" · ").append(suffix)
+        tv.text = sb
+        tv.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        tv.highlightColor = android.graphics.Color.TRANSPARENT
+    }
+
     /**
      * Открывает страницу исполнителя напрямую (если он один) или показывает
      * тёмно-стеклянный bottom sheet «Выберите исполнителя» для фитов.
      */
     fun openArtistOrPicker(a: Activity, rawArtist: String, titleHint: String = "") {
-        val artists = splitFeatArtists(sanitizeArtist(rawArtist, titleHint))
+        val artists = allArtists(rawArtist, titleHint)
         if (artists.isEmpty()) return
         if (artists.size == 1) {
             Rows.openArtist(a, artists[0])
@@ -169,7 +241,7 @@ object ArtistUtils {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(18).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     setColor(0x16FFFFFF)
                     setStroke(a.dp(1), 0x20FFFFFF)
                 }

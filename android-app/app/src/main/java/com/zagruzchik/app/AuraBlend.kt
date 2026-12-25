@@ -63,10 +63,10 @@ object AuraBlend {
     private const val MAX_COMMON_ARTISTS = 6
 
     // Cosmic Neon Aura palette
-    private const val COLOR_TEXT_PRIMARY = 0xFFF8F7FC.toInt()
-    private const val COLOR_TEXT_MUTED = 0xFFB8B3C8.toInt()
+    private const val COLOR_TEXT_PRIMARY = Ui.TEXT
+    private const val COLOR_TEXT_MUTED = Ui.MUTED
     private const val COLOR_GRAD_START = 0xFF7C3AED.toInt()
-    private const val COLOR_GRAD_END = 0xFFEC4899.toInt()
+    private const val COLOR_GRAD_END = Ui.PINK
     private const val COLOR_CARD_BG = 0x16FFFFFF
     private const val COLOR_CARD_STROKE = 0x28FFFFFF
 
@@ -396,7 +396,7 @@ object AuraBlend {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(15), a.dp(15), a.dp(15), a.dp(15))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(COLOR_CARD_BG)
                 setStroke(a.dp(1), COLOR_CARD_STROKE)
             }
@@ -438,7 +438,7 @@ object AuraBlend {
                     ColorUtils.setAlphaComponent(COLOR_GRAD_END, 44),
                 ),
             ).apply {
-                cornerRadius = a.dp(15).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setStroke(a.dp(1), ColorUtils.setAlphaComponent(COLOR_GRAD_END, 110))
             }
         }
@@ -584,7 +584,7 @@ object AuraBlend {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(15), a.dp(15), a.dp(15), a.dp(15))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(COLOR_CARD_BG)
                 setStroke(a.dp(1), COLOR_CARD_STROKE)
             }
@@ -631,7 +631,7 @@ object AuraBlend {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
             setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(0x1AFFFFFF)
                 setStroke(a.dp(1), 0x30FFFFFF)
             }
@@ -684,7 +684,7 @@ object AuraBlend {
                     ColorUtils.setAlphaComponent(COLOR_GRAD_END, 108),
                 ),
             ).apply {
-                cornerRadius = a.dp(20).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setStroke(a.dp(1), 0x44FFFFFF)
             }
         }

@@ -659,7 +659,7 @@ object HomeViews {
         return text(a, initialLabel, 13.5f, true, 0xE6ECE8F8.toInt()).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(0x12FFFFFF)
                 setStroke(a.dp(1), 0x1EFFFFFF)
             }
@@ -734,7 +734,7 @@ object HomeViews {
 
     /**
      * Карточка исполнителя для сетки на Главной:
-     * фиксированный круглый аватар 68dp с неоновой обводкой, без обрезки и наложения.
+     * аватар 68dp той же формы, что обложки (скругление 16dp, без блика), без обрезки и наложения.
      */
     fun artistCard(
         a: Activity,
@@ -759,12 +759,12 @@ object HomeViews {
         val avatar = ShapeableImageView(a).apply {
             id = R.id.cardImage
             scaleType = ImageView.ScaleType.CENTER_CROP
+            // Та же форма, что у обложек альбомов: скруглённый квадрат 16dp.
+            // Раньше был полуовал с белым бликом по контуру — выглядел инородно (Danil).
             shapeAppearanceModel = ShapeAppearanceModel.builder()
-                .setAllCornerSizes(ShapeAppearanceModel.PILL)
+                .setAllCornerSizes(a.dp(16).toFloat())
                 .build()
-            strokeColor = android.content.res.ColorStateList.valueOf(0x66C4B5FD)
-            strokeWidth = density * 1.5f
-            setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(2))
+            strokeWidth = 0f
             if (!pictureUrl.isNullOrBlank()) {
                 Images.into(this, pictureUrl, R.drawable.ph_artist)
             } else {
@@ -805,7 +805,7 @@ object HomeViews {
 
     /**
      * Нормализует ячейку сетки (в том числе карточки из `Rows.card` / `item_card.xml`),
-     * чтобы в 3-колоночной сетке артистов аватары были ровно 68dp с неоновой рамкой
+     * чтобы в 3-колоночной сетке артистов аватары были ровно 68dp единой формы
      * и подписями по центру без обрезки и наложения.
      */
     private fun normalizeGridCell(a: Activity, item: View, cols: Int) {
@@ -829,12 +829,11 @@ object HomeViews {
                     gravity = Gravity.CENTER_HORIZONTAL
                 }
                 scaleType = ImageView.ScaleType.CENTER_CROP
+                // Единая форма с обложками, без белого блика по контуру.
                 shapeAppearanceModel = ShapeAppearanceModel.builder()
-                    .setAllCornerSizes(ShapeAppearanceModel.PILL)
+                    .setAllCornerSizes(a.dp(16).toFloat())
                     .build()
-                strokeColor = android.content.res.ColorStateList.valueOf(0x66C4B5FD)
-                strokeWidth = density * 1.5f
-                setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(2))
+                strokeWidth = 0f
             }
             title?.apply {
                 maxLines = if (sub == null || sub.visibility == View.GONE) 2 else 1
@@ -989,7 +988,7 @@ object HomeViews {
     internal fun neonQuickColor(title: String, fallback: Int): Int {
         val t = title.trim().lowercase()
         return when {
-            "любим" in t -> 0xFFFF4D94.toInt()
+            "любим" in t -> Ui.PINK
             "недавн" in t -> 0xFFF59E0B.toInt()
             "чарт" in t -> 0xFFEF4444.toInt()
             "новинк" in t -> 0xFFFBBF24.toInt()
@@ -1009,10 +1008,10 @@ object HomeViews {
     }
 
     private fun mixNeonColor(mode: PersonalMixes.Mode): Int = when (mode) {
-        PersonalMixes.Mode.MOOD -> 0xFFE040FB.toInt()
+        PersonalMixes.Mode.MOOD -> 0xFFC084FC.toInt()
         PersonalMixes.Mode.REDISCOVER -> 0xFF22D3EE.toInt()
         PersonalMixes.Mode.DISCOVER -> 0xFF2DD4BF.toInt()
-        PersonalMixes.Mode.LIKES -> 0xFFFF4D94.toInt()
+        PersonalMixes.Mode.LIKES -> Ui.PINK
     }
 
     private fun mixNeonIcon(mode: PersonalMixes.Mode): Int = when (mode) {
@@ -1278,7 +1277,7 @@ object HomeViews {
             val raw = flowPillLabel(summary, hour)
             return android.text.SpannableString(raw).apply {
                 setSpan(
-                    android.text.style.ForegroundColorSpan(0xFFE040FB.toInt()),
+                    android.text.style.ForegroundColorSpan(0xFFC084FC.toInt()),
                     0,
                     1,
                     android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -1290,7 +1289,7 @@ object HomeViews {
         val flowPill = text(a, "", 12.5f, false, 0xF2F5F0FF.toInt()).apply {
             text = buildFlowText()
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(0x24FFFFFF)
                 setStroke(a.dp(1), 0x34FFFFFF)
             }
@@ -1357,7 +1356,7 @@ object HomeViews {
             clipToOutline = true
             isClickable = true
             isFocusable = true
-            contentDescription = "Настроить «Мою AURA»"
+            contentDescription = "Настройки Ауры"
             applyRippleForeground(a, this)
             addView(
                 ImageView(a).apply {
@@ -1368,9 +1367,8 @@ object HomeViews {
                 FrameLayout.LayoutParams(a.dp(20), a.dp(20), Gravity.CENTER),
             )
             setOnClickListener {
-                AuraTuner.show(a, { msg -> a.auraSnack(msg) }) {
-                    flowPill.text = buildFlowText()
-                }
+                // Шестерёнка ведёт в Настройки Ауры — единственный дом этих параметров.
+                AuraSettings.show(a) { flowPill.text = buildFlowText() }
             }
             if (onCreateStation != null) {
                 setOnLongClickListener {
@@ -1416,7 +1414,7 @@ object HomeViews {
         badge: String?,
         foot: String?,
         tall: Boolean,
-        accentColor: Int = 0x246A3DF0,
+        accentColor: Int = 0x247C3AED,
         onClick: () -> Unit,
     ): View {
         val onSurface = com.google.android.material.color.MaterialColors.getColor(
@@ -1431,7 +1429,7 @@ object HomeViews {
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(accentColor, 0xE0131320.toInt(), 0xEE0E0E17.toInt()),
             ).apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setStroke(a.dp(1), 0x1DFFFFFF)
             }
             clipToOutline = true
@@ -1636,7 +1634,15 @@ object HomeViews {
             ?: return snack("Включите любую песню — радио подберёт похожее")
         snack("Радио: похоже на «${seed.artist}»")
         thread {
-            val list = runCatching { Catalog.radio(seed, emptyList()) }.getOrDefault(emptyList()).filter { !Taste.disliked(it) }
+            // Даже явное радио не на 100% от одной песни: 60% seed, 40% любимые артисты и открытия.
+            val fromSeed = runCatching { Catalog.radio(seed, emptyList()) }.getOrDefault(emptyList())
+            val fav = Taste.favoriteArtists(6).firstOrNull { !it.equals(seed.artist, true) }
+            val fromFav = fav?.let { runCatching { Catalog.radio(Track(it, it), emptyList()) }.getOrDefault(emptyList()) }.orEmpty()
+            val discoveries = runCatching { Recs.today(a.applicationContext, 30) }.getOrDefault(emptyList()).shuffled()
+            val list = Reco.spacedCap(
+                Reco.blend(listOf(fromSeed to 9, fromFav to 4, discoveries to 2), limit = 15, maxPerArtist = 2),
+                maxPerArtist = 2, minGap = 3,
+            ).filter { !Taste.disliked(it) }
             a.runOnUiThread {
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                 if (list.isEmpty()) snack("Радио сейчас недоступно")
@@ -1665,7 +1671,7 @@ object AuraDay {
     private fun radioOf(name: String): List<Track> =
         radios[name]?.takeIf { System.currentTimeMillis() - it.first < 30 * 60_000L }?.second
             ?: runCatching { Catalog.radio(Track(name, name), emptyList()) }.getOrDefault(emptyList())
-                .also { if (it.isNotEmpty()) radios[name] = System.currentTimeMillis() to it }
+                .also { if (it.isNotEmpty()) { if (radios.size > 64) radios.clear(); radios[name] = System.currentTimeMillis() to it } }
 
 
     @Synchronized private fun read(ctx: android.content.Context): org.json.JSONObject =
@@ -1845,11 +1851,13 @@ object AuraDay {
             }
         }
 
-        // 1) Радио от живых семян сессии (параллельно в AuraDay.net).
+        // 1) Радио семян (параллельно в AuraDay.net) с квотами: семена сессии дают меньше кандидатов,
+        // чем любимые артисты, иначе волна строится от хвоста сессии.
         val futures = seeds.map { name -> net.submit<List<Track>> { radioOf(name) } }
-        futures.forEach { f ->
+        futures.forEachIndexed { i, f ->
+            val cap = if (i < sessionSeeds.size) 7 else 12
             runCatching { f.get(10, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(emptyList())
-                .shuffled(rnd).forEach(::addTrack)
+                .shuffled(rnd).take(cap).forEach(::addTrack)
         }
         // 2) Открытия по тегам + забытые любимые.
         runCatching { Recs.today(ctx, 60) }.getOrDefault(emptyList()).shuffled(rnd).take(15).forEach(::addTrack)

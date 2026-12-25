@@ -42,9 +42,9 @@ object QrSync {
     private const val QR_FORMAT_L_MASK0 = 0x77C4
 
     // Cosmic Neon Aura palette
-    private const val COLOR_TEXT_PRIMARY = 0xFFF8F7FC.toInt()
-    private const val COLOR_TEXT_SUBTITLE = 0xFFB8B3C8.toInt()
-    private const val COLOR_NEON_START = 0xFF9D4EDD.toInt()
+    private const val COLOR_TEXT_PRIMARY = Ui.TEXT
+    private const val COLOR_TEXT_SUBTITLE = Ui.MUTED
+    private const val COLOR_NEON_START = 0xFF8B5CF6.toInt()
     private const val COLOR_NEON_END = 0xFFE0115F.toInt()
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
@@ -445,8 +445,8 @@ object QrSync {
             tv.background = if (active) {
                 GradientDrawable().apply {
                     cornerRadius = a.dp(12).toFloat()
-                    setColor(0x4C9D4EDD)
-                    setStroke(a.dp(1), 0xCC9D4EDD.toInt())
+                    setColor(0x4C8B5CF6)
+                    setStroke(a.dp(1), 0xCC8B5CF6.toInt())
                 }
             } else null
         }
@@ -632,7 +632,7 @@ object QrSync {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(15).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(0x1CFFFFFF)
                 setStroke(a.dp(1), 0x38FFFFFF)
             }
@@ -646,9 +646,9 @@ object QrSync {
             gravity = Gravity.CENTER
             setPadding(a.dp(12), a.dp(13), a.dp(12), a.dp(13))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
-                setColor(0x389D4EDD)
-                setStroke(a.dp(1), 0x999D4EDD.toInt())
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
+                setColor(0x388B5CF6)
+                setStroke(a.dp(1), 0x998B5CF6.toInt())
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)

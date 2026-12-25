@@ -40,8 +40,8 @@ class CollectionActivity : AppCompatActivity() {
         VisiblePrefetch.install(this)
         setContentView(R.layout.activity_collection)
         content = findViewById(R.id.colContent)
-        collectionAurora = findViewById(R.id.collectionAurora)
-        barTitleView = findViewById(R.id.colBarTitle)
+        collectionAurora = findViewById<CosmicAuroraHeaderView?>(R.id.collectionAurora)?.apply { setTab(1); setFilmStrength(0.55f) }
+                barTitleView = findViewById(R.id.colBarTitle)
 
         val topBar = findViewById<View?>(R.id.colTopBar)
         val topBarDivider = findViewById<View?>(R.id.colTopBarDivider)
@@ -90,7 +90,12 @@ class CollectionActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.colTitle).text = title
         barTitleView?.text = title
         setHeadCover(i.getStringExtra(X_IMAGE))
-        if(savedInstanceState==null) CoverMotion.enter(this,findViewById(R.id.colImage))
+        if(savedInstanceState==null) {
+            val kind = i.getStringExtra(X_KIND)
+            val flyTarget: ImageView = if (kind == KIND_ALBUM || kind == KIND_PLAYLIST || kind == KIND_LIST)
+                findViewById(R.id.colImage) else findViewById(R.id.colHeroImage)
+            CoverMotion.enter(this, flyTarget)
+        }
         when (i.getStringExtra(X_KIND)) {
             KIND_LIST -> { AuraSkeleton.fill(content, 6); loadList(i.getStringExtra(X_ID_S).orEmpty()) }
             KIND_PLAYLIST -> loadPlaylist(i.getStringExtra(X_ID_S).orEmpty())
@@ -118,33 +123,42 @@ class CollectionActivity : AppCompatActivity() {
         val heroImg = findViewById<ImageView>(R.id.colHeroImage)
         heroImg.setImageBitmap(bmp)
         heroImg.isVisible = true
-        findViewById<View?>(R.id.colHeroFade)?.isVisible = true
-        val hero = findViewById<View>(R.id.colHero)
-        if (hero.layoutParams.height != dp(380)) {
-            hero.layoutParams = hero.layoutParams.apply { height = dp(380) }
-        }
+        // build 257: высота кадра задана в layout сразу (440dp), фото
+        // растворяется в аврору через FadeBottomImageView — ни прыжка
+        // высоты при загрузке фото, ни прямой линии снизу.
         applyCoverPalette(bmp)
     }
 
+    private var closing = false
+
     override fun finish() {
-        super.finish()
-        @Suppress("DEPRECATION")
-        runCatching { overridePendingTransition(0,0) }
+        // Возврат тем же движением, что вход: обложка улетает обратно в карточку.
+        // Раньше здесь был срез super.finish() + overridePendingTransition(0,0).
+        if (closing) return
+        closing = true
+        val hero = findViewById<ImageView?>(R.id.colHeroImage)
+        val head = findViewById<ImageView?>(R.id.colImage)
+        val target = when {
+            hero != null && hero.isShown && hero.drawable != null -> hero
+            head != null && head.isShown && head.drawable != null -> head
+            else -> null
+        }
+        val done = {
+            super.finish()
+            @Suppress("DEPRECATION")
+            runCatching { overridePendingTransition(0, 0) }
+            Unit
+        }
+        if (!CoverMotion.exit(this, target, done)) done()
     }
 
     private fun applyCoverPalette(b: Bitmap?) {
         val aurora = collectionAurora ?: return
         if (b == null) return
         runCatching {
-            val c1 = Images.dominant(b)
-            val c2 = Images.accent(b)
-            val hsv = FloatArray(3)
-            Color.colorToHSV(c2, hsv)
-            hsv[0] = (hsv[0] + 55f) % 360f
-            hsv[1] = 0.85f
-            hsv[2] = 0.95f
-            val c3 = Color.HSVToColor(hsv)
-            aurora.setCoverPalette(c1, c2, c3)
+            // build 257: настоящая палитра обложки до шести цветов,
+            // а не dominant+accent+выдуманный сдвиг оттенка.
+            aurora.setCoverPalette(Images.auroraPalette(b))
         }
     }
 
@@ -168,8 +182,7 @@ class CollectionActivity : AppCompatActivity() {
             val r = runCatching { Catalog.album(a) }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                findViewById<View>(R.id.colProgress).isVisible = false
-                r.onFailure { return@runOnUiThread error(it) }
+                                r.onFailure { return@runOnUiThread error(it) }
                 content.removeAllViews()
                 val (full, list) = r.getOrThrow()
                 val displayTitle = full.title + if (full.explicit) "  🅴" else ""
@@ -201,7 +214,7 @@ class CollectionActivity : AppCompatActivity() {
                 if (list.isNotEmpty()) content.addView(MaterialButton(this@CollectionActivity).apply {
                     text="Продолжить альбом похожей музыкой"
                     isAllCaps=false
-                    setOnClickListener { AuraStudio.extend(this@CollectionActivity,list) }
+                    setOnClickListener { AuraSettings.extend(this@CollectionActivity,list) }
                 })
                 showTracks(list, numbered = true)
                 Streams.prefetchMany(list, 6)
@@ -211,8 +224,7 @@ class CollectionActivity : AppCompatActivity() {
 
     /** Перенесённый плейлист из медиатеки. */
     private fun loadPlaylist(id: String) {
-        findViewById<View>(R.id.colProgress).isVisible = false
-        val p = Library.playlist(id) ?: return error(UserError("Плейлист удалён"))
+                val p = Library.playlist(id) ?: return error(UserError("Плейлист удалён"))
         findViewById<TextView>(R.id.colTitle).text = p.name
         barTitleView?.text = p.name
         findViewById<TextView>(R.id.colSub).apply {
@@ -273,8 +285,7 @@ class CollectionActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                findViewById<View>(R.id.colProgress).isVisible = false
-                list.onFailure { return@runOnUiThread error(it) }
+                                list.onFailure { return@runOnUiThread error(it) }
                 content.removeAllViews()
                 val l = list.getOrThrow()
                 if (l.isEmpty()) return@runOnUiThread error(UserError("Не загрузилось. Проверьте интернет."))
@@ -288,20 +299,17 @@ class CollectionActivity : AppCompatActivity() {
     private fun loadNewsLive() {
         val ready = News.tracks
         if (ready.isNotEmpty()) {
-            findViewById<View>(R.id.colProgress).isVisible = false
-            content.removeAllViews()
+                        content.removeAllViews()
             tracks = ready
             showTracks(ready, numbered = false)
             Streams.prefetchMany(ready, 6)
             return
         }
         if (Library.favorites.isEmpty()) {
-            findViewById<View>(R.id.colProgress).isVisible = false
-            error(UserError("Ставьте ♥ песням — здесь появятся новинки ваших исполнителей"))
+                        error(UserError("Ставьте ♥ песням — здесь появятся новинки ваших исполнителей"))
             return
         }
-        findViewById<View>(R.id.colProgress).isVisible = true
-        findViewById<TextView>(R.id.colSub).text = "Ищу свежие релизы ваших исполнителей…"
+                findViewById<TextView>(R.id.colSub).text = "Ищу свежие релизы ваших исполнителей…"
         AuraSkeleton.fill(content, 6)
         newsListener?.let { News.unlisten(it) }
         val listener: () -> Unit = {
@@ -310,8 +318,7 @@ class CollectionActivity : AppCompatActivity() {
                 newsListener = null
                 val fresh = News.tracks
                 if (fresh.isNotEmpty()) {
-                    findViewById<View>(R.id.colProgress).isVisible = false
-                    findViewById<TextView>(R.id.colSub).text = "Свежие релизы ваших исполнителей"
+                                        findViewById<TextView>(R.id.colSub).text = "Свежие релизы ваших исполнителей"
                     content.removeAllViews()
                     tracks = fresh
                     showTracks(fresh, numbered = false)
@@ -322,8 +329,7 @@ class CollectionActivity : AppCompatActivity() {
                         val fallback = runCatching { Catalog.chartRu().filter { !Taste.disliked(it) }.take(30) }.getOrDefault(emptyList())
                         runOnUiThread {
                             if (isDestroyed) return@runOnUiThread
-                            findViewById<View>(R.id.colProgress).isVisible = false
-                            content.removeAllViews()
+                                                        content.removeAllViews()
                             if (fallback.isNotEmpty()) {
                                 findViewById<TextView>(R.id.colSub).text = "Свежее из чарта (у ваших исполнителей пока тихо)"
                                 tracks = fallback
@@ -378,8 +384,7 @@ class CollectionActivity : AppCompatActivity() {
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
-                findViewById<View>(R.id.colProgress).isVisible = false
-                r.onFailure { err ->
+                                r.onFailure { err ->
                     if (instantLocal.isNotEmpty()) {
                         snack("Каталог недоступен — показаны ваши треки")
                         return@runOnUiThread
@@ -439,6 +444,23 @@ class CollectionActivity : AppCompatActivity() {
                     similar.forEach { inner.addView(Rows.artistCard(this, inner, it)) }
                     content.addView(scroll)
                 }
+                // Биография из Википедии (чистый донор, без ключа): догружается
+                // фоном и появляется внизу, страницу не задерживает.
+                thread {
+                    val bio = CleanDonors.fetchWikipediaBio(p.artist.name)
+                        ?: CleanDonors.fetchWikipediaBio(p.artist.name, "en")
+                    if (bio != null && bio.extract.isNotBlank()) runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        section("Об исполнителе")
+                        content.addView(TextView(this@CollectionActivity).apply {
+                            text = bio.extract + "\n\n" + bio.attribution
+                            textSize = 14.5f
+                            setTextColor(0xFFD8D0EA.toInt())
+                            setLineSpacing(0f, 1.35f)
+                            setPadding(dp(4), dp(2), dp(4), dp(16))
+                        })
+                    }
+                }
             }
         }
     }
@@ -459,7 +481,7 @@ class CollectionActivity : AppCompatActivity() {
             backgroundTintList = ColorStateList.valueOf(0x28FFFFFF)
             strokeColor = ColorStateList.valueOf(0x66B388FF)
             strokeWidth = dp(1)
-            cornerRadius = dp(24)
+            cornerRadius = dp(Ui.RADIUS_L)
             setPadding(dp(16), 0, dp(18), 0)
             (layoutParams as? LinearLayout.LayoutParams)?.apply {
                 marginStart = dp(12)
@@ -564,12 +586,8 @@ class CollectionActivity : AppCompatActivity() {
     }
 
     private fun section(title: String) {
-        content.addView(TextView(this, null, 0, R.style.SectionTitle).apply {
-            text = title
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(20); bottomMargin = dp(8); marginStart = dp(4)
-            }
-        })
+        // Тот же заголовок секции, что на главной и в поиске.
+        content.addView(Rows.sectionHeader(this, title))
     }
 
     private fun error(e: Throwable) {
@@ -596,8 +614,8 @@ class CollectionActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val COLOR_HEART_LIKED = 0xFFFF4D94.toInt()
-        private const val COLOR_ON_SURFACE = 0xFFF8F7FC.toInt()
+        private const val COLOR_HEART_LIKED = Ui.PINK
+        private const val COLOR_ON_SURFACE = Ui.TEXT
 
         private const val X_KIND = "kind"
         private const val X_ID = "id"

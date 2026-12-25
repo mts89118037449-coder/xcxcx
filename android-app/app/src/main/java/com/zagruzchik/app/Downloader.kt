@@ -316,15 +316,63 @@ object Downloader {
     }
 
     /** Лучший звук, который можно играть по ссылке (HTTP, затем HLS). */
-    // Последние варианты — для площадок, где звук не отдаётся отдельно от картинки (Rutube, Dailymotion): берём самый лёгкий ролик со звуком.
     private const val STREAM_FORMAT = "bestaudio[protocol^=http]/bestaudio[protocol=m3u8_native]/bestaudio/worst[acodec!=none]/worst"
+
+    /**
+     * Rutube: отдельной аудиодорожки нет, звук живёт в общем HLS-контейнере с видео,
+     * и битрейт звука привязан к разрешению (замер 20.12.2026 на пяти клипах, лестница одна):
+     * 144–360p — AAC 64 кбит/с, 476p — 128, 720p и 1080p — 192.
+     * Раньше брали worst, то есть 144p и звук 64. Теперь берём самое лёгкое видео,
+     * где звук уже максимальный: обычно 720p (192), а не 1080p — тот же звук, трафика в 2–3 раза меньше.
+     * Если ролик максимум 476p — берём его (128), если ниже — лучший из имеющихся.
+     */
+    internal const val RUTUBE_FORMAT =
+        "bestaudio[protocol^=http]/bestaudio[protocol=m3u8_native]/bestaudio" +
+            "/worst[acodec!=none][height>=720]/worst[acodec!=none][height>=476]/best[acodec!=none]/best"
+
+    /** Экономия: вариант 476p со звуком 128; если такого нет — максимум, хуже не берём. */
+    internal const val RUTUBE_ECONOMY_FORMAT =
+        "worst[acodec!=none][height>=476][height<720]/worst[acodec!=none][height>=720]/best[acodec!=none]/best"
+
+    /**
+     * Формат Rutube по выбору Danil в настройках: Авто / Максимум 192 / Экономия 128.
+     * Видео в любом случае не качается: плеер тянет только звуковые сегменты (HeadCache),
+     * а при скачивании yt-dlp вырезает звук ffmpeg-ом. Выбор — только битрейт звука.
+     */
+    /** Действующий режим Rutube с учётом сети: AUTO на мобильной сети — экономия, иначе максимум. */
+    internal fun rutubeMode(): Settings.RutubeQuality =
+        when (runCatching { Settings.rutubeQuality(App.instance) }.getOrDefault(Settings.RutubeQuality.AUTO)) {
+            Settings.RutubeQuality.AUTO ->
+                if (Net.metered()) Settings.RutubeQuality.ECONOMY else Settings.RutubeQuality.MAX
+            else -> runCatching { Settings.rutubeQuality(App.instance) }.getOrDefault(Settings.RutubeQuality.MAX)
+        }
+
+    /**
+     * Формат для воспроизведения. Максимум — самый лучший вариант целиком (1080p): у части клипов
+     * звук 192 только там, а на 720p бывает 128 (замер 20.12.2026). Трафик это не раздувает:
+     * плеер тянет только звуковые сегменты, картинка по сети не едет.
+     */
+    internal fun rutubeFormat(): String = when (rutubeMode()) {
+        Settings.RutubeQuality.ECONOMY -> RUTUBE_ECONOMY_FORMAT
+        else -> "bestaudio[protocol^=http]/bestaudio[protocol=m3u8_native]/bestaudio/best[acodec!=none]/best"
+    }
+
+    /** Формат для скачивания: там видео качается целиком, поэтому 720p, а не 1080p ради того же звука. */
+    internal fun rutubeDownloadFormat(): String = when (rutubeMode()) {
+        Settings.RutubeQuality.ECONOMY -> RUTUBE_ECONOMY_FORMAT
+        else -> RUTUBE_FORMAT
+    }
+
+    /** Формат потока под площадку: Rutube — по качеству звука, остальные — как раньше. */
+    internal fun streamFormatFor(pageUrl: String, source: String): String =
+        if (source.startsWith("Rutube") || pageUrl.contains("rutube.ru")) rutubeFormat() else STREAM_FORMAT
 
     /**
      * То же, но для результата без исполнителя в выдаче (общий поиск YouTube Music): исполнителя и длительность
      * узнаём уже со страницы и проверяем, что это та самая песня [t]. null — не она или не играет.
      */
     fun streamVerified(pageUrl: String, source: String, t: Track): StreamInfo? {
-        val d = try { YtdlpDaemon.stream(pageUrl, STREAM_FORMAT) } catch (_: Exception) { null } ?: return null
+        val d = try { YtdlpDaemon.stream(pageUrl, streamFormatFor(pageUrl, source)) } catch (_: Exception) { null } ?: return null
         val url = d.optJSONArray("urls")?.optString(0)?.takeIf { it.startsWith("http") } ?: return null
         val title = d.optString("title")
         val artist = d.optString("artist").takeIf { it != "null" }.orEmpty().removeSuffix(" - Topic")
@@ -428,7 +476,7 @@ object Downloader {
 
     private fun viaYtdlp(pageUrl: String, source: String, title: String, problems: MutableCollection<String>?): StreamInfo? {
         try {
-            val d = YtdlpDaemon.stream(pageUrl, STREAM_FORMAT) ?: return null
+            val d = YtdlpDaemon.stream(pageUrl, streamFormatFor(pageUrl, source)) ?: return null
             val url = d.optJSONArray("urls")?.optString(0)?.takeIf { it.startsWith("http") } ?: return null
             return StreamInfo(url, d.optString("page").takeIf { it.startsWith("http") } ?: pageUrl, source,
                 d.optString("thumbnail").takeIf { it.startsWith("http") }, title)
@@ -443,7 +491,7 @@ object Downloader {
             addOption("--no-warnings")
             addOption("--no-playlist")
             addOption("--cache-dir", cacheDir())
-            addOption("-f", STREAM_FORMAT)
+            addOption("-f", streamFormatFor(pageUrl, source))
             addOption("--print", "%(url)j\t%(thumbnail)j\t%(webpage_url)s")
         }
         val out = runCatching { Ytdlp.execute(r).out }.getOrNull() ?: return null
@@ -471,8 +519,12 @@ object Downloader {
         return baseRequest(url, dir, ctx, if (original) Format.BEST else Format.MP3).apply {
             if (original) {
                 // Звук без перекодирования, лучший по битрейту (обычно Opus 160 кбит/с или AAC 256).
-                addOption("-f", "bestaudio/best")
+                // Rutube: 720p даёт тот же звук 192, что и 1080p, а качается в разы легче.
+                addOption("-f", if (url.contains("rutube.ru")) rutubeDownloadFormat() else "bestaudio/best")
                 addOption("-x")
+            } else if (url.contains("rutube.ru")) {
+                // MP3 из Rutube: без этого yt-dlp взял бы самое тяжёлое видео ради звука 192.
+                addOption("-f", rutubeDownloadFormat())
             }
             addOption("-o", "${safeName(t.label)}.%(ext)s")
             // Теги — как в музыкальном сервисе, а не как в названии ролика.

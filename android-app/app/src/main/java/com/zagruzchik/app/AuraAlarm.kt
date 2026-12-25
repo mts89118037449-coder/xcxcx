@@ -182,8 +182,8 @@ object AuraAlarm {
 
     fun showSheet(a: Activity, snack: (String) -> Unit) {
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF8F7FC.toInt()
-        val muted = 0xFFB8B3C8.toInt()
+        val onSurface = Ui.TEXT
+        val muted = Ui.MUTED
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMedium = ResourcesCompat.getFont(a, R.font.onest_medium)
@@ -224,9 +224,9 @@ object AuraAlarm {
         val pickerHolder = FrameLayout(a).apply {
             setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(0xCC120E21.toInt())
-                setStroke(a.dp(1).coerceAtLeast(1), 0x339D4EDD)
+                setStroke(a.dp(1).coerceAtLeast(1), 0x338B5CF6)
             }
         }
 
@@ -234,7 +234,7 @@ object AuraAlarm {
         val highlightBand = FrameLayout(a).apply {
             background = GradientDrawable().apply {
                 cornerRadius = a.dp(12).toFloat()
-                setColor(0x229D4EDD)
+                setColor(0x228B5CF6)
             }
             addView(
                 View(a).apply { setBackgroundColor(0x55C4B5FD) },
@@ -297,7 +297,7 @@ object AuraAlarm {
             setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFF7C3AED.toInt(), 0xFFEC4899.toInt()),
+                intArrayOf(0xFF7C3AED.toInt(), Ui.PINK),
             ).apply { cornerRadius = a.dp(22).toFloat() }
             setOnClickListener {
                 val h = picker.hour
@@ -322,7 +322,7 @@ object AuraAlarm {
                 typeface = fontSemi
                 setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(20).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     setColor(0x26EF4444)
                     setStroke(a.dp(1).coerceAtLeast(1), 0x44FF4D7A)
                 }

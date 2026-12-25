@@ -75,6 +75,61 @@ object Tags {
         return if (share >= cut) "басовая" else null
     }
 
+    /**
+     * Скрытые теги из спектрального портрета играющего трека (BeatSink.HiddenStats).
+     * Хранятся по треку и питают только алгоритм; в интерфейс не выводятся.
+     * Честно: это эвристика по полосам, а не распознавание нот или голоса.
+     */
+    internal fun hiddenTagsOf(st: BeatSink.HiddenStats): List<String> {
+        val out = ArrayList<String>()
+        // Вокал в центре и заметная вокальная полоса — похоже, что поют, а не инструментал.
+        val vocal = st.lowVocal + st.highVocal
+        if (st.center >= 0.35f && vocal >= 0.18f) {
+            out += "вокал"
+            if (st.highVocal > st.lowVocal * 1.35f && st.high >= 0.12f) out += "высокие ноты"
+            if (st.lowVocal > st.highVocal * 1.5f) out += "низкий вокал"
+        } else if (st.center < 0.15f) out += "без вокала"
+        if (st.high >= 0.22f) out += "яркий верх"
+        if (st.high <= 0.05f && st.bass >= 0.25f) out += "тёмный звук"
+        if (st.mid >= 0.45f) out += "середина плотная"
+        if (st.dynamics >= 0.85f) out += "динамичная"
+        if (st.dynamics in 0.01f..0.35f) out += "ровная громкость"
+        return out
+    }
+
+    /**
+     * Сырой скрытый портрет трека по ключу: [mid, high, center, lowVocal, highVocal, dynamics].
+     * Нужен адаптивному звуку (сборка 246); null — трек ещё не слушали.
+     */
+    @Synchronized fun hiddenPortrait(key: String): FloatArray? {
+        val h = map[key]?.optJSONArray("h") ?: return null
+        if (h.length() < 6) return null
+        return FloatArray(6) { h.optDouble(it, 0.0).toFloat() }
+    }
+
+    /** Скрытые теги трека (только для алгоритма). */
+    @Synchronized fun hiddenOf(t: Track): List<String> {
+        val a = map[Library.key(t)]?.optJSONArray("ht") ?: return emptyList()
+        return (0 until a.length()).mapNotNull { a.optString(it).takeIf { v -> v.isNotBlank() } }
+    }
+
+    /** Все теги для рекомендаций: обычные + скрытые + эпоха. В интерфейс это не идёт. */
+    fun allForReco(t: Track): List<String> {
+        val out = ArrayList(of(t))
+        hiddenOf(t).forEach { if (it !in out) out += it }
+        RecoAdapt.eraOf(t, out)?.let { era -> val tag = "эпоха:$era"; if (tag !in out) out += tag }
+        return out
+    }
+
+    /** Песня звучала: спектральный портрет и скрытые теги фиксируем за треком. */
+    @Synchronized fun heardHidden(t: Track, st: BeatSink.HiddenStats) {
+        heard(t, st.bpm, st.bass)
+        val o = map.getOrPut(Library.key(t)) { JSONObject() }
+        o.put("h", JSONArray(listOf(st.mid, st.high, st.center, st.lowVocal, st.highVocal, st.dynamics).map { it.toDouble() }))
+        o.put("ht", JSONArray(hiddenTagsOf(st)))
+        dirty = true
+    }
+
     /** Песня дослушана: темп и доля баса, измеренные в звуке (BeatSink). */
     @Synchronized fun heard(t: Track, bpm: Int, bassShare: Float) {
         if (bpm <= 0 && bassShare <= 0f) return
@@ -118,12 +173,20 @@ object Tags {
         val since = System.currentTimeMillis() - 14 * 86400000L
         Library.favorites.forEachIndexed { index, t ->
             val s = Taste.affinityWeight(index, Taste.playedSince(Library.key(t), since)) * (1.0 + maxOf(0.0, Taste.score(t)) * 0.3)
-            of(t).forEach { w.merge(it, s, Double::plus) } }
+            allForReco(t).forEach { w.merge(it, s, Double::plus) } }
         val now = System.currentTimeMillis()
+        // История — поправка к любимым, а не наоборот: вес меньше, один трек считается один раз
+        // (повторы одной песни не накручивают профиль), вклад одного артиста ограничен потолком.
+        val perArtist = HashMap<String, Double>()
         History.all.asSequence().filter { it.kind == Kind.MUSIC && !Taste.disliked(it.track) && Taste.repeats(it.track) > 0 }
+            .distinctBy { Library.key(it.track) }
             .take(120).forEach { play ->
-                val weight = Taste.periodWeight(now - play.time) * 3.0
-                of(play.track).forEach { w.merge(it,weight,Double::plus) }
+                val ak = Reco.artistKey(play.track)
+                val used = perArtist[ak] ?: 0.0
+                if (used >= 2.0) return@forEach
+                val weight = minOf(Taste.periodWeight(now - play.time) * 1.2, 2.0 - used)
+                perArtist[ak] = used + weight
+                allForReco(play.track).forEach { w.merge(it,weight,Double::plus) }
             }
         val total = w.values.maxOrNull() ?: return emptyMap()
         return w.mapValues { it.value / total }
@@ -231,11 +294,10 @@ object Recs {
     /** Подборка на сегодня (из файла, если уже собрана). Звать не из главного потока. */
     fun today(ctx: Context, n: Int = 30): List<Track> {
         val favoriteArtists = Taste.favoriteArtists(8)
+        // Подборка дня не должна перестраиваться от последней песни: ключ — день, любимые и любимые артисты.
         val profileKey = listOf(
-            "ranking14-completions",favoriteArtists.map(Match::norm),
+            "ranking15-balanced",favoriteArtists.map(Match::norm),
             Library.favorites.map(Library::key),
-            History.all.take(10).map { Library.key(it.track) },
-            System.currentTimeMillis() / 1800000L,
         ).hashCode()
         runCatching {
             val o = JSONObject(file(ctx).readText())
@@ -265,10 +327,17 @@ object Recs {
         History.all.forEach { known += Library.key(it.track) }
         val since = System.currentTimeMillis() - 14 * 86400000L
         val now = System.currentTimeMillis()
-        val liveTags = History.all.asSequence().filter { it.kind == Kind.MUSIC && it.time >= now-1800000L }
+        // Живой вектор сессии: последние треки с затуханием по давности, а не равным весом,
+        // и с потолком на тег — одна песня не задаёт всю подборку.
+        val liveTags = HashMap<String, Double>()
+        History.all.asSequence().filter { it.kind == Kind.MUSIC && it.time >= now-1800000L }
             .filter { Taste.playedSince(Library.key(it.track),now-1800000L) && !Taste.disliked(it.track) }
-            .take(12).flatMap { Tags.of(it.track).asSequence() }.filter { it !in setOf("русский","иностранный","без цензуры") }
-            .groupingBy { it }.eachCount().mapValues { it.value.toDouble() }
+            .distinctBy { Library.key(it.track) }
+            .take(12).forEachIndexed { index, play ->
+                val w = Reco.sessionWeight(index)
+                Tags.of(play.track).filter { it !in setOf("русский","иностранный","без цензуры") }
+                    .forEach { tag -> liveTags[tag] = minOf(2.0, (liveTags[tag] ?: 0.0) + w) }
+            }
         val recent = History.all.filter { it.kind == Kind.MUSIC && it.time >= since && Taste.playedSince(Library.key(it.track), since) && !Taste.disliked(it.track) }
             .groupBy { Match.norm(it.track.artist.substringBefore(",")) }
         val likes = Library.favorites.take(60).mapIndexed { i, t -> Match.norm(t.artist.substringBefore(",")) to Taste.affinityWeight(i, false) }
@@ -358,7 +427,8 @@ object Recs {
                         if (cos>0) add("Совпадения с профилем · "+Tags.of(t).filter { it in profile }.sortedByDescending { profile[it] }.take(3).joinToString())
                         if (isEmpty()) add("Открытие вне привычного круга")
                     }.joinToString("\n")
-                    t to (0.35 * freshness * finishes.coerceAtMost(3) / 3 + live * 0.9 + FlowTools.vote(t) + base * 0.45 + 4.0 * (affinity + if (artist !in favKeys && history.isEmpty()) 0.05 else 0.0))
+                    // Сессия (live) — поправка, не основа: вес 0.35 вместо прежних 0.9.
+                    t to (0.35 * freshness * finishes.coerceAtMost(3) / 3 + live * 0.35 + FlowTools.vote(t) + base * 0.45 + 4.0 * (affinity + if (artist !in favKeys && history.isEmpty()) 0.05 else 0.0))
                 }
                 .toMutableList()
 

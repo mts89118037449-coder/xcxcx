@@ -259,14 +259,55 @@ object Http {
     fun probeAudio(url: String, durationSec: Int = 0, referer: String? = refererFor(url)): Int =
         inspectAudio(url, durationSec, referer)?.estimatedKbps ?: -1
 
-    internal data class AudioProbe(val contentType: String, val estimatedKbps: Int) {
+    internal data class AudioProbe(val contentType: String, val estimatedKbps: Int, val frameKbps: Int = 0) {
         val isFlac: Boolean get() = contentType == "audio/flac" || contentType == "audio/x-flac"
+        // Фейковое качество: кадр MP3 заявляет 320, а размер файла на длительность даёт сильно меньше
+        // (пережатый 128, завёрнутый в 320). Верим размеру, а не заголовку кадра.
+        val fakeQuality: Boolean get() = isFakeQuality(frameKbps, estimatedKbps)
+    }
+
+    internal fun isFakeQuality(frameKbps: Int, estimatedKbps: Int): Boolean =
+        frameKbps >= 256 && estimatedKbps in 1..160
+
+    // Битрейт первого кадра MP3 (MPEG1 Layer III) из первых байтов, 0 — не нашли.
+    internal fun mp3FrameKbps(bytes: ByteArray): Int {
+        var i = 0
+        if (bytes.size > 10 && bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) {
+            val size = ((bytes[6].toInt() and 0x7f) shl 21) or ((bytes[7].toInt() and 0x7f) shl 14) or
+                ((bytes[8].toInt() and 0x7f) shl 7) or (bytes[9].toInt() and 0x7f)
+            i = 10 + size
+        }
+        val table = intArrayOf(0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0)
+        while (i + 3 < minOf(bytes.size, i + 4096)) {
+            val b0 = bytes[i].toInt() and 0xff; val b1 = bytes[i+1].toInt() and 0xff; val b2 = bytes[i+2].toInt() and 0xff
+            if (b0 == 0xff && (b1 and 0xe0) == 0xe0 && (b1 and 0x18) == 0x18 && (b1 and 0x06) == 0x02) {
+                return table[(b2 shr 4) and 0x0f]
+            }
+            i++
+        }
+        return 0
+    }
+
+    @Volatile private var warmedAt = 0L
+    /** Прогрев соединений к Hitmotop и Muzofond: первый настоящий запрос не платит за DNS+TLS. */
+    fun warmConnections() {
+        val now = System.currentTimeMillis()
+        if (now - warmedAt < 5 * 60_000L) return
+        warmedAt = now
+        Thread({
+            for (base in listOf("https://ru.hitmos.site/", "https://rus.hitmotop.com/", "https://muzofond.fm/")) {
+                runCatching {
+                    val req = Request.Builder().url(base).header("User-Agent", DESKTOP_UA).header("Range", "bytes=0-0").build()
+                    executeWithBypass(base, 2500, req, fallbackClient = probeClient) { it.code }
+                }
+            }
+        }, "warm-connections").apply { isDaemon = true }.start()
     }
 
     internal fun inspectAudio(url: String, durationSec: Int = 0, referer: String? = refererFor(url)): AudioProbe? = runCatching {
         val request = Request.Builder().url(url).header("User-Agent", DESKTOP_UA)
             .header("Accept-Language", "ru,en;q=0.8")
-            .header("Range", "bytes=0-0")
+            .header("Range", "bytes=0-65535")
             .apply { if (referer != null) header("Referer", referer) }
             .build()
         executeWithBypass(url, 2500, request, fallbackClient = probeClient) { response ->
@@ -278,7 +319,12 @@ object Http {
             val totalBytes = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { response.code == 200 }
                 ?: -1L
-            AudioProbe(type, estimateKbps(totalBytes, durationSec))
+            // Первые байты для кадра MP3; если сервер проигнорировал Range, не качаем файл целиком.
+            val head = runCatching {
+                val src = response.body!!.source(); val buf = okio.Buffer()
+                src.read(buf, 65536L); buf.readByteArray()
+            }.getOrNull() ?: ByteArray(0)
+            AudioProbe(type, estimateKbps(totalBytes, durationSec), mp3FrameKbps(head))
         }
     }.getOrNull()
 

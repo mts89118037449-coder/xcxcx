@@ -302,16 +302,19 @@ class CoverStyleOverlayView @JvmOverloads constructor(
         cdRainbowPaint.shader = SweepGradient(
             cx, cy,
             intArrayOf(
+                // build 257: блик нейтрально-белый. Радужная голография
+                // (розовый/жёлтый/голубой) красила восприятие анимации —
+                // цвета спирали должны быть только из исходной обложки.
                 0x00FFFFFF,
-                0x20A8EDFF,
-                0x72F5F8FF,
-                0x38FF4FA3,
-                0x32FFD166,
+                0x18FFFFFF,
+                0x4DFFFFFF,
+                0x14FFFFFF,
+                0x0AFFFFFF,
                 0x00FFFFFF,
-                0x3448E5FF,
-                0x60F5F8FF,
-                0x36FF4FA3,
-                0x305CE1A6,
+                0x16FFFFFF,
+                0x40FFFFFF,
+                0x12FFFFFF,
+                0x0AFFFFFF,
                 0x00FFFFFF,
             ),
             floatArrayOf(0f, 0.125f, 0.16f, 0.195f, 0.32f, 0.46f, 0.625f, 0.66f, 0.695f, 0.88f, 1f),
@@ -406,21 +409,20 @@ class CoverStyleOverlayView @JvmOverloads constructor(
         val cy = h * 0.5f
         val radius = min(w, h) * 0.5f
 
-        // Holographic rainbow sheen
+        // build 257: блик диска не влияет на цвет анимации. Палитра
+        // спирали берётся только из исходной обложки (Images.auroraPalette
+        // по исходному bitmap, не по отрисованному диску). Сам блик
+        // нейтральный и слабый; сильнее — только если гамма обложки
+        // совсем плохая (нет насыщенных цветов), тогда диску нужен свет.
+        val paletteSat = CosmicAuroraHeaderView.sharedCoverColors?.maxOfOrNull { c ->
+            val r = (c ushr 16) and 0xFF; val g = (c ushr 8) and 0xFF; val b = c and 0xFF
+            val mx = maxOf(r, g, b); if (mx == 0) 0f else (mx - minOf(r, g, b)).toFloat() / mx
+        } ?: 0f
+        cdRainbowPaint.alpha = if (paletteSat < 0.25f) 255 else 90
         canvas.save()
         canvas.rotate(glint, cx, cy)
         canvas.drawCircle(cx, cy, radius * 0.98f, cdRainbowPaint)
         canvas.restore()
-
-        CosmicAuroraHeaderView.sharedCoverColors?.let { colors ->
-            reflection.strokeWidth=radius*0.012f
-            reflection.color=colors[0]
-            reflection.alpha=105
-            canvas.drawArc(cx-radius*0.94f,cy-radius*0.94f,cx+radius*0.94f,cy+radius*0.94f,glint,71f,false,reflection)
-            reflection.color=colors[1]
-            reflection.alpha=122
-            canvas.drawArc(cx-radius*0.94f,cy-radius*0.94f,cx+radius*0.94f,cy+radius*0.94f,glint+180f,71f,false,reflection)
-        }
         // Outer specular bevel
         canvas.drawCircle(cx, cy, radius - cdOuterBevelPaint.strokeWidth, cdOuterBevelPaint)
 

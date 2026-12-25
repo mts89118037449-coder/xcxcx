@@ -1,8 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Build 252: раньше #70/#58 (44%/35% тёмной плёнки поверх спирали) — спираль
+     выглядела блеклой под полупрозрачным интерфейсом. Теперь лёгкая тень только
+     у самого верха под заголовком: #2E/#14 (18%/8%). -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <gradient
         android:angle="270"
-        android:startColor="#7006040D"
-        android:centerColor="#5806040D"
+        android:startColor="#2E06040D"
+        android:centerColor="#1406040D"
         android:endColor="#0006040D" />
 </shape>

@@ -61,7 +61,7 @@ object SourcePicker {
                 setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12))
                 background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(0x1431CBB0)
-                    cornerRadius = a.dp(14).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 }
             },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = a.dp(12) })
         }
@@ -94,8 +94,20 @@ object SourcePicker {
                 if (!a.isDestroyed && !a.isFinishing) LyricsSheet.show(a, t, { Playback.position(c) }, { Playback.seek(c, it) }, {})
             }
         }
+        // Build 257: текущий источник — первой строкой и честно назван,
+        // включая «на телефоне» с изначальной площадкой.
+        val cachedOrigin = runCatching { MediaCache.originOf(t) }.getOrNull()
+        if (MediaCache.has(t)) {
+            row(
+                if (cachedOrigin != null) "На телефоне · ${cachedOrigin.substringBefore(" · ")}" else "На телефоне",
+                cachedOrigin ?: "Изначальный источник не записан",
+                SoundDesk.playingKey == Library.key(t),
+            ) { dialog.dismiss() }
+        }
         val fixedRows = rows.childCount
         val displayed = mutableSetOf<String>()
+        // Build 259: провайдер файла на телефоне не дублируем сетевой строкой.
+        val cachedProvider = cachedOrigin?.substringBefore(" · ")?.lowercase()
         var finalized = false
         row("Автоматически", null, Streams.chosen(t) == null) { choose(null, "автоматически") }
         fun render() {
@@ -110,7 +122,8 @@ object SourcePicker {
             live.list.sortedByDescending { option ->
                 option.ready?.let { Streams.qualityScore(it.url, it.source) + if (it.confirmedFlac) 100 else 0 } ?: 0
             }.forEach { o ->
-                if (!displayed.add(o.where)) return@forEach
+                if (cachedProvider != null && MediaCache.has(t) && o.label.substringBefore(" · ").lowercase() == cachedProvider) return@forEach
+                if (!displayed.add(o.label.substringBefore(" · ").lowercase())) return@forEach // build 259: один провайдер — одна строка
                 val sub = listOfNotNull(
                     o.title.takeIf { it.isNotBlank() && !it.equals(t.title, true) }?.take(60),
                     "FLAC · проверен".takeIf { o.ready?.confirmedFlac == true },

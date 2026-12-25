@@ -50,7 +50,7 @@ class AuraOverlay private constructor(private val a: ComponentActivity, mixTitle
     }
 
     init {
-        CosmicAuroraHeaderView.sharedCoverColors?.let { flow.setCoverPalette(it[0],it[1],it[2]) }
+        CosmicAuroraHeaderView.sharedCoverColors?.let { flow.setCoverPalette(it) }
         flow.setPlaybackIntensity(true)
         root.addView(flow, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(LinearLayout(a).apply {

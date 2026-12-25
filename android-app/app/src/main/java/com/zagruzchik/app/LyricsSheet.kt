@@ -91,7 +91,7 @@ object LyricsSheet {
                     0f, 0f,
                     0f, 0f,
                 )
-                setStroke(act.dp(1).coerceAtLeast(1), 0x389D4EDD)
+                setStroke(act.dp(1).coerceAtLeast(1), 0x388B5CF6)
                 alpha = 0xEB
             }
         }
@@ -308,7 +308,7 @@ object LyricsSheet {
             setPadding(act.dp(14), act.dp(7), act.dp(14), act.dp(7))
             elevation = act.dp(4).toFloat()
             background = GradientDrawable().apply {
-                cornerRadius = act.dp(18).toFloat()
+                cornerRadius = act.dp(Ui.RADIUS_L).toFloat()
                 setColor(0xCC1A172B.toInt())
                 setStroke(act.dp(1), 0x55A78BFA)
             }
@@ -532,7 +532,7 @@ object LyricsSheet {
         }
         fun styleUtilPill(tv: TextView, active: Boolean) {
             tv.background = GradientDrawable().apply {
-                cornerRadius = act.dp(14).toFloat()
+                cornerRadius = act.dp(Ui.RADIUS_M).toFloat()
                 if (active) {
                     setColor(0x3DFFFFFF)
                     setStroke(act.dp(1), 0x80FFFFFF.toInt())
@@ -850,7 +850,17 @@ object LyricsSheet {
                 }
                 styleTranslateBtn(active = false, loading = true)
                 thread {
-                    val tr = LyricsTranslator.translateSynced(original, lines)
+                    // build 257: частичный перевод показываем сразу,
+                    // не ждём все пачки.
+                    val tr = LyricsTranslator.translateSynced(original, lines) { partial ->
+                        act.runOnUiThread {
+                            if (act.isFinishing || act.isDestroyed || !dlg.isShowing ||
+                                requestedKey != trackKey || requestGen != loadGen) return@runOnUiThread
+                            translatedSynced = partial
+                            setTranslation(true)
+                            renderCurrentView()
+                        }
+                    }
                     act.runOnUiThread {
                         if (act.isFinishing || act.isDestroyed || !dlg.isShowing || requestedKey != trackKey || requestGen != loadGen) return@runOnUiThread
                         if (!tr.isNullOrEmpty()) {

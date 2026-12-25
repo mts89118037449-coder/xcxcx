@@ -21,9 +21,12 @@ import java.util.concurrent.Executors
  */
 object Covers {
     private const val SIZE = 256
-    private val memory = LruCache<String, Bitmap>(80)
+    // Кэш по объёму, а не по числу картинок: 12 МБ максимум.
+    private val memory = object : LruCache<String, Bitmap>(12 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = (value.byteCount / 1024).coerceAtLeast(1)
+    }
     private val loading = mutableSetOf<String>()
-    private val failed = mutableSetOf<String>()
+    private val failed = LinkedHashSet<String>() // ограничен ниже, иначе рос вечно
     private val pool = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
 
@@ -49,6 +52,7 @@ object Covers {
                 loading -= k
                 if (bmp == null) {
                     failed += k
+                    while (failed.size > 256) failed.remove(failed.first())
                 } else {
                     memory.put(k, bmp)
                     memory.put(id, bmp)
@@ -88,6 +92,8 @@ object Covers {
     private fun save(b: Bitmap, f: File) {
         runCatching { f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
     }
+
+    fun trimMemory() { memory.trimToSize(memory.size() / 2) }
 
     fun forget(id: String) {
         memory.snapshot().keys.filter { it == id || it.startsWith("$id:") }.forEach { memory.remove(it) }

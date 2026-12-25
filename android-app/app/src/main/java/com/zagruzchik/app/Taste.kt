@@ -160,7 +160,9 @@ object Taste {
                 val k = artistKey(e.track.artist)
                 val s = tracks[Library.key(e.track)] ?: return@forEach
                 if (s.lastPlay < since || s.skips > s.plays) return@forEach
-                w.merge(k, 2.5 * timeDecay(System.currentTimeMillis() - s.lastPlay) + 10.0 * (recentProfile[Library.key(e.track)] ?: 0.0), Double::plus)
+                // Потолок вклада истории на артиста: один зацикленный трек не делает артиста «любимым №1».
+                val add = 1.2 * timeDecay(System.currentTimeMillis() - s.lastPlay) + 4.0 * (recentProfile[Library.key(e.track)] ?: 0.0)
+                w[k] = minOf(9.0, (w[k] ?: 0.0) + add)
                 shown.putIfAbsent(k, mainName(e.track.artist))
             }
         artists.forEach { (k, c) -> if (c >= 2) { w.merge(k, ln(1.0 + c).coerceAtMost(3.0), Double::plus); names[k]?.let { shown.putIfAbsent(k, it) } } }
@@ -285,6 +287,7 @@ object Taste {
             }
             val days = ageMs / 86_400_000.0
             x += Pulse.recentWeight(days,s.plays) // недавно нравилось
+            x += RecoAdapt.seasonWeight(s.lastPlay, now) // тот же сезон год назад — чуть выше
             if (s.plays > 3 && days < 1) x -= 0.7 // заслушано сегодня — чуть реже
         }
         if (ak.isNotEmpty()) {

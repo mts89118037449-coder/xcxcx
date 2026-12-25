@@ -115,7 +115,16 @@ object MediaCache {
     fun store(ctx: Context, t: Track, s: StreamInfo, onStored: (() -> Unit)? = null) {
         ensure()
         if (!plain(s.url)) return
-        store(ctx, t, s.url, directOnly = true, onStored = onStored)
+        // Build 257: фиксируем изначальный источник — потом честно покажем,
+        // откуда песня на телефоне, а не безликое «из памяти».
+        store(ctx, t, s.url, directOnly = true, onStored = onStored, origin = s.source)
+    }
+
+    /** Изначальный источник файла на телефоне («Hitmotop · MP3 320»), если известен. */
+    @Synchronized
+    fun originOf(t: Track): String? {
+        ensure()
+        return index[Library.key(t)]?.optString("origin")?.takeIf { it.isNotBlank() }
     }
 
     private fun plain(u: String) = u.startsWith("http") && !u.contains(".m3u8")
@@ -123,7 +132,7 @@ object MediaCache {
     private val urgentWorker = java.util.concurrent.Executors.newFixedThreadPool(2)
 
     /** Сохранить песню в память по странице/ссылке, откуда она звучала. Фоном, по одной. */
-    fun store(ctx: Context, t: Track, url: String, directOnly: Boolean = false, onStored: (() -> Unit)? = null) {
+    fun store(ctx: Context, t: Track, url: String, directOnly: Boolean = false, onStored: (() -> Unit)? = null, origin: String? = null) {
         ensure()
         if (Settings.cacheLimitMb(ctx) <= 0) return
         val key = Library.key(t)
@@ -141,6 +150,8 @@ object MediaCache {
             else false
         }
         if (already) {
+            // Build 259: origin дописываем задним числом старым записям.
+            if (origin != null) synchronized(this) { index[key]?.let { if (it.optString("origin").isBlank()) { it.put("origin", origin); save() } } }
             onStored?.invoke()
             return
         }
@@ -151,7 +162,7 @@ object MediaCache {
                 else android.os.Process.THREAD_PRIORITY_BACKGROUND
             )
             try {
-                if (download(ctx, t, url, keep = false, direct = directOnly)) onStored?.invoke()
+                if (download(ctx, t, url, keep = false, direct = directOnly, origin = origin)) onStored?.invoke()
             } finally { synchronized(this) { pending -= key } }
         }
     }
@@ -166,14 +177,14 @@ object MediaCache {
         synchronized(this) { if (index.containsKey(key)) return true; if (!pending.add(key)) return false }
         // Только прямой загрузкой по ссылке на звук (без Python); поток по кусочкам (HLS) — пропускаем.
         if (!plain(s.url)) { synchronized(this) { pending -= key }; return false }
-        return try { download(ctx, t, s.url, keep, direct = true) }
+        return try { download(ctx, t, s.url, keep, direct = true, origin = s.source) }
         finally { synchronized(this) { pending -= key } }
     }
 
     /** Есть ли ещё место под лимитом (с запасом на одну песню). */
     fun hasRoom(ctx: Context): Boolean = sizeBytes < Settings.cacheLimitMb(ctx) * 1024L * 1024L - 12L * 1024 * 1024
 
-    private fun download(ctx: Context, t: Track, url: String, keep: Boolean, direct: Boolean = false): Boolean {
+    private fun download(ctx: Context, t: Track, url: String, keep: Boolean, direct: Boolean = false, origin: String? = null): Boolean {
         val key = Library.key(t)
         if (Streams.detoured(t)) return false // выбранный источник не ответил, это замена — на телефон её не кладём
         val pin = Streams.chosen(t)
@@ -264,6 +275,7 @@ object MediaCache {
         synchronized(this) {
             index[key] = JSONObject().put("file", f!!.name).put("size", f.length()).put("used", System.currentTimeMillis())
                 .put("title", t.title).put("artist", t.artist).put("cover", t.cover ?: "").put("keep", keep).put("pin", pin ?: "")
+                .put("origin", origin ?: Streams.whereOf(t)?.let { Streams.nameOfPublic(it) } ?: "")
             trim(ctx)
             save()
         }

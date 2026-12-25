@@ -127,7 +127,7 @@ object LocalServer {
             ?.also { server = it; pool.execute { acceptLoop(it) } } ?: return null
         val entry = uri to mime
         val token = files.entries.firstOrNull { it.value == entry }?.key
-            ?: UUID.randomUUID().toString().also { files[it] = entry }
+            ?: UUID.randomUUID().toString().also { if (files.size > 128) files.clear(); files[it] = entry } // потолок токенов
         return "http://$ip:${s.localPort}/f/$token"
     }
 

@@ -17,7 +17,7 @@
                 android:gradientRadius="300dp"
                 android:centerX="0.15"
                 android:centerY="0.04"
-                android:startColor="#246A3DF0"
+                android:startColor="#247C3AED"
                 android:endColor="#0008080D" />
         </shape>
     </item>
@@ -28,7 +28,7 @@
                 android:gradientRadius="260dp"
                 android:centerX="0.88"
                 android:centerY="0.10"
-                android:startColor="#1AE04098"
+                android:startColor="#1AC084FC"
                 android:endColor="#0008080D" />
         </shape>
     </item>

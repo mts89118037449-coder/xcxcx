@@ -1,0 +1,420 @@
+package com.zagruzchik.app
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.log2
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * DSP вокруг нейросети LavaSR: STFT, mel-спектр, ISTFT и подмешивание верха.
+ * Сама сеть видит только mel до 8 кГц и генерирует спектр; всё остальное — здесь,
+ * обычная математика без Android, поэтому проверяется юнит-тестами.
+ * Параметры из официального конфига LavaSR: n_fft=2048, hop=512, mel=80, fmax=8000.
+ * LavaSR: https://github.com/ysharma3501/LavaSR , лицензия Apache-2.0.
+ */
+object LavaDsp {
+    const val N_FFT = 2048
+    const val HOP = 512
+    const val MELS = 80
+    private const val BINS = N_FFT / 2 + 1
+
+    // Периодическое окно Ханна, как в обучении модели.
+    private val window = FloatArray(N_FFT) { (0.5 - 0.5 * cos(2 * PI * it / N_FFT)).toFloat() }
+
+    // Mel-матрица 80x1025 считается один раз при первом включении.
+    private val melFilter: Array<FloatArray> by lazy { buildMelFilter() }
+
+    /** Итеративное FFT radix-2 на месте. Размер массивов — степень двойки. */
+    fun fft(re: FloatArray, im: FloatArray, inverse: Boolean) {
+        val n = re.size
+        require(n > 0 && (n and (n - 1)) == 0) { "FFT: размер не степень двойки" }
+        // Перестановка бит-реверсом.
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+            j = j or bit
+            if (i < j) {
+                var t = re[i]; re[i] = re[j]; re[j] = t
+                t = im[i]; im[i] = im[j]; im[j] = t
+            }
+        }
+        var len = 2
+        while (len <= n) {
+            val ang = 2 * PI / len * if (inverse) 1 else -1
+            val wr = cos(ang).toFloat(); val wi = sin(ang).toFloat()
+            var i = 0
+            while (i < n) {
+                var cwr = 1f; var cwi = 0f
+                for (k in 0 until len / 2) {
+                    val ur = re[i + k]; val ui = im[i + k]
+                    val vr = re[i + k + len / 2] * cwr - im[i + k + len / 2] * cwi
+                    val vi = re[i + k + len / 2] * cwi + im[i + k + len / 2] * cwr
+                    re[i + k] = ur + vr; im[i + k] = ui + vi
+                    re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi
+                    val nwr = cwr * wr - cwi * wi; cwi = cwr * wi + cwi * wr; cwr = nwr
+                }
+                i += len
+            }
+            len = len shl 1
+        }
+        if (inverse) for (i in 0 until n) { re[i] /= n; im[i] /= n }
+    }
+
+    private fun hzToMel(f: Double): Double =
+        if (f < 1000) f / (200.0 / 3) else 15 + ln(f / 1000) / (ln(6.4) / 27)
+
+    private fun melToHz(m: Double): Double =
+        if (m < 15) m * (200.0 / 3) else 1000 * exp((ln(6.4) / 27) * (m - 15))
+
+    /** Slaney mel-фильтры, как в экстракторе Vocos/LavaSR. Sample rate экстрактора — всегда 44100. */
+    private fun buildMelFilter(): Array<FloatArray> {
+        val sr = 44100.0
+        val melMin = hzToMel(0.0); val melMax = hzToMel(8000.0)
+        val edges = DoubleArray(MELS + 2) { melToHz(melMin + (melMax - melMin) * it / (MELS + 1)) }
+        return Array(MELS) { m ->
+            val left = edges[m]; val center = edges[m + 1]; val right = edges[m + 2]
+            FloatArray(BINS) { b ->
+                val f = b * (sr / 2) / (BINS - 1)
+                val up = (f - left) / (center - left)
+                val down = (right - f) / (right - center)
+                (max(0.0, minOf(up, down)) * 2.0 / (right - left)).toFloat()
+            }
+        }
+    }
+
+    /** Число STFT-кадров для волны длиной [samples] (паддинг по краям n_fft/2, как в обучении). */
+    fun framesFor(samples: Int): Int = 1 + samples / HOP
+
+    /**
+     * Волна моно -> log-mel [80][frames], вход backbone-сети.
+     * Края дополняются нулями на n_fft/2, окно Ханна, магнитуда без масштаба.
+     */
+    fun logMel(wave: FloatArray): Array<FloatArray> {
+        val frames = framesFor(wave.size)
+        val mel = Array(MELS) { FloatArray(frames) }
+        val re = FloatArray(N_FFT); val im = FloatArray(N_FFT)
+        val mag = FloatArray(BINS)
+        for (t in 0 until frames) {
+            val start = t * HOP - N_FFT / 2
+            for (i in 0 until N_FFT) {
+                val idx = start + i
+                re[i] = (if (idx in wave.indices) wave[idx] else 0f) * window[i]
+                im[i] = 0f
+            }
+            fft(re, im, inverse = false)
+            for (b in 0 until BINS) mag[b] = sqrt(re[b] * re[b] + im[b] * im[b])
+            for (m in 0 until MELS) {
+                val row = melFilter[m]
+                var sum = 0f
+                for (b in 0 until BINS) if (row[b] != 0f) sum += row[b] * mag[b]
+                mel[m][t] = ln(max(sum, 1e-5f))
+            }
+        }
+        return mel
+    }
+
+    /**
+     * Спектр сети [1025][frames] (real+imag) -> волна длиной [targetLen].
+     * Overlap-add с делением на огибающую окна, края обрезаются как в обучении.
+     */
+    fun istft(real: Array<FloatArray>, imag: Array<FloatArray>, targetLen: Int): FloatArray {
+        val frames = real[0].size
+        val total = (frames - 1) * HOP + N_FFT
+        val out = FloatArray(total); val env = FloatArray(total)
+        val re = FloatArray(N_FFT); val im = FloatArray(N_FFT)
+        for (t in 0 until frames) {
+            for (b in 0 until BINS) { re[b] = real[b][t]; im[b] = imag[b][t] }
+            // Достраиваем вторую половину спектра сопряжённой симметрией.
+            for (b in 1 until N_FFT / 2) { re[N_FFT - b] = re[b]; im[N_FFT - b] = -im[b] }
+            fft(re, im, inverse = true)
+            val start = t * HOP
+            for (i in 0 until N_FFT) {
+                out[start + i] += re[i] * window[i]
+                env[start + i] += window[i] * window[i]
+            }
+        }
+        val result = FloatArray(targetLen)
+        for (i in 0 until targetLen) {
+            val idx = i + N_FFT / 2
+            result[i] = if (idx < total && env[idx] > 1e-10f) out[idx] / env[idx] else 0f
+        }
+        return result
+    }
+
+    /**
+     * Подмешивание сгенерированного верха к оригиналу без «металла».
+     *
+     * Речевой пресет LavaSR заменяет всё выше 4 кГц — для музыки это сносит
+     * реальный верх. Здесь аддитивно и покадрово (STFT 2048/512, overlap-add):
+     * оригинал целиком + сгенерированное только выше [cutoffHz].
+     *
+     * Металл речевой модели на музыке — это узкие резонансные пики, которых
+     * нет в оригинале, некогерентная фаза модели и резкий шов на пороге.
+     * Поэтому против него четыре приёма, все простым кодом:
+     *  1) потолок пиков: магнитуда generated не выше сглаженного спектра
+     *     (±1/12 октавы) + 5 дБ, а превышение над сглаженным сжимается ×0.6;
+     *  2) плавный кроссовер raised-cosine шириной в октаву по log-частоте
+     *     вместо ступеньки, и спад −6 дБ/окт выше 16 кГц, где модель шумит;
+     *  3) фаза добавки — фаза оригинала (где он мёртв — фаза бина октавой
+     *     ниже), а не фаза модели: нет гребёнки интерференции с оригиналом;
+     *  4) добавка не громче 2.5× сглаженного верха оригинала в той же полосе
+     *     и гейт в тихих кадрах — модель не перекрикивает оригинал и не звенит
+     *     в хвостах, где её не маскирует музыка.
+     * Плюс временное сглаживание магнитуд между кадрами против дребезга пиков.
+     *
+     * Сборка 233, главный косяк прежнего merge: верх добавлялся ПОВЕРХ уже
+     * существующего. На MP3-320 верх почти весь на месте, добавка давала
+     * +3.3 дБ лишней яркости и LSD к lossless-оригиналу хуже, чем сам MP3.
+     * Теперь fill-only: добавка = только недостающее до цели
+     * (capped generated × gain), где оригинал уже громче цели — добавки нет.
+     * Цель адаптивно растёт, если в оригинале верх срезан (MP3-128 и ниже):
+     * сравниваем энергию 14–20 кГц оригинала и generated.
+     *
+     * Заодно лёгкий DSP-пакет различимости (это не модель, честная эквализация):
+     * бас-полка ниже 120 Гц, срез мути 250–450 Гц, presence-колокол ~2.8 кГц
+     * для голоса, динамический де-эссер 5.5–8.5 кГц и подъём транзиентов.
+     * Всё масштабируется силой и применяется разницей спектров, фаза оригинала.
+     */
+    fun addGeneratedTop(
+        original: FloatArray,
+        generated: FloatArray,
+        sampleRate: Int,
+        cutoffHz: Double = 10000.0,
+        gain: Float = 1f,
+        strengthPercent: Int = 100,
+    ): FloatArray {
+        val n = minOf(original.size, generated.size)
+        if (n == 0) return original.copyOf()
+        val frames = framesFor(n)
+        val total = (frames - 1) * HOP + N_FFT
+        val out = FloatArray(total); val env = FloatArray(total)
+        val binHz = sampleRate.toDouble() / N_FFT
+        // Предыдущие магнитуды добавки для временного сглаживания.
+        val prevAdd = FloatArray(BINS)
+        var firstFrame = true
+
+        val oRe = FloatArray(N_FFT); val oIm = FloatArray(N_FFT)
+        val gRe = FloatArray(N_FFT); val gIm = FloatArray(N_FFT)
+        val addRe = FloatArray(N_FFT); val addIm = FloatArray(N_FFT)
+        // Буферы кадра — один раз на весь кусок, а не на каждый STFT-кадр:
+        // раньше тут было ~6 аллокаций на кадр, ~100 кадров на кусок и канал.
+        val oMag = FloatArray(BINS); val gMag = FloatArray(BINS)
+        val prevOMag = FloatArray(BINS)  // для транзиентов: рост магнитуды кадр к кадру
+        val shapeScale = (strengthPercent / 100f).coerceIn(0f, 1.5f)
+        val gSmooth = FloatArray(BINS); val oSmooth = FloatArray(BINS)
+        val prefix = DoubleArray(BINS + 1)
+        // Гармоники нот текущего кадра: пики спектра 80-4000 Гц (ноты инструментов/голоса)
+        // и их обертоны x2/x3/x4. Чистые обертоны можно чуть усилить, грязь между ними — приглушить.
+        val harmonic = BooleanArray(BINS)
+        val harmonicBins = ArrayList<Int>(256)
+
+        for (t in 0 until frames) {
+            val start = t * HOP - N_FFT / 2
+            var frameRms = 0.0
+            for (i in 0 until N_FFT) {
+                val idx = start + i
+                val o = if (idx in 0 until n) original[idx] else 0f
+                val g = if (idx in 0 until n) generated[idx] else 0f
+                oRe[i] = o * window[i]; oIm[i] = 0f
+                gRe[i] = g * window[i]; gIm[i] = 0f
+                frameRms += o.toDouble() * o
+            }
+            frameRms = sqrt(frameRms / N_FFT)
+            fft(oRe, oIm, inverse = false)
+            fft(gRe, gIm, inverse = false)
+
+            // Магнитуды и мощность в дБ для сглаженной опорной кривой.
+            var peak = 1e-9f
+            for (b in 0 until BINS) {
+                oMag[b] = sqrt(oRe[b] * oRe[b] + oIm[b] * oIm[b])
+                gMag[b] = sqrt(gRe[b] * gRe[b] + gIm[b] * gIm[b])
+                if (oMag[b] > peak) peak = oMag[b]
+            }
+            // Сглаживание мощности generated и оригинала по ±1/12 октавы:
+            // префиксные суммы, окно в бинах растёт с частотой.
+            fun smoothedPower(mag: FloatArray, out: FloatArray) {
+                for (b in 0 until BINS) prefix[b + 1] = prefix[b] + mag[b].toDouble() * mag[b]
+                for (b in 0 until BINS) {
+                    val half = max(4, (0.06 * b).toInt())  // 0.06·f ≈ ±1/12 октавы
+                    val lo = max(0, b - half); val hi = minOf(BINS, b + half + 1)
+                    out[b] = ((prefix[hi] - prefix[lo]) / (hi - lo)).toFloat()
+                }
+            }
+            smoothedPower(gMag, gSmooth)
+            smoothedPower(oMag, oSmooth)
+
+            // Гейт тихих кадров: ниже −45 дБFS добавки нет, выше −30 — полная.
+            val gate = ((20 * log10(max(frameRms, 1e-9)) + 45) / 15).coerceIn(0.0, 1.0).toFloat()
+
+            // Адаптив по срезу верха: если оригинал 14-20 кГц намного тише
+            // generated (MP3-128 срезает ~16 кГц), цель заполнения выше.
+            // На MP3-320 верх на месте — множитель ~1, лишней яркости нет.
+            var oTop = 0.0; var gTop = 0.0
+            for (b in 0 until BINS) {
+                val f = b * binHz
+                if (f in 14000.0..20000.0) { oTop += oSmooth[b]; gTop += gSmooth[b] }
+            }
+            val missing = if (oTop > 1e-18) sqrt(gTop / oTop).coerceIn(1.0, 2.8).toFloat() else 2.8f
+
+            // Ноты кадра: локальные пики спектра. Обертоны помечаем заранее одним проходом.
+            for (b in harmonicBins) harmonic[b] = false
+            harmonicBins.clear()
+            for (b in 2 until BINS - 2) {
+                val f = b * binHz
+                if (f < 80.0 || f > 4000.0) continue
+                if (oMag[b] > peak * 0.06f && oMag[b] > oMag[b - 1] * 1.35f && oMag[b] > oMag[b + 1] * 1.35f) {
+                    for (mult in 2..4) {
+                        val hb = b * mult
+                        if (hb < BINS && !harmonic[hb]) { harmonic[hb] = true; harmonicBins += hb }
+                    }
+                }
+            }
+
+            for (b in 0 until BINS) {
+                val f = b * binHz
+                // --- DSP-различимость: разница спектров, фаза оригинала ---
+                // Бас-полка +3 дБ ниже 120 Гц (спад к 250), срез мути
+                // 250-450 Гц -2 дБ, presence +2.6 дБ колоколом 2.8 кГц.
+                // Build 257: середина/низ усилены под музыку, верха не тронуты.
+                var shapeDb = 0.0
+                if (f < 250) shapeDb += 3.0 * (1 - (log2(max(f, 20.0) / 120) + 0.5).coerceIn(0.0, 1.0))
+                if (f in 200.0..600.0) shapeDb -= 2.0 * (0.5 - 0.5 * cos(PI * ((log2(f / 350.0) + 0.8) / 1.6).coerceIn(0.0, 1.0)))
+                if (f in 1200.0..6500.0) {
+                    val x = log2(f / 2800.0)
+                    shapeDb += 2.6 * exp(-x * x / 0.5)
+                }
+                // Де-эссер: сибилянт-пик 5.5-8.5 кГц выше сглаженного на 6+ дБ
+                // прижимаем на треть превышения, голос не шипит и не звенит.
+                if (f in 5500.0..8500.0 && oSmooth[b] > 0f) {
+                    val excessDb = 20 * log10(max(oMag[b].toDouble(), 1e-9)) -
+                        10 * log10(max(oSmooth[b].toDouble(), 1e-18)) - 6
+                    if (excessDb > 0) shapeDb -= minOf(excessDb * 0.33, 4.0)
+                }
+                // Транзиенты: магнитуда резко выросла к прошлому кадру —
+                // атака инструмента/голоса, +8% в 1-8 кГц для различимости.
+                var transient = 1f
+                if (!firstFrame && f in 1000.0..8000.0 && prevOMag[b] > 1e-6f &&
+                    oMag[b] > prevOMag[b] * 1.5f) transient = 1f + 0.08f * shapeScale
+                // --- Спектральный динамический апскейл по полосам/нотам ---
+                // Артефакты сжатия («птички», пре-эхо) выглядят как изолированные мерцающие пики:
+                // бин сильно выше сглаженного спектра и прыгает кадр к кадру, а соседи тихие.
+                // Такие приглушаем до -3 дБ. Тихие, но чистые и стабильные бины и обертоны нот
+                // наоборот чуть усиливаем (+1.5 дБ): там тихо и чисто, усиливать безопасно.
+                if (!firstFrame && f in 800.0..15000.0 && oSmooth[b] > 0f && prevOMag[b] > 1e-7f) {
+                    val excessDb = 20 * log10(max(oMag[b].toDouble(), 1e-9)) -
+                        10 * log10(max(oSmooth[b].toDouble(), 1e-18))
+                    val flickerDb = abs(20 * log10(max(oMag[b].toDouble(), 1e-9) / max(prevOMag[b].toDouble(), 1e-9)))
+                    val isolated = oMag[b] > oMag[max(0, b - 3)] * 1.8f && oMag[b] > oMag[minOf(BINS - 1, b + 3)] * 1.8f
+                    if (isolated && !harmonic[b] && ((excessDb > 8.0 && flickerDb > 7.0) || excessDb > 11.0)) {
+                        // Мерцающая птичка или просто изолированный свист артефакта.
+                        shapeDb -= minOf((excessDb - 8.0) * 0.35 + max(flickerDb - 7.0, 0.0) * 0.2, 3.0)
+                    } else if (excessDb in -12.0..-3.0 && flickerDb < 3.0 && oMag[b] > peak * 0.004f) {
+                        shapeDb += if (harmonic[b]) 1.5 else 0.8 // тихо и чисто — можно усилить
+                    } else if (harmonic[b] && excessDb in -3.0..4.0 && flickerDb < 4.0) {
+                        shapeDb += 0.7 // чистый обертон ноты — различимость инструмента
+                    }
+                }
+                val shapedMag = oMag[b] * 10.0.pow(shapeDb * shapeScale / 20).toFloat() * transient
+                var diffMag = (shapedMag - oMag[b]) * gate
+
+                // --- Fill-only верх от модели ---
+                val ct = (log2(max(f, 1.0) / cutoffHz) + 0.5).coerceIn(0.0, 1.0)
+                var mask = (0.5 - 0.5 * cos(PI * ct)).toFloat()
+                if (f > 16000) mask *= 10.0.pow(-6 * log2(f / 16000) / 20).toFloat()
+                var addMag = 0f
+                if (mask > 0f && gate > 0f) {
+                    // Потолок резонансных пиков относительно сглаженного спектра.
+                    val smoothDb = 10 * log10(max(gSmooth[b].toDouble(), 1e-18))
+                    var magDb = 20 * log10(max(gMag[b].toDouble(), 1e-9))
+                    if (magDb > smoothDb) magDb = smoothDb + 0.45 * minOf(magDb - smoothDb, 5.0)
+                    // Цель, а не добавка поверх: заполняем только недостающее.
+                    val target = 10.0.pow(magDb / 20).toFloat() * gain * missing
+                    addMag = max(0f, target - oMag[b]) * mask * gate
+                    val cap = (2.5f * sqrt(oSmooth[b]) + 0.01f * peak) * max(gain, 1f)
+                    if (addMag > cap) addMag = cap
+                    if (!firstFrame) {
+                        val alpha = if (addMag > prevAdd[b]) 0.4f else 0.15f
+                        addMag = prevAdd[b] + alpha * (addMag - prevAdd[b])
+                    }
+                }
+                prevAdd[b] = addMag
+                prevOMag[b] = oMag[b]
+                val totalAdd = addMag + diffMag
+                // Фаза оригинала, где он живой; где мёртв — фаза октавой ниже.
+                val phaseBin = if (oMag[b] > peak * 0.0032f) b else max(1, b / 2)
+                val pm = max(oMag[phaseBin], 1e-9f)
+                addRe[b] = totalAdd * oRe[phaseBin] / pm
+                addIm[b] = totalAdd * oIm[phaseBin] / pm
+            }
+            firstFrame = false
+            // Сопряжённая симметрия и обратный FFT добавки.
+            for (b in 1 until N_FFT / 2) { addRe[N_FFT - b] = addRe[b]; addIm[N_FFT - b] = -addIm[b] }
+            addRe[0] = 0f; addIm[0] = 0f
+            fft(addRe, addIm, inverse = true)
+            val oStart = t * HOP
+            for (i in 0 until N_FFT) {
+                out[oStart + i] += addRe[i] * window[i]
+                env[oStart + i] += window[i] * window[i]
+            }
+        }
+        return FloatArray(original.size) { i ->
+            val idx = i + N_FFT / 2
+            val top = if (idx < total && env[idx] > 1e-10f) out[idx] / env[idx] else 0f
+            softLimit(original[i] + top)
+        }
+    }
+
+    /**
+     * Стерео-ширина и гармоники баса, простой временной DSP после merge.
+     * Ширина: side-сигнал выше ~300 Гц усиливается на 12%×сила — инструменты
+     * расходятся, моно-совместимость и фаза не страдают (один side на оба канала).
+     * Бас: мягкое насыщение низа моно-суммы даёт гармоники 120-400 Гц там, где
+     * суб-бас срезан маленькими динамиками/кодеком, без бубнения: гармоники
+     * проходят high-pass и подмешиваются тихо, 15%×сила.
+     * Состояние фильтров на кусок своё, стыки прячет кроссфейд кусков в плеере.
+     */
+    /** Мягкий лимитер: выше 0.85 плавно загибает к 1.0, без жёсткого клипа и металла. */
+    internal fun softLimit(x: Float): Float {
+        val a = kotlin.math.abs(x)
+        if (a <= 0.85f) return x
+        val over = (a - 0.85f) / 0.15f
+        val y = 0.85f + 0.15f * (over / (1f + over))
+        return if (x < 0) -y else y
+    }
+
+    fun widenAndBassHarmonics(
+        left: FloatArray, right: FloatArray, sampleRate: Int, strengthPercent: Int = 100,
+    ): Pair<FloatArray, FloatArray> {
+        val scale = (strengthPercent / 100f).coerceIn(0f, 1.5f)
+        if (scale <= 0f) return left to right
+        val outL = left.copyOf(); val outR = right.copyOf()
+        // Коэффициенты однополюсных фильтров: alpha = 1-exp(-2πf/sr).
+        fun alpha(freq: Double) = (1 - exp(-2 * PI * freq / sampleRate)).toFloat()
+        val aSide = alpha(300.0); val aBass = alpha(120.0); val aHarm = alpha(400.0)
+        var sideLp = 0f; var bassLp = 0f; var harmLp = 0f
+        for (i in outL.indices) {
+            val mid = (left[i] + right[i]) * 0.5f
+            val side = (left[i] - right[i]) * 0.5f
+            sideLp += aSide * (side - sideLp)
+            val sideHp = side - sideLp
+            bassLp += aBass * (mid - bassLp)
+            // tanh — мягкое насыщение: чётные/нечётные гармоники без жёсткого клипа.
+            val saturated = kotlin.math.tanh(2.5f * bassLp)
+            harmLp += aHarm * (saturated - harmLp)
+            val harmonics = (saturated - harmLp) * 0.22f * scale
+            val width = sideHp * 0.12f * scale
+            // Запас 0.92 (-0.7 дБ): полки низа/голоса не должны клиппить пик.
+            outL[i] = softLimit((left[i] + width + harmonics) * 0.92f)
+            outR[i] = softLimit((right[i] - width + harmonics) * 0.92f)
+        }
+        return outL to outR
+    }
+}

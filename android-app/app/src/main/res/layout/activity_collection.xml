@@ -9,7 +9,7 @@
     <com.zagruzchik.app.CosmicAuroraHeaderView
         android:id="@+id/collectionAurora"
         android:layout_width="match_parent"
-        android:layout_height="320dp"
+        android:layout_height="match_parent"
         android:layout_gravity="top"
         android:importantForAccessibility="no" />
 
@@ -32,12 +32,12 @@
             <FrameLayout
                 android:id="@+id/colHero"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="440dp"
                 android:background="@android:color/transparent"
-                android:minHeight="220dp"
                 android:visibility="gone">
 
-                <ImageView
+                <!-- build 257: фото растворяется в аврору, прямой линии снизу нет -->
+                <com.zagruzchik.app.FadeBottomImageView
                     android:id="@+id/colHeroImage"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
@@ -45,13 +45,6 @@
                     android:scaleType="centerCrop"
                     android:visibility="gone" />
 
-                <View
-                    android:id="@+id/colHeroFade"
-                    android:layout_width="match_parent"
-                    android:layout_height="240dp"
-                    android:layout_gravity="bottom"
-                    android:background="@drawable/fade_to_surface"
-                    android:visibility="gone" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -95,18 +88,14 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
 
-                <ImageView
+                <com.zagruzchik.app.FadeBottomImageView
                     android:id="@+id/colHeadBlur"
                     android:layout_width="match_parent"
-                    android:layout_height="340dp"
+                    android:layout_height="520dp"
                     android:alpha="0.38"
                     android:importantForAccessibility="no"
                     android:scaleType="centerCrop" />
 
-                <View
-                    android:layout_width="match_parent"
-                    android:layout_height="340dp"
-                    android:background="@drawable/fade_to_surface" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -216,17 +205,6 @@
                     app:strokeColor="#28FFFFFF"
                     app:strokeWidth="1dp" />
             </LinearLayout>
-
-            <com.google.android.material.progressindicator.LinearProgressIndicator
-                android:id="@+id/colProgress"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="20dp"
-                android:layout_marginTop="24dp"
-                android:indeterminate="true"
-                app:indicatorColor="@color/aura2"
-                app:trackColor="#1AFFFFFF"
-                app:trackCornerRadius="4dp" />
 
             <TextView
                 android:id="@+id/colError"

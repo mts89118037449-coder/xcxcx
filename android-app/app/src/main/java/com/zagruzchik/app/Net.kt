@@ -33,6 +33,12 @@ object Net {
 
     fun vpnActive(): Boolean = runCatching { vpnOn(App.instance) }.getOrDefault(false)
 
+    /** Сеть с лимитом трафика (мобильная). Wi-Fi и безлимит — false. */
+    fun metered(): Boolean = runCatching {
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return@runCatching false
+        !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }.getOrDefault(false)
+
     /**
      * На телефоне VPN включён, но это приложение ходит в сеть мимо него (исключено в настройках VPN или VPN работает
      * «только для выбранных приложений»). Тогда из России YouTube не отвечает, а SoundCloud еле жив.

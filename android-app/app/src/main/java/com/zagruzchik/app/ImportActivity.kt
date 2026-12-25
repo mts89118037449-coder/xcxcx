@@ -69,12 +69,13 @@ class ImportActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             runCatching {
-                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
-                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
             }
         } else {
             @Suppress("DEPRECATION")
-            runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+            runCatching { overridePendingTransition(0, 0) }
+            Unit
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; fitsSystemWindows = true
@@ -151,15 +152,23 @@ class ImportActivity : AppCompatActivity() {
             setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface, Color.BLACK))
             addView(root)
         })
+        if (savedInstanceState == null) CoverMotion.enterContent(this)
 
         intent.getStringExtra(EXTRA_URL)?.let { prefill(it) } ?: clipboardLink()?.let { prefill(it) }
         renderSource()
     }
 
+    private var closing = false
     override fun finish() {
-        super.finish()
-        @Suppress("DEPRECATION")
-        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        if (closing) return
+        closing = true
+        val done = {
+            super.finish()
+            @Suppress("DEPRECATION")
+            runCatching { overridePendingTransition(0, 0) }
+            Unit
+        }
+        if (!CoverMotion.fadeOut(this, done)) done()
     }
 
     private fun prefill(url: String) {
@@ -182,7 +191,7 @@ class ImportActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), 0, dp(10), 0)
                 background = GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
+                    cornerRadius = dp(Ui.RADIUS_L).toFloat()
                     setColor(androidx.core.content.ContextCompat.getColor(this@ImportActivity, R.color.card))
                     if (on) setStroke(dp(2), AuraColors.c2(this@ImportActivity)) else setStroke(dp(1), androidx.core.content.ContextCompat.getColor(this@ImportActivity, R.color.line))
                 }
@@ -363,7 +372,7 @@ class ImportActivity : AppCompatActivity() {
             ctx.startActivity(Intent(ctx, ImportActivity::class.java).apply { url?.let { putExtra(EXTRA_URL, it) } })
             (ctx as? android.app.Activity)?.let {
                 @Suppress("DEPRECATION")
-                runCatching { it.overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+                runCatching { it.overridePendingTransition(0, 0) }
             }
         }
     }

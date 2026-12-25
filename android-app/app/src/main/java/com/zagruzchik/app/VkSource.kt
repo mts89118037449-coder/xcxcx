@@ -558,14 +558,14 @@ object VkSource {
             if (parts.size < 2 || parts[0].toLongOrNull() == null || parts[1].toLongOrNull() == null) return null
             val trackId = "${parts[0]}_${parts[1]}"
             val u = try { apiGetById(listOf(oidId), accessToken)[trackId] } catch (_: ApiMethodUnavailableError) { null } ?: return null
-            return StreamInfo(u, "https://vk.ru/audio", SOURCE_NAME, t.cover, t.title)
+            return StreamInfo(u, "https://vk.ru/audio", "$SOURCE_NAME · MP3", t.cover, t.title)
         }
         ensureUserId()
         val p = where.removePrefix("vk:").split('_')
         if (p.size < 4) return null
         val urls = reload(listOf(Found(p[1], p[0], p[2], p[3], t.title, t.artist, t.durationSec, null)))
         val u = urls[p[0] + "_" + p[1]] ?: return null
-        return StreamInfo(u, "https://vk.ru/audio", SOURCE_NAME, t.cover, t.title)
+        return StreamInfo(u, "https://vk.ru/audio", "$SOURCE_NAME · MP3", t.cover, t.title)
     }
 
     /** Из подходящих вариантов — первый, для которого ВК отдал играющую ссылку. */
@@ -575,13 +575,13 @@ object VkSource {
         val web = candidates.filter { it.key.startsWith("vk:") }
         if (isApiUsable && api.isNotEmpty()) {
             api.firstOrNull { it.directUrl.startsWith("https://") }?.let { c ->
-                return c.key to StreamInfo(c.directUrl, "https://vk.ru/audio", SOURCE_NAME, t.cover ?: c.cover, c.title)
+                return c.key to StreamInfo(c.directUrl, "https://vk.ru/audio", "$SOURCE_NAME · MP3", t.cover ?: c.cover, c.title)
             }
             val urls = try { apiGetById(api.take(10).map(Found::apiId), accessToken) }
                 catch (_: ApiMethodUnavailableError) { emptyMap() }
             for (c in api) {
                 val url = urls["${c.ownerId}_${c.id}"] ?: continue
-                return c.key to StreamInfo(url, "https://vk.ru/audio", SOURCE_NAME, t.cover ?: c.cover, c.title)
+                return c.key to StreamInfo(url, "https://vk.ru/audio", "$SOURCE_NAME · MP3", t.cover ?: c.cover, c.title)
             }
         }
         if (web.isEmpty()) return null
@@ -589,7 +589,7 @@ object VkSource {
         val urls = reload(web.take(10))
         for (c in web) {
             val url = urls["${c.ownerId}_${c.id}"] ?: continue
-            return c.key to StreamInfo(url, "https://vk.ru/audio", SOURCE_NAME, t.cover ?: c.cover, c.title)
+            return c.key to StreamInfo(url, "https://vk.ru/audio", "$SOURCE_NAME · MP3", t.cover ?: c.cover, c.title)
         }
         return null
     }

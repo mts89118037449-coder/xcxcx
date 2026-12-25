@@ -313,10 +313,15 @@ object Library {
     /** Есть ли среди исполнителей песни [artist]. */
     // Нормализация имени дорогая; на 1400 любимых в главном потоке это 1,4 с (журнал 20.11, страница исполнителя). Запоминаем.
     private val folded = java.util.concurrent.ConcurrentHashMap<String, String>()
-    private fun fold(a: String) = folded.getOrPut(a) { Match.fold(Match.norm(a)) }
+    private fun fold(a: String): String {
+        folded[a]?.let { return it }
+        if (folded.size > 4000) folded.clear() // кэш строк не растёт вечно
+        return Match.fold(Match.norm(a)).also { folded[a] = it }
+    }
     private val splitCache = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
     fun hasArtist(t: Track, artist: String): Boolean {
         val who = fold(artist)
+        if (splitCache.size > 4000) splitCache.clear()
         return splitCache.getOrPut(t.artist) { t.artist.split(artistSplit).map { fold(it.trim()) } }.any { it == who }
     }
 
@@ -350,6 +355,7 @@ object Library {
         scheduleRebuildSavedIndex()
         save()
         changed()
+        if (!was) RecoAdapt.onSignal(0, 0, skipped = false, liked = true) // лайк усиливает стратегию, но не захватывает очередь
         return !was
     }
 

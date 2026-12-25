@@ -220,7 +220,7 @@ object TrackBookmarks {
             if (fontSemi != null) typeface = fontSemi
             setPadding(a.dp(10), a.dp(5), a.dp(10), a.dp(5))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(ColorUtils.setAlphaComponent(accent, 0x45))
                 setStroke(a.dp(1), ColorUtils.setAlphaComponent(accent, 0xCC))
             }
@@ -276,7 +276,7 @@ object TrackBookmarks {
                     isClickable = true
                     isFocusable = true
                     background = GradientDrawable().apply {
-                        cornerRadius = a.dp(14).toFloat()
+                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                         setColor(0x16FFFFFF)
                         setStroke(a.dp(1), 0x1EFFFFFF)
                     }
@@ -354,7 +354,7 @@ object TrackBookmarks {
                 isClickable = true
                 isFocusable = true
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(18).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     setColor(ColorUtils.setAlphaComponent(accent, 0x3A))
                     setStroke(a.dp(1), ColorUtils.setAlphaComponent(accent, 0xCC))
                 }

@@ -265,17 +265,25 @@ class EqBarsView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
     private var t = 0f
-    private val anim = ValueAnimator.ofFloat(0f, (2 * PI).toFloat()).apply {
-        duration = 1100; repeatCount = ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator()
-        addUpdateListener { t = it.animatedValue as Float; invalidate() }
+    private var dancing = false
+    // Батарея: столбикам хватает 20 fps, ValueAnimator крутил их с частотой экрана.
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!dancing || !isShown) return
+            t = (t + 0.29f) % (2 * PI).toFloat()
+            invalidate()
+            postDelayed(this, 50L)
+        }
     }
 
     fun playing(on: Boolean) {
-        if (on && !anim.isStarted) anim.start()
-        if (!on && anim.isStarted) { anim.cancel(); t = 0.6f; invalidate() }
+        if (on == dancing) return
+        dancing = on
+        removeCallbacks(tick)
+        if (on) post(tick) else { t = 0.6f; invalidate() }
     }
 
-    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { dancing = false; removeCallbacks(tick); super.onDetachedFromWindow() }
 
     override fun onDraw(canvas: Canvas) {
         val n = 3
@@ -325,8 +333,8 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
             glide?.cancel()
             if(isLaidOut && old>=0 && next>=0 && isShown) {
                 glide=android.animation.ValueAnimator.ofFloat(if(marker>=0f) marker else old.toFloat(),next.toFloat()).apply {
-                    duration=205L
-                    interpolator=android.view.animation.DecelerateInterpolator()
+                    duration=Ui.NORMAL
+                    interpolator=Ui.curve()
                     addUpdateListener { marker=it.animatedValue as Float; invalidate() }
                     start()
                 }
@@ -366,7 +374,7 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                 setPadding(0, context.dp(4), 0, context.dp(4))
                 setOnFocusChangeListener { v, focused ->
                     v.foreground = if (focused) GradientDrawable().apply {
-                        cornerRadius = context.dp(14).toFloat()
+                        cornerRadius = context.dp(Ui.RADIUS_M).toFloat()
                         setColor(Color.TRANSPARENT)
                         setStroke(context.dp(2), Color.WHITE)
                     } else null
@@ -439,6 +447,9 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
             val icon = cell.getChildAt(0) as ImageView
             val label = cell.getChildAt(1) as TextView
             cell.isSelected = on
+            // Подпись только у активной вкладки (порядок вкладок не меняем — предсказуемость).
+            // INVISIBLE, а не GONE: высота панели не прыгает при переключении.
+            label.visibility = if (on) VISIBLE else INVISIBLE
             label.setTextColor(if (on) active else idle)
             icon.setColorFilter(if (on) active else idle)
             cell.background = null

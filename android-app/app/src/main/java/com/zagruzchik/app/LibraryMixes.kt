@@ -25,8 +25,10 @@ internal object LibraryMixes {
                         val (index,queue) = snapshot
                         val seed = queue.getOrNull(index)?.track
                         val tags = seed?.let { Tags.of(it) }.orEmpty() - setOf("русский","иностранный")
-                        favorites.filter { it != seed }.map { it to Tags.of(it).intersect(tags).size }
-                            .filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+                        val profile = Tags.profile()
+                        favorites.filter { it != seed }.map {
+                            it to (Tags.of(it).intersect(tags).size + 1.5 * Tags.cosineScore(profile, Tags.of(it)))
+                        }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
                     }
                     8 -> History.all.filter { it.kind == Kind.MUSIC && !Library.isSaved(it.track) }.map { it.track }
                     0 -> favorites.filter { Taste.playedSince(Library.key(it), System.currentTimeMillis()-30*86400000L) }

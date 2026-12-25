@@ -16,9 +16,9 @@ object LyricsTranslator {
     private const val PREFS = "soundaura_lyrics"
     private const val KEY_IN_PLAYER = "translate_in_player"
     private const val MAX_CACHE_ENTRIES = 48
-    private const val SYNCED_BATCH_SIZE = 25
+    private const val SYNCED_BATCH_SIZE = 50
     private const val PLAIN_CHUNK_MAX_CHARS = 1600
-    private const val HTTP_TIMEOUT_MS = 10_000
+    private const val HTTP_TIMEOUT_MS = 6_000
 
     private val cache = ConcurrentHashMap<String, List<Lyrics.Line>>()
     private val lruOrder = ArrayDeque<String>()
@@ -48,7 +48,18 @@ object LyricsTranslator {
      * Переводит синхронные строки караоке на русский язык пачками по 25 непустых строк,
      * сохраняя точный `timeMs` каждой строки. Возвращает null, если сеть недоступна.
      */
-    fun translateSynced(track: Track, lines: List<Lyrics.Line>): List<Lyrics.Line>? {
+    /**
+     * build 257: перевод был медленным — пачки по 25 строк шли строго
+     * последовательно, каждая с таймаутом 10 с. Теперь пачки по 50,
+     * четыре параллельно, а [onProgress] отдаёт частичный результат
+     * сразу после первой готовой пачки: нажал кнопку — перевод уже
+     * виден, остальные строки догоняют на ходу.
+     */
+    fun translateSynced(
+        track: Track,
+        lines: List<Lyrics.Line>,
+        onProgress: ((List<Lyrics.Line>) -> Unit)? = null,
+    ): List<Lyrics.Line>? {
         if (lines.isEmpty()) return emptyList()
         val key = Library.key(track)
         cache[key]?.takeIf { it.size == lines.size }?.let {
@@ -64,15 +75,26 @@ object LyricsTranslator {
         }
 
         var anyBatchSucceeded = false
-        for (chunk in nonBlankIndices.chunked(SYNCED_BATCH_SIZE)) {
-            val batch = chunk.map { lines[it] }
-            val payload = batch.joinToString("\n") { it.text.replace('\r', ' ').replace('\n', ' ').trim() }
-            val translatedBlock = requestTranslate(payload) ?: continue
-            anyBatchSucceeded = true
-            val merged = mergeTranslatedLines(batch, translatedBlock)
-            for (j in chunk.indices) {
-                result[chunk[j]] = merged[j]
+        val chunks = nonBlankIndices.chunked(SYNCED_BATCH_SIZE)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        try {
+            val futures = chunks.map { chunk ->
+                pool.submit<Pair<List<Int>, List<Lyrics.Line>>?> {
+                    val batch = chunk.map { lines[it] }
+                    val payload = batch.joinToString("\n") { it.text.replace('\r', ' ').replace('\n', ' ').trim() }
+                    val translatedBlock = requestTranslate(payload) ?: return@submit null
+                    chunk to mergeTranslatedLines(batch, translatedBlock)
+                }
             }
+            for (f in futures) {
+                val done = runCatching { f.get() }.getOrNull() ?: continue
+                anyBatchSucceeded = true
+                val (chunk, merged) = done
+                for (j in chunk.indices) result[chunk[j]] = merged[j]
+                onProgress?.invoke(result.toList())
+            }
+        } finally {
+            pool.shutdownNow()
         }
 
         if (!anyBatchSucceeded) return null
@@ -86,16 +108,16 @@ object LyricsTranslator {
         if (text.isBlank()) return null
         val chunks = splitPlainIntoChunks(text, PLAIN_CHUNK_MAX_CHARS)
         if (chunks.isEmpty()) return null
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+        val translated = try {
+            chunks.map { chunk -> pool.submit<String?> { requestTranslate(chunk) } }
+                .map { runCatching { it.get() }.getOrNull() }
+        } finally { pool.shutdownNow() }
         val out = ArrayList<String>(chunks.size)
         var anyOk = false
-        for (chunk in chunks) {
-            val tr = requestTranslate(chunk)
-            if (!tr.isNullOrBlank()) {
-                anyOk = true
-                out += tr.trim()
-            } else {
-                out += chunk
-            }
+        chunks.forEachIndexed { i, chunk ->
+            val tr = translated[i]
+            if (!tr.isNullOrBlank()) { anyOk = true; out += tr.trim() } else out += chunk
         }
         return if (anyOk) out.joinToString("\n").trim().ifEmpty { null } else null
     }

@@ -84,6 +84,10 @@ object News {
     val tracks: List<Track> get() = releases.flatMap { it.tracks }
 
     private fun save(checked: Long) {
+        // «Уже видели» не копим вечно: старше 90 дней и сверх 2000 записей — вон.
+        val cutoff = System.currentTimeMillis() - 90L * 86_400_000L
+        known.entries.removeIf { it.value < cutoff }
+        if (known.size > 2000) known.entries.sortedBy { it.value }.take(known.size - 2000).forEach { known.remove(it.key) }
         val k = JSONObject(); known.forEach { (id, t) -> k.put(id.toString(), t) }
         val arr = JSONArray()
         releases.forEach { r ->

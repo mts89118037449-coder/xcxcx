@@ -16,8 +16,25 @@ android {
         minSdk = 24 // Android 7.0+
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
         targetSdk = 35
-        versionCode = 225
-        versionName = "14.1-beta.1"
+        // Тестовые сборки Muse: номер и имя приходят из скрипта сборки
+        // (~/workspace/soundaura-build/build-test-apk.sh), чтобы каждая
+        // следующая сборка ставилась поверх предыдущей без удаления.
+        // Без свойств — обычные значения из репозитория.
+        versionCode = providers.gradleProperty("saVersionCode").orNull?.toInt() ?: 225
+        versionName = providers.gradleProperty("saVersionName").orNull ?: "14.1-beta.1"
+    }
+
+    // Постоянный тестовый ключ Muse: путь приходит из скрипта сборки.
+    // Без него Android генерирует случайный debug-ключ в каждой песочнице,
+    // подпись меняется, и телефон требует удалить старое приложение.
+    val testKeystore = providers.gradleProperty("saDebugKeystore").orNull
+    if (testKeystore != null) {
+        signingConfigs.create("museTest") {
+            storeFile = file(testKeystore)
+            storePassword = "android" // стандартный пароль debug-ключа, не релиз
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     val localSigning = file("signing.local.properties")
@@ -43,7 +60,11 @@ android {
         }
     }
     buildTypes {
-        debug { applicationIdSuffix = ".internal" }
+        debug {
+            applicationIdSuffix = ".internal"
+            // Если скрипт дал постоянный ключ — подписываем им, а не случайным.
+            signingConfigs.findByName("museTest")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("app")
@@ -53,7 +74,12 @@ android {
     // Python и ffmpeg внутри библиотеки должны распаковываться на устройство.
     packaging {
         dex { useLegacyPackaging = true }
-        jniLibs { useLegacyPackaging = true }
+        jniLibs {
+            useLegacyPackaging = true
+            // ИИ-апскейл LavaSR на ARM32-телевизоре всё равно не потянет:
+            // не тащим туда копию ONNX Runtime, экономим размер APK.
+            excludes += "lib/armeabi-v7a/libonnxruntime*.so"
+        }
     }
 
     compileOptions {
@@ -83,6 +109,9 @@ dependencies {
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1") // YouTube Music: поиск песен с исполнителем и длительностью
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
     implementation("com.github.tdlibx:td:1.8.56") // Telegram: поиск музыки через свой аккаунт
+    // Локальный ИИ-апскейл LavaSR: модель считается на телефоне, без серверов.
+    // Версия не выше 1.28: в новых ONNX Runtime появилась телеметрия Microsoft.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0") // Keep-Alive и HTTP/2 пул для быстрого поиска и обложек
     testImplementation("junit:junit:4.13.2")

@@ -73,7 +73,7 @@ class NowPlayingActivity : AppCompatActivity() {
             updateProgress()
             updateLyrics()
             tickerPosted = needsTicker()
-            if (tickerPosted) seekView.postDelayed(this, 250)
+            if (tickerPosted) seekView.postDelayed(this, 500) // батарея: прогрессу и тексту хватает 2 раз в секунду
         }
     }
 
@@ -87,8 +87,11 @@ class NowPlayingActivity : AppCompatActivity() {
     private var collapsing=false
     override fun finish() {
         if(collapsing) return
-        if(::cover.isInitialized && !isFinishing && !isDestroyed &&
-            CoverMotion.fly(this,cover,true) { closePlayer() }) {
+        // Обложка улетает обратно в мини-плеер; если полёта нет (открывали из уведомления) —
+        // экран просто мягко растворяется, а не срезается рывком.
+        if(!isFinishing && !isDestroyed &&
+            ((::cover.isInitialized && CoverMotion.fly(this,cover,true) { closePlayer() }) ||
+                CoverMotion.fadeOut(this) { closePlayer() })) {
             collapsing=true
             return
         }
@@ -96,8 +99,12 @@ class NowPlayingActivity : AppCompatActivity() {
     }
     private fun closePlayer() {
         super.finish()
-        @Suppress("DEPRECATION")
-        overridePendingTransition(0,0)
+        if (android.os.Build.VERSION.SDK_INT >= 34) {
+            runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0,0) }
+        } else {
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0,0)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,9 +129,13 @@ class NowPlayingActivity : AppCompatActivity() {
         source = findViewById(R.id.npSource)
         // Верхняя плашка с названием площадки — выбор источника; долгое нажатие — диагностика (отчёт площадок).
         val headerView = findViewById<View>(R.id.npHeader)
-        headerView.setOnClickListener { currentTrack()?.let { SourcePicker.show(this, it) } }
-        headerView.setOnLongClickListener {
-            val t = currentTrack() ?: return@setOnLongClickListener false
+        // Нажимается вся плашка источника, а не только текст внутри неё.
+        val headerPill = headerView.parent as? View
+        val openSources = View.OnClickListener { currentTrack()?.let { SourcePicker.show(this, it) } }
+        headerView.setOnClickListener(openSources)
+        headerPill?.setOnClickListener(openSources)
+        val headerLongClick = View.OnLongClickListener {
+            val t = currentTrack() ?: return@OnLongClickListener false
             val report = "Старт: ${Playback.startInfo ?: "—"}\n\n" + (Streams.report(t) ?: "Поиска не было: источник уже был известен или песня играла с телефона.")
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
                 .setTitle("Как включилась «${t.title}»")
@@ -137,6 +148,8 @@ class NowPlayingActivity : AppCompatActivity() {
                 .setNegativeButton("Закрыть", null).show()
             true
         }
+        headerView.setOnLongClickListener(headerLongClick)
+        headerPill?.setOnLongClickListener(headerLongClick)
         seekView = findViewById(if (isTv && wave) R.id.npTvWaveSeek else R.id.npSeek)
         if (isTv) {
             findViewById<View>(R.id.npSeek).isVisible = !wave
@@ -182,10 +195,25 @@ class NowPlayingActivity : AppCompatActivity() {
                     onDoubleLike = { toggleLike() },
                     onSwipeDown = { finish() },
                     onHorizontal = { right -> if(right) Playback.next(this) else Playback.previous(this) },
+                    onCollapseDrag = { f ->
+                        // Весь экран едет за пальцем и слегка сжимается к мини-плееру.
+                        val root = findViewById<View>(android.R.id.content)
+                        root.translationY = f * dp(190)
+                        val scale = 1f - f * 0.07f
+                        root.scaleX = scale; root.scaleY = scale
+                        root.alpha = 1f - f * 0.25f
+                    },
+                    onCollapseRelease = { collapse ->
+                        val root = findViewById<View>(android.R.id.content)
+                        if (collapse) finish() else root.animate()
+                            .translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                            .setDuration(Ui.NORMAL).setInterpolator(Ui.curve()).start()
+                    },
                 )
             }
         }
         applyVisualMode()
+        if (!isTv) installPlayerSegments()
         box.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
             val side = minOf(r - l, b - t).coerceAtLeast(0)
             if (frame.layoutParams.width != side) frame.post {
@@ -199,8 +227,9 @@ class NowPlayingActivity : AppCompatActivity() {
         fun springTap(v: View) {
             v.animate().cancel()
             v.scaleX = 0.88f; v.scaleY = 0.88f
-            v.animate().scaleX(1f).scaleY(1f).setDuration(180L)
-                .setInterpolator(android.view.animation.OvershootInterpolator(2.0f)).start()
+            // Overshoot остался только сердцу; кнопки плеера — общий ритм и кривая.
+            v.animate().scaleX(1f).scaleY(1f).setDuration(Ui.FAST)
+                .setInterpolator(Ui.curve()).start()
         }
         play.setOnClickListener { v ->
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
@@ -228,6 +257,7 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         // Перемотка: по кольцу пальцем по кругу или по волне — влево-вправо.
         seek.onScrub = { f ->
+            if (lastScrub < 0f) playerAurora?.setScrubbing(true)
             if(lastScrub>=0f) scrubDrive=maxOf(scrubDrive,(kotlin.math.abs(f-lastScrub)*28f).coerceAtMost(1f))
             lastScrub=f
             progressAnimator.cancel()
@@ -238,6 +268,8 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         seek.onSeek = { f ->
             lastScrub=-1f
+            playerAurora?.setScrubbing(false)
+            playerAurora?.setPlaybackIntensity(controller?.isPlaying == true)
             controller?.let { c -> val d = Playback.duration(c); if (d > 0) Playback.seek(c, (f * d).toLong()) }
         }
         retry.setOnClickListener { Playback.retry(this) }
@@ -327,6 +359,59 @@ class NowPlayingActivity : AppCompatActivity() {
             play.nextFocusUpId = seekView.id
             header.nextFocusDownId = seekView.id
         }
+    }
+
+    /**
+     * Сегменты Плеер / Очередь / Текст под верхней панелью плеера. Обложка-якорь не исчезает:
+     * очередь и текст открываются шторками поверх, «Плеер» — текущее состояние.
+     * Важно: сегменты стоят В ПОТОКЕ layout сразу после верхней панели, а не overlay
+     * поверх экрана. В 249 overlay с topMargin=54dp закрывал плашку источника
+     * (верхняя панель 48dp + системный отступ) и перехватывал её нажатия.
+     */
+    private fun installPlayerSegments() {
+        // Верхняя панель — родитель кнопки «Свернуть»; её родитель — колонка контента.
+        val topBar = findViewById<View>(R.id.npClose).parent as? ViewGroup ?: return
+        val host = topBar.parent as? android.widget.LinearLayout ?: return
+        val insertAt = host.indexOfChild(topBar) + 1
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(0x66161624)
+                setStroke(dp(1), 0x33FFFFFF)
+            }
+            elevation = dp(2).toFloat()
+        }
+        fun segment(label: String, active: Boolean, click: () -> Unit) =
+            android.widget.TextView(this).apply {
+                text = label; textSize = 14f; gravity = android.view.Gravity.CENTER
+                setTextColor(if (active) android.graphics.Color.WHITE else 0xCCFFFFFF.toInt())
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(
+                    this@NowPlayingActivity, R.font.onest_semibold)
+                setPadding(dp(16), dp(7), dp(16), dp(7))
+                if (active) background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(18).toFloat()
+                    setColor(0xFF7C3AED.toInt())
+                }
+                isClickable = true; isFocusable = true
+                contentDescription = "Раздел плеера: $label"
+                setOnClickListener { click() }
+            }
+        row.addView(segment("Плеер", true) { })
+        row.addView(segment("Очередь", false) { QueueSheet.show(this) { msg -> auraSnack(msg) } })
+        // Build 259 (Danil): верхнего пункта «Текст» нет совсем — текст
+        // и так выводится снизу (npLyricsPeek), дубль сверху не нужен.
+        // Своя строка в колонке: источник сверху полностью виден и нажимаем,
+        // на коротком экране колонка прокручивается, а не налезает сама на себя.
+        host.addView(row, insertAt, android.widget.LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            topMargin = dp(6)
+            bottomMargin = dp(2)
+        })
     }
 
     private fun wantsToPlay(c: Player) = c.playWhenReady && c.playbackState != Player.STATE_ENDED
@@ -528,6 +613,7 @@ class NowPlayingActivity : AppCompatActivity() {
     private var translatingKey: String? = null
     private var refreshTranslationBadge: (() -> Unit)? = null
     private var lyricsLangPill: TextView? = null
+
     private var lyricLine = -2
 
     /** Текст новой песни — фоном; синхронный (LRCLIB) — строки пойдут вместе с музыкой (и в переводе, если включён). */
@@ -621,8 +707,8 @@ class NowPlayingActivity : AppCompatActivity() {
         next.text = activeLines.getOrNull(i + 1)?.text.orEmpty()
         now.animate().cancel()
         now.alpha = 0.35f; now.translationY = dp(5).toFloat()
-        now.animate().alpha(1f).translationY(0f).setDuration(180L)
-            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+        now.animate().alpha(1f).translationY(0f).setDuration(Ui.NORMAL)
+            .setInterpolator(Ui.curve()).start()
         peek.isVisible = true
         lyricsLangPill?.isVisible = true
     }
@@ -688,7 +774,7 @@ class NowPlayingActivity : AppCompatActivity() {
         if (pending) {
             val t = p.track!!
             title.text = t.title
-            artist.text = ArtistUtils.sanitizeArtist(t.artist, t.title)
+            ArtistUtils.setArtistLinks(artist, t.artist, t.title)
             source.text = if (p.error != null) "Недоступно" else ""
             source.isVisible = p.error != null
             status.text = if (p.error != null) "Недоступно" + (if (p.error!!.startsWith("Включаю следующую")) " · следующая" else "") else "Загрузка…"
@@ -700,17 +786,21 @@ class NowPlayingActivity : AppCompatActivity() {
             val m = c.mediaMetadata
             val titleStr = m.title?.toString() ?: "Без названия"
             title.text = titleStr
-            val cleanArtist = m.artist?.toString()?.let { ArtistUtils.sanitizeArtist(it, titleStr) }
-            artist.text = listOfNotNull(cleanArtist, m.albumTitle?.toString()).joinToString(" · ")
+            ArtistUtils.setArtistLinks(
+                artist, m.artist?.toString().orEmpty(), titleStr, m.albumTitle?.toString())
             val x = extras()
             val src = x?.getString(Playback.X_SOURCE)
             val isPreview = x?.getBoolean(Playback.X_PREVIEW) == true
             val tv = Cast.deviceName(this)
-            // Никакого системного шума под артистом («Играет из памяти · старт…») — источник уже есть на верхней кнопке.
-            val format = if (isPreview) "" else SoundDesk.displayedQuality()
-            source.text = if (tv != null) "На телевизоре: $tv" else format
-            source.visibility = if(tv!=null || format.isNotBlank()) View.VISIBLE else View.INVISIBLE
-            setCover(m.artworkUri?.toString(), m.artworkData)
+            // Под артистом только человеческое: телевизор, если играет на нём.
+            // Формат и кбит/с убраны по принципу Danil (сборка 234).
+            source.text = if (tv != null) "На телевизоре: $tv" else ""
+            source.visibility = if (tv != null) View.VISIBLE else View.INVISIBLE
+            // LightAudio подмешивает в теги файла обложку с логотипом сайта — её не показываем,
+            // нормальную достаёт донор обложек (Images.resolveCover), пока плейсхолдер.
+            val isLightAudio = src?.startsWith("LightAudio") == true
+            setCover(m.artworkUri?.toString()?.takeUnless { Images.isLogoCover(it) },
+                if (isLightAudio) null else m.artworkData)
             // Вверху — чистое название источника (без падежных «Памяти» и технических суффиксов вроде «· MP3 320»).
             findViewById<TextView>(R.id.npHeader).text = when {
                 tv != null -> tv
@@ -764,14 +854,14 @@ class NowPlayingActivity : AppCompatActivity() {
         updateProgress()
         if (needsTicker() && !tickerPosted) {
             tickerPosted = true
-            seekView.postDelayed(ticker, 250)
+            seekView.postDelayed(ticker, 500)
         }
     }
 
     private fun setCover(url: String?, data: ByteArray?, allowRemembered: Boolean = true) {
         val track = currentTrack()
         val trackKey = track?.let(Library::key)
-        if (data == null && url != null && track != null && trackKey != null && requestedCatalogCover != trackKey) {
+        if (data == null && track != null && trackKey != null && requestedCatalogCover != trackKey) {
             requestedCatalogCover = trackKey
             catalogCover = Images.trackArtwork("hd:$trackKey")
             if (catalogCover == null) Images.resolveCover(track) { candidate ->
@@ -930,11 +1020,11 @@ class NowPlayingActivity : AppCompatActivity() {
         val c1 = palette?.first()
         seek.accent = c1?.let { Images.accentColor(it) } ?: NO_COVER_ACCENT
         if (palette != null) {
-            val (primary, secondary, tertiary) = palette
-            playerAurora?.setCoverPalette(primary, secondary, tertiary)
-            CosmicAuroraHeaderView.setActiveCoverColors(primary, secondary, tertiary)
+            // build 257: вся палитра (до шести цветов), лучи разными цветами
+            playerAurora?.setCoverPalette(palette)
+            CosmicAuroraHeaderView.setActiveCoverColors(palette)
         } else {
-            playerAurora?.setCoverPalette(0xFF9D4EDD.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt())
+            playerAurora?.setCoverPalette(0xFF8B5CF6.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt())
         }
         // Цвет обложки с оттенком ауры — сверху, плавно уходит в фон; вокруг обложки — свечение того же цвета.
         // С дымом — чистый цвет обложки, без подмешивания цвета приложения.
@@ -955,11 +1045,6 @@ class NowPlayingActivity : AppCompatActivity() {
     private fun updateProgress() {
         val c = controller ?: return
         val pending = showingPending()
-        if (!pending && SoundDesk.measuredKbps != null && !Cast.isPlayingRemotely &&
-            c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(Playback.X_PREVIEW) != true) {
-            val label = SoundDesk.displayedQuality()
-            if (source.text != label) source.text = label
-        }
         val d = if (pending) 0L else Playback.duration(c).coerceAtLeast(0)
         val p = if (pending) 0L else Playback.position(c).coerceAtLeast(0)
         if (!pending) AbLoopController.checkAndLoop(c, currentTrack()?.let(Library::key))
@@ -1007,6 +1092,7 @@ class NowPlayingActivity : AppCompatActivity() {
         val t = currentTrack() ?: return
         val x = extras()?.takeUnless { showingPending() }
         val saved = Library.like(this, t, x?.getString(Playback.X_PAGE_URL), x?.getString(Playback.X_SOURCE_URL))
+        if (saved) playerAurora?.pulseLike() // вспышка дыма цветом обложки
         render()
         val heart = findViewById<ImageView>(R.id.npLike)
         heart.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)

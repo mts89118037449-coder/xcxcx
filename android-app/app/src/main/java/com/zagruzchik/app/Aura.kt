@@ -13,7 +13,7 @@ import com.google.android.material.button.MaterialButton
 
 /** Фирменный стиль SoundAura: градиент ауры (фиолетовый → розовый), свечение, «дыхание» под музыку. */
 object Aura {
-    val VIOLET = Color.parseColor("#6A3DF0")
+    val VIOLET = Color.parseColor("#7C3AED")
     val ORCHID = Color.parseColor("#A03EE0")
     val PINK = Color.parseColor("#FF4F9A")
 
@@ -67,6 +67,7 @@ object Aura {
             repeatCount = ValueAnimator.INFINITE
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
+                if (!view.isShown) { pause(); return@addUpdateListener } // батарея: свечение вне экрана не дышит
                 val f = it.animatedValue as Float
                 view.scaleX = 0.94f + 0.1f * f
                 view.scaleY = 0.94f + 0.1f * f
@@ -77,7 +78,9 @@ object Aura {
         init {
             view.background = drawable
             view.addOnLayoutChangeListener { v, l, t, r, b, _, _, _, _ ->
-                drawable.gradientRadius = minOf(r - l, b - t) * 0.8f
+                // build 257: радиус меньше половины высоты — свечение сходит
+                // в прозрачность внутри экрана, а не обрезается прямой линией.
+                drawable.gradientRadius = minOf(r - l, b - t) * 0.62f
                 v.invalidate()
             }
             color(VIOLET)
@@ -96,7 +99,7 @@ object Aura {
         fun playing(on: Boolean) {
             if (on && !anim.isStarted) anim.start()
             if (!on && anim.isStarted) anim.pause()
-            if (on && anim.isPaused) anim.resume()
+            if (on && anim.isPaused && view.isShown) anim.resume()
         }
 
         fun stop() = anim.cancel()

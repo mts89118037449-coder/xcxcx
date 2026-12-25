@@ -20,7 +20,7 @@
     <View
         android:id="@+id/npAura"
         android:layout_width="match_parent"
-        android:layout_height="560dp"
+        android:layout_height="match_parent"
         android:importantForAccessibility="no" />
 
     <LinearLayout

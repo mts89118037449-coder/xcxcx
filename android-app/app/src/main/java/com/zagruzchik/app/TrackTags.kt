@@ -30,7 +30,7 @@ object TrackTags {
         GYM("gym", "Спорт", 0xFFF97316.toInt()),
         NIGHT("night", "Ночь", 0xFF8B5CF6.toInt()),
         WORK("work", "Работа", 0xFF10B981.toInt()),
-        CHILL("chill", "Чилл", 0xFFEC4899.toInt());
+        CHILL("chill", "Чилл", Ui.PINK);
 
         companion object {
             fun byId(id: String): MoodTag? = entries.firstOrNull { it.id == id }

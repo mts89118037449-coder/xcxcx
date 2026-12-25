@@ -169,7 +169,7 @@ object RingtoneMaker {
         }
         head.addView(ShapeableImageView(a).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
-            shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(14).toFloat()).build()
+            shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(Ui.RADIUS_M).toFloat()).build()
             Images.intoTrack(this, t, R.drawable.ph_cover)
         }, LinearLayout.LayoutParams(a.dp(54), a.dp(54)))
         val names = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
@@ -255,7 +255,7 @@ object RingtoneMaker {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(0x16FFFFFF)
                 setStroke(a.dp(1), 0x22FFFFFF)
             }
@@ -289,7 +289,7 @@ object RingtoneMaker {
             gravity = Gravity.CENTER
             setPadding(a.dp(16), a.dp(9), a.dp(16), a.dp(9))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(20).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(0x4C8B5CF6)
                 setStroke(a.dp(1), 0xCC9D7AFF.toInt())
             }
@@ -550,7 +550,7 @@ object RingtoneMaker {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(20).toFloat() }
+            ).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
         }
         root.addView(applyBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = a.dp(16)

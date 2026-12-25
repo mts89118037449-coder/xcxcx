@@ -329,7 +329,7 @@ object AuraTuner {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(18).toFloat() }
+            ).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 current = draft()

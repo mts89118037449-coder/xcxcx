@@ -42,7 +42,7 @@ class LoginActivity : AppCompatActivity() {
         web.settings.domStorageEnabled = true
         web.webViewClient = object : WebViewClient() {
             override fun onPageCommitVisible(view: WebView, url: String) {
-                view.animate().alpha(1f).setDuration(170).start()
+                view.animate().alpha(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
             }
             override fun onPageFinished(view: WebView, url: String) {
                 if (view.alpha == 0f) view.alpha = 1f

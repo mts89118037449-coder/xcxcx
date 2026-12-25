@@ -110,6 +110,7 @@ class EqualizerActivity : AppCompatActivity() {
     private lateinit var pitchSlider: Slider
     private lateinit var presets: TextView
     private lateinit var crossfadeRow: TextView
+    private val eqDrums = mutableListOf<EqDrumView>()
     private lateinit var bass: Slider
     private lateinit var virt: Slider
     private lateinit var sw: MaterialSwitch
@@ -125,12 +126,13 @@ class EqualizerActivity : AppCompatActivity() {
         }
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             runCatching {
-                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, android.R.anim.fade_in, android.R.anim.fade_out)
-                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, android.R.anim.fade_in, android.R.anim.fade_out)
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
             }
         } else {
             @Suppress("DEPRECATION")
-            runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+            runCatching { overridePendingTransition(0, 0) }
+            Unit
         }
         val onSurface = COSMIC_ON_SURFACE
         val muted = COSMIC_MUTED
@@ -156,7 +158,7 @@ class EqualizerActivity : AppCompatActivity() {
             col.addView(TextView(this).apply {
                 text = title; textSize = 16f; setTextColor(onSurface); typeface = fontRegular
             })
-            col.addView(TextView(this).apply {
+            if (hint.isNotBlank()) col.addView(TextView(this).apply {
                 text = hint; textSize = 13f; setTextColor(muted); typeface = fontRegular
                 setPadding(0, dp(2), dp(12), 0)
             })
@@ -193,6 +195,29 @@ class EqualizerActivity : AppCompatActivity() {
         AudioFx.LABELS.forEach { l -> labels.addView(TextView(this).apply { text = l; textSize = 11f; setTextColor(muted); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
         root.addView(labels)
 
+        // Точные барабаны полос: кривая выше — обзор, барабан — шаг ровно 0,5 дБ.
+        root.addView(TextView(this).apply {
+            text = "Полосы"
+            textSize = 13f; setTextColor(muted); typeface = fontRegular
+            setPadding(0, dp(12), 0, dp(2))
+        })
+        val drumsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        AudioFx.LABELS.forEachIndexed { i, l ->
+            val drum = EqDrumView(this, l)
+            drum.onChange = { db, done ->
+                val gains = AudioFx.gains(this)
+                if (i in gains.indices) {
+                    gains[i] = db
+                    AudioFx.setGains(this, gains)
+                    curve.gains = gains
+                    if (done) render()
+                }
+            }
+            eqDrums += drum
+            drumsRow.addView(drum, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(drumsRow)
+
         // ---- Эффекты звучания (Unified Audio Center) ----
         root.addView(TextView(this, null, 0, R.style.SectionTitle).apply {
             text = "Эффекты звучания"
@@ -206,7 +231,7 @@ class EqualizerActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(12))
             background = GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
+                cornerRadius = dp(Ui.RADIUS_L).toFloat()
                 setColor(0x14FFFFFF)
                 setStroke(dp(1), ContextCompat.getColor(this@EqualizerActivity, R.color.line))
             }
@@ -327,7 +352,7 @@ class EqualizerActivity : AppCompatActivity() {
 
         toggle(
             title = "Приглушить вокал (Караоке-минус)",
-            hint = "Ослабляет центральный голосовой канал для пения под минус",
+            hint = "",
             checked = SoundModes.isVocalReduce(),
         ) { checked ->
             SoundModes.setVocalReduce(this, checked)
@@ -370,13 +395,6 @@ class EqualizerActivity : AppCompatActivity() {
             typeface = fontRegular
             setPadding(0, dp(4), 0, 0)
         })
-        root.addView(TextView(this).apply {
-            text = "Мягкое наложение конца текущего трека на начало следующего"
-            textSize = 13f
-            setTextColor(muted)
-            typeface = fontRegular
-            setPadding(0, dp(2), 0, dp(8))
-        })
         crossfadeRow = choiceRow()
         root.addView(crossfadeRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -384,7 +402,7 @@ class EqualizerActivity : AppCompatActivity() {
 
         toggle(
             title = "Умная обрезка тишины (Smart Gapless)",
-            hint = "Следующая песня начинается без паузы. Заодно укорачиваются паузы внутри песен — если это мешает, выключите",
+            hint = "",
             checked = AudioFx.skipSilence(this),
         ) { AudioFx.setSkipSilence(this, it) }
 
@@ -396,8 +414,7 @@ class EqualizerActivity : AppCompatActivity() {
         })
         val boostAvailable = AudioFx.quietBoostAvailable()
         root.addView(TextView(this).apply {
-            text = if (boostAvailable) "До +3 дБ для тихих записей. Действует при воспроизведении на устройстве."
-                else "Доступно при локальном воспроизведении на устройствах с поддержкой ограничителя."
+            text = if (boostAvailable) "До +3 дБ" else "Недоступно на этом устройстве"
             textSize = 13f
             setTextColor(muted)
         })
@@ -415,25 +432,21 @@ class EqualizerActivity : AppCompatActivity() {
         })
 
         val gainPrefs = getSharedPreferences("app",0)
-        toggle("ReplayGain", "Использовать тег громкости трека. Без тега действуют обычные настройки громкости.",
+        toggle("ReplayGain", "",
             gainPrefs.getBoolean("fx_replay_gain",false)) {
             gainPrefs.edit().putBoolean("fx_replay_gain",it).apply()
             AudioFx.apply(this)
         }
-        toggle("Громкость альбома", "При включённом ReplayGain сохраняет разницу громкости между песнями. Без тегов альбома используется уровень трека.",
+        toggle("Громкость альбома", "",
             gainPrefs.getBoolean("fx_album_gain",false)) {
             gainPrefs.edit().putBoolean("fx_album_gain",it).apply()
             AudioFx.apply(this)
         }
-        toggle("Без обработки", "Обойти эффекты без сброса настроек", AudioFx.bypass(this)) { AudioFx.setBypass(this, it) }
-        toggle("Выравнивание громкости", "Тихие песни громче, громкие тише — не нужно крутить громкость между песнями", AudioFx.leveling(this)) { AudioFx.setLeveling(this, it) }
-        toggle("Защита от перегруза", "Оставляет запас при усилении частот и баса", AudioFx.protectPeaks(this)) { AudioFx.setProtectPeaks(this, it) }
+        toggle("Без обработки", "", AudioFx.bypass(this)) { AudioFx.setBypass(this, it) }
+        toggle("Выравнивание громкости", "", AudioFx.leveling(this)) { AudioFx.setLeveling(this, it) }
+        toggle("Защита от перегруза", "", AudioFx.protectPeaks(this)) { AudioFx.setProtectPeaks(this, it) }
 
         root.addView(TextView(this).apply { text = "Яркость высоких частот"; textSize = 16f; setTextColor(onSurface); setPadding(0, dp(10), 0, 0) })
-        root.addView(TextView(this).apply {
-            text = "Подчёркивает высокие частоты в приглушённых записях."
-            textSize = 13f; setTextColor(muted); setPadding(0, dp(2), 0, dp(6))
-        })
         val exLevels = listOf("Выключено", "Легко", "Сильнее")
         val exRow = choiceRow()
         fun drawEx() {
@@ -445,10 +458,6 @@ class EqualizerActivity : AppCompatActivity() {
         }
         drawEx()
         root.addView(exRow)
-        root.addView(TextView(this).apply {
-            text = "Работает для музыки в приложении. При трансляции на ТВ звук настраивается на самом устройстве."
-            textSize = 13f; setTextColor(muted); setPadding(0, dp(16), 0, 0)
-        })
         val advanced = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -475,25 +484,27 @@ class EqualizerActivity : AppCompatActivity() {
         val container = FrameLayout(this).apply {
             setBackgroundColor(0xFF08070E.toInt())
         }
-        val aurora = CosmicAuroraHeaderView(this).also { auroraHeader = it }
+        // Build 254: цветной градиент палитры вместо чёрного низа + плёнка
+        // читаемости чуть сильнее — экран текстовый, баланс в пользу текста.
+        val aurora = CosmicAuroraHeaderView(this).also { auroraHeader = it; it.setFilmStrength(0.8f) }
         val activeCover = CosmicAuroraHeaderView.sharedCoverColors
         if (activeCover != null && activeCover.size >= 3) {
-            aurora.setCoverPalette(activeCover[0], activeCover[1], activeCover[2])
+            aurora.setCoverPalette(activeCover)
         } else {
             Playback.currentItem()?.track?.cover?.takeIf { it.isNotBlank() }?.let { url ->
                 Images.load(url) { bmp ->
                     if (isDestroyed || isFinishing) return@load
                     runCatching {
-                        val (c1, c2, c3) = Images.auroraPalette(bmp)
-                        aurora.setCoverPalette(c1, c2, c3)
-                        CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
+                        val pal = Images.auroraPalette(bmp)
+                        aurora.setCoverPalette(pal)
+                        CosmicAuroraHeaderView.setActiveCoverColors(pal)
                     }
                 }
             }
         }
         container.addView(
             aurora,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260), Gravity.TOP)
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         val scrollView = androidx.core.widget.NestedScrollView(this).apply {
             setBackgroundColor(Color.TRANSPARENT)
@@ -507,6 +518,7 @@ class EqualizerActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         setContentView(container)
+        if (savedInstanceState == null) CoverMotion.enterContent(this)
 
         sw.setOnCheckedChangeListener { _, on -> AudioFx.setEnabled(this, on); render() }
         curve.onChange = { g, done -> if (done) { AudioFx.setGains(this, g); render() } else AudioFx.setGains(this, g) }
@@ -553,10 +565,17 @@ class EqualizerActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private var closing = false
     override fun finish() {
-        super.finish()
-        @Suppress("DEPRECATION")
-        runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
+        if (closing) return
+        closing = true
+        val done = {
+            super.finish()
+            @Suppress("DEPRECATION")
+            runCatching { overridePendingTransition(0, 0) }
+            Unit
+        }
+        if (!CoverMotion.fadeOut(this, done)) done()
     }
 
     private fun activeTuneMode(): SoundModes.Mode =
@@ -628,6 +647,7 @@ class EqualizerActivity : AppCompatActivity() {
         val on = AudioFx.enabled(this)
         sw.isChecked = on
         curve.gains = AudioFx.gains(this)
+        eqDrums.forEachIndexed { i, drum -> drum.db = curve.gains.getOrElse(i) { 0f } }
         val pk = Parametric.bands(this)
         curve.active = on && pk.isEmpty()
         curve.visibility = if (pk.isEmpty()) View.VISIBLE else View.GONE
@@ -647,8 +667,8 @@ class EqualizerActivity : AppCompatActivity() {
     }
 
     companion object {
-        internal const val COSMIC_ON_SURFACE = 0xFFF8F7FC.toInt()
-        internal const val COSMIC_MUTED = 0xFFB8B3C8.toInt()
+        internal const val COSMIC_ON_SURFACE = Ui.TEXT
+        internal const val COSMIC_MUTED = Ui.MUTED
         /** Чистое форматирование длительности кроссфейда для пилюль и юнит-тестов. */
         internal fun formatCrossfadeOption(sec: Int): String = if (sec <= 0) "Выкл" else "$sec с"
 

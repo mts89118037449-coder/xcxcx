@@ -8,20 +8,49 @@ import org.json.JSONObject
  */
 object HitmotopSource {
     private const val PRIMARY_BASE = "https://ru.hitmos.site"
-    private val VPN_BASES = listOf("https://rus.hitmotop.com", "https://eu.hitmotop.com", PRIMARY_BASE)
-    private val DIRECT_BASES = listOf(PRIMARY_BASE, "https://rus.hitmotop.com", "https://eu.hitmotop.com")
+    // Кандидаты-зеркала: приложение само находит живое при запуске/поиске,
+    // а не полагается на один захардкоженный домен (build 257, Danil).
+    private val ALL_BASES = listOf(
+        PRIMARY_BASE, "https://rus.hitmotop.com", "https://eu.hitmotop.com",
+        "https://hitmotop.com", "https://www.hitmotop.com", "https://hitmos.site",
+        "https://rus.hitmos.site", "https://eu.hitmos.site",
+    )
+    private val VPN_BASES = listOf("https://rus.hitmotop.com", "https://eu.hitmotop.com") + ALL_BASES
+    private val DIRECT_BASES = ALL_BASES
     private val ITEM_RE = Regex("""data-musmeta='(\{[^']+\})'([\s\S]{0,1500}?)<div class="track__fulltime">([^<]+)</div>""")
 
     class Found(val title: String, val artist: String, val durationSec: Int, val url: String, val cover: String?)
 
     internal fun orderedBases(vpnOn: Boolean): List<String> = if (vpnOn) VPN_BASES else DIRECT_BASES
 
-    fun bases(): List<String> = orderedBases(runCatching { Net.vpnOn(App.instance) }.getOrDefault(false))
+    @Volatile private var liveBase: String? = null
+
+    /** Последнее живое зеркало первым, остальные кандидаты следом. */
+    fun bases(): List<String> {
+        val ordered = orderedBases(runCatching { Net.vpnOn(App.instance) }.getOrDefault(false)).distinct()
+        val cached = liveBase ?: runCatching {
+            App.instance.getSharedPreferences("app", 0).getString("hitmotop_live_base", null)
+        }.getOrNull()?.also { liveBase = it }
+        return if (cached != null && cached in ordered) listOf(cached) + (ordered - cached) else ordered
+    }
+
+    /** Зеркало ответило результатами — запоминаем как живое. */
+    fun rememberLive(base: String) {
+        if (liveBase == base) return
+        liveBase = base
+        runCatching {
+            App.instance.getSharedPreferences("app", 0).edit()
+                .putString("hitmotop_live_base", base).apply()
+        }
+    }
 
     fun search(query: String, limit: Int = 15): List<Found> {
         for (base in bases()) {
             val got = runCatching { searchByBase(query, base, limit) }
-            if (got.isSuccess) return got.getOrDefault(emptyList())
+            if (got.isSuccess && got.getOrDefault(emptyList()).isNotEmpty()) {
+                rememberLive(base)
+                return got.getOrDefault(emptyList())
+            }
         }
         return emptyList()
     }

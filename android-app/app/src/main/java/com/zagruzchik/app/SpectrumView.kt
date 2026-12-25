@@ -242,9 +242,10 @@ class SpectrumView @JvmOverloads constructor(
     }
 
     private fun scheduleNextFrame() {
-        if (!frameScheduled && isAttachedToWindow) {
+        // Батарея: спектру хватает 30 fps, частота экрана (60-120) ему не нужна.
+        if (!frameScheduled && isAttachedToWindow && isShown && hasWindowFocus()) {
             frameScheduled = true
-            postOnAnimation(frameRunnable)
+            postDelayed(frameRunnable, 32L)
         }
     }
 

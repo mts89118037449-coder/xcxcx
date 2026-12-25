@@ -113,7 +113,7 @@ object AudioFx {
     fun setProtectPeaks(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_protect_peaks", on).apply()
 
     internal fun headroom(gains: FloatArray, bass: Int): Float =
-        (gains.maxOrNull() ?: 0f).coerceAtLeast(0f) + 3f * bass.coerceIn(0, 1000) / 1000f
+        0.6f * (gains.maxOrNull() ?: 0f).coerceAtLeast(0f) + 1.5f * bass.coerceIn(0, 1000) / 1000f // build 258: полный запас делал плеер заметно тише записи экрана
 
     fun bass(ctx: Context) = prefs(ctx).getInt("fx_bass", 0)
     fun virt(ctx: Context) = prefs(ctx).getInt("fx_virt", 0)
@@ -129,7 +129,7 @@ object AudioFx {
     fun leveling(ctx: Context) = prefs(ctx).getBoolean("fx_level", false)
     fun setLeveling(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_level", on).apply()
     /** Восстановление верхов: 0 — выкл, 1 — легко, 2 — сильнее. */
-    fun exciter(ctx: Context) = prefs(ctx).getInt("fx_exciter", 1)
+    fun exciter(ctx: Context) = prefs(ctx).getInt("fx_exciter", 0) // build 258: по умолчанию выкл, гармоники+лимитер портили чистый звук
     fun setExciter(ctx: Context, v: Int) = prefs(ctx).edit().putInt("fx_exciter", v.coerceIn(0, 2)).apply()
     /** Вырезать тишину — переходы без пауз. По умолчанию выключено: проигрыватель режет тишину и внутри песни тоже. */
     fun skipSilence(ctx: Context) = prefs(ctx).getBoolean("fx_skip_silence", false)
@@ -276,8 +276,8 @@ object AudioFx {
                         leveling, 20_000f, 40f, 350f, 2.5f, -19f, 6f, -70f, 1f, 0f, 3f,
                     ))
                     val boost = boostNow
-                    dynamics.setInputGainAllChannelsTo(boost.toFloat())
-                    dynamics.enabled = boost > 0 || leveling || (on && protectPeaks(ctx))
+                    dynamics.setInputGainAllChannelsTo(0f) // build 259: QuietBoost только в DspEq, был двойной (+6 дБ)
+                    dynamics.enabled = leveling // build 259
                 }.onFailure { Log.w(TAG, "dynamics apply", it) }
             }
         }

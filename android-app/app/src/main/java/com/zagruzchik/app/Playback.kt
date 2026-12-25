@@ -221,7 +221,12 @@ object Playback {
 
     fun playAura(ctx: Context, items: List<QItem>, session: AuraSession? = null) {
         val active = session ?: AuraSession()
-        val ranked = active.rebalance(items) { it.track }
+        val balanced = active.rebalance(items) { it.track }
+        // Первая песня Ауры обязана заиграть сразу: если среди первых есть трек с готовым
+        // источником (файл/кэш/ссылка), ставим его первым, остальные не трогаем.
+        val readyIdx = balanced.take(6).indexOfFirst { hasStart(it) || hasLink(it) }
+        val ranked = if (readyIdx > 0) listOf(balanced[readyIdx]) + balanced.filterIndexed { i, _ -> i != readyIdx }
+            else balanced
         if (ranked.isEmpty()) {
             android.widget.Toast.makeText(ctx,"Нет совпадений. Ослабьте фильтры ауры",android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -282,8 +287,9 @@ object Playback {
                     if (stream == null) { failed(); return@post }
                     // Сохраняем выбор сразу и сбрасываем старый кэш от прежнего источника, чтобы выбор не терялся.
                     Streams.pin(track, where, where?.let { Streams.Option(stream.source, stream.title, it, stream) })
-                    MediaCache.forget(track)
-                    HeadCache.drop(track)
+                    // Build 259: копию на телефоне НЕ удаляем до готовности
+                    // нового потока — раньше сбой сети LightAudio оставлял
+                    // трек вообще без файла («не работает даже на телефоне»).
                     val item = streamItem(QItem(track, sourceUrl = track.url ?: original?.mediaMetadata?.extras?.getString(X_SOURCE_URL)), stream)
                     if (original == null || currentKey != trackKey) {
                         val index = queue.indexOfFirst { Library.key(it.track) == trackKey }
@@ -420,7 +426,9 @@ object Playback {
         val savedLongPos = if (resumePosition <= 0L) ResumeStore.savedPosition(app, first.track) else 0L
         startPosition = if (resumePosition > 0L) resumePosition else savedLongPos
         waitingFull = null
+        BtScenarios.manualPause = false // новая очередь — человек хочет слушать, старая пауза не в счёт
         if (!auto) skips = 0
+        startWatchdog(app, gen)
         tapAt = System.currentTimeMillis(); startInfo = null
         startClock = android.os.SystemClock.elapsedRealtime()
         readyAtTap = first.local!=null || MediaCache.has(first.track) ||
@@ -558,6 +566,79 @@ object Playback {
         }
     }
 
+    /**
+     * Трек не заиграл сам — не стоим в тишине: переходим к следующему из очереди
+     * (с честной подписью), а если следующего нет — честная ошибка. Потолок попыток — [skips].
+     */
+    private fun advanceAfterFailure(app: Context, gen: Int, failed: Track, msg: String): Boolean {
+        if (gen != queueGen) return false
+        val target = maxOf(nextToAdd, startIndex + 1)
+        if (target !in queue.indices || skips >= 5) return false
+        AppLog.add("НЕ ЗАИГРАЛА «${failed.label}» — включаю следующую: «${queue[target].track.label}»")
+        Pending.set(failed, loading = false, error = "Включаю следующую — эта не заиграла.\n$msg")
+        main.postDelayed({
+            if (gen != queueGen) return@postDelayed
+            skips++
+            playQueue(app, queue, target, openScreen = false, auto = true,
+                retainHistory = retainHistoryGen == gen, keepAura = true)
+        }, 800L)
+        return true
+    }
+
+    /**
+     * Сторож старта: через 9 с проверяем, что звук реально пошёл. Тишина при загрузке,
+     * зависшей подгрузке в начале или мёртвом плеере — автопереход/повтор, а не ожидание,
+     * пока человек сам переключит. Паузу человека и звонок (фокус) не трогаем.
+     */
+    private fun startWatchdog(app: Context, gen: Int, attempt: Int = 0) {
+        main.postDelayed({
+            if (gen != queueGen || Cast.isPlayingRemotely) return@postDelayed
+            val c = hooked
+            if (c?.isPlaying == true) {
+                // Фрагмент играет, а полная ещё ищется — проверим ещё раз, не кончился ли фрагмент в тишину.
+                if ((Pending.loading || waitingFull != null) && attempt < 4) startWatchdog(app, gen, attempt + 1)
+                return@postDelayed
+            }
+            if (BtScenarios.manualPause) return@postDelayed // человек сам поставил паузу
+            val state = c?.playbackState
+            val bufferedAhead = if (c != null) c.bufferedPosition - c.currentPosition else 0L
+            val stuck = Pending.loading || c == null ||
+                state == androidx.media3.common.Player.STATE_IDLE ||
+                state == androidx.media3.common.Player.STATE_ENDED ||
+                (state == androidx.media3.common.Player.STATE_BUFFERING && bufferedAhead < 1_000L) ||
+                (state == androidx.media3.common.Player.STATE_READY && c.playWhenReady)
+            if (!stuck) {
+                if (attempt < 3) startWatchdog(app, gen, attempt + 1)
+                return@postDelayed
+            }
+            // Готов, но не играет (система приглушила/фокус) — сначала мягкий пинок, без смены трека.
+            if (state == androidx.media3.common.Player.STATE_READY && c != null && attempt == 0) {
+                AppLog.add("СТОРОЖ СТАРТА: плеер готов, но молчит — prepare+play")
+                runCatching { c.prepare(); c.play() }
+                startWatchdog(app, gen, attempt + 1)
+                return@postDelayed
+            }
+            val failed = queue.getOrNull(startIndex)?.track ?: Pending.track ?: return@postDelayed
+            AppLog.add("СТОРОЖ СТАРТА: «${failed.label}» не заиграла за разумное время (состояние $state, загрузка=${Pending.loading})")
+            if (advanceAfterFailure(app, gen, failed, "Источник не ответил вовремя.")) return@postDelayed
+            if (auraGen == gen && attempt < 3) {
+                // Аура ждёт волну — форсим подкачку и проверяем ещё раз.
+                maybeRefillAura(app, gen, force = true)
+                startWatchdog(app, gen, attempt + 1)
+                return@postDelayed
+            }
+            if (skips < 5 && queue.isNotEmpty()) {
+                // Следующей нет — один повтор того же трека с новым поиском источника.
+                skips++
+                Streams.forgetFailure(failed)
+                playQueue(app, queue, startIndex.coerceIn(0, queue.lastIndex), openScreen = false,
+                    auto = true, retainHistory = retainHistoryGen == gen, keepAura = true)
+            } else {
+                Pending.set(failed, loading = false, error = "Не получилось включить. Нажмите «Ещё раз».")
+            }
+        }, 9_000L)
+    }
+
     /** Полная версия ещё ищется: играем официальный фрагмент, потом подхватываем полную с того же места. */
     private fun previewThenFull(app: Context, gen: Int, first: QItem, fullSoon: java.util.concurrent.Future<StreamInfo>, auto: Boolean) {
         // Мгновенно — официальный фрагмент, пока ищется полная версия.
@@ -604,16 +685,9 @@ object Playback {
                         // Фрагмент уже играет — не прерываем, но честно говорим, что полной версии не будет.
                         Pending.set(first.track, loading = false, error = "Бесплатной полной версии нет — только фрагмент, дальше включу следующую.\n$msg")
                         fill(app, gen)
-                    } else if (auto && nextToAdd < queue.size && skips < 5) {
-                        // Автопереход по очереди: не стоим на месте, включаем следующую.
-                        // При ручном нажатии человека (!auto) соседнюю НЕ подсовываем — оставляем выбранную песню с ошибкой.
-                        AppLog.add("НЕ НАШЛАСЬ «${first.track.label}» — включаю следующую из очереди: «${queue.getOrNull(nextToAdd)?.track?.label}»")
-                        Pending.set(first.track, loading = false, error = "Включаю следующую — эту бесплатно не нашёл.\n$msg")
-                        main.postDelayed({
-                            if (gen != queueGen) return@postDelayed
-                            skips++
-                            playQueue(app, queue, nextToAdd, openScreen = false, auto = true, retainHistory = retainHistoryGen == gen, keepAura = true)
-                        }, 2500)
+                    } else if (advanceAfterFailure(app, gen, first.track, msg)) {
+                        // Очередь/Аура/радио: не стоим в тишине на первой же неудаче — следующая сама.
+                        // Одна-единственная песня (следующей нет) честно покажет ошибку ниже.
                     } else {
                         Pending.set(first.track, loading = false, error = msg)
                     }
@@ -644,7 +718,19 @@ object Playback {
 
     /** Позиция и длительность с учётом сдвига — для полосы перемотки и текста песни. */
     fun position(c: MediaController) = c.currentPosition + offset(c)
-    fun duration(c: MediaController) = c.duration.takeIf { it > 0 }?.plus(offset(c)) ?: c.duration
+
+    /**
+     * Длительность для перемотки. Если экстрактор ещё не знает длину потока
+     * (LightAudio без Xing/Content-Length — баг «кручу прогресс, а песня играет
+     * с прежнего места»: скраб умножал долю на ноль и seek не вызывался),
+     * берём длительность трека из метаданных очереди.
+     */
+    fun duration(c: MediaController): Long {
+        val known = c.duration.takeIf { it > 0 }?.plus(offset(c))
+        if (known != null) return known
+        val fromTrack = (c.currentMediaItem?.mediaMetadata?.extras?.getInt(X_TRACK_DURATION) ?: 0) * 1000L
+        return if (fromTrack > 0) fromTrack else c.duration
+    }
 
     /**
      * Перемотка в песне. Назад, раньше места стыковки с фрагментом, — та же песня целиком
@@ -652,7 +738,9 @@ object Playback {
      */
     fun seek(c: MediaController, ms: Long) {
         val off = offset(c)
-        if (ms >= off) return c.seekTo(ms - off)
+        val dur = duration(c)
+        val target = if (dur > 1500L) ms.coerceIn(0L, dur - 1000L) else ms.coerceAtLeast(0L)
+        if (target >= off) return c.seekTo(target - off)
         val i = c.currentMediaItemIndex
         val item = c.currentMediaItem ?: return
         val extras = android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply { remove(X_OFFSET) }
@@ -660,7 +748,7 @@ object Playback {
             .setClippingConfiguration(MediaItem.ClippingConfiguration.UNSET)
             .setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build())
             .build())
-        c.seekTo(i, ms)
+        c.seekTo(i, target)
     }
 
 
@@ -707,6 +795,7 @@ object Playback {
             c.replaceMediaItem(index, full)
             c.seekTo(index, target)
             c.prepare()
+            if (!BtScenarios.manualPause) c.play() // фрагмент умер с ошибкой — полная обязана заиграть сама
             hook(app, c)
             fill(app, gen)
         }
@@ -724,7 +813,10 @@ object Playback {
         fun unavailable() {
             if (gen != queueGen) return
             activeQueueGen = -1
-            Pending.set(queue.getOrNull(startIndex)?.track, false, "Не удалось запустить плеер. Нажмите на трек ещё раз.")
+            val failed = queue.getOrNull(startIndex)?.track
+            if (failed == null || !advanceAfterFailure(app, gen, failed, "Не удалось запустить плеер.")) {
+                Pending.set(failed, false, "Не удалось запустить плеер. Нажмите на трек ещё раз.")
+            }
         }
         connect(app, true, ::unavailable) { c ->
             if (gen != queueGen) return@connect
@@ -977,7 +1069,7 @@ object Playback {
                             } else playQueue(app, listOf(QItem(t)), 0, openScreen = false, auto = false, resumePosition = resume)
                         }
                     }
-                } else {
+                } else if (!advanceAfterFailure(app, queueGen, t, "Звук не пошёл: ${error.errorCodeName}.")) {
                     Pending.set(t, loading = false, error = "Звук не пошёл: ${error.errorCodeName}. ${error.cause?.message.orEmpty().take(120)}\nПопробовал другой поток. Нажмите «Ещё раз» для нового поиска.")
                 }
             }
@@ -1134,7 +1226,16 @@ object Playback {
                                 Streams.blacklist(failedUrl, m?.extras?.getString(X_PAGE_URL))
                                 worker.execute {
                                     val alternative = runCatching { Streams.resolve(t, force = true) }.getOrNull()
-                                        ?: return@execute
+                                    if (alternative == null) {
+                                        // Запасного источника нет — не висим в подгрузке навсегда, идём дальше.
+                                        main.post {
+                                            if (failedGen == queueGen && c.currentMediaItem == failedItem && requestedIndex == null &&
+                                                !advanceAfterFailure(app, queueGen, t, "Источник завис на подгрузке.")) {
+                                                Pending.set(t, loading = false, error = "Источник завис. Нажмите «Ещё раз».")
+                                            }
+                                        }
+                                        return@execute
+                                    }
                                     main.post {
                                         if (failedGen != queueGen || c.currentMediaItem != failedItem ||
                                             c.playbackState != androidx.media3.common.Player.STATE_BUFFERING ||
@@ -1180,16 +1281,23 @@ object Playback {
         if (wasPrev) ignoreNextSkip = false
         val listened = SoundDesk.elapsed()
         SoundDesk.record(t, listened)
+        val finished = naturalEnd && Taste.completed(listened, listenedDuration)
         if (!wasPrev) {
-            val finished = naturalEnd && Taste.completed(listened, listenedDuration)
             when {
                 finished || listened >= 30_000 -> Taste.played(t, finished)
-                skipped -> Taste.skipped(t)
+                // Перелистывание <3 с в поисках песни — не «не нравится», вкус не наказываем.
+                skipped && listened >= 3_000 -> Taste.skipped(t)
             }
+            // Алгоритм сам учится на серии скипов и дослушиваниях в любой очереди, не только в Ауре:
+            // много пропусков подряд — стратегия меняется сама, без кнопок для пользователя.
+            val strategyChanged = RecoAdapt.onSignal(listened, listenedDuration, skipped, finished)
+            if (strategyChanged) AppLog.add("РЕКОМЕНДАЦИИ: серия пропусков — стратегия сама сменилась на ${RecoAdapt.strategy}")
         }
-        // Темп и доля баса, измеренные в звуке, — в теги песни (только если дослушали хотя бы 30 с).
-        val stats = BeatSink.takeStats()
-        if (listened >= 30_000 && stats != null) { Tags.heard(t, stats.first, stats.second); Thread { Tags.save() }.start() }
+        // Спектральный портрет играющего трека — в скрытые теги песни (только если звучала хотя бы 30 с:
+        // по трём секундам интро портрет врёт). В интерфейс скрытые теги не выводятся.
+        val hidden = BeatSink.takeHiddenStats()
+        val stats = hidden?.let { it.bpm to it.bass }
+        if (listened >= 30_000 && hidden != null) { Tags.heardHidden(t, hidden); Thread { Tags.save() }.start() }
         val gen = queueGen
         val sess = auraSession
         if (!wasPrev && sess != null && auraGen == gen && currentGen == gen) {
@@ -1199,6 +1307,7 @@ object Playback {
                 listenedMs = listened,
                 bpm = stats?.first ?: 0,
                 bass = stats?.second ?: 0f,
+                durationMs = listenedDuration,
             )
             rebalanceAuraQueue(App.instance, gen, pivoted)
         }
@@ -1262,6 +1371,7 @@ object Playback {
         controller(app) { c ->
             if (skipTarget == null && activeQueueGen == queueGen && requestedIndex == null && c.hasNextMediaItem()) {
                 c.seekToNextMediaItem()
+                c.play() // скип вправо = сразу играть, флоу не теряем
                 return@controller
             }
 
@@ -1280,10 +1390,13 @@ object Playback {
                 skipDispatch = dispatch
                 val q = queue[target]
                 val ready = hasStart(q) || hasLink(q)
+                // Прошлая песня не играет секунды после нажатия: не готова следующая — сразу пауза.
+                if (!ready) runCatching { c.pause() }
                 if (ready) main.post(dispatch) else main.postDelayed(dispatch, 65L)
             } else if (radioGen == queueGen || auraGen == queueGen) {
                 requestedIndex = nextToAdd
                 if (auraGen == queueGen) maybeRefillAura(app, queueGen, force = true)
+                startWatchdog(app, queueGen) // волна не пришла — сторож форсит ещё раз, а не тишина
             }
         }
     }
@@ -1342,11 +1455,12 @@ object Playback {
     }
 
     private const val READY_TRACKS = 6
-    internal fun aheadCount(metered:Boolean, kbps:Int, lowRam:Boolean):Int = when {
-        lowRam || metered || kbps < 4000 -> 5
-        kbps >= 60000 -> 15
-        kbps >= 30000 -> 10
-        else -> 7
+    // Заранее разрешаем источник только ближайших треков, песни пачками не качаем и не кэшируем.
+    internal fun aheadCount(metered:Boolean, kbps:Int, lowRam:Boolean, eco:Boolean=false):Int = when {
+        eco -> 2 // батарея на исходе: готовим только следующий трек, без пачки запросов
+        lowRam || metered || kbps < 4000 -> 3
+        kbps >= 30000 -> 5
+        else -> 4
     }
 
     private var aheadGen = -1
@@ -1355,7 +1469,8 @@ object Playback {
             val ctx=App.instance
             val cm=ctx.getSystemService(android.net.ConnectivityManager::class.java)!!
             aheadCount(cm.isActiveNetworkMetered,cm.getNetworkCapabilities(cm.activeNetwork)?.linkDownstreamBandwidthKbps ?: 0,
-                ctx.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true)
+                ctx.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true,
+                BatteryEcoMode.isEcoActive(ctx))
         }.getOrDefault(5)
         val next = queue.asSequence().drop(from).take(count).toList().filter { it.local == null && it.directUrl == null && !MediaCache.has(it.track) }
         val unresolved = next.filter { q ->
@@ -1450,6 +1565,19 @@ object Playback {
         }
     }
 
+    /** Добавить песню в конец очереди («В очередь» из быстрого меню). */
+    fun addToQueue(app: Context, item: QItem) {
+        val ctx = app.applicationContext
+        main.post {
+            if (queue.isEmpty()) {
+                playQueue(ctx, listOf(item), 0, openScreen = false)
+                return@post
+            }
+            queue = queue + item
+            prefetchAhead(queue.lastIndex)
+        }
+    }
+
     /** Текущий элемент очереди (или null, если очередь пуста). */
     fun currentItem(): QItem? =
         if (queue.isEmpty()) null else queue.getOrNull((playingIndex().takeIf { it >= 0 } ?: (nextToAdd - 1)).coerceIn(0, queue.lastIndex))
@@ -1457,7 +1585,14 @@ object Playback {
     /** Переключить воспроизведение / паузу (для виджета рабочего стола). */
     fun togglePlayPause(ctx: Context) {
         controller(ctx.applicationContext) { c ->
-            if (c.isPlaying) c.pause() else c.play()
+            when {
+                c.isPlaying -> c.pause()
+                // Плеер мёртв (ошибка/пусто/конец), а очередь есть — перезапуск, а не play() в пустоту.
+                queue.isNotEmpty() && (c.mediaItemCount == 0 || c.playerError != null ||
+                    c.playbackState == androidx.media3.common.Player.STATE_IDLE ||
+                    c.playbackState == androidx.media3.common.Player.STATE_ENDED) -> retry(ctx)
+                else -> c.play()
+            }
         }
     }
 
@@ -1710,31 +1845,71 @@ object Playback {
             elapsedSinceTapMs >= 2_000L
 
     /**
-     * Очередь заканчивается — продолжаем похожей музыкой (радио исполнителя последней песни),
-     * как в стриминговых сервисах. Выключается в настройках.
+     * Очередь заканчивается — продолжаем музыкой по вкусу, а не радио последней песни.
+     * Микс семян по квотам: последняя песня — только четверть, остальное — профиль сессии
+     * (частые артисты очереди), любимые артисты и немного открытий. Выключается в настройках.
      */
     private fun radio(app: Context, gen: Int) {
         if (queue.isEmpty() || radioGen == gen || !Settings.radio(app)) return
         radioGen = gen
         filling = true
         val played = queue.map { it.track }
-        // От чего строить продолжение: последняя песня, другие песни этой очереди, любимые — по очереди, пока что-то не найдётся.
-        // Раньше бралась только последняя: её исполнителя нет в каталоге или сеть моргнула — и музыка просто кончалась.
-        val seeds = (listOf(queue.last().track) + played.dropLast(1).shuffled().take(4) + Library.favorites.shuffled().take(4))
-            .filter { it.artist.isNotBlank() }.distinctBy { Library.mainArtist(it.artist).lowercase() }
+        val last = queue.last().track
+        // Профиль сессии: артисты, которые реально звучали в этой очереди чаще других (кроме последнего).
+        val sessionArtists = played.dropLast(1).filter { it.artist.isNotBlank() }
+            .groupingBy { Library.mainArtist(it.artist).lowercase() }.eachCount()
+            .entries.sortedByDescending { it.value }
+            .mapNotNull { (key, _) -> played.firstOrNull { Library.mainArtist(it.artist).lowercase() == key } }
+            .filter { Library.mainArtist(it.artist).lowercase() != Library.mainArtist(last.artist).lowercase() }
+            .take(2)
+        val favArtists = Taste.favoriteArtists(8).shuffled()
+            .filter { name -> played.none { Library.mainArtist(it.artist).equals(name, true) } }
+            .take(3).map { Track(it, it) }
+        // Соседи по совместным прослушиваниям: кто реально звучал рядом с любимыми в истории.
+        val historySessions = History.all.filter { it.kind == Kind.MUSIC }
+            .sortedBy { it.time }.map { it.track.artist }
+            .chunked(20)
+        val coArtists = favArtists.flatMap { RecoAdapt.coListeningArtists(it.artist, historySessions, 2) }
+            .distinct().filter { name -> played.none { Library.mainArtist(it.artist).equals(name, true) } }
+            .take(2).map { Track(it, it) }
+        // Квоты задаёт текущая стратегия RecoAdapt: после серии скипов последняя песня и сессия
+        // получают меньше, любимые/профиль/открытия — больше. Алгоритм переключился сам.
+        val st = RecoAdapt.strategy
+        val seeds = ArrayList<Pair<Track, Int>>()
+        if (last.artist.isNotBlank() && st.last > 0) seeds += last to st.last
+        val sessionSeeds = (sessionArtists + coArtists).distinctBy { Library.mainArtist(it.artist).lowercase() }
+        if (sessionSeeds.isNotEmpty() && st.session > 0) {
+            val per = maxOf(1, st.session / sessionSeeds.size)
+            sessionSeeds.forEachIndexed { i, t -> seeds += t to if (i == 0) st.session - per * (sessionSeeds.size - 1) else per }
+        }
+        if (favArtists.isNotEmpty() && st.favorites > 0) {
+            val per = maxOf(1, st.favorites / favArtists.size)
+            favArtists.forEachIndexed { i, t -> seeds += t to if (i == 0) st.favorites - per * (favArtists.size - 1) else per }
+        }
         radioTask = queueWorker.submit {
-            var more = emptyList<Track>()
-            var from = ""
-            for (seed in seeds) {
-                if (gen != queueGen) return@submit
-                more = runCatching { Catalog.radio(seed, played) }.getOrDefault(emptyList())
-                if (more.isNotEmpty()) { from = seed.artist; break }
-            }
+            // Радио семян запрашиваем параллельно: скорость важнее, ждать по очереди не будем.
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+            val lists = try {
+                seeds.map { (seed, quota) ->
+                    pool.submit<Pair<List<Track>, Int>> {
+                        runCatching { Catalog.radio(seed, played) }.getOrDefault(emptyList()) to quota
+                    }
+                }.map { f -> runCatching { f.get(12, java.util.concurrent.TimeUnit.SECONDS) }.getOrDefault(emptyList<Track>() to 0) }
+            } finally { pool.shutdownNow() }
+            if (gen != queueGen) return@submit
+            val seen = played.map { Library.key(it) }.toHashSet()
+            // Открытия вне текущего вкуса: подборка по профилю, а не по последнему треку.
+            val discoveries = runCatching { Recs.today(app, 30) }.getOrDefault(emptyList())
+                .filter { seen.add(Library.key(it)) && !Taste.disliked(it) }.shuffled().take(6)
+            var more = Reco.blend(lists + (discoveries to RecoAdapt.strategy.discoveries), limit = 15, maxPerArtist = RecoAdapt.maxPerArtist())
+                .filter { Library.key(it) !in played.map(Library::key).toHashSet() }
+            more = Reco.spacedCap(more, maxPerArtist = RecoAdapt.maxPerArtist(), minGap = 3)
+            var from = seeds.joinToString(", ") { it.first.artist }
             // Совсем ничего — популярное, чтобы музыка не обрывалась.
             if (more.isEmpty()) {
-                val seen = played.map { Library.key(it) }.toHashSet()
+                val seen2 = played.map { Library.key(it) }.toHashSet()
                 more = runCatching { Catalog.chartRu() + Catalog.chartWorld() }.getOrDefault(emptyList())
-                    .filter { seen.add(Library.key(it)) && !Taste.disliked(it) }.shuffled().take(15)
+                    .filter { seen2.add(Library.key(it)) && !Taste.disliked(it) }.shuffled().take(15)
                 if (more.isNotEmpty()) from = "популярное"
             }
             main.post {
@@ -1746,7 +1921,7 @@ object Playback {
                     main.postDelayed({ if (gen == queueGen) { radioGen = -1; fill(app, gen) } }, 15_000)
                     return@post
                 }
-                AppLog.add("РАДИО: +${more.size} песен (от «$from»)")
+                AppLog.add("РАДИО: +${more.size} песен (микс: $from)")
                 queue = queue + more.map { QItem(it, Library.localFor(it), it.url) }
                 radioGen = -1 // и дальше — когда закончится и это
                 fill(app, gen)

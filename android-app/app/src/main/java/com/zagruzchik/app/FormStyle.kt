@@ -18,7 +18,7 @@ internal fun EditText.auraField() {
         addState(intArrayOf(), surface(false))
     }
     setHintTextColor(0xFFBCB6CB.toInt())
-    setTextColor(0xFFF8F7FC.toInt())
+    setTextColor(Ui.TEXT)
     textSize = 15f
     typeface = ResourcesCompat.getFont(context, R.font.onest_regular)
     minHeight = dp(52)

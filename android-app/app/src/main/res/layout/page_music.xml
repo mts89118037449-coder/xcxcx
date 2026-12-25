@@ -122,45 +122,58 @@
             android:paddingTop="10dp"
             android:paddingBottom="24dp">
 
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/musicSearchLayout"
-                android:layout_marginBottom="10dp" android:visibility="gone"
-                style="@style/AuraSearchField"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/musicSearch"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/onest_regular"
-                    android:hint="Песни, исполнители, альбомы"
-                    android:imeOptions="actionSearch"
-                    android:inputType="text"
-                    android:maxLines="1"
-                    android:minHeight="52dp"
-                    android:textColor="#F4F4F5"
-                    android:textColorHint="@color/aura_hint"
-                    android:textSize="15sp" />
-            </com.google.android.material.textfield.TextInputLayout>
-
+            <!-- build 258: поиск — одна строка, ссылка — тихая круглая
+                 кнопка-иконка рядом, а не полноширинный баннер под полем. -->
             <LinearLayout
                 android:id="@+id/musicLinkActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_marginBottom="10dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:visibility="gone">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/addMusicLink"
-                    style="@style/Widget.Material3.Button.TonalButton"
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/musicSearchLayout"
+                    style="@style/AuraSearchField"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="Добавить ссылку"
-                    app:cornerRadius="16dp" />
+                    android:layout_weight="1">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/musicSearch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/onest_regular"
+                        android:hint="Песня, артист или ссылка…"
+                        android:imeOptions="actionSearch"
+                        android:inputType="text"
+                        android:maxLines="1"
+                        android:minHeight="52dp"
+                        android:textColor="#F4F4F5"
+                        android:textColorHint="@color/aura_hint"
+                        android:textSize="15sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <ImageButton
+                    android:id="@+id/addMusicLink"
+                    android:layout_width="52dp"
+                    android:layout_height="52dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_aura_circle"
+                    android:contentDescription="Добавить по ссылке"
+                    android:padding="14dp"
+                    android:src="@drawable/ic_link"
+                    app:tint="?attr/colorPrimary" />
             </LinearLayout>
+
+            <!-- Подсказки до ввода: недавние запросы и любимые исполнители -->
+            <LinearLayout
+                android:id="@+id/searchHints"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
 
             <!-- Результаты поиска -->
             <LinearLayout
@@ -169,14 +182,6 @@
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone">
-
-                <com.google.android.material.progressindicator.LinearProgressIndicator
-                    android:id="@+id/musicProgress"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:indeterminate="true"
-                    app:trackCornerRadius="4dp" />
 
                 <LinearLayout
                     android:id="@+id/searchShelves"
@@ -225,16 +230,6 @@
                         android:shadowDy="1"
                         android:shadowRadius="5"
                         android:text="Открытые источники" />
-
-                    <com.google.android.material.progressindicator.CircularProgressIndicator
-                        android:id="@+id/webProgress"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_marginTop="12dp"
-                        android:indeterminate="true"
-                        app:indicatorSize="18dp"
-                        app:trackThickness="2dp" />
                 </LinearLayout>
 
                 <TextView

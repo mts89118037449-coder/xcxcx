@@ -181,7 +181,7 @@ object AbLoopController {
             if (fontSemi != null) typeface = fontSemi
             setPadding(a.dp(10), a.dp(5), a.dp(10), a.dp(5))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(ColorUtils.setAlphaComponent(accent, 0x45))
                 setStroke(a.dp(1), ColorUtils.setAlphaComponent(accent, 0xCC))
             }
@@ -233,7 +233,7 @@ object AbLoopController {
             isClickable = true
             isFocusable = true
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(ColorUtils.setAlphaComponent(tint, 0x3D))
                 setStroke(a.dp(1), ColorUtils.setAlphaComponent(tint, 0xCC))
             }
@@ -253,7 +253,7 @@ object AbLoopController {
             isClickable = true
             isFocusable = true
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(0x1EFF4F7B)
                 setStroke(a.dp(1), 0x55FF4F7B)
             }

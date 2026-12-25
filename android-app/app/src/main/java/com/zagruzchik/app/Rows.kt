@@ -22,7 +22,7 @@ object Rows {
     }
 
     /**
-     * Строка песни: обложка, название, ♥, скачать, ▶. Долгое нажатие — страница исполнителя.
+     * Строка песни: обложка, название, ♥, скачать, ▶. Долгое нажатие — быстрые действия.
      * [pageUrl] — конкретная страница (SoundCloud/YouTube), [local] — уже скачанный файл.
      */
     fun track(
@@ -65,27 +65,78 @@ object Rows {
                 if (pageUrl != null) Streams.prefetchPage(pageUrl, Describe.site(pageUrl), t.title) else Streams.touch(t)
             }
         } else null
+        // Свайп по треку: вправо — играть следующим, влево — убрать строку с отменой.
+        // Строка едет за пальцем; вертикальная прокрутка списка не страдает.
+        var swiping = false
+        var movedBeyondSlop = false
         row.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    downX = e.rawX; downY = e.rawY
-                    v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(80).start()
+                    downX = e.rawX; downY = e.rawY; swiping = false; movedBeyondSlop = false
+                    v.animate().scaleX(0.98f).scaleY(0.98f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
                     if (start != null) v.postDelayed(start, android.view.ViewConfiguration.getTapTimeout().toLong())
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
-                    if (kotlin.math.abs(e.rawX - downX) > slop || kotlin.math.abs(e.rawY - downY) > slop) {
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    // Анимацию возврата масштаба запускаем один раз за жест, а не на каждый MOVE:
+                    // перезапуск на каждом движении дёргал Choreographer при прокрутке списков.
+                    if (!movedBeyondSlop && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) {
+                        movedBeyondSlop = true
                         if (start != null) v.removeCallbacks(start)
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+                    }
+                    if (!video && kotlin.math.abs(dx) > act.dp(18) &&
+                        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
+                        swiping = true
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        v.translationX = dx * 0.65f
+                        v.alpha = 1f - (kotlin.math.abs(dx) / act.dp(320)).coerceIn(0f, 0.45f)
                     }
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
                     if (start != null) v.removeCallbacks(start)
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+                    if (swiping && e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                        val dir = GestureMath.swipeDirection(
+                            e.rawX - downX, e.rawY - downY, act.dp(72).toFloat())
+                        when (dir) {
+                            1 -> {
+                                Playback.playNext(act, Playback.QItem(
+                                    t, local ?: Library.localFor(t), t.url, pageUrl, directUrl, directSource))
+                                snack("Следующим: ${t.title}")
+                                v.animate().translationX(0f).alpha(1f).setDuration(Ui.NORMAL).start()
+                            }
+                            -1 -> {
+                                v.animate().translationX(-v.width.toFloat()).alpha(0f)
+                                    .setDuration(Ui.NORMAL).withEndAction {
+                                        v.visibility = View.GONE
+                                        act.auraSnack("Убрано: ${t.title}",
+                                            com.google.android.material.snackbar.Snackbar.LENGTH_LONG,
+                                            "Отменить") {
+                                            v.visibility = View.VISIBLE
+                                            v.translationX = 0f; v.alpha = 1f
+                                        }
+                                    }.start()
+                            }
+                            else -> v.animate().translationX(0f).alpha(1f).setDuration(Ui.NORMAL).start()
+                        }
+                        swiping = false
+                        return@setOnTouchListener true // свайп не должен ещё и включать песню
+                    }
+                    if (swiping) {
+                        v.animate().translationX(0f).alpha(1f).setDuration(Ui.NORMAL).start()
+                        swiping = false
+                    }
                 }
             }
             false
         }
-        if (!video && t.artist.isNotBlank()) row.setOnLongClickListener { openArtist(act, t.artist); true }
+        // Долгое нажатие — три быстрых действия (следующим / в очередь / лайк),
+        // полное меню — по трём точкам, как раньше.
+        if (!video) row.setOnLongClickListener {
+            TrackActions.showQuick(act, t, snack, pageUrl = pageUrl, directUrl = directUrl, local = local)
+            true
+        }
         // Играет сейчас — столбики ауры справа и мягкая аура-подсветка строки.
         // Песня уже в «Любимом» — сердечко ауры справа (видно везде: у исполнителя, в альбоме, в поиске).
         val likedView = row.findViewById<android.widget.ImageView>(R.id.srLiked).apply {
@@ -96,7 +147,7 @@ object Rows {
         if (playingNow) {
             row.background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0x286A3DF0, 0x1CFF4F9A)
+                intArrayOf(0x287C3AED, 0x1CFF4F9A)
             ).apply {
                 cornerRadius = act.dp(16).toFloat()
                 setStroke(act.dp(1), 0x44A843C8)
@@ -115,7 +166,7 @@ object Rows {
                             alpha = 0f
                             scaleX = 0.72f
                             scaleY = 0.72f
-                            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200L)
+                            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(Ui.NORMAL)
                                 .setInterpolator(android.view.animation.OvershootInterpolator(2f))
                                 .start()
                         } else {
@@ -135,7 +186,46 @@ object Rows {
                 setColor(android.graphics.Color.TRANSPARENT)
                 setStroke(act.dp(2), 0xFFB388FF.toInt())
             } else null
-            v.animate().scaleX(if (focused) 1.02f else 1f).scaleY(if (focused) 1.02f else 1f).setDuration(90).start()
+            v.animate().scaleX(if (focused) 1.02f else 1f).scaleY(if (focused) 1.02f else 1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+        }
+        return row
+    }
+
+    /**
+     * Один заголовок секции на всё приложение (главная, поиск, коллекция):
+     * раньше у главной был свой, у коллекции свой TextView с другими отступами.
+     */
+    fun sectionHeader(act: Activity, title: String, action: String? = null, onAction: (() -> Unit)? = null): View {
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        row.addView(TextView(act, null, 0, R.style.SectionTitle).apply {
+            text = title
+            textSize = 18f
+            letterSpacing = -0.02f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                topMargin = act.dp(Ui.PAD); bottomMargin = act.dp(8); marginStart = act.dp(2)
+            }
+        })
+        if (action != null && onAction != null) {
+            // «Слушать» — главная кнопка ауры; остальное («Все», «История») — тихая ссылка.
+            val primary = action == "Слушать"
+            row.addView(MaterialButton(act, null, if (primary) com.google.android.material.R.attr.materialButtonStyle else androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+                text = if (primary) action else "$action ›"
+                if (primary) {
+                    setIconResource(R.drawable.ic_play_arrow)
+                    Aura.primaryButton(this)
+                    setPadding(act.dp(14), 0, act.dp(Ui.PAD), 0)
+                } else {
+                    setTextColor(0xFFC084FC.toInt())
+                    setPadding(act.dp(8), 0, act.dp(4), 0)
+                }
+                minHeight = act.dp(36); minimumHeight = act.dp(36)
+                insetTop = 0; insetBottom = 0
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, act.dp(40)).apply { topMargin = act.dp(12) }
+                setOnClickListener { onAction() }
+            })
         }
         return row
     }
@@ -151,11 +241,15 @@ object Rows {
         return scroll to inner
     }
 
-    /** Карточка альбома или исполнителя (исполнитель — круглая). */
-    fun card(act: Activity, parent: ViewGroup, title: String, sub: String?, image: String?, round: Boolean, onClick: () -> Unit): View {
+    /** Карточка альбома или исполнителя (форма единая). В onClick приходит сама карточка — для полёта обложки. */
+    fun card(act: Activity, parent: ViewGroup, title: String, sub: String?, image: String?, round: Boolean, onClick: (View) -> Unit): View {
         val v = LayoutInflater.from(act).inflate(R.layout.item_card, parent, false)
         val img = v.findViewById<ShapeableImageView>(R.id.cardImage)
-        if (round) img.shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(ShapeAppearanceModel.PILL).build()
+        // Артист — та же форма карточки, что альбом (16dp), без полуовала и белого блика по контуру.
+        if (round) {
+            img.shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(act.dp(16).toFloat()).build()
+            img.strokeWidth = 0f
+        }
         Images.into(img, image, if (round) R.drawable.ph_artist else R.drawable.ph_cover)
         v.findViewById<TextView>(R.id.cardTitle).apply {
             text = title
@@ -165,7 +259,7 @@ object Rows {
             text = sub.orEmpty(); isVisible = !sub.isNullOrBlank()
             textAlignment = if (round) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START
         }
-        v.setOnClickListener { onClick() }
+        v.setOnClickListener { onClick(v) }
         v.isFocusable = true
         v.setOnFocusChangeListener { view, focused ->
             view.foreground = if (focused) android.graphics.drawable.GradientDrawable().apply {
@@ -173,27 +267,42 @@ object Rows {
                 setColor(android.graphics.Color.TRANSPARENT)
                 setStroke(act.dp(2), android.graphics.Color.WHITE)
             } else null
-            view.animate().scaleX(if (focused) 1.03f else 1f).scaleY(if (focused) 1.03f else 1f).setDuration(90).start()
+            view.animate().scaleX(if (focused) 1.03f else 1f).scaleY(if (focused) 1.03f else 1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
         }
         return v
     }
 
-    fun albumCard(act: Activity, parent: ViewGroup, a: Album):View {
-        val row=card(act,parent,a.title+if(a.explicit) " 🅴" else "",
-            listOfNotNull(a.artist.ifBlank { null },a.year).joinToString(" · "),a.cover,false) { openAlbum(act,a) }
-        row.setOnClickListener {
-            val origin=CoverMotion.origin(row.findViewById(R.id.cardImage))
-            act.startActivity(CollectionActivity.album(act,a).putExtra("discOrigin",origin))
+    fun albumCard(act: Activity, parent: ViewGroup, a: Album): View =
+        card(act, parent, a.title + if (a.explicit) " 🅴" else "",
+            listOfNotNull(a.artist.ifBlank { null }, a.year).joinToString(" · "), a.cover, false) { v ->
+            openAlbum(act, a, v.findViewById(R.id.cardImage))
         }
-        return row
+
+    fun artistCard(act: Activity, parent: ViewGroup, a: Artist): View =
+        card(act, parent, a.name, null, a.picture, true) { v ->
+            openArtist(act, a, v.findViewById(R.id.cardImage))
+        }
+
+    /**
+     * Единый вход в коллекцию: если есть обложка-источник, она перелетает на экран коллекции
+     * и обратно при возврате. Раньше полёт был только у альбома из карточки.
+     */
+    fun openAlbum(act: Activity, a: Album, from: View? = null) =
+        act.startActivity(CollectionActivity.album(act, a).withOrigin(from))
+
+    fun openArtist(act: Activity, a: Artist, from: View? = null) =
+        act.startActivity(CollectionActivity.artist(act, a.id, a.name, a.picture).withOrigin(from))
+
+    fun openArtist(act: Activity, name: String, from: View? = null) =
+        act.startActivity(CollectionActivity.artistByName(act, name).withOrigin(from))
+
+    fun openPlaylist(act: Activity, id: String, from: View? = null) =
+        act.startActivity(CollectionActivity.playlist(act, id).withOrigin(from))
+
+    private fun android.content.Intent.withOrigin(from: View?): android.content.Intent {
+        if (from != null && from.width > 0) putExtra("discOrigin", CoverMotion.origin(from))
+        return this
     }
-
-    fun artistCard(act: Activity, parent: ViewGroup, a: Artist) =
-        card(act, parent, a.name, null, a.picture, true) { openArtist(act, a) }
-
-    fun openAlbum(act: Activity, a: Album) = act.startActivity(CollectionActivity.album(act, a))
-    fun openArtist(act: Activity, a: Artist) = act.startActivity(CollectionActivity.artist(act, a.id, a.name, a.picture))
-    fun openArtist(act: Activity, name: String) = act.startActivity(CollectionActivity.artistByName(act, name))
 
     private val chunkTasks = java.util.WeakHashMap<ViewGroup, Pair<Any, Runnable>>()
 
@@ -221,7 +330,7 @@ object Rows {
             val v = buildRow(idx, items[idx])
             v.alpha = 0f
             container.addView(v)
-            v.animate().alpha(1f).setDuration(140).start()
+            v.animate().alpha(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
             idx++
         }
         if (idx >= items.size) return

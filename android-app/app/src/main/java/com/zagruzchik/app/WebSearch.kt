@@ -125,8 +125,11 @@ object WebSearch {
     /** Все источники разом. [onResults] вызывается из фоновых потоков по мере ответа каждого источника. */
     fun searchAll(q: String, onResults: (source: String, results: List<WebResult>, error: String?) -> Unit, onDone: () -> Unit): List<Future<*>> {
         val my = cancelSearch()
-        val left = java.util.concurrent.atomic.AtomicInteger(SOURCES.size)
-        return SOURCES.map { s ->
+        // Серые источники в «везде в интернете» — только включённые пользователем.
+        val active = SOURCES.filter { GreyModules.isSourceEnabled(runCatching { App.instance }.getOrNull(), it.name) }
+        val left = java.util.concurrent.atomic.AtomicInteger(active.size)
+        if (active.isEmpty()) { onDone(); return emptyList() }
+        return active.map { s ->
             pool.submit {
                 val id = "ws-$my-${s.name}"
                 synchronized(running) {

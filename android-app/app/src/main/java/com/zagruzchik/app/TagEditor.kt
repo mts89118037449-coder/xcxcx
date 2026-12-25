@@ -196,7 +196,7 @@ object TagEditor {
         val previewImg = ShapeableImageView(a).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             shapeAppearanceModel = ShapeAppearanceModel.builder()
-                .setAllCornerSizes(a.dp(14).toFloat())
+                .setAllCornerSizes(a.dp(Ui.RADIUS_M).toFloat())
                 .build()
             Images.into(this, current.cover, R.drawable.ph_cover)
         }
@@ -240,7 +240,7 @@ object TagEditor {
                 isSingleLine = true
                 setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(14).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                     setColor(0x18FFFFFF)
                     setStroke(a.dp(1), 0x28FFFFFF)
                 }
@@ -274,8 +274,8 @@ object TagEditor {
             typeface = fontSemi
             setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
-                setColor(0x246A3DF0)
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
+                setColor(0x247C3AED)
                 setStroke(a.dp(1), 0x66A03EE0)
             }
         }
@@ -300,7 +300,7 @@ object TagEditor {
                     fun highlight(selectedIdx: Int) {
                         frames.forEachIndexed { i, frame ->
                             frame.background = GradientDrawable().apply {
-                                cornerRadius = a.dp(14).toFloat()
+                                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                                 setColor(0x16FFFFFF)
                                 setStroke(
                                     a.dp(if (i == selectedIdx) 2 else 1),
@@ -360,7 +360,7 @@ object TagEditor {
             typeface = fontSemi
             setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(15).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(0x18FFFFFF)
                 setStroke(a.dp(1), 0x33FF4D7A)
             }
@@ -383,7 +383,7 @@ object TagEditor {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(15).toFloat() }
+            ).apply { cornerRadius = a.dp(Ui.RADIUS_M).toFloat() }
             setOnClickListener {
                 val newTitle = titleInput.text.toString().trim()
                 if (newTitle.isEmpty()) {

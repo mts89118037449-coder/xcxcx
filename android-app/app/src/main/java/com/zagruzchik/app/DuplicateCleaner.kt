@@ -123,7 +123,7 @@ object DuplicateCleaner {
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
                     background = GradientDrawable().apply {
-                        cornerRadius = a.dp(14).toFloat()
+                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                         setColor(0x14FFFFFF)
                         setStroke(a.dp(1), 0x20FFFFFF)
                     }

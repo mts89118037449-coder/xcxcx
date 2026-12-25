@@ -31,7 +31,7 @@ internal class ArtistSky(private val host:Activity, week:List<Track>):FrameLayou
                 ellipsize=android.text.TextUtils.TruncateAt.END
                 setPadding(host.dp(4),0,host.dp(4),0)
                 background=GradientDrawable().apply {
-                    cornerRadius=host.dp(24).toFloat()
+                    cornerRadius=host.dp(Ui.RADIUS_L).toFloat()
                     setColor(if(index==0) 0xFF5E368B.toInt() else 0xFF211A33.toInt())
                     setStroke(host.dp(1),if(index==0) 0xFFECADFF.toInt() else 0xFF755B98.toInt())
                 }

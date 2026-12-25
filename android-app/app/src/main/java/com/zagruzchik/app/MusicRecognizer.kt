@@ -237,8 +237,8 @@ object MusicRecognizer {
 
         val dlg = BottomSheetDialog(a)
         val cancelled = AtomicBoolean(false)
-        val onSurface = 0xFFF8F7FC.toInt()
-        val muted = 0xFFB8B3C8.toInt()
+        val onSurface = Ui.TEXT
+        val muted = Ui.MUTED
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
@@ -299,7 +299,7 @@ object MusicRecognizer {
             setPadding(a.dp(20), a.dp(14), a.dp(20), a.dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFF7C3AED.toInt(), 0xFFEC4899.toInt()),
+                intArrayOf(0xFF7C3AED.toInt(), Ui.PINK),
             ).apply {
                 cornerRadius = a.dp(22).toFloat()
             }
@@ -388,9 +388,9 @@ object MusicRecognizer {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(a.dp(12), a.dp(12), a.dp(16), a.dp(12))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(20).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     setColor(0xCC120E21.toInt())
-                    setStroke(a.dp(1).coerceAtLeast(1), 0x339D4EDD)
+                    setStroke(a.dp(1).coerceAtLeast(1), 0x338B5CF6)
                 }
             }
 
@@ -401,7 +401,7 @@ object MusicRecognizer {
                     gradientType = GradientDrawable.RADIAL_GRADIENT
                     gradientRadius = a.dp(44).toFloat()
                     colors = intArrayOf(
-                        0x669D4EDD,
+                        0x668B5CF6,
                         0x33FF4D94,
                         Color.TRANSPARENT,
                     )
@@ -410,7 +410,7 @@ object MusicRecognizer {
             val coverView = ImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(14).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                     setColor(0x288B5CF6)
                 }
                 clipToOutline = true

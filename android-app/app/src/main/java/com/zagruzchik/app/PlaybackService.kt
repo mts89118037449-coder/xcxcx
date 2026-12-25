@@ -74,7 +74,7 @@ class PlaybackService : MediaLibraryService() {
                         .setEnableFloatOutput(true)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     if (!isTv) {
-                        b.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(DspEqProcessor(), Exciter()))
+                        b.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(LiveUpscaleProcessor(this@PlaybackService), SoundRestoreProcessor(this@PlaybackService), DspEqProcessor(), Exciter()))
                     }
                     b.build()
                 }.getOrElse {
@@ -82,7 +82,7 @@ class PlaybackService : MediaLibraryService() {
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     if (!isTv) {
-                        fallback.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(DspEqProcessor(), Exciter()))
+                        fallback.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(LiveUpscaleProcessor(this@PlaybackService), SoundRestoreProcessor(this@PlaybackService), DspEqProcessor(), Exciter()))
                     }
                     fallback.build()
                 }
@@ -138,6 +138,8 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         // Эквалайзер, бас и объём — к звуку проигрывателя (и заново, если сменился аудиопоток).
+        LiveUpscale.init(this) // живой ИИ-апскейл: режим из меню плеера
+        SoundRestore.init(this) // восстановление звука 246: режим из настроек
         AudioFx.attach(this, player.audioSessionId)
         SoundModes.attachSession(player.audioSessionId)
         PlayerGestures.installHeadsetAutoResume(this)

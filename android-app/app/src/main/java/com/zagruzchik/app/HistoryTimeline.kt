@@ -165,7 +165,7 @@ object HistoryTimeline {
                     background = GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
                         intArrayOf(Aura.VIOLET, Aura.PINK),
-                    ).apply { cornerRadius = a.dp(14).toFloat() }
+                    ).apply { cornerRadius = a.dp(Ui.RADIUS_M).toFloat() }
                     setOnClickListener {
                         val items = bucket.tracks.map { Playback.QItem(it, Library.localFor(it), it.url) }
                         if (items.isEmpty()) {

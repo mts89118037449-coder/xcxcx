@@ -16,7 +16,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -555,25 +554,23 @@ object ReleaseRadar {
             setOnClickListener { subscriptions(a) { dlg.dismiss(); showSheet(a, snack, true) } }
         })
 
+        // Одна загрузка везде: скелетоны списка вместо спиннера.
         val loadingBox = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, a.dp(18), 0, a.dp(18))
+            orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        val spinner = ProgressBar(a).apply {
-            isIndeterminate = true
-        }
-        loadingBox.addView(spinner, LinearLayout.LayoutParams(a.dp(22), a.dp(22)).apply {
-            marginEnd = a.dp(10)
-        })
         val loadingText = TextView(a).apply {
             text = "Проверяем новинки…"
             textSize = 13.5f
             setTextColor(muted)
             typeface = fontMed
+            gravity = Gravity.CENTER
+            setPadding(0, a.dp(10), 0, a.dp(6))
         }
         loadingBox.addView(loadingText)
+        val skeletonHost = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        AuraSkeleton.fill(skeletonHost, 4)
+        loadingBox.addView(skeletonHost)
         root.addView(loadingBox)
 
         val statusView = TextView(a).apply {
@@ -742,7 +739,7 @@ object ReleaseRadar {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(18).toFloat() }
+            ).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
         }
         refreshBtn.setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)

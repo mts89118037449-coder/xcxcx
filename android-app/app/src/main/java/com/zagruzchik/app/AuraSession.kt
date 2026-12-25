@@ -29,8 +29,17 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
     private val artistSkips = HashMap<String, Int>()
     private val artistPlays = HashMap<String, Int>()
     private val likedArtists = LinkedHashSet<String>()
+    private val artistNames = HashMap<String, String>() // ключ артиста -> имя для семян волны
     private val lastArtists = ArrayDeque<String>()
     private val seenKeys = HashSet<String>()
+    // Вкус несколькими настроениями, а не одним вектором: рок для дороги и спокойное
+    // для вечера живут в разных кластерах и не усредняются в кашу.
+    private val clusters = ArrayList<HashMap<String, Double>>()
+    // Потолки позитива по признакам: эпоха/жанр/темп одного трека не захватывают очередь.
+    private val featureHits = HashMap<String, Int>()
+    // Отказы по жанру считаем по разным артистам: не люблю артиста != не люблю жанр.
+    private val negTagArtists = HashMap<String, MutableSet<String>>()
+    private var weightedSkipStreak = 0.0
 
     var consecutiveSkips: Int = 0
         private set
@@ -85,15 +94,17 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         for (t in tracks) {
             val key = Library.key(t)
             if (features.containsKey(key)) continue
-            val tags = runCatching { Tags.of(t) }.getOrElse { localTags(t) }
+            val tags = runCatching { Tags.allForReco(t) }.getOrElse { localTags(t) }
             val taste = runCatching { Taste.score(t) }.getOrDefault(0.0)
             val (tempo,bass) = Tags.audio(t)
+            if (features.size > 2000) features.clear()
             features[key] = featuresOf(t, tags, taste,tempo,bass)
         }
     }
 
     /** Явная регистрация признаков (для юнит-тестов и кастомных источников). */
     internal fun putFeatures(t: Track, tags: Collection<String>, baseTaste: Double = 0.0, bpm: Int = 0, bass: Float = 0f) {
+        if (features.size > 2000) features.clear()
         features[Library.key(t)] = featuresOf(t, tags, baseTaste, bpm, bass)
     }
 
@@ -122,6 +133,7 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         liked: Boolean = false,
         bpm: Int = 0,
         bass: Float = 0f,
+        durationMs: Long = 0L,
     ): Boolean {
         val key = Library.key(t)
         seenKeys += key
@@ -133,19 +145,39 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         }
         val tagsForUpdate = if (f.specificTags.isNotEmpty()) f.specificTags else f.tags
 
-        if (!skipped || liked || listenedMs >= 30_000L) {
+        // Сила сигнала по глубине: дослушивание и лайк — позитив, середина — почти нейтрально,
+        // уверенный скип в начале — негатив, перелистывание <3 с — вообще не про вкус.
+        val signal = RecoAdapt.signalWeight(listenedMs, durationMs, skipped, finished = !skipped && durationMs > 0 && listenedMs >= durationMs * 9 / 10, liked = liked)
+        if (signal > 0.2) {
             // Позитивный сигнал: дослушали или лайкнули!
             consecutiveSkips = 0
-            val strength = when {
-                liked -> 2.0
-                !skipped && listenedMs >= 30000L -> 1.75
-                listenedMs >= 90_000L -> 1.5
-                else -> 1.0
+            weightedSkipStreak = maxOf(0.0, weightedSkipStreak - 1.0)
+            // Защита от случайного лайка: первый лайк артисту — вполсилы, повторный подтверждает вкус.
+            var strength = signal
+            if (liked && ak.isNotEmpty() && (artistPlays[ak] ?: 0) == 0 && ak !in likedArtists.map { artistKeyOf(it) }) strength = 0.6
+            // Потолок по эпохе: один трек 1990 года не делает всю очередь 1990 годом.
+            val era = RecoAdapt.eraOf(t, f.tags)
+            if (era != null) {
+                val hits = featureHits["era:$era"] ?: 0
+                strength *= 0.55 + 0.45 * RecoAdapt.featureScale(hits)
+                featureHits["era:$era"] = hits + 1
             }
-            decayMap(posTagEma, 0.90)
+            decayMap(posTagEma, 0.96) // сессия помнит дольше: профиль важнее последнего трека
+            clusters.forEach { decayMap(it, 0.96) }
+            // Кладём позитив в ближайший кластер настроения; непохожее — в новый, а не в среднее.
+            val cluster = run {
+                val best = clusters.maxByOrNull { Tags.cosineScore(it, tagsForUpdate) }
+                val bestScore = best?.let { Tags.cosineScore(it, tagsForUpdate) } ?: 0.0
+                if (best != null && (bestScore >= 0.25 || clusters.size >= 3)) best
+                else HashMap<String, Double>().also { clusters += it }
+            }
             for (tag in tagsForUpdate) {
-                val w = if (tag in LANG_TAGS) 0.25 * strength else strength
-                posTagEma[tag] = min(6.0, (posTagEma[tag] ?: 0.0) + w)
+                // Потолок по жанру/признаку: повторное усиление того же тега слабеет.
+                val hits = featureHits["tag:$tag"] ?: 0
+                featureHits["tag:$tag"] = hits + 1
+                val w = (if (tag in LANG_TAGS) 0.25 else 1.0) * strength * (0.5 + 0.5 * RecoAdapt.featureScale(hits))
+                posTagEma[tag] = min(4.0, (posTagEma[tag] ?: 0.0) + w)
+                cluster[tag] = min(4.0, (cluster[tag] ?: 0.0) + w)
                 negTagEma[tag]?.let { old ->
                     val next = old * 0.5
                     if (next < 0.05) negTagEma.remove(tag) else negTagEma[tag] = next
@@ -154,42 +186,51 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
             if (ak.isNotEmpty()) {
                 artistPlays[ak] = (artistPlays[ak] ?: 0) + 1
                 artistSkips.remove(ak)
-                artistBoost[ak] = min(3.0, (artistBoost[ak] ?: 0.0) + if (liked) 1.5 else 0.9)
-                if (t.artist.isNotBlank()) likedArtists += Library.mainArtist(t.artist)
+                artistBoost[ak] = min(1.2, (artistBoost[ak] ?: 0.0) + if (liked) 0.6 else 0.35)
+                if (t.artist.isNotBlank()) {
+                    likedArtists += Library.mainArtist(t.artist)
+                    artistNames[ak] = Library.mainArtist(t.artist)
+                }
             }
             if (bpm in 50..220) {
-                targetBpm = if (targetBpm <= 0.0) bpm.toDouble() else targetBpm * 0.65 + bpm * 0.35
+                targetBpm = if (targetBpm <= 0.0) bpm.toDouble() else targetBpm * 0.82 + bpm * 0.18 // темп сессии не прыгает за одним треком
             }
             if (bass > 0f) {
-                targetBass = if (targetBass <= 0.0) bass.toDouble() else targetBass * 0.65 + bass * 0.35
+                targetBass = if (targetBass <= 0.0) bass.toDouble() else targetBass * 0.82 + bass * 0.18
             }
             return false
         }
 
-        // Негативный сигнал: пропуск в первые 30 секунд.
+        if (signal >= -0.25) return false // перелистывает в поисках песни или почти дослушал: вкус не трогаем
+        // Негативный сигнал: уверенный пропуск, вес по глубине.
         val fastSkip = listenedMs < 10_000L
-        val penalty = if (fastSkip) 2.0 else 1.1
+        val penalty = -signal
         consecutiveSkips++
-        decayMap(negTagEma, 0.92)
+        weightedSkipStreak += penalty
+        decayMap(negTagEma, 0.95)
         for (tag in tagsForUpdate) {
             if (tag in LANG_TAGS) continue // пропуск русской песни не банит весь русский язык
-            negTagEma[tag] = min(6.0, (negTagEma[tag] ?: 0.0) + penalty)
+            negTagEma[tag] = min(4.0, (negTagEma[tag] ?: 0.0) + penalty)
+            if (ak.isNotEmpty()) negTagArtists.getOrPut(tag) { HashSet() } += ak
             posTagEma[tag]?.let { old ->
-                val next = old * 0.55
+                val next = old * 0.8 // один скип не стирает накопленный вкус
                 if (next < 0.05) posTagEma.remove(tag) else posTagEma[tag] = next
             }
         }
         if (ak.isNotEmpty()) {
             val cnt = (artistSkips[ak] ?: 0) + 1
             artistSkips[ak] = cnt
-            artistBoost[ak] = ((artistBoost[ak] ?: 0.0) - (if (fastSkip) 2.2 else 1.2)).coerceAtLeast(-5.0)
+            artistBoost[ak] = ((artistBoost[ak] ?: 0.0) - (if (fastSkip) 0.6 else 0.35)).coerceAtLeast(-3.0)
         }
 
-        // Mood Pivot: 2+ пропуска подряд — текущая волна не зашла, переключаем настроение!
-        if (consecutiveSkips >= 2) {
+        // Mood Pivot: взвешенная серия скипов — рекомендации плохие, волна сама меняется.
+        // Два уверенных скипа или три средних; перелистывание сюда не попадает.
+        if (weightedSkipStreak >= 2.0) {
             pivotCount++
             consecutiveSkips = 0
-            decayMap(posTagEma, 0.25) // сбрасываем прежний вектор, чтобы выплыли контрастные теги
+            weightedSkipStreak = 0.8 // гистерезис, как в RecoAdapt
+            decayMap(posTagEma, 0.5) // волна меняется мягче: контраст выплывает, но вкус сессии не обнуляется
+            clusters.forEach { decayMap(it, 0.5) }
             return true
         }
         return false
@@ -213,22 +254,32 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
     @Synchronized fun score(t: Track): Double {
         if (isMuted(t)) return -100.0
         val f = featureFor(t)
-        var s = f.baseTaste * 0.45
+        // Стратегия RecoAdapt решает, чему верить: после серии скипов опора — история и любимое,
+        // а не уехавшая сессия. Пользователь ничего не нажимает, алгоритм сам переключился.
+        var s = f.baseTaste * RecoAdapt.historyFactor()
         val tagSet = if (f.specificTags.isNotEmpty()) f.specificTags else f.tags
         val damp = if (f.specificTags.isEmpty()) 0.35 else 1.0
-        if (posTagEma.isNotEmpty() && tagSet.isNotEmpty()) {
-            s += 3.2 * damp * Tags.cosineScore(posTagEma, tagSet)
+        if (tagSet.isNotEmpty()) {
+            // Лучший кластер настроения, а не среднее всех: рок не разбавляет спокойное.
+            val clusterScore = clusters.maxOfOrNull { Tags.cosineScore(it, tagSet) }
+                ?: if (posTagEma.isNotEmpty()) Tags.cosineScore(posTagEma, tagSet) else 0.0
+            s += 1.6 * damp * RecoAdapt.sessionFactor() * clusterScore
         }
         if (negTagEma.isNotEmpty() && f.specificTags.isNotEmpty()) {
-            s -= 3.8 * Tags.cosineScore(negTagEma, f.specificTags)
+            // Жанр наказываем в полную силу, только если скипали разных артистов этого жанра:
+            // один нелюбимый артист жанр не хоронит.
+            val distinctArtists = f.specificTags.maxOfOrNull { negTagArtists[it]?.size ?: 0 } ?: 0
+            val genreFactor = if (distinctArtists >= 3) 1.0 else if (distinctArtists == 2) 0.7 else 0.4
+            s -= 1.4 * genreFactor * Tags.cosineScore(negTagEma, f.specificTags)
         }
+        s += RecoAdapt.contextBoost(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY), f.tags)
         if (f.artistKey.isNotEmpty()) {
             val occurrences = lastArtists.count { it == f.artistKey }
             s -= occurrences.coerceAtMost(4) * 0.55
             if (lastArtists.lastOrNull() == f.artistKey) s -= 0.9
             s += artistBoost[f.artistKey] ?: 0.0
             val sk = artistSkips[f.artistKey] ?: 0
-            if (sk > 0 && (artistPlays[f.artistKey] ?: 0) == 0) s -= 2.2 * sk
+            if (sk > 0 && (artistPlays[f.artistKey] ?: 0) == 0) s -= 0.4 * sk
         }
         if (targetBpm > 0.0 && f.bpm > 0) {
             val diff = abs(f.bpm - targetBpm)
@@ -313,8 +364,45 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
                     }))
         }
         if (filtered.size <= 1) return filtered
-        val ranked = filtered.distinctBy { Match.streamKey(trackOf(it)) to trackOf(it).explicit }
-            .map { it to score(trackOf(it)) }.sortedByDescending { it.second }.map { it.first }
+        // Жадный выбор с разнообразием: следующий трек штрафуется за похожесть тегов
+        // на уже выбранные и за повтор артиста, а каждый пятый слот — исследование
+        // (лучший из непохожих на текущий вектор), чтобы очередь не залипала в одном вкусе.
+        val pool = filtered.distinctBy { Match.streamKey(trackOf(it)) to trackOf(it).explicit }
+            .map { it to score(trackOf(it)) }.toMutableList()
+        val ranked = ArrayList<T>(pool.size)
+        val pickedTags = ArrayList<Set<String>>()
+        val pickedArtists = HashMap<String, Int>()
+        var lastBpm = 0 // энергия волной: подряд одинаковый темп штрафуем
+        while (pool.isNotEmpty()) {
+            val explore = ranked.size % RecoAdapt.exploreEvery() == RecoAdapt.exploreEvery() - 1 && pool.size > 4
+            var bestIdx = 0
+            var bestValue = Double.NEGATIVE_INFINITY
+            for (i in pool.indices) {
+                val (item, sc) = pool[i]
+                val t = trackOf(item)
+                val tags = featureFor(t).specificTags
+                val similarity = pickedTags.takeLast(3).maxOfOrNull { prev ->
+                    if (tags.isEmpty() || prev.isEmpty()) 0.0
+                    else tags.intersect(prev).size.toDouble() / tags.union(prev).size
+                } ?: 0.0
+                val ak = artistKeyOf(t.artist)
+                val artistRepeat = if (ak.isEmpty()) 0 else (pickedArtists[ak] ?: 0)
+                val bpmPenalty = if (lastBpm > 0 && featureFor(t).bpm > 0 && abs(featureFor(t).bpm - lastBpm) <= 8) 0.5 else 0.0
+                val value = (if (explore) {
+                    // Исследование: непохожесть важнее, но совсем мимо вкуса не уходим (score всё ещё в деле).
+                    sc * 0.4 + (1.0 - similarity) * 2.0 - artistRepeat * 1.5
+                } else {
+                    sc - similarity * 1.6 - artistRepeat * 1.5
+                }) - bpmPenalty
+                if (value > bestValue) { bestValue = value; bestIdx = i }
+            }
+            val (chosen, _) = pool.removeAt(bestIdx)
+            ranked += chosen
+            if (featureFor(trackOf(chosen)).bpm > 0) lastBpm = featureFor(trackOf(chosen)).bpm
+            pickedTags += featureFor(trackOf(chosen)).specificTags
+            val ak = artistKeyOf(trackOf(chosen).artist)
+            if (ak.isNotEmpty()) pickedArtists[ak] = (pickedArtists[ak] ?: 0) + 1
+        }
         val map = HashMap<String, ArrayDeque<T>>()
         for (item in ranked) {
             val k = Library.key(trackOf(item))
@@ -330,10 +418,12 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
 
     /** Лучшие «зашедшие» в этой сессии артисты — семена для следующей бесконечной волны. */
     @Synchronized fun topSessionArtists(limit: Int = 3): List<String> =
-        likedArtists.toList().reversed().filter { a ->
-            val ak = artistKeyOf(a)
-            ak.isNotEmpty() && (artistSkips[ak] ?: 0) == 0
-        }.take(limit)
+        // По весу сессии (прослушивания + буст), а не «кто играл последним»: иначе волна строится от хвоста.
+        artistNames.entries
+            .filter { (ak, _) -> (artistSkips[ak] ?: 0) == 0 && (artistPlays[ak] ?: 0) > 0 }
+            .sortedByDescending { (ak, _) -> (artistPlays[ak] ?: 0) * 1.0 + (artistBoost[ak] ?: 0.0) }
+            .map { it.value }
+            .take(limit)
 
     @Synchronized fun moodSummary(): String {
         val topPos = posTagEma.entries.sortedByDescending { it.value }.take(3).map { it.key }

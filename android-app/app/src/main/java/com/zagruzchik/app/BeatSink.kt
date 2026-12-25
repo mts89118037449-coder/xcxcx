@@ -95,23 +95,49 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         private val intervals = java.util.Collections.synchronizedList(ArrayList<Long>())
         private var bassSum = 0.0
         private var allSum = 0.0
+        // Скрытые теги: спектральные доли и динамика. Это эвристика по полосам, а не распознавание
+        // нот: «высокие ноты» = много энергии в верхней вокальной полосе и яркий верх, честно так и считаем.
+        private var midSum = 0.0; private var highSum = 0.0
+        private var lowVocalSum = 0.0; private var highVocalSum = 0.0
+        private var centerSum = 0.0; private var windowCount = 0L
+        private var rmsMean = 0.0; private var rmsM2 = 0.0
+
+
+        /** Забрать скрытые признаки и начать счёт заново. null — звучало слишком мало (<~3 с). */
+        fun takeHiddenStats(): HiddenStats? {
+            val out = synchronized(intervals) {
+                val iv = intervals.toList().also { intervals.clear() }
+                val total = allSum
+                val stats = if (windowCount < 130 || total <= 0) null else {
+                    var bpm = 0
+                    if (iv.size >= 16) {
+                        val med = iv.sorted()[iv.size / 2] / 1_000_000.0
+                        if (med > 0) { var b = 60.0 / med; while (b < 70) b *= 2; while (b > 180) b /= 2; bpm = b.toInt() }
+                    }
+                    val variance = if (windowCount > 1) rmsM2 / (windowCount - 1) else 0.0
+                    HiddenStats(
+                        bpm = bpm,
+                        bass = (bassSum / total).toFloat(),
+                        mid = (midSum / total).toFloat(),
+                        high = (highSum / total).toFloat(),
+                        center = (centerSum / windowCount).toFloat().coerceIn(0f, 1f),
+                        lowVocal = (lowVocalSum / total).toFloat(),
+                        highVocal = (highVocalSum / total).toFloat(),
+                        // Динамика: разброс громкости окон относительно средней (тихо-громко внутри песни).
+                        dynamics = if (rmsMean > 0) (kotlin.math.sqrt(variance) / rmsMean).toFloat().coerceIn(0f, 2f) else 0f,
+                        windows = windowCount,
+                    )
+                }
+                bassSum = 0.0; allSum = 0.0; midSum = 0.0; highSum = 0.0
+                lowVocalSum = 0.0; highVocalSum = 0.0; centerSum = 0.0
+                windowCount = 0; rmsMean = 0.0; rmsM2 = 0.0
+                stats
+            }
+            return out
+        }
 
         /** Темп (ударов в минуту) и доля баса с прошлого вызова; счёт начинается заново. null — мерить было нечего. */
-        fun takeStats(): Pair<Int, Float>? {
-            val (iv, share) = synchronized(intervals) {
-                val list = intervals.toList().also { intervals.clear() }
-                val s = if (allSum > 0) (bassSum / allSum).toFloat() else 0f
-                bassSum = 0.0; allSum = 0.0
-                list to s
-            }
-            if (iv.size < 16 && share <= 0f) return null
-            var bpm = 0
-            if (iv.size >= 16) {
-                val med = iv.sorted()[iv.size / 2] / 1_000_000.0
-                if (med > 0) { var b = 60.0 / med; while (b < 70) b *= 2; while (b > 180) b /= 2; bpm = b.toInt() }
-            }
-            return bpm to share
-        }
+        fun takeStats(): Pair<Int, Float>? = takeHiddenStats()?.let { it.bpm to it.bass }
 
         /** Метка последнего уже прозвучавшего удара (меняется — значит, был новый удар). */
         fun lastBeat(): Long { beatNow(); return lastPlayed }
@@ -119,6 +145,14 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         internal fun presentedBeatUs()=lastPlayed
         fun lastBeatAgeMs(): Long = SystemClock.uptimeMillis() - lastPlayedAt
     }
+
+
+    /** Спектральный портрет прослушанного куска: доли полос 0..1 и динамика. */
+    data class HiddenStats(
+        val bpm: Int, val bass: Float, val mid: Float, val high: Float,
+        val center: Float, val lowVocal: Float, val highVocal: Float,
+        val dynamics: Float, val windows: Long,
+    )
 
     private var enabled = false
     private var channels = 2
@@ -137,6 +171,10 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private var lastBeatUs = Long.MIN_VALUE / 2
     private var midAlpha = 0.25f
     private var midLp = FloatArray(2)
+    // Вокальные полосы для скрытых тегов: низкий вокал ~300-900 Гц, высокий ~900-3400 Гц.
+    private var vocalAlphas = FloatArray(3)
+    private var vocalLp = Array(3) { FloatArray(2) }
+    private val vocalE = FloatArray(2)
     private val previousEnergy = FloatArray(3)
     private val bandE = FloatArray(3)
     private val bandAvg = FloatArray(3)
@@ -151,11 +189,13 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
             if (bassLp.size != channels) {
                 bassLp = FloatArray(channels)
                 midLp = FloatArray(channels)
+                vocalLp = Array(3) { FloatArray(channels) }
             }
             rate = inputFormat.sampleRate
             bassAlpha = (1.0 - exp(-2.0 * PI * 150.0 / rate)).toFloat()
             window = (rate * 0.023f).toInt().coerceAtLeast(256)
             midAlpha = (1.0 - exp(-2.0 * PI * 2000.0 / rate)).toFloat()
+            vocalAlphas = floatArrayOf(300f, 900f, 3400f).map { (1.0 - exp(-2.0 * PI * it / rate)).toFloat() }.toFloatArray()
         }
         super.configure(inputFormat, specifiedBufferSize, outputChannels)
     }
@@ -181,6 +221,11 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
                 midLp[ch] += midAlpha * (sample - midLp[ch])
                 val mid = midLp[ch] - bassLp[ch]
                 val high = sample - midLp[ch]
+                for (b in 0..2) vocalLp[b][ch] += vocalAlphas[b] * (sample - vocalLp[b][ch])
+                val lowVocal = vocalLp[1][ch] - vocalLp[0][ch]
+                val highVocal = vocalLp[2][ch] - vocalLp[1][ch]
+                vocalE[0] += lowVocal * lowVocal
+                vocalE[1] += highVocal * highVocal
                 midSum += mid
                 energy += bassLp[ch] * bassLp[ch]
                 bandE[1] += mid * mid
@@ -202,12 +247,19 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
                         while (beats.size > 64) beats.pollFirst()
                     }
                 }
-                average += (e - average) * 0.045f
+                average = if (average == 0f) e else average + (e - average) * 0.045f // build 259: первое окно — сид, не ноль
                 // Полосы: уровень относительно своего среднего и всплески-«ноты» в середине и верху.
                 bandE[0] = energy
                 synchronized(intervals) {
                     bassSum += e; allSum += e + bandE[1] / samples + bandE[2] / samples
+                    midSum += bandE[1] / samples; highSum += bandE[2] / samples
+                    lowVocalSum += vocalE[0] / samples; highVocalSum += vocalE[1] / samples
+                    centerSum += AudioMotion.centerPresence(centerEnergy / samples / channels, bandE[1] / samples, (bandE.sum() / samples + 1e-9f))
+                    windowCount++
+                    val rms = kotlin.math.sqrt((e + bandE[1] / samples + bandE[2] / samples).toDouble())
+                    val delta = rms - rmsMean; rmsMean += delta / windowCount; rmsM2 += delta * (rms - rmsMean)
                 }
+                vocalE[0] = 0f; vocalE[1] = 0f
                 val lv = if (draw) FloatArray(4) else null
                 // Вес полосы — её доля в общем звуке: раньше каждая полоса мерилась сама с собой, и тихая гитара давала столько же
                 // «нот», сколько громкая, а тяжёлый бас среди них терялся (владелец 20.11: «гитара перебивает всё, бассы не чувствуются»).
@@ -229,7 +281,7 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
                         if (draw && strength >= 0.25f) notes.addLast(Triple(atUs, b, strength)) // слабая нота тихой полосы — без дыма
                     }
                     previousEnergy[b] = eb
-                    bandAvg[b] += (eb - bandAvg[b]) * 0.03f
+                    bandAvg[b] = if (bandAvg[b] == 0f) eb else bandAvg[b] + (eb - bandAvg[b]) * 0.03f
                     bandE[b] = 0f
                 }
                 if (lv != null) {
@@ -248,14 +300,14 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         if (it != AudioSink.CURRENT_POSITION_NOT_SET) { posUs = it; posAt = SystemClock.uptimeMillis() }
     }
 
-    override fun play() { playing = true; super.play() }
+    override fun play() { playing = true; lastVisualReadAt = SystemClock.uptimeMillis(); super.play() } // build 259: первые буферы пишутся в levels
     override fun pause() { playing = false; super.pause() }
 
     override fun flush() {
         // Перемотка или новая запись: прежние удары больше не прозвучат, шкала времени начинается заново.
         beats.clear(); levels.clear(); notes.clear(); midLp.fill(0f); previousEnergy.fill(0f); bandE.fill(0f); bandAvg.fill(0f); lastNoteUs.fill(Long.MIN_VALUE / 2); lastPts = Long.MIN_VALUE; lastBeatUs = Long.MIN_VALUE / 2
         timeline++
-        bassLp.fill(0f); centerEnergy = 0f; energy = 0f; inWindow = 0; average = 0f
+        bassLp.fill(0f); vocalLp.forEach { it.fill(0f) }; centerEnergy = 0f; energy = 0f; inWindow = 0; average = 0f
         lastPlayed = 0L; posAt = 0L
         super.flush()
     }

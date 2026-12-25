@@ -466,7 +466,7 @@ object SoundModes {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(18).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     if (isActive) {
                         setColor(0x387C4DFF)
                         setStroke(a.dp(1), 0xCC9D7AFF.toInt())
@@ -555,7 +555,7 @@ object SoundModes {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(a.dp(14), a.dp(13), a.dp(14), a.dp(13))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 if (vrActive) {
                     setColor(0x38FF4F9A)
                     setStroke(a.dp(1), 0xCCFF6AB0.toInt())

@@ -32,7 +32,7 @@ object SmartPlaylists {
 
     private const val WEEK_MS = 7L * 24L * 60L * 60L * 1000L
     private const val COLOR_REPEAT = 0xFFFF4F9A.toInt()
-    private const val COLOR_FORGOTTEN = 0xFF6A3DF0.toInt()
+    private const val COLOR_FORGOTTEN = 0xFF7C3AED.toInt()
     private const val COLOR_FRESH = 0xFF00D4B4.toInt()
     private const val COLOR_OFFLINE = 0xFFFF9F43.toInt()
 
@@ -158,7 +158,7 @@ object SmartPlaylists {
                     GradientDrawable.Orientation.TL_BR,
                     intArrayOf(startColor, endColor),
                 ).apply {
-                    cornerRadius = a.dp(18).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     setStroke(a.dp(1), strokeColor)
                 }
                 setOnClickListener {

@@ -99,7 +99,7 @@ class VkLoginActivity : Activity() {
         status = TextView(this).apply {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_regular)
             textSize = 15f; setTextColor(0xFFDFE5FF.toInt())
-            background = GradientDrawable().apply { setColor(0x182C83FF); cornerRadius = dp(20).toFloat() }
+            background = GradientDrawable().apply { setColor(0x182C83FF); cornerRadius = dp(Ui.RADIUS_L).toFloat() }
             setPadding(dp(16), dp(16), dp(16), dp(16))
             setLineSpacing(dp(2).toFloat(), 1f)
         }
@@ -209,7 +209,7 @@ class VkLoginActivity : Activity() {
                 }
 
                 override fun onPageCommitVisible(view: WebView, url: String) {
-                    view.animate().alpha(1f).setDuration(180).start()
+                    view.animate().alpha(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
                 }
                 override fun onPageFinished(view: WebView, url: String) {
                     if (view.alpha == 0f) view.alpha = 1f

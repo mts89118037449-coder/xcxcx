@@ -197,7 +197,7 @@ object CustomStations {
         })
 
         fun inputBg() = GradientDrawable().apply {
-            cornerRadius = a.dp(14).toFloat()
+            cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
             setColor(0x14FFFFFF)
             setStroke(a.dp(1), 0x24FFFFFF)
         }
@@ -299,7 +299,7 @@ object CustomStations {
 
         fun styleChip(tv: TextView, active: Boolean) {
             tv.background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 if (active) {
                     setColor(0x428B5CF6)
                     setStroke(a.dp(1), 0xCC9D7AFF.toInt())
@@ -356,7 +356,7 @@ object CustomStations {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(18).toFloat() }
+            ).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 val artists = artistsInput.text?.toString().orEmpty()
@@ -434,7 +434,7 @@ object CustomStations {
                     GradientDrawable.Orientation.TL_BR,
                     palettes[idx % palettes.size],
                 ).apply {
-                    cornerRadius = a.dp(18).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     setStroke(a.dp(1), 0x33FFFFFF)
                 }
                 setOnClickListener {
@@ -479,7 +479,7 @@ object CustomStations {
             gravity = Gravity.CENTER
             setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(0x16FFFFFF)
                 setStroke(a.dp(1), 0x33FFFFFF)
             }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Build 255: плёнка читаемости без края. Сверху прозрачная (спираль не
+     гасится и границы прямоугольника нет), книзу плавно набирает силу там,
+     где текст. Сила по вкладке — alpha самого View (ReadabilityFilm):
+     главная почти без плёнки, медиатека небольшая, настройки сильнее. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="270"
+        android:centerY="0.55"
+        android:startColor="#0006040D"
+        android:centerColor="#2E06040D"
+        android:endColor="#2606040D" />
+</shape>

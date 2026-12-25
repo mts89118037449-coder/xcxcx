@@ -30,6 +30,8 @@ object LinkCache {
         entries[k]?.let { return it }
         val e = Entry(t)
         entries.putIfAbsent(k, e)?.let { return it }
+        // Ссылки «Поделиться» нужны недавним песням: потолок 50, старые выкидываем.
+        if (entries.size > 50) entries.keys.filter { it != k }.take(entries.size - 50).forEach { entries.remove(it) }
         pool.execute {
             val rich = runCatching { Transfer.enrich(t) }.getOrDefault(t)
             e.track = rich

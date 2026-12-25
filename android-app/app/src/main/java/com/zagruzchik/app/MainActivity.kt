@@ -42,6 +42,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nav: PillNav
     private lateinit var pages: Map<Int, View>
     private var auroraHeader: CosmicAuroraHeaderView? = null
+    // Дым от наклона телефона; при экономии батареи датчик не слушаем (см. GyroSmoke).
+    private var gyroLastTx = 0f
+    private val gyroSmoke by lazy {
+        GyroSmoke(this) { tx, ty ->
+            // Сдвигаем камеру на ИЗМЕНЕНИЕ наклона: в 249 абсолютный наклон
+            // прибавлялся на каждом замере, и камера уезжала даже на неподвижном телефоне.
+            auroraHeader?.nudgeCamera((tx - gyroLastTx) * 0.18f)
+            gyroLastTx = tx
+            auroraHeader?.onTouchImpulse(0.5f + tx * 0.3f, 0.5f + ty * 0.3f, 0.25f, true)
+        }
+    }
     private var lastTouchX = 0f
     private var lastTouchY = 0f
 
@@ -72,11 +83,11 @@ class MainActivity : AppCompatActivity() {
     // Мини-проигрыватель
     private lateinit var mini: View
     private var controller: androidx.media3.session.MediaController? = null
-    private val hideMini=Runnable { if (!MiniBar.present(controller)) mini.isVisible=false }
+    private val hideMini=Runnable { if (!MiniBar.present(controller)) Ui.collapseToGone(mini) }
     private val miniTicker = object : Runnable {
         override fun run() {
             updateMiniProgress()
-            if (controller?.isPlaying == true && mini.isShown) mini.postDelayed(this, 500)
+            if (controller?.isPlaying == true && mini.isShown) mini.postDelayed(this, 1000)
         }
     }
     private val playerListener = object : androidx.media3.common.Player.Listener {
@@ -164,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         VisiblePrefetch.install(this) // всё, что видно на экране, готовится к мгновенному старту
         setContentView(R.layout.activity_main)
+        window.decorView.post { CosmicAuroraHeaderView.warmUp(this) } // build 259: прогрев шейдера
         toolbar = findViewById(R.id.toolbar)
         nav = findViewById(R.id.bottomNav)
         pages = mapOf(
@@ -206,6 +218,8 @@ class MainActivity : AppCompatActivity() {
         val requested = intent?.getIntExtra(EXTRA_PAGE, 0)?.takeIf(pages::containsKey)
         val initial = requested ?: savedInstanceState?.getInt("page") ?: R.id.nav_music
         showPage(initial) // приложение открывается на музыке
+        attachPullToRefresh()
+        window.decorView.post { CoachMarks.maybeShow(this) }
         handleIntent(intent)
         if (savedInstanceState == null) askNotificationPermission()
     }
@@ -318,6 +332,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        gyroSmoke.start()
         PlaybackReport.offer(this)
         AmoledTheme.applyToActivity(this)
         resumeMusicWork()
@@ -326,6 +341,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        gyroSmoke.stop()
         suspendMusicWork()
         Streams.prefetchMany(emptyList())
         Library.unlisten(libraryListener)
@@ -387,7 +403,7 @@ class MainActivity : AppCompatActivity() {
         val outgoing = previous?.let(pages::get)
         shownPage = id
         currentPage = id
-        val tabIdx = when (id) {
+        fun tabIndex(pageId: Int?) = when (pageId) {
             R.id.nav_music -> 0
             R.id.nav_library -> 1
             R.id.nav_download -> 2
@@ -395,8 +411,16 @@ class MainActivity : AppCompatActivity() {
             R.id.nav_settings -> 4
             else -> 0
         }
+        val tabIdx = tabIndex(id)
+        // Направление сдвига страниц — по порядку вкладок в нижнем меню.
+        val direction = if (previous == null) 0 else (tabIdx - tabIndex(previous)).coerceIn(-1, 1)
+        // Build 257: поток едет к разделу направленно; параллакс сбрасывает
+        // сам переход внутри авроры, отдельного мгновенного сброса нет.
         auroraHeader?.setTab(tabIdx)
-        auroraHeader?.setScrollOffset(0)
+        // Build 254: подложка несёт палитру вкладки, плёнка читаемости —
+        // по балансу Danil: главная почти без неё, медиатека небольшая,
+        // инструменты/настройки сильнее. Переход плавный, как страницы.
+        // Build 256: плёнка внутри единого фона, сила едет в setTab.
         ensurePage(id)
         if (id == R.id.nav_library && libraryDirty) refreshLibrary()
 
@@ -410,10 +434,11 @@ class MainActivity : AppCompatActivity() {
         val animate = outgoing != null && outgoing !== incoming && (android.os.Build.VERSION.SDK_INT < 26 ||
             android.animation.ValueAnimator.areAnimatorsEnabled())
         pages.values.forEach { page ->
+            // withEndAction(null) до cancel: прерванная анимация не прячет страницу задним числом.
             page.animate().withEndAction(null).cancel()
             page.importantForAccessibility = if (page === incoming) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            if (page !== incoming) {
+            if (page !== incoming && page !== outgoing) {
                 page.visibility = View.GONE
                 page.alpha = 1f
                 page.translationX = 0f
@@ -421,21 +446,36 @@ class MainActivity : AppCompatActivity() {
             }
         }
         incoming.bringToFront()
-        incoming.translationX = 0f
-        if (animate) {
-            incoming.alpha = 0.6f
+        if (animate && outgoing != null) {
+            // Build 257: контент едет в сторону раздела тем же временем и той
+            // же кривой, что камера авроры, — переход чувствуется как одно
+            // перемещение потока, а не fade на месте за 210 мс.
+            val shift = dp(FlowTransition.CONTENT_SHIFT_DP).toFloat() * direction
+            val duration = FlowTransition.durationMs(tabIndex(previous), tabIdx)
+            val interpolator = android.view.animation.PathInterpolator(0.65f, 0f, 0.35f, 1f)
+            outgoing.visibility = View.VISIBLE
+            outgoing.animate().alpha(0f).translationX(-shift * 0.65f)
+                .setDuration(duration).setInterpolator(interpolator).withLayer()
+                .withEndAction {
+                    outgoing.visibility = View.GONE
+                    outgoing.alpha = 1f
+                    outgoing.translationX = 0f
+                }.start()
+            // Если страница уже была видна (быстрые переключения) — продолжаем с текущего состояния.
+            if (incoming.visibility != View.VISIBLE) {
+                incoming.alpha = 0f
+                incoming.translationX = shift
+            }
             incoming.translationY = 0f
             incoming.visibility = View.VISIBLE
-            incoming.animate().cancel()
-            incoming.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(210L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator(2f))
-                .withLayer()
-                .start()
+            incoming.animate().alpha(1f).translationX(0f)
+                .setDuration(duration).setInterpolator(interpolator).withLayer().start()
         } else {
+            outgoing?.apply {
+                visibility = View.GONE; alpha = 1f; translationX = 0f; translationY = 0f
+            }
             incoming.alpha = 1f
+            incoming.translationX = 0f
             incoming.translationY = 0f
             incoming.visibility = View.VISIBLE
         }
@@ -547,6 +587,7 @@ class MainActivity : AppCompatActivity() {
         val seq = ++searchSeq
         thread {
             val found = runCatching { MusicSearch.search(q) }.getOrDefault(emptyList())
+            catalogKeys = found.map { Match.searchKey(it) }.toSet()
             runOnUiThread { if (seq == searchSeq) showResults(q, found) }
         }
     }
@@ -572,6 +613,8 @@ class MainActivity : AppCompatActivity() {
     private var catalogTasks = emptyList<java.util.concurrent.Future<*>>()
     private var searchInterrupted = false
     private var searchInProgress = false
+    private var catalogLoading = false
+    private var webLoading = false
 
     private fun musicIsActive() = shownPage == R.id.nav_music &&
         lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
@@ -613,21 +656,63 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setMusicSearchOpen(open: Boolean) {
-        findViewById<View>(R.id.musicSearchLayout).isVisible = open
-        findViewById<View>(R.id.musicLinkActions).isVisible = open
+        // Поиск вырастает из шапки плавно, а не срезается isVisible; клавиатура — синхронно с раскрытием.
+        val actions = findViewById<View>(R.id.musicLinkActions)
+        val box = actions // build 258: поле и кнопка ссылки — одна строка
         if (open) {
+            Ui.expand(actions)
+            box.post { showSearchHints() }
             musicSearch.requestFocus()
-            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(musicSearch, 0)
+            musicSearch.post {
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.showSoftInput(musicSearch, 0)
+            }
         } else {
-            musicSearch.setText("")
-            musicSearch.clearFocus()
             hideKeyboard()
+            musicSearch.clearFocus()
+            findViewById<View?>(R.id.searchHints)?.isVisible = false
+            Ui.collapse(actions) { actions.isVisible = false; musicSearch.setText("") }
         }
+    }
+
+    /**
+     * Подсказки до ввода: недавние запросы и любимые исполнители чипами,
+     * тип подписан («запрос» / «исполнитель»), тап подставляет в поле.
+     */
+    private fun showSearchHints() {
+        val box = findViewById<LinearLayout?>(R.id.searchHints) ?: return
+        if (!findViewById<View>(R.id.musicLinkActions).isVisible) { box.isVisible = false; return }
+        box.removeAllViews()
+        val recent = RecentSearches.all(this)
+        val artists = runCatching { Taste.favoriteArtistsFast(4) }.getOrDefault(emptyList())
+        if (recent.isEmpty() && artists.isEmpty()) { box.isVisible = false; return }
+        fun chip(label: String, value: String) {
+            box.addView(TextView(this).apply {
+                text = label
+                textSize = 14f
+                setTextColor(0xFFE1D5FF.toInt())
+                setPadding(dp(14), dp(12), dp(14), dp(12)); minHeight = dp(44); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                isClickable = true; isFocusable = true
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(14).toFloat()
+                    setColor(0x1AFFFFFF)
+                    setStroke(dp(1), 0x26FFFFFF)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { bottomMargin = dp(8) }
+                setOnClickListener { musicSearch.setText(value); musicSearch.setSelection(value.length) }
+            })
+        }
+        recent.forEach { chip("↺  $it", it) }
+        artists.filter { a -> recent.none { it.equals(a, true) } }
+            .forEach { chip("♪  $it", it) }
+        box.isVisible = true
     }
 
     private fun returnToMusicHome() {
         if (!::musicSearch.isInitialized) return
-        if (findViewById<View>(R.id.musicSearchLayout).isVisible || !musicSearch.text.isNullOrEmpty()) {
+        if (findViewById<View>(R.id.musicLinkActions).isVisible || !musicSearch.text.isNullOrEmpty()) {
             setMusicSearchOpen(false)
         }
         val scroll = pages[R.id.nav_music] as? androidx.core.widget.NestedScrollView ?: return
@@ -636,9 +721,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupMusicPage() {
         musicSearch = findViewById(R.id.musicSearch)
-        musicSearch.hint = "Песня, артист или строчка из текста…"
+        musicSearch.hint = "Песня, артист или ссылка…"
         findViewById<TextView>(R.id.brandGreeting).text = Aura.greeting()
-        val searchBox = findViewById<View>(R.id.musicSearchLayout)
+        val searchBox = findViewById<View>(R.id.musicLinkActions)
         findViewById<View>(R.id.searchOpen).apply {
             setOnClickListener { setMusicSearchOpen(!searchBox.isVisible) }
             setOnLongClickListener { startVoiceSearch(); true }
@@ -662,13 +747,15 @@ class MainActivity : AppCompatActivity() {
         })
         musicSearch.doAfterTextChanged {
             val q = it?.toString()?.trim().orEmpty()
+            if (q.length < 2) showSearchHints() else findViewById<View?>(R.id.searchHints)?.isVisible = false
             findViewById<View>(R.id.musicResults).isVisible = q.length >= 2
             findViewById<View>(R.id.homeSection).isVisible = q.length < 2
             suspendMusicWork()
             searchInterrupted = q.length >= 2 && !musicIsActive()
             if (q.length >= 2) {
                 searchInProgress = musicIsActive()
-                findViewById<View>(R.id.musicProgress).isVisible = true
+                // Одна загрузка везде: скелетоны вместо линейного прогресса.
+                AuraSkeleton.fill(findViewById(R.id.catalogList), 5)
                 if (musicIsActive()) musicSearch.postDelayed(musicSearchRun, 300)
             } else if (musicIsActive()) {
                 resumeMusicWork()
@@ -724,6 +811,43 @@ class MainActivity : AppCompatActivity() {
     private fun pinnedIds() = getSharedPreferences("library_ui",0).getStringSet("pins",emptySet()).orEmpty().toSet()
 
     /** Главная как в стриминговом сервисе: чарт России, популярные альбомы и исполнители. */
+    /** Потянул главную вниз — честно перечитываем чарты и «Популярное», а не показываем кэш. */
+    private fun refreshHome() {
+        if (!musicIsActive()) return
+        homeLoaded = false
+        homeLoading = false
+        homeGeneration++
+        snack("Обновляю главную…")
+        loadHome()
+    }
+
+    private fun attachPullToRefresh() {
+        val page = pages[R.id.nav_music] ?: return
+        val scroll = findScroll(page) ?: return
+        var downY = 0f
+        var armed = false
+        scroll.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; armed = scroll.scrollY == 0 }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    if (armed && scroll.scrollY == 0 && e.rawY - downY > dp(110)) {
+                        armed = false
+                        scroll.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        refreshHome()
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> armed = false
+            }
+            false // прокрутку не перехватываем: жест только добавляет обновление
+        }
+    }
+
+    private fun findScroll(v: View): androidx.core.widget.NestedScrollView? {
+        if (v is androidx.core.widget.NestedScrollView) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findScroll(v.getChildAt(i))?.let { return it }
+        return null
+    }
+
     private fun loadHome() {
         if (homeLoaded || homeLoading || !musicIsActive()) return
         homeLoading = true
@@ -815,7 +939,7 @@ class MainActivity : AppCompatActivity() {
                 title = "Недавнее",
                 subtitle = recent.firstOrNull()?.track?.artist?.ifBlank { "История" } ?: "История",
                 coverUrl = recent.firstOrNull()?.track?.cover,
-                accentColor = 0xFF6A3DF0.toInt(),
+                accentColor = 0xFF7C3AED.toInt(),
             ) {
                 if (recent.isNotEmpty()) Playback.playQueue(this, recent.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }, 0)
                 else showPage(R.id.nav_library)
@@ -856,7 +980,7 @@ class MainActivity : AppCompatActivity() {
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     setPadding(dp(12),dp(10),dp(12),dp(10))
                     background = getDrawable(R.drawable.bg_card)
-                    setOnClickListener { startActivity(CollectionActivity.playlist(activity,list.id)) }
+                    setOnClickListener { Rows.openPlaylist(activity, list.id, getChildAt(0)) }
                 }
                 row.addView(android.widget.ImageView(activity).apply {
                     scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
@@ -905,43 +1029,6 @@ class MainActivity : AppCompatActivity() {
             })
         }
         finishSection("resume")
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val suggestion = when(hour) {
-            in 6..10 -> "Утро · зарядиться энергией"
-            in 11..17 -> "День · сосредоточиться"
-            in 18..22 -> "Вечер · продолжить настроение"
-            else -> "Ночь · спокойное звучание"
-        }
-        home.addView(TextView(this).apply {
-            text = "Студия Ауры   ›\n$suggestion"
-            val seed = (Taste.dayKey(System.currentTimeMillis()) + Library.favorites.take(6).joinToString { it.artist }).hashCode()
-            val hue = (seed and Int.MAX_VALUE)%360
-            val disc = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setGradientType(android.graphics.drawable.GradientDrawable.SWEEP_GRADIENT)
-                val tint = android.graphics.Color.HSVToColor(floatArrayOf(hue.toFloat(),0.65f,1f))
-                setColors(intArrayOf(0xff271b49.toInt(),tint,0xffe7eaff.toInt(),0xff432863.toInt(),tint,0xff271b49.toInt()))
-                setSize(dp(52),dp(52))
-            }
-            val core = android.graphics.drawable.GradientDrawable().apply {
-                shape=android.graphics.drawable.GradientDrawable.OVAL
-                setColor(0xff151128.toInt())
-                setStroke(dp(2),0x99FFFFFF.toInt())
-            }
-            val emblem=android.graphics.drawable.LayerDrawable(arrayOf(disc,core)).apply {
-                setLayerInset(1,dp(19),dp(19),dp(19),dp(19))
-                setBounds(0,0,dp(52),dp(52))
-            }
-            compoundDrawablePadding=dp(14)
-            setCompoundDrawables(emblem,null,null,null)
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(context,R.font.onest_semibold)
-            textSize = 16f
-            setPadding(dp(20),dp(16),dp(20),dp(16))
-            setTextColor(android.graphics.Color.WHITE)
-            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xff462364.toInt(),0xff173744.toInt())).apply { cornerRadius = dp(22).toFloat() }
-            setOnClickListener { AuraStudio.show(this@MainActivity) }
-        },LinearLayout.LayoutParams(-1,-2).apply { setMargins(dp(16),dp(6),dp(16),dp(12)) })
         home.addView(sectionHeader("Подборки дня", "Все миксы  ›") { PersonalMixes.collections(this) })
         val mixList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         listOf(
@@ -986,7 +1073,7 @@ class MainActivity : AppCompatActivity() {
         if (mine.isNotEmpty()) {
             home.addView(sectionHeader("Ваши исполнители"))
             val artistViews = mine.map { name ->
-                val card = Rows.card(this, home, name, null, null, true) { Rows.openArtist(this, name) }
+                val card = Rows.card(this, home, name, null, null, true) { v -> Rows.openArtist(this, name, v.findViewById(R.id.cardImage)) }
                 pool {
                     val a = runCatching { Catalog.artistByName(name) }.getOrNull()
                     a?.picture?.let { pic ->
@@ -995,7 +1082,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 card
             }
-            home.addView(HomeViews.expandableGrid(this, 2, 2, artistViews, "Все исполнители"))
+            home.addView(HomeViews.expandableGrid(this, 3, 2, artistViews, "Все исполнители")) // 3 колонки: квадратные карточки, не полуовалы
         }
 
         finishSection("mine")
@@ -1030,60 +1117,32 @@ class MainActivity : AppCompatActivity() {
     private fun <T> pool(f: () -> T) = homePool.submit<T> { f() }
 
     /** Заголовок раздела, справа — необязательная кнопка. */
-    private fun sectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-        }
-        row.addView(TextView(this, null, 0, R.style.SectionTitle).apply {
-            text = title
-            textSize = 18f
-            letterSpacing = -0.02f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                topMargin = dp(16); bottomMargin = dp(8); marginStart = dp(2)
-            }
-        })
-        if (action != null && onAction != null) {
-            // «Слушать» — главная кнопка ауры; остальное («Все», «История») — тихая ссылка.
-            val primary = action == "Слушать"
-            row.addView(MaterialButton(this, null, if (primary) com.google.android.material.R.attr.materialButtonStyle else androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                text = if (primary) action else "$action ›"
-                if (primary) {
-                    setIconResource(R.drawable.ic_play_arrow)
-                    Aura.primaryButton(this)
-                    setPadding(dp(14), 0, dp(16), 0)
-                } else {
-                    setTextColor(0xFFC084FC.toInt())
-                    setPadding(dp(8), 0, dp(4), 0)
-                }
-                minHeight = dp(36); minimumHeight = dp(36)
-                insetTop = 0; insetBottom = 0
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply { topMargin = dp(12) }
-                setOnClickListener { onAction() }
-            })
-        }
-        return row
-    }
+    private fun sectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null): View =
+        Rows.sectionHeader(this, title, action, onAction)
 
     /** Поиск: каталоги (быстро, с обложками) + SoundCloud и YouTube (дольше, но там есть всё). */
     private fun runMusicSearch() {
         val q = musicSearch.text?.toString()?.trim().orEmpty()
         if (!musicIsActive() || q.length < 2) return
+        RecentSearches.remember(this, q)
         val seq = ++musicSeq
+        catalogLoading = true
         val catalog = findViewById<LinearLayout>(R.id.catalogList)
         val web = findViewById<LinearLayout>(R.id.webList)
         web.removeAllViews()
         webDrawn = emptyList()
         webQueue = emptyList()
-        findViewById<View>(R.id.webProgress).isVisible = true
+        webLoading = true
         val shelves = findViewById<LinearLayout>(R.id.searchShelves)
         shelves.removeAllViews()
         val shelvesTask = pool {
             // Исполнители и альбомы — как в стриминговом сервисе.
             val artists = runCatching { Catalog.searchArtists(q) }.getOrDefault(emptyList())
-                .filter { WebSearch.relevance(q, WebResult("", it.name, it.name, 0, "")) >= 0.5 }.take(6)
+                .filter { WebSearch.relevance(q, WebResult("", it.name, it.name, 0, "")) >= 0.5 }
+                .distinctBy { Match.norm(it.name) }.take(6)
             if (seq != musicSeq) return@pool
             val albums = runCatching { Catalog.searchAlbums(q) }.getOrDefault(emptyList())
+                .distinctBy { Match.norm(it.title + " " + it.artist) }.take(12)
             runOnUiThread {
                 if (seq != musicSeq) return@runOnUiThread
                 shelves.removeAllViews()
@@ -1103,10 +1162,11 @@ class MainActivity : AppCompatActivity() {
         }
         val songsTask = pool {
             val found = runCatching { MusicSearch.search(q) }.getOrDefault(emptyList())
+            catalogKeys = found.map { Match.searchKey(it) }.toSet()
             runOnUiThread {
                 if (seq != musicSeq) return@runOnUiThread
-                findViewById<View>(R.id.musicProgress).isVisible = false
-                if (!findViewById<View>(R.id.webProgress).isVisible) searchInProgress = false
+                catalogLoading = false
+                if (!webLoading) searchInProgress = false
                 findViewById<View>(R.id.catalogEmpty).isVisible = found.isEmpty()
                 Rows.cancelChunked(catalog)
                 catalog.removeAllViews()
@@ -1142,6 +1202,7 @@ class MainActivity : AppCompatActivity() {
     private var webScheduled = false
     private var webLastDraw = 0L
     private var webDrawn: List<WebResult> = emptyList()
+    @Volatile private var catalogKeys: Set<String> = emptySet() // build 258: веб не дублирует каталог
     private var webQueue: List<Playback.QItem> = emptyList()
 
     private fun postWeb(seq: Int, q: String, shown: List<WebResult>, answered: Int, done: Boolean, failed: List<String>) {
@@ -1169,8 +1230,8 @@ class MainActivity : AppCompatActivity() {
             .sortedByDescending { it.second }
             .map { it.first }
             .filter { w ->
-                val tk = Library.looseKey(w.track())
-                seenUrl.add(w.url) && (tk.isBlank() || seenTrack.add(tk))
+                val tk = Match.searchKey(w.track())
+                seenUrl.add(w.url.substringBefore('?').trimEnd('/')) && tk !in catalogKeys && (tk.isBlank() || seenTrack.add(tk))
             }
             .let { sorted ->
                 val perSource = HashMap<String, Int>()
@@ -1182,8 +1243,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showWeb(q: String, shown: List<WebResult>, answered: Int, done: Boolean, failed: List<String> = emptyList()) {
         val web = findViewById<LinearLayout>(R.id.webList)
-        findViewById<View>(R.id.webProgress).isVisible = !done
-        if (done && !findViewById<View>(R.id.musicProgress).isVisible) searchInProgress = false
+        webLoading = !done
+        if (done && !catalogLoading) searchInProgress = false
         val hint = findViewById<TextView>(R.id.webHint)
         hint.isVisible = shown.isEmpty()
         hint.text = if (done) "Ничего не найдено" else "Поиск…"
@@ -1581,7 +1642,7 @@ class MainActivity : AppCompatActivity() {
             gravity = android.view.Gravity.CENTER_VERTICAL
             setPadding(dp(if (service != null) 4 else 12), dp(4), dp(12), dp(4))
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(18).toFloat()
+                cornerRadius = dp(Ui.RADIUS_L).toFloat()
                 if (highlighted) setColor(MaterialColors.getColor(this@MainActivity, M.attr.colorSecondaryContainer, 0))
                 else setStroke(dp(1), MaterialColors.getColor(this@MainActivity, M.attr.colorOutline, 0))
             }
@@ -1664,10 +1725,43 @@ class MainActivity : AppCompatActivity() {
             trackColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.line))
         }
         mini.setOnClickListener { MiniBar.openPlayer(this,findViewById(R.id.miniCover)) }
+        // Разворачивание за пальцем: тянем мини-плеер вверх — он едет следом,
+        // отпустили далеко или быстро — открылся полный плеер, иначе вернулся.
+        var miniDownY = 0f; var miniDownAt = 0L; var miniDragging = false
+        mini.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    miniDownY = e.rawY; miniDownAt = e.eventTime; miniDragging = false; false
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - miniDownY
+                    if (dy < -dp(18)) {
+                        miniDragging = true
+                        v.translationY = dy.coerceAtLeast(-dp(120).toFloat())
+                        v.alpha = 1f + dy / dp(400)
+                        true
+                    } else false
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    if (miniDragging) {
+                        val dy = e.rawY - miniDownY
+                        val velocity = dy * 1000f / (e.eventTime - miniDownAt).coerceAtLeast(1)
+                        v.animate().translationY(0f).alpha(1f).setDuration(Ui.FAST).start()
+                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP &&
+                            (dy < -dp(64) || velocity < -900f)) {
+                            MiniBar.openPlayer(this, findViewById(R.id.miniCover))
+                        }
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
         findViewById<View>(R.id.miniPlay).setOnClickListener {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
-        findViewById<View?>(R.id.miniLike)?.setOnClickListener { v ->
+        // build 257: лайк — клик по обложке (сердечко нарисовано поверх неё), отдельной кнопки нет.
+        findViewById<View>(R.id.miniCoverWrap).setOnClickListener { v ->
             val m = controller?.mediaMetadata ?: return@setOnClickListener
             val title = m.title?.toString()?.trim().orEmpty()
             if (title.isEmpty()) return@setOnClickListener
@@ -1676,11 +1770,14 @@ class MainActivity : AppCompatActivity() {
             val saved = Library.like(this, track, x?.getString(Playback.X_PAGE_URL), x?.getString(Playback.X_SOURCE_URL))
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK)
             v.announceForAccessibility(TrackActions.favoriteMessage(saved))
-            v.animate().cancel()
-            v.scaleX=1.16f; v.scaleY=1.16f
-            v.animate().scaleX(1f).scaleY(1f).setDuration(180).start()
+            val badge = findViewById<View>(R.id.miniLikeBadge)
+            badge.animate().cancel()
+            badge.scaleX=1.35f; badge.scaleY=1.35f
+            badge.animate().scaleX(1f).scaleY(1f).setDuration(Ui.FAST)
+                .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
             updateMini()
         }
+        findViewById<View>(R.id.miniPrev).setOnClickListener { Playback.previous(this) }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }
         // Перемотка пальцем прямо по мини-плееру: вся заливка окрашивается до пальца, куда отвёл — с того места и играет.
         MiniBar.attachScrub(
@@ -1696,8 +1793,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun startFadeActivity(intent: Intent) {
         startActivity(intent)
+        // Системный fade не нужен: плавность даёт CoverMotion.enter на следующем экране,
+        // а два fade подряд давали тёмный провал яркости посередине перехода.
         @Suppress("DEPRECATION")
-        overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
+        overridePendingTransition(0, 0)
     }
 
     private fun updateMini() {
@@ -1705,7 +1804,8 @@ class MainActivity : AppCompatActivity() {
         val c = controller
         val has = MiniBar.present(c)
         mini.removeCallbacks(hideMini)
-        if(has) mini.isVisible=true else if(mini.isVisible) mini.postDelayed(hideMini,180)
+        // Появление сдвигом по высоте: страницы над мини-плеером не прыгают.
+        if (has) Ui.expandTo(mini, 58) else if (mini.isVisible) mini.postDelayed(hideMini, 180)
         if (!has || c == null) return
         val m = c.mediaMetadata
         findViewById<TextView>(R.id.miniTitle).apply {
@@ -1716,14 +1816,11 @@ class MainActivity : AppCompatActivity() {
             val sub=listOfNotNull(m.artist,m.albumTitle).joinToString(" · ")
             findViewById<TextView>(R.id.miniArtist).apply { if(text.toString()!=sub) text=sub }
         }
-        findViewById<ImageView?>(R.id.miniLike)?.apply {
+        findViewById<ImageView>(R.id.miniLikeBadge).apply {
             val t = Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
             val saved = t.title.isNotBlank() && Library.isSaved(t)
             setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
-            val idle = com.google.android.material.color.MaterialColors.getColor(
-                this@MainActivity, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF9B97AC.toInt(),
-            )
-            imageTintList = android.content.res.ColorStateList.valueOf(if (saved) Aura.PINK else idle)
+            imageTintList = android.content.res.ColorStateList.valueOf(if (saved) Aura.PINK else 0xFFFFFFFF.toInt())
         }
         findViewById<MaterialButton>(R.id.miniPlay).apply {
             setIconResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
@@ -1731,8 +1828,10 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.miniNext).visibility = if(Playback.hasNext(c)) View.VISIBLE else View.INVISIBLE
         val cover = findViewById<com.google.android.material.imageview.ShapeableImageView>(R.id.miniCover)
-        val art = m.artworkData
-        val url = m.artworkUri?.toString()
+        // Обложка LightAudio с логотипом не показывается: донор или плейсхолдер.
+        val isLightAudio = m.extras?.getString(Playback.X_SOURCE)?.startsWith("LightAudio") == true
+        val art = if (isLightAudio) null else m.artworkData
+        val url = m.artworkUri?.toString()?.takeUnless { Images.isLogoCover(it) }
         val key = art?.let { "${it.size}:${it.contentHashCode()}" } ?: url
         if (key != miniCoverKey) {
             miniCoverKey = key
@@ -1749,7 +1848,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         updateMiniProgress()
-        if (c.isPlaying && mini.isShown) mini.postDelayed(miniTicker, 500)
+        if (c.isPlaying && mini.isShown) mini.postDelayed(miniTicker, 1000)
     }
 
     private var miniCoverKey: String? = null
@@ -1758,9 +1857,9 @@ class MainActivity : AppCompatActivity() {
     private fun miniGlow(b: android.graphics.Bitmap?) {
         val glow = findViewById<View>(R.id.miniGlow)
         if (b == null) { glow.background = null; return }
-        val (c1, c2, c3) = Images.auroraPalette(b)
-        CosmicAuroraHeaderView.setActiveCoverColors(c1, c2, c3)
-        val c = androidx.core.graphics.ColorUtils.setAlphaComponent(c1, 0x80)
+        val palette = Images.auroraPalette(b) // build 257: все шесть цветов
+        CosmicAuroraHeaderView.setActiveCoverColors(palette)
+        val c = androidx.core.graphics.ColorUtils.setAlphaComponent(palette[0], 0x80)
         glow.background = android.graphics.drawable.GradientDrawable().apply {
             gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
             gradientRadius = dp(110).toFloat()
@@ -1918,6 +2017,17 @@ class MainActivity : AppCompatActivity() {
             badgeColor = 0xFFDB2777.toInt(),
         ) { SettingsHub.openAppearanceCategory(this, ::snack) { refreshMusicSettings() } }
 
+        // Настройки Ауры — единственный дом бывшего раздела «Студия» (build 252).
+        val auraSummary = SettingsHub.summarizeStatus(
+            listOf("Тихое движение", "Обычное движение", "Живое движение")
+                .getOrElse(getSharedPreferences("app", 0).getInt("motion12", 1)) { "Обычное движение" },
+            if (Settings.coverSmoke(this)) "Живая аура" else null,
+        )
+        settingRow(
+            playerGroup, R.drawable.ic_headphones, "Настройки Ауры", auraSummary, "",
+            badgeColor = 0xFF8B5CF6.toInt(),
+        ) { AuraSettings.show(this) { refreshMusicSettings() } }
+
         // --- Группа 2: МЕДИАТЕКА И ОФЛАЙН ---
         val smartSummary = SettingsHub.summarizeStatus(
             AuraJam.roomCode()?.let { "Зал $it" },
@@ -2060,6 +2170,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // Выбор Danil: качество звука Rutube (видео не качается, только звуковые сегменты).
+        val rtq = Settings.rutubeQuality(this)
+        settingRow(
+            sources, R.drawable.ic_music_note, "Звук с Rutube", rtq.label, "",
+            badgeColor = 0xFF64748B.toInt(),
+        ) {
+            choose("Звук с Rutube", Settings.RutubeQuality.entries.map { "${it.label} — ${it.hint}" }, rtq.ordinal) {
+                Settings.setRutubeQuality(this, Settings.RutubeQuality.entries[it]); refreshMusicSettings()
+            }
+        }
+
         val appVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         settingRow(
             sources, R.drawable.ic_settings, "О приложении и файлы",
@@ -2084,7 +2205,7 @@ class MainActivity : AppCompatActivity() {
         title: String,
         value: String,
         hint: String,
-        badgeColor: Int = 0xFF6A3DF0.toInt(),
+        badgeColor: Int = 0xFF7C3AED.toInt(),
         onClick: () -> Unit,
     ) {
         if (box.childCount > 0) {

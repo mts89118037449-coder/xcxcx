@@ -76,10 +76,10 @@ object TasteMapSheet {
     )
 
     // Cosmic Neon Aura palette
-    private const val COLOR_TEXT_PRIMARY = 0xFFF8F7FC.toInt()
-    private const val COLOR_TEXT_MUTED = 0xFFB8B3C8.toInt()
+    private const val COLOR_TEXT_PRIMARY = Ui.TEXT
+    private const val COLOR_TEXT_MUTED = Ui.MUTED
     private const val COLOR_GRAD_START = 0xFF7C3AED.toInt()
-    private const val COLOR_GRAD_END = 0xFFEC4899.toInt()
+    private const val COLOR_GRAD_END = Ui.PINK
     private const val COLOR_CARD_BG = 0x16FFFFFF
     private const val COLOR_CARD_STROKE = 0x26FFFFFF
 
@@ -97,7 +97,7 @@ object TasteMapSheet {
         GenreSpec(
             name = GENRE_HIPHOP,
             colorStart = 0xFF8B5CF6.toInt(),
-            colorEnd = 0xFFEC4899.toInt(),
+            colorEnd = Ui.PINK,
             keywords = listOf(
                 "rap", "рэп", "hip-hop", "hip hop", "trap", "трэп", "drill", "дрилл",
                 "phonk", "фонк", "freestyle", "фристайл", "cypher", "lil ", "young ",
@@ -162,7 +162,7 @@ object TasteMapSheet {
         ),
         GenreSpec(
             name = GENRE_POP,
-            colorStart = 0xFFEC4899.toInt(),
+            colorStart = Ui.PINK,
             colorEnd = 0xFFF59E0B.toInt(),
             keywords = listOf(
                 "pop", "поп", "dance", "танц", "the weeknd", "taylor swift", "dua lipa",
@@ -678,7 +678,7 @@ object TasteMapSheet {
         }
         content.addView(LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF312051.toInt(), 0xFF151322.toInt())).apply { cornerRadius = a.dp(20).toFloat() }
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF312051.toInt(), 0xFF151322.toInt())).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
             addView(period)
             addView(stats)
             setOnClickListener { showChoiceSheet(a, "Период", periods.map { it.first to "Время и лидеры" }) { updatePeriod(it) } }
@@ -746,7 +746,7 @@ object TasteMapSheet {
                     ColorUtils.setAlphaComponent(COLOR_GRAD_END, 76),
                 ),
             ).apply {
-                cornerRadius = a.dp(20).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setStroke(a.dp(1), 0x42FFFFFF)
             }
         }
@@ -807,7 +807,7 @@ object TasteMapSheet {
                 gravity = Gravity.CENTER
                 setPadding(a.dp(10), a.dp(13), a.dp(10), a.dp(13))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(18).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                     setColor(COLOR_CARD_BG)
                     setStroke(a.dp(1), COLOR_CARD_STROKE)
                 }
@@ -852,7 +852,7 @@ object TasteMapSheet {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(8))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(18).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                 setColor(COLOR_CARD_BG)
                 setStroke(a.dp(1), COLOR_CARD_STROKE)
             }
@@ -983,7 +983,7 @@ object TasteMapSheet {
                     orientation = LinearLayout.VERTICAL
                     setPadding(a.dp(13), a.dp(11), a.dp(13), a.dp(11))
                     background = GradientDrawable().apply {
-                        cornerRadius = a.dp(15).toFloat()
+                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                         setColor(COLOR_CARD_BG)
                         setStroke(a.dp(1), 0x1EFFFFFF)
                     }
@@ -1050,7 +1050,7 @@ object TasteMapSheet {
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
                     background = GradientDrawable().apply {
-                        cornerRadius = a.dp(15).toFloat()
+                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                         setColor(COLOR_CARD_BG)
                         setStroke(a.dp(1), 0x1EFFFFFF)
                     }
@@ -1135,7 +1135,7 @@ object TasteMapSheet {
                     typeface = fontMed
                     setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7))
                     background = GradientDrawable().apply {
-                        cornerRadius = a.dp(14).toFloat()
+                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                         setColor(ColorUtils.setAlphaComponent(color, 56))
                         setStroke(a.dp(1), ColorUtils.setAlphaComponent(color, 130))
                     }

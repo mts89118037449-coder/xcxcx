@@ -94,6 +94,7 @@ object SleepTimer {
             "45 минут" to "Плавное затухание за 15 с",
             "60 минут" to "Плавное затухание за 15 с",
             "До конца трека" to "Остановится после текущей песни",
+            "Своё время…" to "Колесом: от 5 до 180 минут",
         )
         if (active != null) choices.add(0, "Выключить таймер" to "Сейчас: $active")
         showChoiceSheet(a, "Таймер сна", choices) { idx ->
@@ -109,7 +110,27 @@ object SleepTimer {
                 2 -> { startMinutes(a, 45); snack("Таймер сна: 45 минут") }
                 3 -> { startMinutes(a, 60); snack("Таймер сна: 60 минут") }
                 4 -> { startEndOfTrack(a); snack("Остановится после этого трека") }
+                5 -> showWheel(a, snack)
             }
         }
+    }
+
+    /** Колесо минут: точное время, а не только готовые 15/30/45/60. */
+    private fun showWheel(a: Activity, snack: (String) -> Unit) {
+        val wheel = android.widget.NumberPicker(a).apply {
+            minValue = 5
+            maxValue = 180
+            value = 30
+            wrapSelectorWheel = false
+        }
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
+            .setTitle("Таймер сна, минут")
+            .setView(wheel)
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Включить") { _, _ ->
+                startMinutes(a, wheel.value)
+                snack("Таймер сна: ${wheel.value} минут")
+            }
+            .show()
     }
 }

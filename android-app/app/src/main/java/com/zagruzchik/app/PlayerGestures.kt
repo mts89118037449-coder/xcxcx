@@ -55,11 +55,16 @@ object PlayerGestures {
         onDoubleLike: () -> Unit,
         onSwipeDown: () -> Unit,
         onHorizontal: (Boolean) -> Unit = {},
+        // Сворачивание за пальцем: доля пути 0..1 во время движения и итог при отпускании.
+        onCollapseDrag: (Float) -> Unit = {},
+        onCollapseRelease: (Boolean) -> Unit = {},
     ) {
         val ctx = target.context
         val swipeThresholdPx = ctx.dp(SWIPE_DOWN_DP).toFloat()
         var downX = 0f
         var downY = 0f
+        var downAt = 0L
+        var collapsing = false
         var swipeTriggered = false
 
         val detector = GestureDetector(
@@ -103,9 +108,35 @@ object PlayerGestures {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
+                    downAt = event.eventTime
+                    collapsing = false
                     swipeTriggered = false
                 }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downX
+                    val dy = event.rawY - downY
+                    // Тянем вниз уверенно вертикально — плеер едет за пальцем, а не ждёт отпускания.
+                    if (dy > ctx.dp(24) && dy > kotlin.math.abs(dx) * 1.5f) {
+                        collapsing = true
+                        onCollapseDrag(GestureMath.collapseFraction(dy, ctx.dp(220).toFloat()))
+                        return@setOnTouchListener true
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    if (collapsing) { collapsing = false; onCollapseRelease(false); return@setOnTouchListener true }
+                }
                 MotionEvent.ACTION_UP -> {
+                    if (collapsing) {
+                        collapsing = false
+                        swipeTriggered = true
+                        val dy = event.rawY - downY
+                        val dt = (event.eventTime - downAt).coerceAtLeast(1)
+                        val velocity = dy * 1000f / dt
+                        val fraction = GestureMath.collapseFraction(dy, ctx.dp(220).toFloat())
+                        target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        onCollapseRelease(GestureMath.shouldCollapse(fraction, velocity))
+                        return@setOnTouchListener true
+                    }
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
                     if (!swipeTriggered && kotlin.math.abs(dx)>=ctx.dp(52) &&
@@ -137,7 +168,7 @@ object PlayerGestures {
             typeface = ResourcesCompat.getFont(ctx, R.font.onest_semibold)
             setPadding(ctx.dp(16), ctx.dp(9), ctx.dp(16), ctx.dp(9))
             background = GradientDrawable().apply {
-                cornerRadius = ctx.dp(20).toFloat()
+                cornerRadius = ctx.dp(Ui.RADIUS_L).toFloat()
                 setColor(0xB8161626.toInt())
                 setStroke(ctx.dp(1), 0x44FFFFFF)
             }

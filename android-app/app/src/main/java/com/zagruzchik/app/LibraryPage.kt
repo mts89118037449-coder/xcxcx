@@ -109,7 +109,7 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf,
             0f,
-            intArrayOf(0x00A855F7, 0xD8C084FC.toInt(), 0xFFFF4D94.toInt(), 0x00E879F9),
+            intArrayOf(0x008B5CF6, 0xD8C084FC.toInt(), Ui.PINK, 0x00E879F9),
             floatArrayOf(0f, 0.24f, 0.66f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -119,7 +119,7 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf * 0.80f,
             0f,
-            intArrayOf(0x308B5CF6, 0xE6C084FC.toInt(), 0xFFFF4D94.toInt(), 0x40A855F7),
+            intArrayOf(0x308B5CF6, 0xE6C084FC.toInt(), Ui.PINK, 0x408B5CF6),
             floatArrayOf(0f, 0.35f, 0.72f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -341,7 +341,7 @@ class LibraryPage(
             label.background = if (!active) null else android.graphics.drawable.LayerDrawable(arrayOf(
                 android.graphics.drawable.ColorDrawable(0xFFBB98FF.toInt())
             )).apply { setLayerInset(0,a.dp(9),a.dp(45),a.dp(9),0) }
-            if (active) label.animate().alpha(1f).setDuration(160).start()
+            if (active) label.animate().alpha(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
             else label.alpha = 0.86f
             if (active) label.post { label.requestRectangleOnScreen(android.graphics.Rect(0,0,label.width,label.height)) }
         }
@@ -373,8 +373,31 @@ class LibraryPage(
 
     private fun empty(text: String) {
         content.addView(TextView(a).apply {
-            this.text = if (query.isBlank()) text else "Ничего не найдено"; textSize = 15f; setTextColor(muted); gravity = Gravity.CENTER
+            this.text = if (query.isBlank()) text else "Ничего не найдено по запросу «$query»"; textSize = 15f; setTextColor(muted); gravity = Gravity.CENTER
             setPadding(a.dp(16), a.dp(48), a.dp(16), a.dp(16)); setLineSpacing(0f, 1.3f)
+        })
+        // Одна кнопка по смыслу: пустота без выхода запрещена.
+        content.addView(TextView(a).apply {
+            this.text = if (query.isBlank()) "Найти музыку" else "Сбросить поиск"
+            textSize = 15f; gravity = Gravity.CENTER; isClickable = true; isFocusable = true
+            setTextColor(0xFFE1D5FF.toInt())
+            setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(14).toFloat()
+                setColor(0x26FFFFFF)
+                setStroke(a.dp(1), 0x42FFFFFF)
+            }
+            setOnClickListener {
+                if (query.isNotBlank()) {
+                    a.findViewById<android.widget.EditText?>(R.id.libraryQuery)?.setText("")
+                } else {
+                    // Вкладка «Музыка» — там поиск и подборки.
+                    a.findViewById<PillNav?>(R.id.bottomNav)?.selectedItemId = R.id.nav_music
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = a.dp(8) }
         })
     }
 
@@ -486,6 +509,7 @@ class LibraryPage(
             if (query.isBlank()) content.addView(importCard())
             return empty("Ставьте ♥ песням или перенесите медиатеку из другого сервиса —\nпесни появятся здесь.")
         }
+        actionLine("✦    Твоя аура за месяц · Recap и колода вкуса     ›") { RecapUi.show(a, snack) }
         content.addView(mixCard("Умный микс", "${items.size} треков") {
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
@@ -601,9 +625,15 @@ class LibraryPage(
         if (saved.isEmpty() && downloaded.isEmpty() && derived.isEmpty()) {
             return empty("Добавляйте песни в ♥ или сохраняйте альбомы —\nони появятся здесь.")
         }
-        val grid = GridLayout(a).apply { columnCount = 2 }
-        fun add(title: String, sub: String, cover: String?, click: () -> Unit) {
-            val cell = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(5), 0, a.dp(5), a.dp(18)); isClickable = true; setOnClickListener { click() } }
+        val stack3d = libPrefs.getBoolean("albums_stack3d", false)
+        actionLine(if (stack3d) "▦    Вид: 3D-стопка · переключить в сетку" else "▦    Вид: сетка · переключить в 3D-стопку") {
+            libPrefs.edit().putBoolean("albums_stack3d", !stack3d).apply()
+            refresh(true)
+        }
+        val grid = GridLayout(a).apply { columnCount = if (stack3d) 1 else 2 }
+        fun add(title: String, sub: String, cover: String?, click: (View) -> Unit) {
+            val cell = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(5), 0, a.dp(5), a.dp(18)); isClickable = true }
+            cell.setOnClickListener { click(cell.getChildAt(0)) }
             val img = com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(16).toFloat()).build()
@@ -612,9 +642,19 @@ class LibraryPage(
             cell.addView(img, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(162)))
             cell.addView(TextView(a).apply { text = title; textSize = 14f; typeface = font(R.font.onest_semibold); setTextColor(onSurface); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, a.dp(8), 0, 0) })
             cell.addView(TextView(a).apply { text = sub; textSize = 12f; setTextColor(muted); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-            grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
+            if (stack3d) {
+                // Стопка: карточки перекрывают друг друга с лёгким 3D-наклоном,
+                // нажатие по видимой части работает как раньше.
+                cell.cameraDistance = a.dp(9000).toFloat()
+                cell.rotationX = -7f
+                cell.elevation = a.dp(6).toFloat()
+            }
+            grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
+                width = 0
+                if (stack3d && grid.childCount > 0) topMargin = -a.dp(96)
+            })
         }
-        saved.forEach { al -> add(al.title + if (al.explicit) " 🅴" else "", listOfNotNull(al.artist, al.year).joinToString(" · "), al.cover) { Rows.openAlbum(a, al) } }
+        saved.forEach { al -> add(al.title + if (al.explicit) " 🅴" else "", listOfNotNull(al.artist, al.year).joinToString(" · "), al.cover) { img -> Rows.openAlbum(a, al, img) } }
         downloaded.forEach { j ->
             add(j.title, "скачан · ${songsWord(j.files.size)}", j.coverUrl) {
                 Playback.play(a, j.files.filter { it.mime.startsWith("audio") }.map { it to j.title }, 0)
@@ -666,7 +706,7 @@ class LibraryPage(
             val r = LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = a.dp(76)
                 isClickable = true; isFocusable = true
-                setOnClickListener { a.startActivity(CollectionActivity.playlist(a, p.id)) }
+                setOnClickListener { Rows.openPlaylist(a, p.id, getChildAt(0)) }
                 setOnLongClickListener {
                     libPrefs.edit().putStringSet("pins", if (key in pins) pins - key else pins + key).apply()
                     snack(if (key in pins) "Плейлист откреплён" else "Плейлист закреплён")
@@ -676,7 +716,7 @@ class LibraryPage(
             }
             r.addView(com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(14).toFloat()).build()
+                shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(Ui.RADIUS_M).toFloat()).build()
                 Images.into(this, p.tracks.firstOrNull { it.cover != null }?.cover, R.drawable.ph_cover)
             }, LinearLayout.LayoutParams(a.dp(60), a.dp(60)))
             val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
@@ -718,7 +758,7 @@ class LibraryPage(
             }
             // Обложка подборки — свой оттенок ауры.
             r.addView(FrameLayout(a).apply {
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(AuraColors.at(a, i / 5f), AuraColors.at(a, (i + 2) / 6f))).apply { cornerRadius = a.dp(14).toFloat() }
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(AuraColors.at(a, i / 5f), AuraColors.at(a, (i + 2) / 6f))).apply { cornerRadius = a.dp(Ui.RADIUS_M).toFloat() }
                 addView(ImageView(a).apply { setImageResource(R.drawable.ic_launcher_foreground) }, FrameLayout.LayoutParams(a.dp(60), a.dp(60), Gravity.CENTER))
             }, LinearLayout.LayoutParams(a.dp(60), a.dp(60)))
             val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
@@ -782,7 +822,7 @@ class LibraryPage(
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(16).toFloat()
                     setColor(0x229B5CF6)
-                    setStroke(a.dp(1), 0x55A855F7)
+                    setStroke(a.dp(1), 0x558B5CF6)
                 }
                 setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
                 isClickable = true; isFocusable = true
@@ -817,13 +857,13 @@ class LibraryPage(
     }
 
     companion object {
-        internal const val LIKED_HEART_COLOR = 0xFFFF4D94.toInt()
-        internal const val TAB_ACTIVE_FILL = 0x2A9D4EDD
+        internal const val LIKED_HEART_COLOR = Ui.PINK
+        internal const val TAB_ACTIVE_FILL = 0x2A8B5CF6
         internal const val TAB_ACTIVE_STROKE = 0x88C4B5FD.toInt()
         internal const val TAB_ACTIVE_TEXT = 0xFFFFFFFF.toInt()
         internal const val TAB_INACTIVE_FILL = 0x12FFFFFF
         internal const val TAB_INACTIVE_STROKE = 0x22FFFFFF
-        internal const val TAB_INACTIVE_TEXT = 0xFFB8B3C8.toInt()
+        internal const val TAB_INACTIVE_TEXT = Ui.MUTED
 
         internal fun primaryTabs(): List<Tab> = listOf(Tab.SONGS, Tab.ARTISTS, Tab.ALBUMS, Tab.PLAYLISTS)
         internal fun secondaryTabs(): List<Tab> = listOf(Tab.DOWNLOADED, Tab.HISTORY)

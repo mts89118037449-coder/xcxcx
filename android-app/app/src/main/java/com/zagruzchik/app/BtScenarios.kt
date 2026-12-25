@@ -319,7 +319,7 @@ object BtScenarios {
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(14).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                     setColor(ColorUtils.setAlphaComponent(accent, 210))
                     setStroke(a.dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(ACCENT_LAVENDER, 140))
                 }
@@ -714,7 +714,7 @@ object BtScenarios {
             gravity = Gravity.CENTER
             setPadding(a.dp(16), a.dp(13), a.dp(16), a.dp(13))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 setColor(ColorUtils.setAlphaComponent(accent, 225))
                 setStroke(a.dp(1).coerceAtLeast(1), ColorUtils.setAlphaComponent(ACCENT_LAVENDER, 160))
             }
@@ -747,7 +747,7 @@ object BtScenarios {
                 gravity = Gravity.CENTER
                 setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11))
                 background = GradientDrawable().apply {
-                    cornerRadius = a.dp(14).toFloat()
+                    cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                     setColor(0x18F87171)
                     setStroke(a.dp(1).coerceAtLeast(1), 0x40F87171)
                 }
@@ -782,7 +782,7 @@ object BtScenarios {
 
     private fun glassCardBg(a: Activity, highlighted: Boolean): GradientDrawable =
         GradientDrawable().apply {
-            cornerRadius = a.dp(18).toFloat()
+            cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
             setColor(CARD_BG)
             setStroke(
                 a.dp(1).coerceAtLeast(1),

@@ -44,7 +44,7 @@ class DspEqProcessor : BaseAudioProcessor() {
         private const val TARGET_RMS = 0.16f
         private const val MIN_LEVEL_GAIN = 0.45f
         private const val MAX_LEVEL_GAIN = 2.2f
-        private const val LIMITER_KNEE = 0.88f
+        private const val LIMITER_KNEE = 0.97f // build 258: 0.88 давил пики каждой громкой песни
 
         @Volatile
         private var config = Config()
@@ -373,8 +373,8 @@ class DspEqProcessor : BaseAudioProcessor() {
 
                 l = softLimit(l)
                 r = softLimit(r)
-                out.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-                out.putShort((r * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                out.putShort(kotlin.math.round(l * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                out.putShort(kotlin.math.round(r * 32768f).toInt().coerceIn(-32768, 32767).toShort())
             }
         } else {
             val chCount = channels
@@ -402,7 +402,7 @@ class DspEqProcessor : BaseAudioProcessor() {
                 val lg = if (doLevel) updateLeveler(sumSq * invCh) else 1f
                 for (ch in 0 until chCount) {
                     val y = softLimit(frameBuf[ch] * lg)
-                    out.putShort((y * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                    out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 }
             }
         }

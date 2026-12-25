@@ -181,7 +181,7 @@ object HeadCache {
                     renamed = tmp.renameTo(e.file)
                     if (!renamed) return@withConnection false
                     byKey[key] = e; byId[id] = e; dirty = true
-                    if (code == 206 && n < total) {
+                    if (n < total) { // build 259: и при 200 (LightAudio ломает Range) хвост известен
                         tails[id] = System.currentTimeMillis() to java.util.concurrent.CompletableFuture.completedFuture(s.url)
                     }
                     trim()
@@ -232,8 +232,11 @@ object HeadCache {
             val t = e.track
             // Та же запись, что и начало: тот же источник и тот же размер файла.
             val s = Streams.streamFrom(t, e.where, e.total) ?: throw IOException("Источник больше не отдаёт эту песню")
+            // Build 259: LightAudio Range ломает и отдаёт 200 — totalOf=-1
+            // убивал продолжение до seekable-proxy и запись в память.
+            // Для таких источников доверяем тому же where, 206 не требуем.
             val total = totalOf(s.url, e.headLen)
-            if (total != e.total) throw IOException("Запись у источника изменилась")
+            if (total != e.total && !SeekableStreamDataSource.needsSeekableProxy(s.url)) throw IOException("Запись у источника изменилась")
             runCatching { MediaCache.store(App.instance, t, s) } // целиком — в память: в следующий раз без сети
             s.url
         }
@@ -268,7 +271,7 @@ object HeadCache {
 
 /** Источник данных проигрывателя: «aura://head/…» — начало с телефона, продолжение из сети; всё остальное — как обычно. */
 @UnstableApi
-class AuraDataSourceFactory(ctx: Context) : DataSource.Factory {
+class AuraDataSourceFactory(private val ctx: Context) : DataSource.Factory {
     private val base = DefaultDataSource.Factory(ctx)
     private val directBase = DefaultDataSource.Factory(
         ctx,
@@ -276,7 +279,7 @@ class AuraDataSourceFactory(ctx: Context) : DataSource.Factory {
             .setUserAgent(Http.DESKTOP_UA)
             .setDefaultRequestProperties(mapOf("Accept-Language" to "ru,en;q=0.8")),
     )
-    override fun createDataSource(): DataSource = AuraDataSource(base, directBase)
+    override fun createDataSource(): DataSource = AuraDataSource(base, directBase, ctx)
 }
 
 /**
@@ -340,10 +343,28 @@ private class Chunked(private val base: DataSource.Factory, private val listener
     }
 }
 
+/**
+ * Адрес того же HLS-сегмента Rutube только со звуком: segment-3-v1-a1.ts -> segment-3-a1.ts.
+ * null — это не сегмент Rutube, адрес не трогаем.
+ */
+internal fun rutubeAudioSegment(uri: Uri): Uri? {
+    val path = rutubeAudioSegmentPath(uri.host, uri.path) ?: return null
+    return uri.buildUpon().path(path).build()
+}
+
+/** Тот же адрес сегмента только со звуком, строкой (для тестов). null — не сегмент Rutube. */
+internal fun rutubeAudioSegmentPath(host: String?, path: String?): String? {
+    if (host == null || path == null) return null
+    if (!host.endsWith("rtbcdn.ru") && !host.endsWith("rutube.ru")) return null
+    val m = Regex("""segment-(\d+)-v\d+-a(\d+)\.ts$""").find(path) ?: return null
+    return path.replace(m.value, "segment-${m.groupValues[1]}-a${m.groupValues[2]}.ts")
+}
+
 @UnstableApi
 private class AuraDataSource(
     private val base: DataSource.Factory,
     private val directBase: DataSource.Factory = base,
+    private val ctx: Context? = null,
 ) : DataSource {
     private val listeners = mutableListOf<TransferListener>()
     private var plain: DataSource? = null      // обычная ссылка/файл
@@ -369,6 +390,22 @@ private class AuraDataSource(
                 return c.open(dataSpec.uri, dataSpec.position, dataSpec.length)
             }
             val factory = if (Http.shouldBypassVpn(dataSpec.uri.toString())) directBase else base
+            // Rutube: видео не качаем вообще. В манифесте отдельной аудиодорожки нет, сегменты
+            // мультиплексированы (segment-N-v1-a1.ts = видео+звук), но на CDN рядом лежит тот же
+            // сегмент только со звуком — segment-N-a1.ts (замер 20.12.2026 на четырёх клипах:
+            // 720p сегмент 4 с = 740–1745 КБ, только звук = 94–106 КБ, тот же AAC).
+            // Переписываем адрес сегмента; если CDN вдруг не отдаст звуковой — честный откат на обычный.
+            val audioOnly = rutubeAudioSegment(dataSpec.uri)
+            if (audioOnly != null) {
+                val d = factory.createDataSource().also { ds -> listeners.forEach(ds::addTransferListener) }
+                try {
+                    val len = d.open(dataSpec.buildUpon().setUri(audioOnly).build())
+                    plain = d
+                    return len
+                } catch (e: IOException) {
+                    runCatching { d.close() }
+                }
+            }
             val d = factory.createDataSource().also { ds -> listeners.forEach(ds::addTransferListener) }
             plain = d
             return d.open(dataSpec)
@@ -405,7 +442,16 @@ private class AuraDataSource(
                 c.open(url, pos, remaining)
             } else {
                 val urlStr = url.toString()
-                val d = (if (Http.shouldBypassVpn(urlStr)) directBase else base).createDataSource()
+                // Build 257, корневая причина «LightAudio не мотается»: начало
+                // песни играло с телефона (aura://head), а продолжение шло
+                // обычным Range-запросом — LightAudio его ломает, и перемотка
+                // за пределы начала умирала. Теперь продолжение таких
+                // источников — через локальный seekable-файл, как и прямая ссылка.
+                val d = if (ctx != null && SeekableStreamDataSource.needsSeekableProxy(urlStr)) {
+                    SeekableStreamDataSource.Factory(ctx).createDataSource()
+                } else {
+                    (if (Http.shouldBypassVpn(urlStr)) directBase else base).createDataSource()
+                }
                 upstream = d
                 val request = DataSpec.Builder().setUri(url).setPosition(pos).setLength(remaining)
                 Http.refererFor(urlStr)?.let { ref ->

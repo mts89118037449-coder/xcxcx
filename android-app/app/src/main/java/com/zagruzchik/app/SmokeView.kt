@@ -122,6 +122,18 @@ class SmokeView(ctx: Context) : View(ctx) {
         }
     }
 
+    private var ecoCheckedAt = 0L
+    private var ecoValue = false
+    /** Эко-режим с кэшем на 5 секунд: проверка батареи каждый кадр не нужна. */
+    private fun ecoCached(): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now - ecoCheckedAt > 5_000L) {
+            ecoCheckedAt = now
+            ecoValue = runCatching { BatteryEcoMode.isEcoActive(context) }.getOrDefault(false)
+        }
+        return ecoValue
+    }
+
     private fun stopTicks() {
         removeCallbacks(nextFrame)
         tickScheduled = false
@@ -286,7 +298,8 @@ class SmokeView(ctx: Context) : View(ctx) {
         }
         if (hasWindowFocus() && (playing || kotlin.math.abs(level - target) > 0.01f)) {
             val elapsed = SystemClock.uptimeMillis() - lastDrawMs
-            val delayMs = computeNextFrameDelayMs(elapsed)
+            // Батарея: при низком заряде дым идёт на 20 fps вместо 30, вид тот же.
+            val delayMs = computeNextFrameDelayMs(elapsed, ecoCached())
             if (!tickScheduled) {
                 tickScheduled = true
                 postDelayed(nextFrame, delayMs)
@@ -364,10 +377,13 @@ class SmokeView(ctx: Context) : View(ctx) {
 
         // Меньше и мельче клубов: каждый — слой поверх всего экрана, и десятки таких слоёв на кадр давали зависания
         // при переходе в плеер (журнал 17.11: «ЗАВИСАНИЕ ИНТЕРФЕЙСА 2,5–7 с: HardwareRenderer»).
-        @JvmStatic internal fun computeNextFrameDelayMs(elapsedMs: Long): Long =
-            (MIN_FRAME_MS - elapsedMs).coerceIn(1L, MIN_FRAME_MS)
+        @JvmStatic internal fun computeNextFrameDelayMs(elapsedMs: Long, eco: Boolean = false): Long {
+            val frameMs = if (eco) ECO_FRAME_MS else MIN_FRAME_MS
+            return (frameMs - elapsedMs).coerceIn(1L, frameMs)
+        }
 
         private const val MIN_FRAME_MS = 32L
+        private const val ECO_FRAME_MS = 50L
         private const val COUNT = 16
         private const val EDGES = 12
     }

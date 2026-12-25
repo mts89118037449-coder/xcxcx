@@ -28,12 +28,12 @@ import java.util.Locale
  */
 object QueueSheet {
 
-    private const val ON_SURFACE = 0xFFF8F7FC.toInt()
-    private const val MUTED = 0xFFB8B3C8.toInt()
+    private const val ON_SURFACE = Ui.TEXT
+    private const val MUTED = Ui.MUTED
     private const val CARD_BG = 0xCC141024.toInt()
-    private const val CARD_STROKE = 0x289D4EDD
+    private const val CARD_STROKE = 0x288B5CF6
     private const val ACCENT_LAVENDER = 0xFFC4B5FD.toInt()
-    private const val ACCENT_PINK = 0xFFFF4D94.toInt()
+    private const val ACCENT_PINK = Ui.PINK
 
     fun show(a: Activity, snack: (String) -> Unit) {
         val dlg = BottomSheetDialog(a)
@@ -74,8 +74,8 @@ object QueueSheet {
             if (fontMed != null) typeface = fontMed
             setPadding(a.dp(13), a.dp(7), a.dp(13), a.dp(7))
             background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
-                setColor(0x389D4EDD)
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
+                setColor(0x388B5CF6)
                 setStroke(a.dp(1).coerceAtLeast(1), 0x88C4B5FD.toInt())
             }
             setOnClickListener {
@@ -137,14 +137,14 @@ object QueueSheet {
                     background = if (isCurrent) {
                         GradientDrawable(
                             GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(0x3C9D4EDD, 0x26FF4D94),
+                            intArrayOf(0x3C8B5CF6, 0x26FF4D94),
                         ).apply {
-                            cornerRadius = a.dp(14).toFloat()
+                            cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                             setStroke(a.dp(1).coerceAtLeast(1), 0x70C4B5FD)
                         }
                     } else {
                         GradientDrawable().apply {
-                            cornerRadius = a.dp(14).toFloat()
+                            cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                             setColor(CARD_BG)
                             setStroke(a.dp(1).coerceAtLeast(1), CARD_STROKE)
                         }

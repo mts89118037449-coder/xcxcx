@@ -44,7 +44,7 @@ fun View.auraSnack(
     val sbView = snackbar.view
     sbView.backgroundTintList = null
     sbView.background = GradientDrawable().apply {
-        cornerRadius = ctx.dp(18).toFloat()
+        cornerRadius = ctx.dp(Ui.RADIUS_L).toFloat()
         setColor(0xF0161624.toInt())
         setStroke(ctx.dp(1), 0x38A03EE0)
     }

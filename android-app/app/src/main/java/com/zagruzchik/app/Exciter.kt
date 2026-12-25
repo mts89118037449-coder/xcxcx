@@ -54,9 +54,9 @@ class Exciter : BaseAudioProcessor() {
 
     private fun softLimit(x: Float): Float {
         val ax = abs(x)
-        if (ax <= 0.85f) return x
-        val over = ax - 0.85f
-        val limited = 0.85f + 0.15f * (over / (over + 0.15f))
+        if (ax <= 0.97f) return x // build 258
+        val over = ax - 0.97f
+        val limited = 0.97f + 0.03f * (over / (over + 0.03f))
         return if (x >= 0f) limited else -limited
     }
 
@@ -100,8 +100,8 @@ class Exciter : BaseAudioProcessor() {
 
                 yL = softLimit(yL)
                 yR = softLimit(yR)
-                out.putShort((yL * 32767f).toInt().toShort())
-                out.putShort((yR * 32767f).toInt().toShort())
+                out.putShort(kotlin.math.round(yL * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                out.putShort(kotlin.math.round(yR * 32768f).toInt().coerceIn(-32768, 32767).toShort())
             }
         } else {
             var ch = 0
@@ -112,7 +112,7 @@ class Exciter : BaseAudioProcessor() {
                 val driven = high * 3.8f
                 val shaped = driven / (1f + abs(driven))
                 val y = softLimit(s + adaptive(mix, abs(high)) * (shaped - high * 0.45f))
-                out.putShort((y * 32767f).toInt().toShort())
+                out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 ch = if (ch + 1 >= channels) 0 else ch + 1
             }
         }

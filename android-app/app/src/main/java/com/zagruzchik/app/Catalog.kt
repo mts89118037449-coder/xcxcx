@@ -37,7 +37,14 @@ object Catalog {
     private fun <T : Any> cached(key: String, ttlMin: Int, load: () -> T): T {
         cache[key]?.takeIf { System.currentTimeMillis() - it.time < ttlMin * 60_000L }?.let { return it.value as T }
         if (Http.isOffline) return load() // с телефона — не запоминаем, сразу после этого придёт свежее
-        return load().also { if (!(it is List<*> && it.isEmpty())) cache[key] = Cached(System.currentTimeMillis(), it) }
+        return load().also {
+            if (!(it is List<*> && it.isEmpty())) {
+                // Кэш не растёт вечно: протухшее выкидываем, потолок 200 записей.
+                if (cache.size > 200) cache.entries.removeIf { e -> System.currentTimeMillis() - e.value.time > 60 * 60_000L }
+                if (cache.size > 200) cache.clear()
+                cache[key] = Cached(System.currentTimeMillis(), it)
+            }
+        }
     }
 
     // ---------------- Главная ----------------
@@ -104,7 +111,7 @@ object Catalog {
 
     // ---------------- Поиск ----------------
 
-    fun searchArtists(q: String): List<Artist> = cached("sa:$q", 30) { artists(Http.json("$DZ/search/artist?limit=8&q=" + Http.enc(q)).optJSONArray("data")) }
+    fun searchArtists(q: String): List<Artist> = cached("sa2:$q", 30) { artists(Http.json("$DZ/search/artist?limit=20&q=" + Http.enc(q)).optJSONArray("data")) }
 
     fun searchAlbums(q: String): List<Album> = cached("sal:$q", 30) {
         albums(Http.json("$DZ/search/album?limit=12&q=" + Http.enc(q)).optJSONArray("data")).let(::uncensoredFirst)
@@ -112,16 +119,68 @@ object Catalog {
 
     // ---------------- Исполнитель и альбом ----------------
 
-    fun artist(id: Long): ArtistPage = cached("artist:$id", 30) {
+    fun artist(id: Long): ArtistPage = cached("artist:v2:$id", 30) {
         val a = pool.submit<JSONObject> { Http.json("$DZ/artist/$id") }
-        val top = pool.submit<List<Track>> { deezerTracks("$DZ/artist/$id/top?limit=20") }
+        // Берём с запасом и сами сортируем по популярности (rank): порядок ответа каталога не гарантия.
+        val top = pool.submit<List<Track>> { deezerTracks("$DZ/artist/$id/top?limit=50") }
         val albums = pool.submit<List<Album>> { albums(Http.json("$DZ/artist/$id/albums?limit=50").optJSONArray("data")) }
         val related = pool.submit<List<Artist>> { artists(Http.json("$DZ/artist/$id/related?limit=12").optJSONArray("data")) }
         val o = a.get()
         o.optJSONObject("error")?.let { throw UserError("Исполнитель не найден") }
         val me = artist(o)
+        // Популярное для России честнее у Яндекса: Deezer ушёл из РФ, его топ русских артистов выглядит рандомом.
+        val yandexTop = submit { yandexPopular(me.name) }
         val al = runCatching { albums.get() }.getOrDefault(emptyList()).map { if (it.artist.isEmpty()) it.copy(artist = me.name) else it }
-        ArtistPage(me, runCatching { top.get() }.getOrDefault(emptyList()), uncensoredFirst(al), runCatching { related.get() }.getOrDefault(emptyList()))
+        val deezerTop = popularOrder(runCatching { top.get() }.getOrDefault(emptyList()), me.name)
+        val popular = mergePopular(runCatching { yandexTop.get() }.getOrDefault(emptyList()), deezerTop)
+        ArtistPage(me, popular, uncensoredFirst(al), runCatching { related.get() }.getOrDefault(emptyList()))
+    }
+
+    /**
+     * «Популярное» без рандома: сначала самые популярные по rank каталога, дубли версий убираем
+     * (без цензуры важнее), чужих исполнителей с тем же названием песни не показываем.
+     */
+    internal fun popularOrder(list: List<Track>, artistName: String): List<Track> {
+        val mine = list.filter { t ->
+            val main = t.artist.split(Regex("""\s*(,|&| feat\.? | ft\.? | x | и )\s*""", RegexOption.IGNORE_CASE)).first().trim()
+            Match.norm(main) == Match.norm(artistName) || artistMatchesQuery(artistName, main)
+        }.ifEmpty { list }
+        val byTitle = LinkedHashMap<String, Track>()
+        for (t in mine.sortedByDescending { it.popularity }) {
+            val k = Match.base(t.title)
+            val prev = byTitle[k]
+            if (prev == null || (t.explicit && !prev.explicit)) byTitle[k] = t
+        }
+        // Порядок — по популярности, а не по месту в ответе и не по алфавиту.
+        return byTitle.values.sortedByDescending { it.popularity }.take(20)
+    }
+
+    /** Яндекс задаёт порядок популярности, Deezer дополняет обложку, превью и explicit той же песни. */
+    internal fun mergePopular(yandex: List<Track>, deezer: List<Track>): List<Track> {
+        if (yandex.isEmpty()) return deezer
+        val byTitle = deezer.associateBy { Match.base(it.title) }
+        val merged = yandex.map { t ->
+            val d = byTitle[Match.base(t.title)]
+            if (d == null) t else t.copy(
+                cover = t.cover ?: d.cover, preview = d.preview,
+                explicit = t.explicit || d.explicit, popularity = d.popularity,
+            )
+        }
+        return merged.distinctBy { Match.base(it.title) }.take(20)
+    }
+
+    /** Популярные треки исполнителя из Яндекс Музыки (popularTracks), порядок — как отдаёт Яндекс. */
+    private fun yandexPopular(name: String): List<Track> {
+        val search = Http.json("https://api.music.yandex.net/search?type=artist&page=0&text=" + Http.enc(name))
+        val results = search.optJSONObject("result")?.optJSONObject("artists")?.optJSONArray("results") ?: return emptyList()
+        val candidates = (0 until results.length()).map { results.getJSONObject(it) }
+            .filter { Match.norm(it.optString("name")) == Match.norm(name) || artistMatchesQuery(name, it.optString("name")) }
+        // Тёзок много: берём того, у кого больше слушателей, а не первого в выдаче.
+        val best = candidates.maxByOrNull { it.optInt("likesCount") + (it.optJSONObject("counts")?.optInt("directAlbums") ?: 0) } ?: return emptyList()
+        val artistId = best.optString("id").takeIf { it.isNotEmpty() } ?: return emptyList()
+        val info = Http.json("https://api.music.yandex.net/artists/$artistId/brief-info")
+        val tracks = info.optJSONObject("result")?.optJSONArray("popularTracks") ?: return emptyList()
+        return (0 until tracks.length()).map { YandexSource.track(tracks.getJSONObject(it)) }
     }
 
     internal fun artistMatchesQuery(query: String, candidate: String): Boolean {
@@ -139,8 +198,9 @@ object Catalog {
         val main = name.split(Regex("""\s*(,|&| feat\.? | ft\.? | x | и )\s*""", RegexOption.IGNORE_CASE)).first().trim()
         if (main.isEmpty()) return null
         val found = searchArtists(main)
-        return found.firstOrNull { Match.norm(it.name) == Match.norm(main) }
-            ?: found.firstOrNull { artistMatchesQuery(main, it.name) }
+        // Тёзок в каталоге много: популярное чужого тёзки выглядит рандомом, берём самого слушаемого.
+        return found.filter { Match.norm(it.name) == Match.norm(main) }.maxByOrNull { it.fans }
+            ?: found.filter { artistMatchesQuery(main, it.name) }.maxByOrNull { it.fans }
     }
 
     /** Треки альбома. Альбом из чарта Apple сначала находим в Deezer (версию без цензуры — в приоритете). */
@@ -185,8 +245,9 @@ object Catalog {
         val played = exclude.map { Match.base(it.title) + "|" + Match.norm(it.artist) }.toHashSet()
         val list = deezerTracks("$DZ/artist/${a.id}/radio?limit=40")
         // Пропускаемое не предлагаем; исполнители, которых слушаете чаще, — ближе к началу.
-        val fresh = list.filter { played.add(Match.base(it.title) + "|" + Match.norm(it.artist)) && !Taste.disliked(it) }.take(15)
-        return Taste.smart(fresh) { it }
+        val fresh = list.filter { played.add(Match.base(it.title) + "|" + Match.norm(it.artist)) && !Taste.disliked(it) }.take(30)
+        // Радио одного артиста не должно быть пачкой того же артиста: потолок 3 и кулдаун между повторами.
+        return Reco.spacedCap(Taste.smart(fresh) { it }, maxPerArtist = 3, minGap = 3).take(15)
     }
 
     private val covers = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -195,6 +256,7 @@ object Catalog {
         val k = Library.key(t)
         covers[k]?.let { return it.ifEmpty { null } }
         val c = runCatching { enrich(t.copy(cover = null)).cover }.getOrElse { return null } // сеть не ответила — попробуем в другой раз
+        if (covers.size > 500) covers.clear() // потолок: ссылки на обложки не копим вечно
         covers[k] = c.orEmpty()
         return c
     }

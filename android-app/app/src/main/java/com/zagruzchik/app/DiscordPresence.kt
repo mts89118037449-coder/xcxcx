@@ -947,7 +947,7 @@ object DiscordPresence {
 
     private fun glassCardBg(a: Activity): GradientDrawable =
         GradientDrawable().apply {
-            cornerRadius = a.dp(18).toFloat()
+            cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
             setColor(CARD_BG)
             setStroke(a.dp(1).coerceAtLeast(1), CARD_STROKE)
         }

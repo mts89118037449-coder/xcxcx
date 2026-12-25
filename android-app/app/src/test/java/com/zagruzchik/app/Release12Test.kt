@@ -5,16 +5,16 @@ import org.junit.Assert.*
 import org.json.JSONObject
 
 class Release12Test {
-    private fun sample(name:String,bpm:Int,bass:Float)=AuraStudio.Sound(Track(name,name),bpm,bass,setOf("рок"))
+    private fun sample(name:String,bpm:Int,bass:Float)=AuraSettings.Sound(Track(name,name),bpm,bass,setOf("рок"))
     @Test fun similarSound() {
         val a=sample("A",100,0.2f)
-        assertTrue(AuraStudio.similarity(a,sample("B",101,0.22f))>AuraStudio.similarity(a,sample("C",157,0.8f)))
+        assertTrue(AuraSettings.similarity(a,sample("B",101,0.22f))>AuraSettings.similarity(a,sample("C",157,0.8f)))
     }
     @Test fun djOrder() {
         val a=sample("A",101,0.2f)
         val b=sample("B",104,0.25f)
         val c=sample("C",160,0.7f)
-        assertEquals(listOf(b.song,c.song),AuraStudio.sequence(a,listOf(c,b,b,a),true))
+        assertEquals(listOf(b.song,c.song),AuraSettings.sequence(a,listOf(c,b,b,a),true))
     }
     @Test fun privatePlaylist() {
         val song=Track("Title","Artist",url="https://example.org/?secret=123",cover="https://example.org/private")

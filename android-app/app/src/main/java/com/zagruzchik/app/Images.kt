@@ -37,6 +37,9 @@ object Images {
         else -> 1024
     }
 
+    /** Система просит память — отдаём половину кэша обложек, а не ждём убийства процесса. */
+    fun trimMemory() { memory.trimToSize(memory.size() / 2) }
+
     fun cached(url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
         return listOf(1024, 512, 256, 128).firstNotNullOfOrNull { memory.get(keyOf(url, it)) }
@@ -180,8 +183,14 @@ object Images {
     private val coverPending = HashMap<String, MutableList<(String?) -> Unit>>()
 
     /**
-     * Универсальный поиск HD-обложки по названию и исполнителю — не зависит от источника аудио.
-     * Каскад: запомненная ссылка → Deezer (cover_xl/cover_big) → Apple iTunes (600×600).
+     * Донор обложек: нормальная обложка для любого трека, даже если у источника
+     * звука её нет или она с логотипом сайта (LightAudio). Не зависит от источника
+     * аудио, работает асинхронно (resolveCover), старт трека не тормозит:
+     * пока донор ищет, на экране плейсхолдер или каталожная картинка.
+     * Каскад по качеству и доступности без VPN:
+     * запомненная ссылка (кэш) → Deezer cover_xl → iTunes 600×600 →
+     * Яндекс Музыка (русские треки, без VPN) → MusicBrainz/Cover Art Archive.
+     * Найденное кэшируется в artworkLinks, сеть повторно не дёргаем.
      */
     internal fun artworkKey(t:Track):String {
         val isrc=t.isrc?.uppercase()?.replace("-","")?.takeIf { it.matches(Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")) }
@@ -196,7 +205,8 @@ object Images {
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) return null
         val q = listOf(t.artist, Match.base(t.title).ifEmpty { t.title }).filter { it.isNotBlank() }.joinToString(" ").trim()
         if (q.isEmpty()) return null
-        val found = (if(!t.isrc.isNullOrBlank()) ArchiveArtwork.find(t) else null) ?: findDeezerCover(t, q) ?: findItunesCover(t, q)
+        val found = findDeezerCover(t, q) ?: findItunesCover(t, q) ?: findYandexCover(t, q)
+            ?: ArchiveArtwork.find(t) ?: ArchiveArtwork.findBySearch(t)
         if (!found.isNullOrBlank()) {
             rememberArtwork("hd:$key", found)
             rememberArtwork(Library.key(t), found)
@@ -246,6 +256,28 @@ object Images {
         bestUrl
     }.getOrNull()
 
+    /** Яндекс Музыка: обложки русских треков, которых нет в Deezer/iTunes. Работает без VPN. */
+    private fun findYandexCover(t: Track, query: String): String? = runCatching {
+        val arr = org.json.JSONObject(Http.get(
+            "https://api.music.yandex.net/search?type=track&page=0&text=${Http.enc(query)}", timeoutMs = 4500))
+            .optJSONObject("result")?.optJSONObject("tracks")?.optJSONArray("results")
+            ?: return@runCatching null
+        var bestUrl: String? = null
+        var bestScore = Int.MIN_VALUE
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = o.optString("title")
+            val artist = o.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty()
+            if (!TrackMatcher.sameVersion(t.title, title)) continue
+            val sc = Match.score(t, title, artist, (o.optLong("durationMs") / 1000L).toInt()) ?: continue
+            val uri = o.optString("coverUri").ifBlank { null }
+                ?: o.optJSONObject("albums")?.optString("coverUri")?.ifBlank { null }
+                ?: continue
+            if (sc > bestScore) { bestScore = sc; bestUrl = "https://" + uri.replace("%%", "400x400") }
+        }
+        bestUrl
+    }.getOrNull()
+
     fun resolveCover(t: Track, onFound: (String?) -> Unit) {
         if (t.title.isBlank()) { onFound(null); return }
         val key = artworkKey(t)
@@ -281,16 +313,23 @@ object Images {
                 if (previousSize == null) view.alpha = 0.4f
                 view.setImageBitmap(it)
                 onReady(it)
-                view.animate().alpha(1f).setDuration(160).start()
+                view.animate().alpha(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
             }
         }
     }
 
-    /** Обложка трека с универсальным фолбэком (Deezer → iTunes HD), если у источника нет картинки или она не загрузилась. */
+    /** Источники, чья обложка с логотипом сайта: такую не показываем, достаёт донор. */
+    internal fun isLogoCover(url: String?): Boolean {
+        val u = url?.lowercase() ?: return false
+        return "lightaudio" in u || "ligaudio" in u
+    }
+
+    /** Обложка трека от донора, если у источника нет картинки, она с логотипом или не загрузилась. */
     fun intoTrack(view: ImageView, t: Track, placeholder: Int, onReady: (Bitmap) -> Unit = {}) {
         val artKey = Library.key(t)
-        val hd = trackArtwork("hd:$artKey")
-        val original = t.cover?.takeIf { it.isNotBlank() } ?: trackArtwork(artKey)
+        val hd = trackArtwork("hd:$artKey")?.takeUnless { isLogoCover(it) }
+        val original = t.cover?.takeIf { it.isNotBlank() && !isLogoCover(it) }
+            ?: trackArtwork(artKey)?.takeUnless { isLogoCover(it) }
         val initial = hd ?: original
         fun fallback() {
             val marker = "resolve:$artKey"
@@ -317,7 +356,7 @@ object Images {
     }
 
     fun palette(b: Bitmap): List<Pair<Int, Float>> {
-        val n = 24
+        val n = 48 // build 259: тонкая надпись-акцент не растворяется при даунскейле
         val small = runCatching { Bitmap.createScaledBitmap(b, n, n, true) }.getOrNull() ?: return emptyList()
         val px = IntArray(n * n)
         try { small.getPixels(px, 0, n, 0, 0, n, n) } finally { if (small !== b) small.recycle() }
@@ -326,6 +365,9 @@ object Images {
 
     /** Цвета авроры в порядке доли на обложке. Монохром сохраняет нейтральный тон. */
     fun auroraPalette(b: Bitmap): IntArray {
+        // Build 257: до шести цветов обложки. Цветов мало — добиваем
+        // сероватым и фирменным фиолетовым, а не дублем первого (Danil:
+        // чёрный+красный+белый прожектор давал только красные лучи).
         val colors = palette(b).map { it.first }
         val first = colors.firstOrNull() ?: run {
             val small = Bitmap.createScaledBitmap(b, 1, 1, true)
@@ -336,8 +378,18 @@ object Images {
                 android.graphics.Color.blue(pixel) * 11) / 100
             android.graphics.Color.rgb(gray, gray, gray)
         }
-        val second = colors.getOrElse(1) { first }
-        return intArrayOf(first, second, colors.getOrElse(2) { first })
+        // Build 259: самый насыщенный цвет (малый акцент-надпись) — в первый
+        // слот, самый сильный луч; иначе он тонет в весе 0.24-0.30.
+        fun chroma(c: Int): Int { val r=(c ushr 16) and 0xFF; val g=(c ushr 8) and 0xFF; val b=c and 0xFF; return maxOf(r,g,b)-minOf(r,g,b) }
+        val ordered = colors.sortedByDescending { if (chroma(it) >= 90) chroma(it) else -1 }
+        val accent = ordered.firstOrNull()?.takeIf { chroma(it) >= 90 }
+        fun mixGray(c: Int, k: Float): Int { val r=(c ushr 16) and 0xFF; val g=(c ushr 8) and 0xFF; val b=c and 0xFF; val gray=(r*30+g*59+b*11)/100;
+            fun m(v:Int)=(v+(gray-v)*k).toInt().coerceIn(0,255); return (0xFF shl 24) or (m(r) shl 16) or (m(g) shl 8) or m(b) }
+        // При акценте филлеры — его приглушённые варианты, а не фирменный
+        // фиолетовый, который топил акцент на нейтральной обложке.
+        val fallbacks = if (accent != null) intArrayOf(0xFF9B97AC.toInt(), mixGray(accent,0.55f), mixGray(accent,0.3f), 0xFF6B7280.toInt(), mixGray(accent,0.7f))
+            else intArrayOf(0xFF9B97AC.toInt(), Ui.VIOLET, 0xFFC4B5FD.toInt(), 0xFF6B7280.toInt(), Ui.VIOLET)
+        return IntArray(6) { i -> ordered.getOrElse(i) { if (i == 0) first else fallbacks[i - 1] } }
     }
 
     /** Основной цвет картинки (по площади, без грязного смешивания противоположных цветов) — для фона плеера. */
@@ -366,7 +418,7 @@ object Images {
 }
 
 /**
- * Пропорциональная палитра обложки: до 3 основных оттенков с их долей площади (сумма = 1f).
+ * Пропорциональная палитра обложки: до 6 основных оттенков с их долей площади (сумма = 1f).
  * Вес пикселя почти линейный по площади (не chroma²), чтобы 70% изумрудного зелёного
  * всегда доминировали над 30% яркого оранжевого, но второй цвет сохранялся пропорционально.
  */
@@ -380,6 +432,7 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
     var totalW = 0f
     var colorfulCount = 0
     var vividCount = 0
+    var neutralW = 0f; var neutralR = 0f; var neutralG = 0f; var neutralB = 0f
     for (p in px) {
         val cr = (p ushr 16) and 0xFF
         val cg = (p ushr 8) and 0xFF
@@ -387,7 +440,12 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
         val mx = maxOf(cr, cg, cb)
         val mn = minOf(cr, cg, cb)
         val chroma = mx - mn
-        if (chroma < 30 || mx < 28) continue
+        if (chroma < 30 || mx < 28) {
+            // Белый/серый свет на обложке — тоже цвет луча (прожектор Danil),
+            // а не мусор: копим нейтральный кластер отдельно.
+            if (mx >= 120 && chroma < 40) { neutralW += 1f; neutralR += cr; neutralG += cg; neutralB += cb }
+            continue
+        }
         colorfulCount++
         if (chroma >= 75) vividCount++
         val hue = coverHueDegrees(cr, cg, cb, mx, chroma)
@@ -402,17 +460,17 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
     }
     // Если цветных точек меньше 5% (и ярких неоновых меньше 1.5%) — обложка ч/б или серая:
     // не раздуваем 3 пикселя кожи/шума на весь экран в бежевый дым, оставляем чистый серебристый.
-    if (totalW <= 0f || (colorfulCount < px.size * 0.05f && vividCount < px.size * 0.015f)) return emptyList()
+    if (totalW <= 0f || (colorfulCount < px.size * 0.02f && vividCount < px.size * 0.006f)) return emptyList() // build 259: малый акцент любого оттенка не выбрасываем
 
     val used = BooleanArray(bins)
     val clusters = mutableListOf<Pair<Int, Float>>()
-    repeat(3) {
+    repeat(6) {
         var best = -1
         var bestW = 0f
         for (i in 0 until bins) {
             if (!used[i] && w[i] > bestW) { bestW = w[i]; best = i }
         }
-        if (best < 0 || bestW / totalW < 0.08f) return@repeat
+        if (best < 0 || bestW / totalW < 0.015f) return@repeat // build 259
         var cw = 0f; var cr = 0f; var cg = 0f; var cb = 0f
         for (d in -1..1) {
             val j = (best + d + bins) % bins
@@ -428,6 +486,12 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
                 ((cb / cw).toInt().coerceIn(0, 255))
             clusters += rgb to cw
         }
+    }
+    if (neutralW > px.size * 0.03f) {
+        val rgb = (0xFF shl 24) or (((neutralR / neutralW).toInt().coerceIn(0, 255)) shl 16) or
+            (((neutralG / neutralW).toInt().coerceIn(0, 255)) shl 8) or ((neutralB / neutralW).toInt().coerceIn(0, 255))
+        // Нейтральный — вторым: красный луч + белый луч, как на обложке.
+        clusters.add(minOf(1, clusters.size), rgb to neutralW)
     }
     if (clusters.isEmpty()) return emptyList()
     val sum = clusters.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1f)

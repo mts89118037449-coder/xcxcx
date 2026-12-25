@@ -11,6 +11,12 @@ import org.json.JSONObject
 object VpnSourceMemory {
     private const val PREFS_NAME = "vpn_source_memory"
     private const val KEY_STATS = "stats_v1"
+    private const val KEY_ARTIST_FAILS = "artist_fails_v1"
+    private const val KEY_ARTIST_QUALITY = "artist_quality_v1"
+    // Умный автоподбор: источник три раза подряд дал битый/пустой результат по артисту —
+    // для этого артиста он уходит во второй проход на неделю. Интерфейс об этом молчит.
+    internal const val ARTIST_FAIL_LIMIT = 3
+    internal const val ARTIST_BLOCK_MS = 7L * 24 * 60 * 60 * 1000
 
     internal const val COOLDOWN_2_FAILS_MS = 90_000L
     internal const val COOLDOWN_3_PLUS_FAILS_MS = 3L * 60_000L
@@ -30,6 +36,10 @@ object VpnSourceMemory {
 
     private val lock = Any()
     private val stats = HashMap<String, SourceHealth>()
+    // Ключ: артист|источник, значение: серия неудач и срок паузы.
+    private val artistFails = HashMap<String, Pair<Int, Long>>()
+    // Память качества: артист|источник -> (лучший kbps, сколько раз давал >=256). Стабильно 320 — идём сразу туда.
+    private val artistQuality = HashMap<String, Pair<Int, Int>>()
     private var loaded = false
 
     @Volatile private var transport = "unknown"
@@ -50,7 +60,27 @@ object VpnSourceMemory {
         runCatching {
             val raw = ctx.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_STATS, null) ?: return
+                .getString(KEY_STATS, null)
+            val rawArtist = ctx.applicationContext
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_ARTIST_FAILS, null)
+            if (rawArtist != null) {
+                val aroot = JSONObject(rawArtist)
+                val akeys = aroot.keys()
+                while (akeys.hasNext()) {
+                    val k = akeys.next()
+                    val o = aroot.optJSONObject(k) ?: continue
+                    artistFails[k] = o.optInt("n", 0).coerceAtLeast(0) to o.optLong("until", 0L)
+                }
+            }
+            val rawQ = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_ARTIST_QUALITY, null)
+            if (rawQ != null) {
+                val qroot = JSONObject(rawQ); val qkeys = qroot.keys()
+                while (qkeys.hasNext()) { val k = qkeys.next(); val o = qroot.optJSONObject(k) ?: continue
+                    artistQuality[k] = o.optInt("kbps", 0) to o.optInt("n", 0) }
+            }
+            if (raw == null) return@runCatching
             val root = JSONObject(raw)
             val keys = root.keys()
             while (keys.hasNext()) {
@@ -86,6 +116,12 @@ object VpnSourceMemory {
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_STATS, root.toString())
+                .putString(KEY_ARTIST_QUALITY, JSONObject().also { qroot ->
+                    for ((k, v) in artistQuality) qroot.put(k, JSONObject().put("kbps", v.first).put("n", v.second))
+                }.toString())
+                .putString(KEY_ARTIST_FAILS, JSONObject().also { aroot ->
+                    for ((k, v) in artistFails) aroot.put(k, JSONObject().put("n", v.first).put("until", v.second))
+                }.toString())
                 .apply()
         }
     }
@@ -173,6 +209,65 @@ object VpnSourceMemory {
         }
     }
 
+    private fun artistKey(artist: String, source: String): String =
+        artist.trim().lowercase() + "|" + source.trim().lowercase()
+
+    /** Источник для этого артиста в паузе после серии битых результатов? */
+    fun isArtistBlocked(artist: String, source: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (artist.isBlank() || source.isBlank()) return false
+        synchronized(lock) {
+            val v = artistFails[artistKey(artist, source)] ?: return false
+            return v.first >= ARTIST_FAIL_LIMIT && v.second > nowMs
+        }
+    }
+
+    /** Битый/пустой результат источника по артисту. Три подряд — пауза на неделю. */
+    fun recordArtistFailure(ctx: Context?, artist: String, source: String, nowMs: Long = System.currentTimeMillis()) {
+        if (artist.isBlank() || source.isBlank()) return
+        synchronized(lock) {
+            ensureLoadedLocked(ctx)
+            val k = artistKey(artist, source)
+            val prev = artistFails[k]
+            // Пауза истекла — серия начинается заново, а не висит вечно.
+            val n = if (prev == null || (prev.first >= ARTIST_FAIL_LIMIT && prev.second <= nowMs)) 1 else prev.first + 1
+            artistFails[k] = n to if (n >= ARTIST_FAIL_LIMIT) nowMs + ARTIST_BLOCK_MS else 0L
+            if (artistFails.size > 500) artistFails.entries.removeIf { it.value.second in 1..nowMs }
+            persistLocked(ctx)
+        }
+    }
+
+    /** Источник дал играющий трек этого артиста — серия неудач сброшена. */
+    fun recordArtistSuccess(ctx: Context?, artist: String, source: String) {
+        if (artist.isBlank() || source.isBlank()) return
+        synchronized(lock) {
+            ensureLoadedLocked(ctx)
+            if (artistFails.remove(artistKey(artist, source)) != null) persistLocked(ctx)
+        }
+    }
+
+    /** Источник дал артисту качество kbps. Запоминаем стабильно хорошее. */
+    fun recordArtistQuality(ctx: Context?, artist: String, source: String, kbps: Int) {
+        if (artist.isBlank() || source.isBlank() || kbps <= 0) return
+        synchronized(lock) {
+            ensureLoadedLocked(ctx)
+            val k = artistKey(artist, source); val prev = artistQuality[k] ?: (0 to 0)
+            artistQuality[k] = maxOf(prev.first, kbps) to if (kbps >= 256) prev.second + 1 else prev.second
+            if (artistQuality.size > 1000) artistQuality.entries.removeIf { it.value.second == 0 }
+            persistLocked(ctx)
+        }
+    }
+
+    /** Источник, который этому артисту стабильно (>=2 раз) давал >=256 без гонки остальных. */
+    fun preferredSourceForArtist(artist: String): String? {
+        if (artist.isBlank()) return null
+        synchronized(lock) {
+            return artistQuality.entries
+                .filter { it.key.startsWith(artist.trim().lowercase() + "|") && it.value.first >= 256 && it.value.second >= 2 }
+                .maxByOrNull { it.value.first * 10 + it.value.second }
+                ?.key?.substringAfter('|')?.replaceFirstChar { it.uppercase() }
+        }
+    }
+
     /**
      * Сортирует источники для текущего состояния VPN:
      * сначала не в cooldown (по высокой доле успехов и малому `avgMs`),
@@ -237,6 +332,8 @@ object VpnSourceMemory {
     internal fun resetForTests() {
         synchronized(lock) {
             stats.clear()
+            artistFails.clear()
+            artistQuality.clear()
             loaded = false
         }
     }

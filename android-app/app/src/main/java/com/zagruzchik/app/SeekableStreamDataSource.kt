@@ -57,12 +57,18 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
 
         val total = e.totalLength
         readPos = dataSpec.position.coerceAtLeast(0L)
-        if (total > 0L && readPos > total) {
-            throw IOException("Seek beyond EOF: $readPos > $total")
-        }
+        // CBR-оценка позиции перемотки может чуть overshoot-нуть конец файла (VBR):
+        // не падаем с ошибкой, а честно встаём в конец — плеер сам завершит трек.
+        if (total > 0L && readPos > total) readPos = total
 
-        // Ждём, пока локальный файл физически создастся и в нём появится хотя бы 1 байт (если не пустой).
-        e.awaitAvailable(minOf(readPos + 1L, if (total > 0L) total else readPos + 1L))
+        // Ждём байт в точке перемотки. Раньше ждали максимум 20 секунд и потом
+        // отдавали пустой файл: экстрактор видел EOF и перемотка «не срабатывала» —
+        // песня продолжала играть с прежнего места. Теперь ждём, пока закачка
+        // реально продвигается, и падаем только при настоящем простое сети.
+        val want = minOf(readPos + 1L, if (total > 0L) total else readPos + 1L)
+        if (want > 0L && e.awaitProgress(want) < want && !e.done) {
+            throw IOException("LightAudio stream stalled before seek point: ${e.errorMsg ?: "no progress"}")
+        }
         if (!e.file.exists()) throw IOException("Stream cache file missing")
 
         raf = RandomAccessFile(e.file, "r")
@@ -83,11 +89,12 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
         val file = raf ?: return C.RESULT_END_OF_INPUT
 
         val toRead = if (remaining == C.LENGTH_UNSET.toLong()) length else minOf(length.toLong(), remaining).toInt()
-        val avail = e.awaitAvailable(readPos + 1L)
+        val avail = e.awaitProgress(readPos + 1L)
         if (avail <= readPos) {
             if (e.done) return C.RESULT_END_OF_INPUT
-            if (e.failed) throw IOException("Stream read failed: ${e.errorMsg}")
-            return C.RESULT_END_OF_INPUT
+            // Не EOF: иначе плеер думает, что песня закончилась/перемотка не нужна.
+            // Честная ошибка включает восстановление и фолбэк на другой источник.
+            throw IOException("Stream read stalled: ${e.errorMsg ?: "no progress"}")
         }
 
         val canRead = minOf(toRead.toLong(), avail - readPos).toInt().coerceAtLeast(1)
@@ -133,13 +140,23 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
             }
         }
 
-        fun awaitAvailable(targetBytes: Long, timeoutMs: Long = 20_000L): Long {
-            val deadline = System.currentTimeMillis() + timeoutMs
+        /**
+         * Ждём [targetBytes] байт, пока закачка продвигается. Тайм-аут — только
+         * на простой: [stallMs] без единого нового байта. Медленная, но живая
+         * сеть перемотку не ломает.
+         */
+        fun awaitProgress(targetBytes: Long, stallMs: Long = 30_000L): Long {
+            var lastSeen = downloaded
+            var lastProgressAt = System.currentTimeMillis()
             synchronized(lock) {
                 while (downloaded < targetBytes && !done && !failed) {
-                    val left = deadline - System.currentTimeMillis()
+                    if (downloaded != lastSeen) {
+                        lastSeen = downloaded
+                        lastProgressAt = System.currentTimeMillis()
+                    }
+                    val left = stallMs - (System.currentTimeMillis() - lastProgressAt)
                     if (left <= 0L) break
-                    lock.wait(minOf(left, 200L))
+                    lock.wait(minOf(left, 250L))
                 }
                 return downloaded
             }
@@ -153,11 +170,21 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
             Thread(r, "sa-seek-stream").apply { isDaemon = true }
         }
 
-        /** Подходит ли URL для потокового локального кэширования ради 100% перемотки. */
+        /**
+         * Подходит ли URL для потокового локального кэширования ради 100% перемотки.
+         * Build 257: не только LightAudio. Русские MP3-каталоги массово ломают
+         * Range (отдают 200 с начала файла или режут соединение) — перемотка
+         * у Danil не работала ни вперёд, ни назад. Чистая музыка должна
+         * крутиться как угодно, поэтому все они идут через локальный файл.
+         */
         internal fun needsSeekableProxy(url: String?): Boolean {
             if (url.isNullOrBlank()) return false
             val low = url.lowercase()
-            return low.contains("lightaudio.ru") || low.contains("ligaudio.ru")
+            if (!low.startsWith("http")) return false
+            return listOf(
+                "lightaudio", "ligaudio", "hitmotop", "hitmos", "hitmcdn",
+                "muzofond", "zaycev",
+            ).any { it in low }
         }
 
         internal fun urlHash(url: String): String {
@@ -165,17 +192,21 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
             return md.take(10).joinToString("") { "%02x".format(it) }
         }
 
+        // Синхронизация обязательна: Media3 открывает DataSource параллельно
+        // (preload + перемотка + повтор после ошибки). Без неё две закачки
+        // писали в один файл и портили друг друга — перемотка читала мусор
+        // и плеер откатывался на прежнее место.
+        @Synchronized
         private fun getOrStart(ctx: Context, url: String): StreamEntry {
             val dir = File(ctx.cacheDir, "stream_seek").apply { mkdirs() }
             val existing = entries[url]
             if (existing != null && !existing.failed && existing.file.exists()) {
                 return existing
             }
-            val file = File(dir, "${urlHash(url)}.mp3")
-            // Если файл уже был полностью скачан ранее в этом же сеансе — отдаём сразу.
-            if (existing != null && existing.done && file.exists() && file.length() > 16_384L) {
-                return existing
-            }
+            // После ошибки — новый файл с суффиксом: старый может ещё читать
+            // предыдущий DataSource, truncat-ить его нельзя.
+            val suffix = if (existing == null) "" else "-${System.currentTimeMillis()}"
+            val file = File(dir, "${urlHash(url)}$suffix.mp3")
             val fresh = StreamEntry(url, file)
             entries[url] = fresh
             pruneOldFiles(dir, keep = file)
@@ -197,6 +228,10 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
                         throw IOException("HTTP ${resp.code}")
                     }
                     val body = resp.body ?: throw IOException("Empty body")
+                    val type = body.contentType()?.toString().orEmpty().lowercase()
+                    if (type.contains("text/html")) {
+                        throw IOException("LightAudio returned HTML instead of audio")
+                    }
                     val cl = body.contentLength()
                     synchronized(e.lock) {
                         if (cl > 0L) e.totalLength = cl
@@ -243,8 +278,17 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
 
         private fun pruneOldFiles(dir: File, keep: File) {
             runCatching {
-                val files = dir.listFiles()?.filter { it.isFile && it != keep }?.sortedByDescending { it.lastModified() } ?: return
+                // Файлы живых записей не трогаем: их могут читать прямо сейчас.
+                val alive = entries.values.mapTo(HashSet()) { it.file.absolutePath }
+                val files = dir.listFiles()
+                    ?.filter { it.isFile && it != keep && it.absolutePath !in alive }
+                    ?.sortedByDescending { it.lastModified() } ?: return
                 files.drop(MAX_TEMP_FILES - 1).forEach { it.delete() }
+                // Карта записей не растёт бесконечно за долгий сеанс.
+                if (entries.size > 24) {
+                    entries.entries.filter { it.value.done || it.value.failed }
+                        .take(entries.size - 24).forEach { entries.remove(it.key) }
+                }
             }
         }
     }

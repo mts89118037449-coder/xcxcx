@@ -33,14 +33,14 @@ private fun cosmicGlassSheetBackground(ctx: Context): LayerDrawable {
         intArrayOf(0xF50B0917.toInt(), 0xFA07050F.toInt()),
     ).apply {
         cornerRadii = topRadii
-        setStroke(strokePx, 0x389D4EDD)
+        setStroke(strokePx, 0x388B5CF6)
     }
 
     val topGlow = GradientDrawable().apply {
         gradientType = GradientDrawable.RADIAL_GRADIENT
         setGradientCenter(0.5f, 0.0f)
         gradientRadius = ctx.sheetDp(260).toFloat()
-        colors = intArrayOf(0x289D4EDD, 0x10FF4D94, Color.TRANSPARENT)
+        colors = intArrayOf(0x288B5CF6, 0x10FF4D94, Color.TRANSPARENT)
         cornerRadii = topRadii
     }
 
@@ -60,8 +60,8 @@ internal fun BottomSheetDialog.makeGlassSheet(root: View, extraOnShow: (() -> Un
         root.animate()
             .alpha(1f)
             .translationY(0f)
-            .setDuration(200L)
-            .setInterpolator(DecelerateInterpolator(2.2f))
+            .setDuration(Ui.NORMAL)
+            .setInterpolator(Ui.curve())
             .start()
         extraOnShow?.invoke()
     }
@@ -102,11 +102,46 @@ object TrackActions {
         )
     }
 
+    /**
+     * Быстрые действия по долгому нажатию на песню: Играть следующим / В очередь / Лайк.
+     * Полное меню по-прежнему по трём точкам; исполнитель тут четвёртым, чтобы не терялся.
+     */
+    fun showQuick(a: Activity, t: Track, snack: (String) -> Unit, pageUrl: String? = null,
+                  directUrl: String? = null, local: SavedFile? = null, onLikeChanged: (Boolean) -> Unit = {}) {
+        val saved = Library.isSaved(t)
+        val options = listOf(
+            "Играть следующим" to "Сразу после текущей песни",
+            "В очередь" to "В конец текущей очереди",
+            (if (saved) "Убрать из любимого" else "В любимое") to t.label,
+            "Исполнитель: ${t.artist}" to "Страница исполнителя",
+            "Все действия…" to "Полное меню песни",
+        )
+        showChoiceSheet(a, t.title, options) { i ->
+            when (i) {
+                0 -> {
+                    Playback.playNext(a, Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl))
+                    snack("Следующей сыграет «${t.title}»")
+                }
+                1 -> {
+                    Playback.addToQueue(a, Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl))
+                    snack("«${t.title}» добавлена в очередь")
+                }
+                2 -> {
+                    val now = Library.like(a, t, pageUrl ?: directUrl, t.url)
+                    onLikeChanged(now)
+                    snack(favoriteMessage(now))
+                }
+                3 -> if (t.artist.isNotBlank()) Rows.openArtist(a, t.artist)
+                else -> show(a, t, snack, pageUrl, directUrl, local, onLikeChanged)
+            }
+        }
+    }
+
     fun show(a: Activity, t: Track, snack: (String) -> Unit, pageUrl: String? = null, directUrl: String? = null, local: SavedFile? = null,
              onLikeChanged: (Boolean) -> Unit = {}) {
         val dlg = BottomSheetDialog(a)
-        val onSurface = 0xFFF8F7FC.toInt()
-        val muted = 0xFFB8B3C8.toInt()
+        val onSurface = Ui.TEXT
+        val muted = Ui.MUTED
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
@@ -185,13 +220,13 @@ object TrackActions {
         item(
             if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
             if (saved) "Убрать из любимого" else "В любимое",
-            neonColor = if (saved) 0xFFFF4D94.toInt() else 0xFFE879F9.toInt(),
+            neonColor = if (saved) Ui.PINK else 0xFFE879F9.toInt(),
         ) {
             val now = Library.like(a, t, pageUrl ?: directUrl, t.url)
             onLikeChanged(now)
             a.window.decorView.announceForAccessibility(favoriteMessage(now))
         }
-        item(R.drawable.ic_queue_music, "Играть следующим", neonColor = 0xFFA855F7.toInt()) {
+        item(R.drawable.ic_queue_music, "Играть следующим", neonColor = 0xFF8B5CF6.toInt()) {
             Playback.playNext(a, Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl))
             snack("Следующей сыграет «${t.title}»")
         }
@@ -207,13 +242,13 @@ object TrackActions {
         item(R.drawable.ic_lyrics, "Редактировать теги и обложку", neonColor = 0xFFC084FC.toInt()) {
             TagEditor.showSheet(a, t, snack)
         }
-        item(R.drawable.ic_favorite_border, "Цветные теги (Машина / Спорт / Ночь)", neonColor = 0xFFFF4D94.toInt()) {
+        item(R.drawable.ic_favorite_border, "Цветные теги (Машина / Спорт / Ночь)", neonColor = Ui.PINK) {
             TrackTags.showPickerSheet(a, t, snack)
         }
         group("Исполнитель и рекомендации")
         if (t.artist.isNotBlank()) {
             item(R.drawable.ic_person_outline, "Исполнитель: ${t.artist}", neonColor = 0xFF818CF8.toInt()) { Rows.openArtist(a, t.artist) }
-            item(R.drawable.ic_queue_music, "Радио по этой песне", neonColor = 0xFFE040FB.toInt()) {
+            item(R.drawable.ic_queue_music, "Радио по этой песне", neonColor = 0xFFC084FC.toInt()) {
                 snack("Радио: похоже на «${t.title}»")
                 thread {
                     val list = runCatching { Catalog.radio(t, listOf(t)) }.getOrDefault(emptyList())
@@ -278,8 +313,8 @@ object TrackActions {
 }
 
 internal class ChoiceCards(private val activity: Activity) {
-    private val onSurface = 0xFFF8F7FC.toInt()
-    private val muted = 0xFFB8B3C8.toInt()
+    private val onSurface = Ui.TEXT
+    private val muted = Ui.MUTED
     private val valueAccent = 0xFFD8B4FE.toInt()
     private val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
     private val fontMed = ResourcesCompat.getFont(activity, R.font.onest_medium)
@@ -295,7 +330,7 @@ internal class ChoiceCards(private val activity: Activity) {
             isClickable = true
             isSelected = chosen
             background = GradientDrawable().apply {
-                cornerRadius = activity.dp(15).toFloat()
+                cornerRadius = activity.dp(Ui.RADIUS_M).toFloat()
                 setColor(if (chosen) 0x765328AA else 0xCF171524.toInt())
                 setStroke(
                     activity.dp(1).coerceAtLeast(1),
@@ -317,7 +352,7 @@ internal class ChoiceCards(private val activity: Activity) {
                 setPadding(0, activity.dp(3), 0, 0)
             })
             foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33C4B5FD), null,
-                GradientDrawable().apply { cornerRadius = activity.dp(15).toFloat(); setColor(Color.WHITE) })
+                GradientDrawable().apply { cornerRadius = activity.dp(Ui.RADIUS_M).toFloat(); setColor(Color.WHITE) })
             setOnClickListener { click() }
         }
     }
@@ -333,7 +368,7 @@ internal fun showChoiceSheet(
     val dialog = BottomSheetDialog(activity)
     val cards = ChoiceCards(activity)
     val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
-    val onSurface = 0xFFF8F7FC.toInt()
+    val onSurface = Ui.TEXT
     val root = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(activity.dp(18), 0, activity.dp(18), activity.dp(20))

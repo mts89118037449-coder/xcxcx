@@ -13,13 +13,21 @@ object Lyrics {
     class Result(val text: String, val source: String, val url: String?, val synced: List<Line>)
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Result>()
+    // Тексты тяжёлые: держим последние ~100 песен, а не всю историю прослушивания.
+    private fun putCache(k: String, r: Result): Result {
+        if (cache.size > 100) cache.clear()
+        cache[k]=r; return r
+    }
     private val pool = java.util.concurrent.Executors.newCachedThreadPool()
 
     fun find(t: Track): Result? {
         val k = Library.key(t)
         cache[k]?.let { return it }
         val lrc = pool.submit<Pair<String?, List<Line>>?> { runCatching { lrclib(t) }.getOrNull() }
-        val genius = pool.submit<Pair<String, String>?> { runCatching { genius(t) }.getOrNull() }
+        // Genius — серый донор: только если включён в настройках. LRCLIB работает всегда.
+        val geniusOn = runCatching { App.instance }.getOrNull()
+            ?.let { GreyModules.isEnabled(it, GreyModules.LYRICS_GREY) } ?: false
+        val genius = pool.submit<Pair<String, String>?> { if (geniusOn) runCatching { genius(t) }.getOrNull() else null }
         // Сначала быстро ждём LRCLIB (обычно 0.3–1.2 с): если нашёл синхронные строки — сразу отдаём в плеер,
         // НЕ блокируя показ мини-текста 15-секундным таймаутом Genius!
         val l = runCatching { lrc.get(4, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
@@ -27,17 +35,29 @@ object Lyrics {
         if (synced.isNotEmpty()) {
             genius.cancel(true)
             val txt = l?.first?.takeIf { it.isNotBlank() } ?: synced.joinToString("\n") { it.text }
-            return Result(txt, "LRCLIB", null, synced).also { cache[k] = it }
+            return putCache(k, Result(txt, "LRCLIB", null, synced))
         }
         if (!l?.first.isNullOrBlank()) {
             genius.cancel(true)
-            return Result(l!!.first!!, "LRCLIB", null, emptyList()).also { cache[k] = it }
+            return putCache(k, Result(l!!.first!!, "LRCLIB", null, emptyList()))
         }
         val g = runCatching { genius.get(4, java.util.concurrent.TimeUnit.SECONDS) }.getOrNull()
-        val r = when {
-            g != null -> Result(g.first, "Genius", g.second, synced)
-            else -> return null
+        if (g == null) {
+            // Build 257: кавер — текста у него может не быть, но есть текст
+            // оригинала. Ищем по названию без исполнителя кавера и честно
+            // помечаем источник как текст оригинала.
+            val original = runCatching {
+                lrclib(t.copy(artist = "", title = Match.base(t.title).ifEmpty { t.title }))
+            }.getOrNull()
+            val oSynced = original?.second.orEmpty()
+            val oText = original?.first?.takeIf { it.isNotBlank() }
+                ?: oSynced.joinToString("\n") { it.text }.takeIf { it.isNotBlank() }
+            if (oText != null) {
+                return putCache(k, Result(oText, "LRCLIB · текст оригинала", null, oSynced))
+            }
+            return null
         }
+        val r = Result(g.first, "Genius", g.second, synced)
         cache[k] = r
         return r
     }

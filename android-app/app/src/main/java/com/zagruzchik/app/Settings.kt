@@ -10,7 +10,7 @@ object Settings {
     }
 
     enum class SourceOrder(val label: String, val hint: String) {
-        AUTO("Быстрый выбор", "SoundCloud, Hitmotop, YouTube и другие доступные источники"),
+        AUTO("Быстрый выбор", "Сначала Hitmotop, потом Muzofond и SoundCloud, LightAudio в самом конце"),
         SOUNDCLOUD("Сначала SoundCloud", "Даёт SoundCloud чуть больше времени на ответ"),
     }
 
@@ -117,7 +117,59 @@ object Settings {
     }
 
     fun sourceOrder(ctx: Context) = runCatching { SourceOrder.valueOf(prefs(ctx).getString("source", null)!!) }.getOrDefault(SourceOrder.AUTO)
+
+    /**
+     * Качество звука с Rutube. Отдельной аудиодорожки у Rutube нет, звук привязан к разрешению видео:
+     * 720p — AAC 192 кбит/с, 476p — 128. Видео при этом не качаем: плеер тянет только звуковые
+     * HLS-сегменты (segment-N-a1.ts), поэтому трафик — только сам звук.
+     */
+    enum class RutubeQuality(val label: String, val hint: String) {
+        AUTO("Авто", "По Wi-Fi — максимум звука (192), на мобильной сети — экономия (128)"),
+        MAX("Максимум звука", "Всегда 192 кбит/с, трафик только звука ≈0,21 Мбит/с"),
+        ECONOMY("Экономия трафика", "128 кбит/с, трафик только звука ≈0,15 Мбит/с"),
+    }
+    fun rutubeQuality(ctx: Context) = runCatching { RutubeQuality.valueOf(prefs(ctx).getString("rutubeQuality", null)!!) }.getOrDefault(RutubeQuality.AUTO)
+    fun setRutubeQuality(ctx: Context, q: RutubeQuality) = prefs(ctx).edit().putString("rutubeQuality", q.name).apply()
+
+    /**
+     * Ключ Jamendo (client_id с devportal.jamendo.com).
+     * Пустая строка — источник Jamendo выключен. Ключ хранится только на телефоне,
+     * в репозиторий его не коммитим.
+     */
+    fun jamendoClientId(ctx: Context): String = prefs(ctx).getString("jamendoClientId", "").orEmpty().trim()
+    fun setJamendoClientId(ctx: Context, id: String) = prefs(ctx).edit().putString("jamendoClientId", id.trim()).apply()
     fun setSourceOrder(ctx: Context, s: SourceOrder) = prefs(ctx).edit().putString("source", s.name).apply()
+
+    /**
+     * Ключи новых источников с VPN. Пустая строка — источник выключен.
+     * Ключи хранятся только на телефоне, в репозиторий их не коммитим.
+     * Europeana: pro.europeana.eu, Pixabay: pixabay.com/api/docs.
+     */
+    fun europeanaApiKey(ctx: Context): String = prefs(ctx).getString("europeanaApiKey", "").orEmpty().trim()
+    fun setEuropeanaApiKey(ctx: Context, key: String) = prefs(ctx).edit().putString("europeanaApiKey", key.trim()).apply()
+    fun pixabayApiKey(ctx: Context): String = prefs(ctx).getString("pixabayApiKey", "").orEmpty().trim()
+    fun setPixabayApiKey(ctx: Context, key: String) = prefs(ctx).edit().putString("pixabayApiKey", key.trim()).apply()
+
+    /**
+     * Опциональные источники ночи 249, все ВЫКЛЮЧЕНЫ по умолчанию:
+     * Audiomack — только со своим ключом, Mirlo — со своим ключом по email,
+     * Dogmazic и Internet Archive — явным тумблером, OpenSubsonic — только
+     * свой сервер пользователя с его логином и паролем. Чужих аккаунтов нет.
+     */
+    fun audiomackKey(ctx: Context): String = prefs(ctx).getString("audiomackKey", "").orEmpty().trim()
+    fun setAudiomackKey(ctx: Context, key: String) = prefs(ctx).edit().putString("audiomackKey", key.trim()).apply()
+    fun mirloKey(ctx: Context): String = prefs(ctx).getString("mirloKey", "").orEmpty().trim()
+    fun setMirloKey(ctx: Context, key: String) = prefs(ctx).edit().putString("mirloKey", key.trim()).apply()
+    fun dogmazicOn(ctx: Context): Boolean = prefs(ctx).getBoolean("dogmazicOn", false)
+    fun setDogmazicOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("dogmazicOn", on).apply()
+    fun internetArchiveOn(ctx: Context): Boolean = prefs(ctx).getBoolean("internetArchiveOn", false)
+    fun setInternetArchiveOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("internetArchiveOn", on).apply()
+    fun subsonicBase(ctx: Context): String = prefs(ctx).getString("subsonicBase", "").orEmpty().trim()
+    fun setSubsonicBase(ctx: Context, v: String) = prefs(ctx).edit().putString("subsonicBase", v.trim()).apply()
+    fun subsonicUser(ctx: Context): String = prefs(ctx).getString("subsonicUser", "").orEmpty().trim()
+    fun setSubsonicUser(ctx: Context, v: String) = prefs(ctx).edit().putString("subsonicUser", v.trim()).apply()
+    fun subsonicPass(ctx: Context): String = prefs(ctx).getString("subsonicPass", "").orEmpty()
+    fun setSubsonicPass(ctx: Context, v: String) = prefs(ctx).edit().putString("subsonicPass", v).apply()
 
     /** Мой музыкальный сервис: его ссылка показывается первой, кнопка «Открыть в …». null — выбрать автоматически. */
     fun myService(ctx: Context) = prefs(ctx).getString("myService", null)?.let { runCatching { Service.valueOf(it) }.getOrNull() }

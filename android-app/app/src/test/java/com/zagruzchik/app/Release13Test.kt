@@ -58,9 +58,9 @@ class Release13Test {
         assertTrue(WebSearch.parseMixter(doc.replace("org/","org.example.com/")).isEmpty())
     }
     @Test fun explanation() {
-        val a=AuraStudio.Sound(Track("A","B"),90,0.2f,setOf("рок"))
-        assertTrue(AuraStudio.explain(a,a.copy(bpm=95)).contains("90 → 95"))
-        assertEquals("",AuraStudio.explain(a,a.copy(bpm=0,bass=0f,tags=emptySet())))
+        val a=AuraSettings.Sound(Track("A","B"),90,0.2f,setOf("рок"))
+        assertTrue(AuraSettings.explain(a,a.copy(bpm=95)).contains("90 → 95"))
+        assertEquals("",AuraSettings.explain(a,a.copy(bpm=0,bass=0f,tags=emptySet())))
     }
     @Test fun discoveryModes() {
         assertEquals(listOf(12,4,24),AuraTuner.Novelty.values().map(AuraDay::discoveryCount))

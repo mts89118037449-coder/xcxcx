@@ -65,7 +65,10 @@ object PersonalMixes {
                     val recent = History.all.filter { it.kind == Kind.MUSIC && it.time >= since }.map { it.track }
                     val likes = Library.favorites
                     val seeds = likes.take(10)
-                    val tags = seeds.flatMap { Tags.of(it) }.groupingBy { it }.eachCount().mapValues { it.value.toDouble() }
+                    // Семена с затуханием: первый лайк не важнее остальных в разы.
+                    val tags = HashMap<String, Double>()
+                    seeds.forEachIndexed { i, t -> Tags.of(t).forEach { tag ->
+                        tags[tag] = minOf(3.0, (tags[tag] ?: 0.0) + Reco.sessionWeight(i)) } }
                     val tracks = when (index) {
                         0 -> recent.filter { Taste.repeats(it) >= 2 && Taste.playedSince(Library.key(it), since) }.sortedByDescending(Taste::repeats)
                         1 -> {
@@ -73,7 +76,7 @@ object PersonalMixes {
                             Recs.today(a).sortedByDescending { Tags.cosineScore(profile, Tags.of(it)) }
                         }
                         2 -> (Recs.today(a) + likes.drop(10) + recent).filter { it !in seeds }.map {
-                            it to (Tags.cosineScore(tags, Tags.of(it)) + if (seeds.any { s -> s.artist.equals(it.artist, true) }) 0.6 else 0.0)
+                            it to (Tags.cosineScore(tags, Tags.of(it)) + if (seeds.any { s -> s.artist.equals(it.artist, true) }) 0.3 else 0.0)
                         }.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
                         4 -> {
                             val familiar = Taste.favoriteArtists(15).map(Match::norm).toSet()
@@ -109,8 +112,16 @@ object PersonalMixes {
                             Recs.today(a).filter { Match.norm(Library.mainArtist(it.artist)) !in known }.sortedByDescending { Tags.cosineScore(profile, Tags.of(it)) }
                         }
                         8 -> {
-                            val mood = recent.take(6).flatMap { Tags.of(it) }.groupingBy { it }.eachCount().mapValues { it.value.toDouble() }
-                            (Recs.today(a) + likes).filterNot { it in recent.take(6) }.sortedByDescending { Tags.cosineScore(mood, Tags.of(it)) }
+                            // «В твоём ритме»: недавние с затуханием + половина веса — общий профиль вкуса,
+                            // чтобы одна нетипичная песня не задавала весь микс.
+                            val mood = HashMap<String, Double>()
+                            recent.distinctBy(Library::key).take(10).forEachIndexed { i, t ->
+                                Tags.of(t).forEach { tag -> mood[tag] = minOf(2.0, (mood[tag] ?: 0.0) + Reco.sessionWeight(i)) }
+                            }
+                            val profile = Tags.profile()
+                            (Recs.today(a) + likes).filterNot { it in recent.take(6) }.sortedByDescending {
+                                0.5 * Tags.cosineScore(mood, Tags.of(it)) + 0.5 * Tags.cosineScore(profile, Tags.of(it))
+                            }
                         }
                         else -> ReleaseRadar.weeklyTracks(a)
                     }

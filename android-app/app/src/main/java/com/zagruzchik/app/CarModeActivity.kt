@@ -74,7 +74,7 @@ class CarModeActivity : AppCompatActivity() {
             typeface = ResourcesCompat.getFont(this@CarModeActivity, R.font.onest_semibold)
             setPadding(dp(18), dp(10), dp(18), dp(10))
             background = GradientDrawable().apply {
-                cornerRadius = dp(20).toFloat()
+                cornerRadius = dp(Ui.RADIUS_L).toFloat()
                 setColor(0x26FFFFFF)
                 setStroke(dp(1), 0x33FFFFFF)
             }

@@ -20,8 +20,14 @@ class App : Application() {
             private var started = 0
             override fun onActivityStarted(activity: Activity) { started++; UiWatchdog.visible(true) }
             override fun onActivityStopped(activity: Activity) { started--; UiWatchdog.visible(started > 0); if (started == 0) LocalSnapshots.schedule(this@App) }
-            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
-            override fun onActivityResumed(activity: Activity) = Unit
+            // Build 257: мы медиаплеер. Кнопки громкости на любом экране
+            // крутят медиа, а не звонок (как в Spotify/Apple Music).
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                activity.volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+            }
+            override fun onActivityResumed(activity: Activity) {
+                activity.volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+            }
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
@@ -43,6 +49,7 @@ class App : Application() {
         Library.listen { AuraWidgetProvider.refreshLike(this); LocalSnapshots.schedule(this) }
         History.init(this)
         Taste.init(this)
+        RecoAdapt.init(this) // память стратегий рекомендаций между запусками
         News.init(this)
         LocalSnapshots.schedule(this)
         SoundJobs.schedule(this)
@@ -76,6 +83,12 @@ class App : Application() {
                 LibrarySync.start(this) // «Медиатека на телефоне», если включена
             }
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // Памяти мало — первыми отдаём кэши обложек, они легко перекачаются.
+        if (level >= TRIM_MEMORY_RUNNING_LOW) { Images.trimMemory(); Covers.trimMemory() }
     }
 
     companion object {

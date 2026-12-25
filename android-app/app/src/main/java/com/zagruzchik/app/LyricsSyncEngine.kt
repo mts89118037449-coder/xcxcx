@@ -29,39 +29,89 @@ object LyricsSyncEngine {
      * Резервирует вступление (6%, 3..14 с) и аутро (7%, 4..16 с), а активный интервал
      * распределяет пропорционально весу каждой строки `maxOf(8, line.length)`.
      */
-    fun estimateSyncedLines(plainText: String, durationMs: Long): List<Lyrics.Line> {
-        val lines = plainText
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
-            .split('\n')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !isSectionHeader(it) }
+    /** Якорь: строка [lineIndex] реально звучит в [timeMs]. Кусочно-линейный темп между якорями. */
+    data class Anchor(val lineIndex: Int, val timeMs: Long)
 
+    fun estimateSyncedLines(plainText: String, durationMs: Long): List<Lyrics.Line> =
+        estimateSyncedLines(plainText, durationMs, emptyList(), null)
+
+    /**
+     * Синхрон без LRC якорями, а не равномерно: паузы между секциями сохраняются,
+     * вес строки — по гласным (вокал), якоря держат темп между собой.
+     * [energy] — RMS-столбцы трека (если есть): начало вокала притягивается к росту энергии рядом.
+     * Честно: без локальной ASR-модели слова не слышим, угадываем строчку по структуре и энергии.
+     */
+    fun estimateSyncedLines(plainText: String, durationMs: Long, anchors: List<Anchor>,
+                            energy: FloatArray?): List<Lyrics.Line> {
+        val raw = plainText.replace("\r\n", "\n").replace('\r', '\n').split('\n').map { it.trim() }
+        val lines = ArrayList<String>(); val pauseBefore = ArrayList<Long>()
+        var pendingPause = 0L
+        for (line in raw) {
+            when {
+                line.isEmpty() -> pendingPause += 1800L
+                isSectionHeader(line) -> pendingPause += 2500L
+                else -> { lines += line; pauseBefore += pendingPause; pendingPause = 0L }
+            }
+        }
         if (lines.isEmpty()) return emptyList()
-
-        val effectiveDuration = if (durationMs <= MIN_VALID_DURATION_MS) {
-            FALLBACK_DURATION_MS
-        } else {
-            durationMs
+        val dur = if (durationMs <= MIN_VALID_DURATION_MS) FALLBACK_DURATION_MS else durationMs
+        val intro = (dur * 0.06).toLong().coerceIn(3_000L, 14_000L)
+        val outro = (dur * 0.07).toLong().coerceIn(4_000L, 16_000L)
+        val vowels = "аеёиоуыэюяaeiouy"
+        val weights = LongArray(lines.size) { i ->
+            val v = lines[i].lowercase().count { it in vowels }
+            maxOf(8L, v * 3L + lines[i].length / 2L)
         }
-
-        val introMs = ((effectiveDuration * 0.06).toLong()).coerceIn(3_000L, 14_000L)
-        val outroMs = ((effectiveDuration * 0.07).toLong()).coerceIn(4_000L, 16_000L)
-        val activeSpan = (effectiveDuration - introMs - outroMs).coerceAtLeast(1_000L)
-
-        val weights = LongArray(lines.size) { i -> maxOf(8, lines[i].length).toLong() }
-        var totalWeight = 0L
-        for (w in weights) totalWeight += w
-        if (totalWeight <= 0L) totalWeight = 1L
-
-        val result = ArrayList<Lyrics.Line>(lines.size)
-        var accWeight = 0L
+        val totalPause = pauseBefore.sum().coerceAtMost((dur - intro - outro) / 3)
+        val pauseScale = if (pauseBefore.sum() > 0) totalPause.toDouble() / pauseBefore.sum() else 0.0
+        val active = (dur - intro - outro - totalPause).coerceAtLeast(1_000L)
+        val totalW = weights.sum().coerceAtLeast(1L)
+        val times = LongArray(lines.size)
+        var accW = 0L; var accP = 0L
         for (i in lines.indices) {
-            val timeMs = introMs + (activeSpan * accWeight) / totalWeight
-            result += Lyrics.Line(timeMs, lines[i])
-            accWeight += weights[i]
+            accP += (pauseBefore[i] * pauseScale).toLong()
+            times[i] = intro + accP + active * accW / totalW
+            accW += weights[i]
         }
-        return result
+        // Энергетический снап первой строки: рост энергии рядом с ожидаемым интро.
+        if (energy != null && energy.size >= 8) {
+            val bucketMs = dur / energy.size
+            val expect = (times[0] / bucketMs).toInt()
+            var bestI = -1; var bestJump = 0f
+            for (i in maxOf(1, expect - 2)..minOf(energy.size - 1, expect + 3)) {
+                val jump = energy[i] - energy[i - 1]
+                if (jump > bestJump) { bestJump = jump; bestI = i }
+            }
+            if (bestI > 0 && bestJump > 0.08f) {
+                val shift = bestI * bucketMs - times[0]
+                if (kotlin.math.abs(shift) <= 12_000L) for (i in times.indices) times[i] += shift
+            }
+        }
+        // Якоря: между ними темп линейно тянется, вне — сдвиг ближайшего якоря.
+        val sorted = anchors.filter { it.lineIndex in lines.indices }.sortedBy { it.lineIndex }
+        if (sorted.isNotEmpty()) {
+            val base = times.copyOf()
+            for (i in times.indices) {
+                val before = sorted.lastOrNull { it.lineIndex <= i }
+                val after = sorted.firstOrNull { it.lineIndex >= i }
+                times[i] = when {
+                    before != null && after != null && before.lineIndex != after.lineIndex -> {
+                        val spanBase = (base[after.lineIndex] - base[before.lineIndex]).coerceAtLeast(1L)
+                        val f = (base[i] - base[before.lineIndex]).toDouble() / spanBase
+                        before.timeMs + ((after.timeMs - before.timeMs) * f).toLong()
+                    }
+                    before != null -> base[i] + (before.timeMs - base[before.lineIndex])
+                    after != null -> base[i] + (after.timeMs - base[after.lineIndex])
+                    else -> base[i]
+                }
+            }
+        }
+        // Монотонность и границы.
+        for (i in times.indices) {
+            times[i] = times[i].coerceIn(0L, dur)
+            if (i > 0 && times[i] <= times[i - 1]) times[i] = minOf(dur, times[i - 1] + 300L)
+        }
+        return lines.indices.map { Lyrics.Line(times[it], lines[it]) }
     }
 
     /** Возвращает сохранённое смещение тайминга (в мс) для [track]. */

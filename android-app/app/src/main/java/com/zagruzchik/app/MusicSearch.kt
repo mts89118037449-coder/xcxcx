@@ -92,7 +92,7 @@ object MusicSearch {
         // Без повторов, но версия без цензуры не теряется за «чистой» с тем же названием.
         val seen = HashSet<String>()
         val merged = if (ranked.isEmpty() || (qw.size >= 4 && coverage(ranked.first()) < 0.5)) byLyrics + ranked else ranked + byLyrics
-        val result = merged.filter { seen.add(Match.streamKey(it) + "|" + it.explicit) }.take(limit)
+        val result = merged.filter { seen.add(Match.searchKey(it)) }.take(limit) // build 258: clean-дубль не показываем
         if (result.isNotEmpty()) synchronized(searchCache) { searchCache[cacheKey] = System.currentTimeMillis() to result }
         return result
     }
@@ -146,7 +146,7 @@ data class StreamInfo(
 /**
  * Поток для «Слушать» без скачивания.
  * Шаг 1 — быстрый поиск (без разбора каждого результата), выбор лучшего варианта сами;
- * шаг 2 — прямая ссылка только для него. Сначала SoundCloud, потом YouTube Music и YouTube.
+ * шаг 2 — прямая ссылка только для него. Приоритет источников: Hitmotop, Muzofond, SoundCloud, остальные, LightAudio в конце (таблица providerPriority).
  * prefetch() начинает это заранее (когда открыли панель «Поделиться» или показали результаты поиска),
  * поэтому к нажатию «Слушать» поток часто уже готов.
  */
@@ -378,6 +378,7 @@ object Streams {
     private val lightAudioBreakers = Array(2) { Breaker() }
     private val jioSaavnBreakers = Array(2) { Breaker() }
     private val audiusBreakers = Array(2) { Breaker() }
+    private val jamendoBreakers = Array(2) { Breaker() }
 
     private fun isBreakerFailure(err: Throwable?): Boolean = err != null && (
         (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
@@ -523,6 +524,46 @@ object Streams {
         sourcesPrefs.edit().apply { if (where == null) remove(k) else putString(k, where) }.apply()
     }
 
+    // Кэш разрешённых источников: прямой путь + качество + время. Повторный старт мгновенный,
+    // ссылка проверяется одним байтом; протухла — обычный поиск.
+    // build 257: концерт не фиксируется как основная запись. Раньше
+    // live-вариант мог лечь в resolved-кэш на 7 дней и в remember(), и
+    // студийный трек потом всегда играл концерт, а заголовок маскировался
+    // названием трека. Теперь несовпадение live-статуса = кэш сбрасывается,
+    // а новая фиксация такого варианта запрещена.
+    internal fun liveMismatch(wantedTitle: String, streamTitle: String, source: String = ""): Boolean {
+        val wantedLive = "live" in TrackMatcher.extractVersionTags(wantedTitle)
+        val streamLive = "live" in TrackMatcher.extractVersionTags(streamTitle) ||
+            source.startsWith("Live Music Archive")
+        return wantedLive != streamLive
+    }
+
+    private fun resolvedCached(k: String, wanted: Track? = null): StreamInfo? {
+        val raw = runCatching { sourcesPrefs.getString("resolved:$k", null) }.getOrNull() ?: return null
+        val parts = raw.split('|')
+        if (parts.size < 4) return null
+        val at = parts[3].toLongOrNull() ?: return null
+        if (System.currentTimeMillis() - at > 7L * 24 * 3600_000) return null
+        val url = parts[0]; if (!url.startsWith("https://") || isBlacklisted(url)) return null
+        // Rutube: кэш мог сохранить вариант от старой сборки или другого режима качества
+        // (476p/128 вместо 192) и неделю отдавать его. Такой кэш не используем.
+        if (isRutubeUrl(url) && parts.getOrNull(4) != Downloader.rutubeMode().name) {
+            sourcesPrefs.edit().remove("resolved:$k").apply(); return null
+        }
+        if (wanted != null && liveMismatch(wanted.title, parts[2], parts[1])) {
+            sourcesPrefs.edit().remove("resolved:$k").apply(); return null
+        }
+        if (Http.probeAudio(url, 0) < 0) { sourcesPrefs.edit().remove("resolved:$k").apply(); return null }
+        return StreamInfo(url, url, parts[1], null, parts[2])
+    }
+    private fun isRutubeUrl(url: String) = url.contains("rutube.ru") || url.contains("rtbcdn.ru")
+    private fun resolvedStore(k: String, stream: StreamInfo) {
+        if (!stream.url.startsWith("https://")) return
+        runCatching { sourcesPrefs.edit().putString("resolved:$k",
+            listOf(stream.url, stream.source, stream.title, System.currentTimeMillis().toString(),
+                if (isRutubeUrl(stream.url)) Downloader.rutubeMode().name else "").joinToString("|")).apply() }
+    }
+
     private fun isYoutube(url: String) = Service.of(url).let { it == Service.YOUTUBE || it == Service.YOUTUBE_MUSIC }
 
     /** Где лежит песня (своя ссылка или запомненный источник). null — неизвестно. */
@@ -606,6 +647,10 @@ object Streams {
             detours += k
             AppLog.add("ВЫБРАННЫЙ ИСТОЧНИК не ответил для «${t.label}» (${nameOf(pin)})${why(err)} — играю из другого места, выбор остаётся")
         } else detours.remove(k)
+        if (pin == null && !light) resolvedCached(k, t)?.let { s ->
+            // Обложку подставит донор/каталог, заголовок — из трека.
+            return s.copy(cover = t.cover, title = t.title)
+        }
         val known = knownRaw(k)?.takeUnless { it.startsWith("none:") || it == pin }
         val bg = Ytdlp.isBackground
         val remembered = known?.let { where ->
@@ -618,7 +663,15 @@ object Streams {
             return search(t, log, picked, light, remembered = remembered).also { s ->
                 SourceTelemetry.recordStreamFound(s.source)
                 val where = picked[s.source.substringBefore(" ·")] ?: s.pageUrl.takeIf { it != s.url && it.startsWith("http") }
-                if (where != null) remember(k, where)
+                if (liveMismatch(t.title, s.title, s.source)) {
+                    // Концерт для студийки (или наоборот) играем только если
+                    // ничего другого не нашлось, но НЕ фиксируем как основной.
+                    remember(k, null)
+                    sourcesPrefs.edit().remove("resolved:$k").apply()
+                } else {
+                    if (where != null) remember(k, where)
+                    resolvedStore(k, s)
+                }
             }
         } finally {
             live.remove(k); waitingOn.remove(k)
@@ -682,6 +735,7 @@ object Streams {
                 ?: stream.url.takeIf { it.startsWith("https://") }?.let { "direct:$it" }
         }
         if (known != null) live.add(Option(ready?.source ?: nameOf(known), ready?.title ?: t.title, known, ready))
+        // Build 259: дубль cache: убран — строка «На телефоне» одна, в SourcePicker.
         // Окно, открытое человеком, — в своём потоке и сразу: раньше оно стояло в очереди за фоновыми опросами (они ждут,
         // пока человек что-то включает, — до 3 минут) и за запуском yt-dlp, хотя большинство площадок без него.
         val exec: (Runnable) -> Unit = if (urgent) { r -> Thread(r, "sources-now").start() } else optionPool::execute
@@ -705,13 +759,24 @@ object Streams {
         return live
     }
 
-    /** Название площадки по «где лежит». */
-    private fun nameOf(where: String) = when {
-        where.startsWith("zaycev:") -> "Zaycev · MP3 ${where.split(':').getOrNull(2).orEmpty()}".trim()
-        where.startsWith("tg:") -> where.substringAfter('|', "Telegram")
-        VkSource.isSourceKey(where) -> VkSource.SOURCE_NAME
-        else -> Describe.site(where.removePrefix("direct:"))
+    /**
+     * Название площадки по «где лежит». Build 257: просто «Hitmotop»,
+     * без адреса зеркала и миллиарда букв (Danil).
+     */
+    internal fun nameOf(where: String): String {
+        val low = where.lowercase()
+        return when {
+            where.startsWith("zaycev:") -> "Zaycev · MP3 ${where.split(':').getOrNull(2).orEmpty()}".trim()
+            where.startsWith("tg:") -> where.substringAfter('|', "Telegram")
+            VkSource.isSourceKey(where) -> VkSource.SOURCE_NAME
+            "hitmotop" in low || "hitmos" in low || "hitmcdn" in low -> "Hitmotop"
+            "lightaudio" in low || "ligaudio" in low -> "LightAudio"
+            "muzofond" in low -> "Muzofond"
+            else -> Describe.site(where.removePrefix("direct:"))
+        }
     }
+
+    internal fun nameOfPublic(where: String): String = nameOf(where)
 
     /** Какой источник сейчас закреплён за песней (выбран человеком). null — выбирается автоматически. */
     fun chosen(t: Track): String? = pinned(t)
@@ -719,15 +784,79 @@ object Streams {
     private fun isVpnCoolingDown(vpnOn: Boolean, source: String): Boolean =
         runCatching { VpnSourceMemory.isCoolingDown(vpnOn, source) }.getOrDefault(false)
 
-    private fun recordVpnSuccess(vpnOn: Boolean, source: String, elapsedMs: Long) {
+    private fun recordVpnSuccess(vpnOn: Boolean, source: String, elapsedMs: Long, artist: String = "") {
         val ctx = runCatching { App.instance }.getOrNull() ?: return
         runCatching { VpnSourceMemory.recordSuccess(ctx, vpnOn, source, elapsedMs) }
+        // Играющий трек артиста сбрасывает серию битых результатов этого источника.
+        runCatching { VpnSourceMemory.recordArtistSuccess(ctx, artist, source) }
     }
 
-    private fun recordVpnFailure(vpnOn: Boolean, source: String) {
+    private fun recordVpnFailure(vpnOn: Boolean, source: String, artist: String = "") {
         val ctx = runCatching { App.instance }.getOrNull() ?: return
         runCatching { VpnSourceMemory.recordFailure(ctx, vpnOn, source) }
+        // Три битых/пустых ответа подряд по артисту — источник для него в паузе (см. VpnSourceMemory).
+        runCatching { VpnSourceMemory.recordArtistFailure(ctx, artist, source) }
     }
+
+    /**
+     * Источники, которые в России без VPN мертвы или сильно ограничены (аудит 2026-12-20):
+     * YouTube и YouTube Music (замедление и DNS-блокировка), SoundCloud (ограничен РКН с 2022),
+     * JioSaavn (гео-ограничение Индии), Dailymotion (заблокирован с 2017) и всё на archive.org
+     * (в реестре РКН, у части провайдеров недоступен целиком).
+     * Без VPN они не удаляются и приоритет Danil не меняется: они уходят во второй проход
+     * и пробуются, только если рабочие источники не ответили. Поиск не ждёт мёртвых.
+     * С VPN работают как раньше, в первом проходе.
+     */
+    internal val needsVpnInRussia = setOf(
+        "YouTube", "YouTube Music", "SoundCloud", "JioSaavn", "Dailymotion",
+        "Internet Archive", "Internet Archive Netlabels", "Live Music Archive",
+        "Free Music Archive", "Musopen", "Tunguska", "Русский архив",
+    )
+
+    // Русские запасные источники, живые без VPN: в запасной гонке они идут первыми.
+    // (Русский архив и Tunguska сюда не входят: файлы лежат на archive.org, см. выше.)
+    internal val russianSpareFirst = listOf("Rutube", "PROMODJ", "Википедия RU")
+
+    /**
+     * Приоритет источников, как просил Danil: сначала Hitmotop, потом Muzofond,
+     * потом SoundCloud. LightAudio — последний только при равном/низком качестве:
+     * если он отдаёт 320, качество решает в самом начале и трек берётся сразу
+     * (см. qualityFirstBonus). Чем больше число, тем раньше источник выигрывает
+     * при равном качестве звука. Чтобы поменять порядок — поменять числа здесь.
+     */
+    internal val providerPriority = linkedMapOf(
+        "Hitmotop" to 50,       // самый приоритетный
+        "Muzofond" to 40,       // второй
+        "SoundCloud" to 30,     // третий
+        "Zaycev" to 26,
+        "VK" to 24,
+        "ВК" to 24,
+        "Telegram" to 22,
+        "YouTube Music" to 20,
+        "YouTube" to 18,
+        "Яндекс Музыка" to 16,
+        "Yandex" to 16,
+        "JioSaavn" to 14,
+        "Audius" to 12,
+        "Jamendo" to 10,        // новый легальный источник, см. JamendoSource.kt
+        // Новые источники 5+5: без VPN работают всегда, с VPN — только при включённом VPN.
+        // Все ниже SoundCloud и выше LightAudio. Превью-источников нет: только полные треки и радио.
+        "Incompetech" to 9,     // без VPN, полные MP3 Kevin MacLeod
+        "Europeana" to 9,       // с VPN, архивный звук, нужен ключ
+        "PixabayMusic" to 9,    // с VPN, полные треки, нужен ключ
+        "Newgrounds" to 9,      // без VPN, полные MP3 независимых музыкантов
+        "PeerTube" to 8,        // без VPN, аудио-файлы открытой платформы
+        "OC ReMix" to 8,        // без VPN, полные ремиксы игровой музыки
+        "Library of Congress" to 8, // без VPN, архивные записи, общественное достояние
+        "RadioBrowser" to 7,    // без VPN, интернет-радио
+        "SomaFM" to 7,          // без VPN, интернет-радио
+        "NTS" to 7,             // с VPN, радио-mixtapes
+        "LightAudio" to -20,    // последний при равном качестве; 320 перебивает штраф (qualityFirstBonus)
+    )
+
+    /** Вес источника из таблицы выше. Неизвестные запасные площадки получают небольшой вес 5. */
+    internal fun providerWeight(source: String): Int =
+        providerPriority[source.substringBefore(" ·").trim()] ?: 5
 
     /**
      * Оценка качества аудиопотока для выбора лучшего варианта среди нескольких готовых источников.
@@ -767,6 +896,75 @@ object Streams {
         return score
     }
 
+    /** Битрейт из подписи источника («LightAudio · MP3 320»), 0 — неизвестен. */
+    internal fun kbpsOf(source: String): Int =
+        Regex("(320|256|192|160|128|96|64)").find(source)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
+    /**
+     * Качество решает в самом начале (правило Danil): известный высокий битрейт
+     * перебивает штраф провайдера. LightAudio 320 берём сразу, не ждём остальных
+     * ради приоритета; LightAudio 128 и неизвестный — как раньше, в конце.
+     * Числа менять здесь: 320 -> +80, 256 -> +40.
+     */
+    /** Честно ли поток lossless: по подписи/URL, а не по имени провайдера. */
+    internal fun isLossless(url: String, source: String): Boolean {
+        val u = url.lowercase(); val s = source.lowercase()
+        return "flac" in s || ".flac" in u || "alac" in s || "lossless" in s ||
+            ".wav" in u || s.endsWith(" · wav")
+    }
+
+    internal fun qualityFirstBonus(source: String): Int = when {
+        kbpsOf(source) >= 320 -> 80
+        kbpsOf(source) >= 256 -> 40
+        else -> 0
+    }
+
+    /** Итоговая оценка готового потока: качество, потом приоритет Danil, потом здоровье сети. */
+    internal fun streamScore(stream: StreamInfo, wanted: Track? = null, healthAdj: Int = 0): Int {
+        var sc = qualityScore(stream.url, stream.source) + if (stream.confirmedFlac) 60 else 0
+        // Build 257: lossless всегда выше любого lossy. Раньше MP3 320 с
+        // бонусом качества (50+45+80) перебивал FLAC (100+60) — качество терялось.
+        if (stream.confirmedFlac || isLossless(stream.url, stream.source)) sc += 160
+        sc += qualityFirstBonus(stream.source)
+        sc += providerWeight(stream.source)
+        // LightAudio всегда с цензурой: при равном качестве проигрывает Hitmotop без цензуры.
+        if (stream.source.startsWith("LightAudio")) sc -= 15
+        // Память качества: источник стабильно давал этому артисту >=256 — небольшой бонус, без гонки.
+        if (wanted != null && VpnSourceMemory.preferredSourceForArtist(wanted.artist)
+                ?.equals(stream.source.substringBefore(" ·").trim(), true) == true) sc += 12
+        sc += healthAdj.coerceIn(-5, 2) // здоровье сети не перебивает приоритет, только равенство
+        if (wanted != null && !TrackMatcher.sameVersion(wanted.title, stream.title)) sc -= 80
+        // Build 257: студийку и концерт не смешиваем. FLAC-live не выигрывает
+        // у студийного MP3: концертная версия только когда трек сам live.
+        if (wanted != null) {
+            val wantedLive = "live" in TrackMatcher.extractVersionTags(wanted.title)
+            val streamLive = "live" in TrackMatcher.extractVersionTags(stream.title) ||
+                stream.source.startsWith("Live Music Archive")
+            if (wantedLive != streamLive) sc -= 500
+        }
+        return sc
+    }
+
+    /**
+     * Параллельный зонд качества: первые байты и заголовки кандидатов сразу,
+     * выбираем лучший по реальному битрейту (размер/длительность), фейковый 320 не верим.
+     * Возвращает индекс лучшего и его kbps, или null, если все ссылки битые.
+     */
+    internal fun probeBest(urls: List<String>, durationSec: Int): Pair<Int, Int>? {
+        if (urls.isEmpty()) return null
+        val jobs = urls.map { u -> searchPool.submit<Int> { Http.probeAudio(u, durationSec) } }
+        var best: Pair<Int, Int>? = null
+        val deadline = System.currentTimeMillis() + 1200
+        for ((i, f) in jobs.withIndex()) {
+            val left = deadline - System.currentTimeMillis()
+            val kbps = runCatching { f.get(maxOf(1, left), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(-1)
+            if (kbps >= 0 && (best == null || kbps > best.second)) best = i to kbps
+            if (best?.second ?: 0 >= 320) break
+        }
+        jobs.forEach { if (!it.isDone) it.cancel(true) }
+        return best
+    }
+
     /**
      * Ранжирование кандидатов с помощью Audio Engine 2.0 ([TrackMatcher.matchScore]):
      * студийный оригинал всегда выше slowed/reverb/flip/remix/live-ловушек.
@@ -801,6 +999,7 @@ object Streams {
         )
         // Основные площадки ищут и проверяют поток параллельно.
         // SoundCloud получает небольшую фору, затем берём доступный источник.
+        Http.warmConnections() // прогрев Hitmotop/Muzofond, троттлинг внутри
         val bg = Ytdlp.isBackground // подготовка заранее не мешает нажатому
         val appCtx = runCatching { App.instance }.getOrNull()
         runCatching { appCtx?.getSystemService(android.net.ConnectivityManager::class.java)?.let { VpnSourceMemory.network(it.isActiveNetworkMetered) } }
@@ -815,11 +1014,29 @@ object Streams {
         val lightAudioBreaker = lightAudioBreakers[networkIndex]
         val jioSaavnBreaker = jioSaavnBreakers[networkIndex]
         val audiusBreaker = audiusBreakers[networkIndex]
+        val jamendoBreaker = jamendoBreakers[networkIndex]
         runCatching { VpnSourceMemory.warmUp(appCtx) }
+        // Умный автоподбор: успехи/неудачи источников запоминаются по артисту этого поиска.
+        fun recordVpnSuccess(vpnOn: Boolean, source: String, elapsedMs: Long) =
+            this@Streams.recordVpnSuccess(vpnOn, source, elapsedMs, t.artist)
+        fun recordVpnFailure(vpnOn: Boolean, source: String) =
+            this@Streams.recordVpnFailure(vpnOn, source, t.artist)
         val cooledLaunchers = java.util.Collections.synchronizedList(mutableListOf<Pair<String, () -> java.util.concurrent.Future<StreamInfo?>?>>())
         fun launchIfHealthy(sourceKey: String, launcher: () -> java.util.concurrent.Future<StreamInfo?>?): java.util.concurrent.Future<StreamInfo?>? {
-            if (collect == null && isVpnCoolingDown(vpnOn, sourceKey)) {
-                log += "$sourceKey: в паузе (${if (vpnOn) "VPN" else "прямая сеть"}) — повторю, если остальные не ответят"
+            // Серые источники — только если пользователь сам включил их в настройках
+            // после предупреждения (по умолчанию выключены). Не второй проход, а совсем нет.
+            if (!GreyModules.isSourceEnabled(appCtx, sourceKey)) {
+                log += "$sourceKey: серый источник выключен в настройках — пропускаю"
+                return null
+            }
+            // Второй проход вместо первого: источник в паузе по здоровью сети, мёртв без VPN
+            // или три раза дал битый результат по этому артисту. Не удаляем — пробуем позже,
+            // если рабочие источники не ответили. В режиме «все источники» показываем всё сразу.
+            val defer = collect == null && (isVpnCoolingDown(vpnOn, sourceKey) ||
+                (!vpnOn && sourceKey in needsVpnInRussia) ||
+                VpnSourceMemory.isArtistBlocked(t.artist, sourceKey))
+            if (defer) {
+                log += "$sourceKey: отложен во второй проход — повторю, если остальные не ответят"
                 cooledLaunchers += sourceKey to launcher
                 return null
             }
@@ -896,32 +1113,44 @@ object Streams {
 
         fun launchHitmotop() = searchPool.submit<StreamInfo?> {
             val t0 = System.currentTimeMillis()
-            var totalRaw = 0
-            var totalOk = 0
+            // Зеркала параллельно, берём самое быстрое с подходящим результатом.
+            val mirrorJobs = HitmotopSource.bases().map { base ->
+                base to searchPool.submit<Pair<List<HitmotopSource.Found>, Throwable?>> {
+                    val got = runCatching { HitmotopSource.searchByBase(t.query, base) }
+                    got.getOrDefault(emptyList()) to got.exceptionOrNull()
+                }
+            }
+            var raw: List<HitmotopSource.Found> = emptyList()
             var lastErr: Throwable? = null
-            var pickedStream: StreamInfo? = null
-            for (base in HitmotopSource.bases()) {
-                val got = runCatching { HitmotopSource.searchByBase(t.query, base) }
-                val err = got.exceptionOrNull()
-                if (err != null) {
-                    lastErr = err
-                    continue
+            val deadline = System.currentTimeMillis() + 4000
+            val pendingMirrors = mirrorJobs.toMutableList()
+            while (pendingMirrors.isNotEmpty() && System.currentTimeMillis() < deadline) {
+                val done = pendingMirrors.firstOrNull { it.second.isDone }
+                if (done == null) { Thread.sleep(20); continue }
+                pendingMirrors.remove(done)
+                val (list, err) = runCatching { done.second.get() }.getOrDefault(emptyList<HitmotopSource.Found>() to null)
+                if (err != null) lastErr = err
+                if (list.isNotEmpty()) {
+                    raw = list
+                    HitmotopSource.rememberLive(done.first)
+                    break
                 }
-                val raw = got.getOrDefault(emptyList())
-                totalRaw += raw.size
-                val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
-                totalOk += ok.size
-                if (ok.isNotEmpty()) foundOn += "Hitmotop"
-                ok.firstOrNull { !isBlacklisted(it.url) }?.let { found ->
-                    picked["Hitmotop"] = "direct:${found.url}"
-                    pickedStream = StreamInfo(found.url, found.url, "Hitmotop · MP3", t.cover ?: found.cover, found.title)
-                }
-                break
+            }
+            mirrorJobs.forEach { if (!it.second.isDone) it.second.cancel(true) }
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+            if (ok.isNotEmpty()) foundOn += "Hitmotop"
+            val cands = ok.filter { !isBlacklisted(it.url) }.take(3)
+            val best = probeBest(cands.map { it.url }, t.durationSec)
+            val pickedStream = best?.let { (i, kbps) ->
+                val found = cands[i]
+                picked["Hitmotop"] = "direct:${found.url}"
+                if (kbps > 0) VpnSourceMemory.recordArtistQuality(appCtx, t.artist, "Hitmotop", kbps)
+                StreamInfo(found.url, found.url, if (kbps > 0) "Hitmotop · MP3 $kbps" else "Hitmotop · MP3", t.cover ?: found.cover, found.title)
             }
             val dt = System.currentTimeMillis() - t0
             if (pickedStream != null) recordVpnSuccess(vpnOn, "Hitmotop", dt)
-            else if (totalRaw == 0 && isBreakerFailure(lastErr)) recordVpnFailure(vpnOn, "Hitmotop")
-            log += "Hitmotop [${t.query.take(40)}]: результатов $totalRaw, подошло $totalOk" + why(lastErr)
+            else if (ok.isNotEmpty() || (raw.isEmpty() && isBreakerFailure(lastErr))) recordVpnFailure(vpnOn, "Hitmotop")
+            log += "Hitmotop [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(lastErr)
             pickedStream.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
         val hitmotop = launchIfHealthy("Hitmotop", ::launchHitmotop)
@@ -939,13 +1168,17 @@ object Streams {
             val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "Muzofond"
-            val stream = ok.firstOrNull { !isBlacklisted(it.url) }?.let { c ->
+            val cands = ok.filter { !isBlacklisted(it.url) }.take(3)
+            val stream = probeBest(cands.map { it.url }, t.durationSec)?.let { (i, kbps) ->
+                val c = cands[i]
                 picked["Muzofond"] = "direct:${c.url}"
-                StreamInfo(c.url, c.url, "Muzofond · MP3", t.cover ?: c.cover, c.title)
+                if (kbps > 0) VpnSourceMemory.recordArtistQuality(appCtx, t.artist, "Muzofond", kbps)
+                StreamInfo(c.url, c.url, if (kbps > 0) "Muzofond · MP3 $kbps" else "Muzofond · MP3", t.cover ?: c.cover, c.title)
             }
             val dt = System.currentTimeMillis() - t0
             if (err == null) muzofondBreaker.ok()
             if (stream != null) recordVpnSuccess(vpnOn, "Muzofond", dt)
+            else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, "Muzofond") // нашлось, но не играет
             stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
         val muzofond = launchIfHealthy("Muzofond", ::launchMuzofond)
@@ -963,13 +1196,22 @@ object Streams {
             val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "LightAudio"
-            val stream = ok.firstOrNull { !isBlacklisted(it.url) }?.let { c ->
+            // Качество понимаем в самом начале: один байт Range-запросом даёт размер
+            // файла, по нему и длительности — битрейт. 320 берём сразу (qualityFirstBonus),
+            // из первых трёх кандидатов выбираем лучший; битая ссылка отсекается здесь же.
+            val cands = ok.filter { !isBlacklisted(it.url) }.take(3)
+            val best = probeBest(cands.map { it.url }, t.durationSec)
+                ?.let { (i, kbps) -> cands[i] to kbps }
+            val stream = best?.let { (c, kbps) ->
                 picked["LightAudio"] = "direct:${c.url}"
-                StreamInfo(c.url, c.url, "LightAudio · MP3", t.cover, c.title)
+                // Обложку LightAudio не берём никогда (логотип сайта в тегах файла):
+                // только каталожная t.cover, иначе донор обложек в Images.
+                StreamInfo(c.url, c.url, if (kbps > 0) "LightAudio · MP3 $kbps" else "LightAudio · MP3", t.cover, c.title)
             }
             val dt = System.currentTimeMillis() - t0
             if (err == null) lightAudioBreaker.ok()
             if (stream != null) recordVpnSuccess(vpnOn, "LightAudio", dt)
+            else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, "LightAudio") // нашлось, но не играет
             stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
         val lightaudio = launchIfHealthy("LightAudio", ::launchLightAudio)
@@ -1029,6 +1271,193 @@ object Streams {
             }
         }
         val audius = launchIfHealthy(AudiusSource.NAME, ::launchAudius)
+
+        // Jamendo — легальный каталог независимых артистов (Creative Commons).
+        // Работает, только если в настройках задан client_id; пустой ключ = источник выключен.
+        fun launchJamendo() = searchPool.submit<StreamInfo?> {
+            if (jamendoBreaker.open) return@submit null
+            val clientId = appCtx?.let { Settings.jamendoClientId(it) }.orEmpty()
+            if (clientId.isBlank()) return@submit null
+            val t0 = System.currentTimeMillis()
+            val got = runCatching { JamendoSource.search(t.query, clientId) }
+            val err = got.exceptionOrNull()
+            if (isBreakerFailure(err)) {
+                jamendoBreaker.fail()
+                recordVpnFailure(vpnOn, JamendoSource.NAME)
+            } else {
+                jamendoBreaker.ok()
+            }
+            val raw = got.getOrDefault(emptyList())
+            val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+                .filter { TrackMatcher.matchScore(t, it.title, it.artist, it.durationSec) >= 55 }
+            log += "Jamendo [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
+            if (ok.isNotEmpty()) foundOn += JamendoSource.NAME
+            ok.take(2).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+                picked[JamendoSource.NAME] = "direct:${c.url}"
+                StreamInfo(c.url, c.url, JamendoSource.NAME, t.cover ?: c.cover, c.title)
+            }.also {
+                val dt = System.currentTimeMillis() - t0
+                if (it != null) recordVpnSuccess(vpnOn, JamendoSource.NAME, dt)
+                log += "Jamendo звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
+            }
+        }
+        val jamendo = launchIfHealthy(JamendoSource.NAME, ::launchJamendo)
+
+        /**
+         * Общий запуск простого открытого источника: поиск, проверка совпадения,
+         * проверка, что ссылка реально играет. Так устроены Audius и Jamendo выше,
+         * а здесь тот же код один раз для всех новых источников 5+5.
+         * [minScore] ниже у радио: станция называется жанром, а не песней.
+         */
+        fun launchOpenSource(name: String, minScore: Int = 55, fetch: () -> List<MusicSearch.Option>) =
+            searchPool.submit<StreamInfo?> {
+                val t0 = System.currentTimeMillis()
+                val got = runCatching { fetch() }
+                val err = got.exceptionOrNull()
+                if (isBreakerFailure(err)) recordVpnFailure(vpnOn, name)
+                val raw = got.getOrDefault(emptyList())
+                val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
+                    .filter { TrackMatcher.matchScore(t, it.title, it.artist, it.durationSec) >= minScore }
+                    // Студийка != концерт: live-кандидат для студийного трека не берём.
+                    .filter {
+                        val wantedLive = "live" in TrackMatcher.extractVersionTags(t.title)
+                        val candLive = "live" in TrackMatcher.extractVersionTags(it.title) ||
+                            name == "Live Music Archive"
+                        wantedLive == candLive
+                    }
+                log += "$name [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
+                if (ok.isNotEmpty()) foundOn += name
+                // Build 257: FLAC открытых архивов (Internet Archive, Bandcamp
+                // name-your-price, Musopen) не теряется: кандидаты сортируются
+                // по качеству, метка формата честная, confirmedFlac по расширению.
+                ok.sortedByDescending { qualityScore(it.url, it.source) }
+                    .take(4).firstOrNull { !isBlacklisted(it.url) && Http.canReadAudio(it.url) }?.let { c ->
+                    picked[name] = "direct:${c.url}"
+                    val ext = c.url.substringBefore('?').substringAfterLast('.', "").uppercase()
+                    val label = if (ext in setOf("FLAC", "WAV", "MP3", "OGG", "M4A", "AAC", "OPUS"))
+                        "$name · $ext" else name
+                    StreamInfo(c.url, c.url, label, t.cover ?: c.cover, c.title, ext == "FLAC" || ext == "WAV")
+                }.also {
+                    val dt = System.currentTimeMillis() - t0
+                    if (it != null) recordVpnSuccess(vpnOn, name, dt)
+                    else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, name) // нашлось, но не играет — битый файл
+                    log += "$name звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
+                }
+            }
+
+        // --- Новые источники без VPN: доступны из России напрямую, работают всегда. ---
+        val incompetech = launchIfHealthy(IncompetechSource.NAME) {
+            launchOpenSource(IncompetechSource.NAME) { IncompetechSource.search(t.query) }
+        }
+        val peertube = launchIfHealthy(PeerTubeSource.NAME) {
+            launchOpenSource(PeerTubeSource.NAME) { PeerTubeSource.search(t.query) }
+        }
+        val newgrounds = launchIfHealthy(NewgroundsSource.NAME) {
+            launchOpenSource(NewgroundsSource.NAME) { NewgroundsSource.search(t.query) }
+        }
+        val ocRemix = launchIfHealthy(OcRemixSource.NAME) {
+            launchOpenSource(OcRemixSource.NAME) { OcRemixSource.search(t.query) }
+        }
+        val libraryOfCongress = launchIfHealthy(LibraryOfCongressSource.NAME) {
+            launchOpenSource(LibraryOfCongressSource.NAME) { LibraryOfCongressSource.search(t.query) }
+        }
+        val radioBrowser = launchIfHealthy(RadioBrowserSource.NAME) {
+            launchOpenSource(RadioBrowserSource.NAME, minScore = 40) { RadioBrowserSource.search(t.query) }
+        }
+        val somaFm = launchIfHealthy(SomaFmSource.NAME) {
+            launchOpenSource(SomaFmSource.NAME, minScore = 40) { SomaFmSource.search(t.query) }
+        }
+
+        // --- Опциональные источники (ночь 249): выключены, пока Danil сам не задаст
+        // ключ, тумблер или свой сервер в «Ключах источников». Превью не берём. ---
+        fun optionalOptions(tracks: List<OptionalTrack>, name: String) = tracks
+            .filter { !it.streamUrl.isNullOrBlank() }
+            .map { MusicSearch.Option(it.title, it.artist, it.durationSec, it.streamUrl!!, it.coverUrl, name) }
+        // Настройки опциональных источников читаем один раз на поиск. Выключенный
+        // источник даёт null до запуска: ни сети, ни потоков, ни парсинга.
+        val ctx249 = appCtx
+        val audiomackKey = ctx249?.let { Settings.audiomackKey(it) }.orEmpty()
+        val mirloKey = ctx249?.let { Settings.mirloKey(it) }.orEmpty()
+        val dogmazicOn = ctx249?.let { Settings.dogmazicOn(it) } == true
+        val archiveOn = ctx249?.let { Settings.internetArchiveOn(it) } == true
+        val subsonicBase = ctx249?.let { Settings.subsonicBase(it) }.orEmpty()
+        val subsonicUser = ctx249?.let { Settings.subsonicUser(it) }.orEmpty()
+        val subsonicPass = ctx249?.let { Settings.subsonicPass(it) }.orEmpty()
+        val audiomack = if (audiomackKey.isBlank()) null
+            else launchIfHealthy("Audiomack") {
+                launchOpenSource("Audiomack") {
+                    val url = OptionalSources.audiomackSearchUrl(t.query, audiomackKey)
+                    if (url == null) emptyList()
+                    else optionalOptions(OptionalSources.parseAudiomack(Http.get(url, timeoutMs = 5500)), "Audiomack")
+                }
+            }
+        val mirlo = if (mirloKey.isBlank()) null
+            else launchIfHealthy("Mirlo") {
+                launchOpenSource("Mirlo") {
+                    val url = OptionalSources.mirloSearchUrl(t.query)
+                    if (url == null) emptyList()
+                    else optionalOptions(OptionalSources.parseMirlo(Http.get(url, timeoutMs = 5500)), "Mirlo")
+                }
+            }
+        val dogmazic = if (!dogmazicOn) null
+            else launchIfHealthy("Dogmazic") {
+                launchOpenSource("Dogmazic") {
+                    val url = OptionalSources.dogmazicSearchUrl(t.query)
+                    if (url == null) emptyList()
+                    else optionalOptions(OptionalSources.parseDogmazic(Http.get(url, timeoutMs = 5500)), "Dogmazic")
+                }
+            }
+        val internetArchive = if (!archiveOn) null
+            else launchIfHealthy("Internet Archive") {
+                launchOpenSource("Internet Archive") {
+                    val url = OptionalSources.internetArchiveSearchUrl(t.query) ?: return@launchOpenSource emptyList()
+                    val hits = OptionalSources.parseInternetArchiveSearch(Http.get(url, timeoutMs = 6500))
+                    // Поток даёт список файлов: проверяем первые три элемента архива.
+                    hits.take(3).flatMap { hit ->
+                        val id = hit.pageUrl?.substringAfterLast('/') ?: return@flatMap emptyList()
+                        val meta = OptionalSources.internetArchiveMetadataUrl(id) ?: return@flatMap emptyList()
+                        runCatching {
+                            optionalOptions(
+                                OptionalSources.parseInternetArchiveFiles(id, Http.get(meta, timeoutMs = 6500)),
+                                "Internet Archive",
+                            )
+                        }.getOrDefault(emptyList())
+                    }
+                }
+            }
+        val openSubsonic = if (subsonicBase.isBlank() || subsonicUser.isBlank() || subsonicPass.isEmpty()) null
+            else launchIfHealthy("OpenSubsonic") {
+                launchOpenSource("OpenSubsonic") {
+                    // Свой сервер Danil, его логин и пароль; соль новая на каждый поиск.
+                    val salt = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+                    val base = subsonicBase
+                    val user = subsonicUser
+                    val pass = subsonicPass
+                    val url = OptionalSources.openSubsonicSearchUrl(base, user, pass, salt, t.query)
+                    if (url == null) emptyList()
+                    else optionalOptions(
+                        OptionalSources.parseOpenSubsonicSearch(Http.get(url, timeoutMs = 6500), base, user, pass, salt),
+                        "OpenSubsonic",
+                    )
+                }
+            }
+
+        // --- Новые источники с VPN: зарубежные и гео-ограниченные. ---
+        // Включаем только когда VPN реально включён (vpnOn уже определяет Net.vpnOn выше):
+        // без VPN они всё равно не ответят, а гонку только замедлят.
+        val europeana = if (!vpnOn) null else launchIfHealthy(EuropeanaSource.NAME) {
+            launchOpenSource(EuropeanaSource.NAME) {
+                EuropeanaSource.search(t.query, appCtx?.let { Settings.europeanaApiKey(it) }.orEmpty())
+            }
+        }
+        val pixabayMusic = if (!vpnOn) null else launchIfHealthy(PixabayMusicSource.NAME) {
+            launchOpenSource(PixabayMusicSource.NAME) {
+                PixabayMusicSource.search(t.query, appCtx?.let { Settings.pixabayApiKey(it) }.orEmpty())
+            }
+        }
+        val nts = if (!vpnOn) null else launchIfHealthy(NtsMixtapesSource.NAME) {
+            launchOpenSource(NtsMixtapesSource.NAME, minScore = 40) { NtsMixtapesSource.search(t.query) }
+        }
 
         // Telegram (свой аккаунт): встроенный поиск музыки, файлы обычно 320 kbps, бывает FLAC. Только по нажатию —
         // в фоновой подготовке не используем: Telegram ограничивает частые запросы.
@@ -1205,7 +1634,10 @@ object Streams {
         fun startSpare(): List<java.util.concurrent.Future<StreamInfo?>> {
             if (light) return emptyList()
             val sources = WebSearch.playbackSources
-            val names = VpnSourceMemory.orderSources(vpnOn, sources.keys.toList())
+            val byHealth = VpnSourceMemory.orderSources(vpnOn, sources.keys.toList())
+            // Без VPN русские живые источники — первыми, остальные по здоровью сети как раньше.
+            val names = if (vpnOn) byHealth
+                else russianSpareFirst.filter { it in sources } + byHealth.filter { it !in russianSpareFirst }
             return names.mapNotNull { name ->
                 if (name == "Live Music Archive" && !TrackMatcher.sameVersion(t.title, t.title + " live")) return@mapNotNull null
                 val lookup = sources.getValue(name)
@@ -1257,7 +1689,8 @@ object Streams {
             val viaYtdlp = startViaYtdlp()
             val spare = startSpare()
             val soundcloud = listOfNotNull(viaYtdlp.getOrNull(0), onPhone.getOrNull(0), viaYtdlp.getOrNull(2))
-            val jobs = listOfNotNull(remembered, zaycev, hitmotop, muzofond, lightaudio, jiosaavn, audius, yandex) + soundcloud + listOfNotNull(telegram, vk, ytm) + listOfNotNull(onPhone.getOrNull(1), viaYtdlp.getOrNull(1)) + spare
+            // Порядок показа — как приоритет Danil: Hitmotop, Muzofond, SoundCloud, остальные; LightAudio по качеству.
+            val jobs = listOfNotNull(remembered, hitmotop, muzofond) + soundcloud + listOfNotNull(zaycev, vk, telegram, ytm, onPhone.getOrNull(1), viaYtdlp.getOrNull(1), yandex, jiosaavn, audius, jamendo, incompetech, europeana, pixabayMusic, peertube, newgrounds, ocRemix, libraryOfCongress, radioBrowser, somaFm, nts, audiomack, mirlo, dogmazic, internetArchive, openSubsonic, lightaudio) + spare
             // Режим «показать все источники»: отдаём каждый найденный вариант сразу, как только площадка ответила.
             val told = HashSet<Any>()
             while (true) {
@@ -1267,32 +1700,59 @@ object Streams {
                     val where = picked[s.source.substringBefore(" ·")] ?: s.pageUrl.takeIf { it != s.url && it.startsWith("http") } ?: s.url.takeIf { f in spare && it.startsWith("https://") }?.let { "direct:$it" } ?: continue
                     collect(Option(s.source, s.title, where, s))
                 }
-                if (jobs.all { it.isDone } || System.currentTimeMillis() - started >= 16_000) break
-                Thread.sleep(50)
+                if (jobs.all { it.isDone } || System.currentTimeMillis() - started >= 9_000) break
+                Thread.sleep(20)
             }
             jobs.forEach { if (!it.isDone) it.cancel(true) }
             throw UserError("источники собраны")
         }
         val publicSources = if (bg) emptyList() else startSpare()
         val preferSoundCloud = Settings.sourceOrder(App.instance) == Settings.SourceOrder.SOUNDCLOUD
-        val fastPriority = listOfNotNull(remembered, onPhone.getOrNull(0))
+        // Быстрый приоритет — только запомненный источник (выбор человека).
+        // SoundCloud сюда больше не входит: раньше он выигрывал гонку почти всегда,
+        // а по приоритету Danil он третий, после Hitmotop и Muzofond.
+        val fastPriority = listOfNotNull(remembered)
+        // Порядок источников — как просил Danil. Веса для выбора лучшего готового
+        // варианта лежат в таблице providerPriority выше.
         val namedFallback = linkedMapOf(
-            "Telegram" to telegram,
-            "VK" to vk,
-            "YouTube Music" to ytm,
-            "Zaycev" to zaycev,
-            "YouTube" to onPhone.getOrNull(1),
             "Hitmotop" to hitmotop,
             "Muzofond" to muzofond,
-            "LightAudio" to lightaudio,
+            "SoundCloud" to onPhone.getOrNull(0),
+            "Zaycev" to zaycev,
+            "VK" to vk,
+            "Telegram" to telegram,
+            "YouTube Music" to ytm,
+            "YouTube" to onPhone.getOrNull(1),
             "JioSaavn" to jiosaavn,
             AudiusSource.NAME to audius,
+            JamendoSource.NAME to jamendo,
+            IncompetechSource.NAME to incompetech,
+            EuropeanaSource.NAME to europeana,
+            PixabayMusicSource.NAME to pixabayMusic,
+            PeerTubeSource.NAME to peertube,
+            NewgroundsSource.NAME to newgrounds,
+            OcRemixSource.NAME to ocRemix,
+            LibraryOfCongressSource.NAME to libraryOfCongress,
+            RadioBrowserSource.NAME to radioBrowser,
+            SomaFmSource.NAME to somaFm,
+            NtsMixtapesSource.NAME to nts,
+            "Audiomack" to audiomack,
+            "Mirlo" to mirlo,
+            "Dogmazic" to dogmazic,
+            "Internet Archive" to internetArchive,
+            "OpenSubsonic" to openSubsonic,
+            "LightAudio" to lightaudio, // последний при равном качестве, 320 выигрывает по qualityFirstBonus
         )
-        val orderedNames = runCatching {
-            VpnSourceMemory.orderSources(vpnOn, namedFallback.keys.toList())
-        }.getOrDefault(namedFallback.keys.toList())
-        val fallback = orderedNames.mapNotNull { namedFallback[it] } + publicSources
-        val graceMs = if (preferSoundCloud) 450L else 130L
+        // Порядок больше НЕ пересортировываем по «здоровью» сети, иначе приоритет Danil плывёт.
+        // VpnSourceMemory остаётся только фильтром паузы: источник в cooldown откладывается
+        // в launchIfHealthy и пробуется вторым проходом, если остальные не ответили.
+        val fallback = namedFallback.values.filterNotNull() + publicSources
+        // Фора, чтобы Hitmotop и Muzofond успели ответить, прежде чем возьмём быстрый слабый источник.
+        // В режиме «Сначала SoundCloud» фора меньше: там человек сам попросил SoundCloud первым.
+        // В 225 фору урезали до 130 мс ради быстрого старта, но тогда Hitmotop/Muzofond
+        // не успевают ответить и приоритет Danil не работает. Оставлено 600 мс; если Danil
+        // захочет скорость важнее приоритета — поменять здесь одно число.
+        val graceMs = if (preferSoundCloud) 450L else 600L
         awaitStream(
             started = started,
             graceMs = graceMs,
@@ -1338,7 +1798,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Zaycev, Hitmotop, Muzofond, LightAudio, JioSaavn, Audius, Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse, ccMixter, Scott Buckley," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive, Live Music Archive и Netlabels.")
+            append(" Искал: Hitmotop, Muzofond, SoundCloud, Zaycev, JioSaavn, Audius, Jamendo, Incompetech, PeerTube, Newgrounds, OC ReMix, Library of Congress, RadioBrowser, SomaFM, LightAudio," + (if (vpnOn) " Europeana, PixabayMusic, NTS," else "") + " Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse, ccMixter, Scott Buckley," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive, Live Music Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }
@@ -1371,15 +1831,11 @@ object Streams {
         val vpnForRanking = runCatching { Net.vpnActive() }.getOrDefault(false)
         val ratings = mutableMapOf<String,Int>()
         fun streamScore(stream: StreamInfo): Int {
-            var sc = qualityScore(stream.url, stream.source) + if (stream.confirmedFlac) 60 else 0
             val provider = stream.source.substringBefore(" ·").trim()
-            sc += ratings.getOrPut(provider) {
-                VpnSourceMemory.rankAdjustment(VpnSourceMemory.health(vpnForRanking,provider))
+            val health = ratings.getOrPut(provider) {
+                VpnSourceMemory.rankAdjustment(VpnSourceMemory.health(vpnForRanking, provider))
             }
-            if (wanted != null && !TrackMatcher.sameVersion(wanted.title,stream.title)) {
-                sc -= 80
-            }
-            return sc
+            return this@Streams.streamScore(stream, wanted, health)
         }
         val consumed = java.util.Collections.newSetFromMap(
             java.util.IdentityHashMap<java.util.concurrent.Future<StreamInfo?>, Boolean>())
@@ -1478,7 +1934,8 @@ object Warm {
 
     fun start(ctx: android.content.Context) {
         val app = ctx.applicationContext
-        if (running || Settings.warm(app) == Settings.Warm.OFF) return
+        // Батарея: подготовка медиатеки подождёт зарядки, при низком заряде не стартуем.
+        if (running || Settings.warm(app) == Settings.Warm.OFF || BatteryEcoMode.isEcoActive(app)) return
         running = true
         pool.execute {
             try {
