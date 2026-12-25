@@ -3,6 +3,8 @@ package com.zagruzchik.app
 /**
  * LightAudio (web.ligaudio.ru) — открытый MP3-каталог без входа и без Python:
  * один HTTP-запрос возвращает прямую ссылку на MP3/M4A на storage*.lightaudio.ru.
+ * Статус живой проверки (build 260): поиск HTTP 200 (13 треков по «miyagi»; ряд треков снят по DMCA),
+ * но storage4.lightaudio.ru с текущей сети даёт таймаут 13.7 с.
  */
 object LightAudioSource {
     private const val BASE = "https://web.ligaudio.ru"
@@ -12,6 +14,7 @@ object LightAudioSource {
     private val DOWN_RE = Regex("""<a[^>]*class="down"[^>]*href="([^"]+)"""")
     private val HREF_MP3_RE = Regex("""href="(//[^"]+\.mp3[^"]*)"""")
     private val TAG_RE = Regex("""<[^>]+>""")
+    private val PREVIEW_URL_RE = Regex("""(?:preview|/sample|_sample|-sample|[/_-](?:30s|30sec|clip|excerpt)(?:[._/?&#-]|$))""", RegexOption.IGNORE_CASE)
 
     class Found(val title: String, val artist: String, val durationSec: Int, val url: String)
 
@@ -41,11 +44,14 @@ object LightAudioSource {
                 rawUrl.startsWith("/") -> "$BASE$rawUrl"
                 else -> continue
             }
+            if (PREVIEW_URL_RE.containsMatchIn(url)) continue
             val title = clean(TITLE_RE.find(block)?.groupValues?.get(1).orEmpty())
             val artist = clean(ARTIST_RE.find(block)?.groupValues?.get(1).orEmpty())
             if (title.isEmpty() || artist.isEmpty()) continue
             val dur = DUR_RE.find(block)?.groupValues?.get(1)
                 ?.split(':')?.mapNotNull { it.toIntOrNull() }?.fold(0) { acc, x -> acc * 60 + x } ?: 0
+            // Превью (< 45 с при известной длительности) полностью исключаем.
+            if (dur in 1..44) continue
             out += Found(title, artist, dur, url)
         }
         return out

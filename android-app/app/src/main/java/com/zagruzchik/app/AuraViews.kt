@@ -353,13 +353,34 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     /** Нажали уже выбранную вкладку. */
     var onReselect: ((Int) -> Unit)? = null
 
+    private var navBottomInsetPx = 0
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         setWillNotDraw(false)
-        setPadding(0, ctx.dp(4), 0, ctx.dp(4))
-        setBackgroundColor(0xFF090712.toInt())
-        elevation = ctx.dp(8).toFloat()
+        setPadding(0, ctx.dp(6), 0, ctx.dp(6))
+        setBackgroundColor(AuraDesign.BG_DOCK)
+        elevation = ctx.dp(10).toFloat()
+        // Страховка: если родительский экран работает в edge-to-edge, сам фон PillNav
+        // уходит за жестовую полосу, без обреза и чёрного зазора снизу.
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
+            val b = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars()).bottom
+            applyBottomInset(b)
+            insets
+        }
+    }
+
+    /** Добавляет нижний системный отступ жестовой полосы, сохраняя фон на всю ширину и высоту до низа экрана. */
+    fun applyBottomInset(bottomPx: Int) {
+        val clamped = bottomPx.coerceAtLeast(0)
+        val baseH = context.resources.getDimensionPixelSize(R.dimen.section_nav_height)
+        val targetMinH = baseH + clamped
+        if (clamped == navBottomInsetPx && paddingBottom == context.dp(6) + clamped && minimumHeight == targetMinH) return
+        navBottomInsetPx = clamped
+        minimumHeight = targetMinH
+        setPadding(0, context.dp(6), 0, context.dp(6) + clamped)
+        requestLayout()
     }
 
     fun setItems(list: List<Item>,initial:Int=selectedItemId) {
@@ -398,13 +419,13 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                             R.id.nav_settings -> "Опции"
                             else -> it.label
                         } else it.label
-                    setTextColor(0xFFAFA6BF.toInt())
+                    setTextColor(0xFFB8B2C8.toInt())
                     maxLines = 1
-                    textSize = 10.5f
-                    letterSpacing = -0.02f
+                    textSize = 11f
+                    letterSpacing = -0.01f
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
-                    typeface = androidx.core.content.res.ResourcesCompat.getFont(context,R.font.onest_medium)
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(context,R.font.onest_semibold)
                     setPadding(0, context.dp(3), 0, 0)
                 })
             }
@@ -471,7 +492,8 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         if (activeIndex >= 0 && items.isNotEmpty()) {
             val slotW = w / items.size
             val cx = slotW * ((if(marker>=0f) marker else activeIndex.toFloat()) + 0.5f)
-            val cy = h * 0.34f
+            val contentH = (h - navBottomInsetPx).coerceAtLeast(context.dp(48).toFloat())
+            val cy = contentH * 0.38f
             val r = maxOf(slotW * 0.56f, context.dp(34).toFloat())
             val tint=CosmicAuroraHeaderView.sharedCoverColors?.firstOrNull() ?: 0xff8b5cf6.toInt()
             if (cy != glowCy || r != glowR || glowTint!=tint) {

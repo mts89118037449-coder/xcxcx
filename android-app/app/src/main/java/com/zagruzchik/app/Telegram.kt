@@ -37,8 +37,10 @@ object Telegram {
     @Volatile private var client: Client? = null
     private val files = ConcurrentHashMap<Int, TdApi.File>()
 
+    private fun apiHash(): String = if (::app.isInitialized) SecureStore.get(app, "telegram", "api_hash") else ""
+
     val ready get() = state == State.READY
-    fun hasKeys(ctx: Context): Boolean { init(ctx); return prefs.getInt("api_id", 0) != 0 && !prefs.getString("api_hash", null).isNullOrBlank() }
+    fun hasKeys(ctx: Context): Boolean { init(ctx); return prefs.getInt("api_id", 0) != 0 && apiHash().isNotBlank() }
 
     private fun init(ctx: Context) { if (!::app.isInitialized) app = ctx.applicationContext }
 
@@ -57,14 +59,20 @@ object Telegram {
 
     fun setKeys(ctx: Context, apiId: Int, apiHash: String) {
         init(ctx)
-        prefs.edit().putInt("api_id", apiId).putString("api_hash", apiHash.trim()).apply()
+        prefs.edit().putInt("api_id", apiId).apply()
+        SecureStore.put(app, "telegram", "api_hash", apiHash.trim())
         start(ctx)
     }
 
     /** Выйти из аккаунта и стереть ключи: сессия на телефоне удаляется. */
     fun logout(forgetKeys: Boolean) {
         val c = client
-        if (forgetKeys) prefs.edit().clear().apply()
+        if (forgetKeys) {
+            if (::app.isInitialized) {
+                SecureStore.clear(app, "telegram")
+                prefs.edit().clear().apply()
+            }
+        }
         botUser = 0; botChat = 0; me = ""
         // Вошли — выходим из аккаунта (сессия закрывается и на сервере); ещё не вошли — просто закрываем.
         if (c != null) c.send(if (state == State.READY) TdApi.LogOut() else TdApi.Close()) { } else { state = if (::app.isInitialized && hasKeys(app)) State.STARTING else State.NO_KEYS; changed() }
@@ -101,7 +109,7 @@ object Telegram {
                     val fd = File(app.cacheDir, "tdlib-files").apply { mkdirs() } // музыка — в кэше, система может чистить
                     val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "1"
                     client?.send(TdApi.SetTdlibParameters(false, db.absolutePath, fd.absolutePath, null, true, false, false, false,
-                        prefs.getInt("api_id", 0), prefs.getString("api_hash", ""), "ru", Build.MODEL ?: "Android", Build.VERSION.RELEASE ?: "", version)) { r ->
+                        prefs.getInt("api_id", 0), apiHash(), "ru", Build.MODEL ?: "Android", Build.VERSION.RELEASE ?: "", version)) { r ->
                         if (r is TdApi.Error) { state = State.ERROR; error = explain(r); changed() }
                     }
                 }

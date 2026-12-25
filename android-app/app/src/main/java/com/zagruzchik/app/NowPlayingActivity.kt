@@ -110,6 +110,13 @@ class NowPlayingActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         PlaybackReport.mark(PlaybackReport.Stage.OPEN_PLAYER)
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             runCatching { overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0,0) }
         } else {
@@ -122,6 +129,10 @@ class NowPlayingActivity : AppCompatActivity() {
             wave -> R.layout.activity_now_playing_wave
             else -> R.layout.activity_now_playing
         })
+        // MiniBar(navOnly = true) уже оставляет нижний отступ под PillNav и жестовую полосу.
+        findViewById<View>(R.id.npRootContent)?.let {
+            AuraDesign.applySystemBarsPadding(it, applyTop = true, applyBottom = false)
+        }
         cover = findViewById(R.id.npCover)
         if(savedInstanceState==null && !isTv) CoverMotion.enter(this,cover)
         title = findViewById(R.id.npTitle)

@@ -36,6 +36,17 @@ object Http {
         "ligaudio.ru",
         "lightaudio.ru",
         "ru.hitmos.site",
+        "mp3uk.net",
+        "mp3krol.com",
+        "sunproxy.net",
+        "hotplayer.ru",
+        "box.hitplayer.ru",
+        "muzmo.cc",
+        "mzmdl.com",
+        "lmusic.kz",
+        "muzsky.net",
+        "muzstorage.org",
+        "muzrecord.com",
         "zaycev.net",
         "vk.com",
         "vk.ru",
@@ -233,6 +244,13 @@ object Http {
             "hitmos.site" in lower || "hitmotop" in lower || "hitmcdn" in lower -> "https://ru.hitmos.site/"
             "muzofond" in lower -> "https://muzofond.fm/"
             "lightaudio" in lower || "ligaudio" in lower -> "https://web.ligaudio.ru/"
+            "mp3uk.net" in lower -> "https://mp3uk.net/"
+            "sunproxy.net" in lower || "mp3krol.com" in lower -> "https://mp3krol.com/"
+            "hotplayer.ru" in lower || "hitplayer.ru" in lower -> "https://box.hitplayer.ru/"
+            "muzmo.cc" in lower || "mzmdl.com" in lower -> "https://rux.muzmo.cc/"
+            "lmusic.kz" in lower -> "https://lmusic.kz/"
+            "muzsky" in lower || "muzstorage" in lower -> "https://muzsky.net/"
+            "muzrecord.com" in lower -> "https://muzrecord.com/"
             else -> null
         }
     }
@@ -277,25 +295,82 @@ object Http {
                 ((bytes[8].toInt() and 0x7f) shl 7) or (bytes[9].toInt() and 0x7f)
             i = 10 + size
         }
+        if (i < 0 || i + 3 >= bytes.size) return 0
         val table = intArrayOf(0,32,40,48,56,64,80,96,112,128,160,192,224,256,320,0)
-        while (i + 3 < minOf(bytes.size, i + 4096)) {
+        val end = minOf(bytes.size - 3, i + 8192)
+        while (i < end) {
             val b0 = bytes[i].toInt() and 0xff; val b1 = bytes[i+1].toInt() and 0xff; val b2 = bytes[i+2].toInt() and 0xff
             if (b0 == 0xff && (b1 and 0xe0) == 0xe0 && (b1 and 0x18) == 0x18 && (b1 and 0x06) == 0x02) {
-                return table[(b2 shr 4) and 0x0f]
+                val kbps = table[(b2 shr 4) and 0x0f]
+                if (kbps > 0) return kbps
             }
             i++
         }
         return 0
     }
 
+    /**
+     * Универсальный детектор реального битрейта и формата по первым байтам файла (без сети — тестируется юнит-тестами).
+     * Распознаёт FLAC (`fLaC`), Ogg/Opus (`OggS`/`OpusHead`), M4A/MP4 (`ftyp`) и первый валидный MP3-фрейм после ID3v2.
+     * Для HTML/JSON-заглушек и мусора (вроде `fail` от антибота) возвращает -1.
+     */
+    internal fun detectAudioBitrate(bytes: ByteArray, contentLength: Long, durationSec: Int): Int {
+        if (bytes.isEmpty()) return if (contentLength > 100_000L) estimateKbps(contentLength, durationSec) else -1
+        // Проверка на HTML/XML/JSON-ошибку или текстовую заглушку вместо аудио.
+        val headAscii = String(bytes, 0, minOf(bytes.size, 64), Charsets.ISO_8859_1).trimStart().lowercase()
+        if (headAscii.startsWith("fail") || headAscii.startsWith("<!doc") || headAscii.startsWith("<html") ||
+            headAscii.startsWith("<head") || headAscii.startsWith("<script") || headAscii.startsWith("<?xml") ||
+            headAscii.startsWith("{\"er") || headAscii.startsWith("error")
+        ) {
+            return -1
+        }
+        // FLAC lossless
+        if (bytes.size >= 4 && bytes[0] == 'f'.code.toByte() && bytes[1] == 'L'.code.toByte() && bytes[2] == 'a'.code.toByte() && bytes[3] == 'C'.code.toByte()) {
+            val est = estimateKbps(contentLength, durationSec)
+            return if (est >= 500) est else 1000
+        }
+        // Ogg / Opus (отдельно проверяем заголовок OpusHead)
+        if (bytes.size >= 4 && bytes[0] == 'O'.code.toByte() && bytes[1] == 'g'.code.toByte() && bytes[2] == 'g'.code.toByte() && bytes[3] == 'S'.code.toByte()) {
+            val est = estimateKbps(contentLength, durationSec)
+            val oggHead = String(bytes, 0, minOf(bytes.size, 128), Charsets.ISO_8859_1)
+            return when {
+                est > 0 -> est
+                "OpusHead" in oggHead -> 160
+                else -> 0
+            }
+        }
+        // MP4 / M4A / AAC (ftyp box)
+        if (bytes.size >= 8 && bytes[4] == 'f'.code.toByte() && bytes[5] == 't'.code.toByte() && bytes[6] == 'y'.code.toByte() && bytes[7] == 'p'.code.toByte()) {
+            val est = estimateKbps(contentLength, durationSec)
+            return if (est > 0) est else 256
+        }
+        // MP3: реальный битрейт считаем по размеру/длительности; при фейковом 320 верим размеру.
+        val frame = mp3FrameKbps(bytes)
+        val est = estimateKbps(contentLength, durationSec)
+        return when {
+            isFakeQuality(frame, est) -> est
+            est > 0 -> est
+            frame > 0 -> frame
+            else -> 0
+        }
+    }
+
     @Volatile private var warmedAt = 0L
-    /** Прогрев соединений к Hitmotop и Muzofond: первый настоящий запрос не платит за DNS+TLS. */
+    /** Прогрев соединений к самым быстрым РФ-источникам: первый настоящий запрос не платит за DNS+TLS. */
     fun warmConnections() {
         val now = System.currentTimeMillis()
         if (now - warmedAt < 5 * 60_000L) return
         warmedAt = now
         Thread({
-            for (base in listOf("https://ru.hitmos.site/", "https://rus.hitmotop.com/", "https://muzofond.fm/")) {
+            for (base in listOf(
+                "https://ru.hitmos.site/",
+                "https://rux.muzmo.cc/",
+                "https://lmusic.kz/",
+                "https://muzsky.net/",
+                "https://box.hitplayer.ru/",
+                "https://zaycev.net/",
+                "https://mp3krol.com/",
+            )) {
                 runCatching {
                     val req = Request.Builder().url(base).header("User-Agent", DESKTOP_UA).header("Range", "bytes=0-0").build()
                     executeWithBypass(base, 2500, req, fallbackClient = probeClient) { it.code }
@@ -307,7 +382,7 @@ object Http {
     internal fun inspectAudio(url: String, durationSec: Int = 0, referer: String? = refererFor(url)): AudioProbe? = runCatching {
         val request = Request.Builder().url(url).header("User-Agent", DESKTOP_UA)
             .header("Accept-Language", "ru,en;q=0.8")
-            .header("Range", "bytes=0-65535")
+            .header("Range", "bytes=0-8191")
             .apply { if (referer != null) header("Referer", referer) }
             .build()
         executeWithBypass(url, 2500, request, fallbackClient = probeClient) { response ->
@@ -319,12 +394,16 @@ object Http {
             val totalBytes = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { response.code == 200 }
                 ?: -1L
-            // Первые байты для кадра MP3; если сервер проигнорировал Range, не качаем файл целиком.
+            // Первые байты для проверки формата/заголовка; если сервер проигнорировал Range, не качаем файл целиком.
             val head = runCatching {
                 val src = response.body!!.source(); val buf = okio.Buffer()
-                src.read(buf, 65536L); buf.readByteArray()
+                src.read(buf, 8192L); buf.readByteArray()
             }.getOrNull() ?: ByteArray(0)
-            AudioProbe(type, estimateKbps(totalBytes, durationSec), mp3FrameKbps(head))
+            val detected = detectAudioBitrate(head, totalBytes, durationSec)
+            if (detected < 0) return@executeWithBypass null
+            val frame = mp3FrameKbps(head)
+            val normType = if (type.isEmpty() && detected >= 1000) "audio/flac" else type
+            AudioProbe(normType, if (detected >= 1000) 1000 else detected, frame)
         }
     }.getOrNull()
 
@@ -361,6 +440,32 @@ object Http {
         return executeWithBypass(url, timeoutMs, req) { resp ->
             if (!resp.isSuccessful) throw HttpError(resp.code, url)
             resp.body?.string().orEmpty()
+        }
+    }
+
+    /**
+     * Отправка application/x-www-form-urlencoded POST (например для безопасной передачи VK-токена в теле).
+     * При [allowErrorBody] = true непустое тело ответа с ошибкой (например JSON ошибки VK API) возвращается вместо исключения.
+     */
+    fun postForm(
+        url: String,
+        params: List<Pair<String, String>>,
+        ua: String = DESKTOP_UA,
+        timeoutMs: Int = 15_000,
+        headers: Map<String, String> = emptyMap(),
+        allowErrorBody: Boolean = false,
+    ): String {
+        val body = params.joinToString("&") { (k, v) -> "${enc(k)}=${enc(v)}" }
+        val req = Request.Builder().url(url)
+            .post(body.toRequestBody("application/x-www-form-urlencoded; charset=utf-8".toMediaType()))
+            .header("User-Agent", ua)
+            .header("Accept-Language", "ru,en;q=0.8")
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        return executeWithBypass(url, timeoutMs, req) { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful && !(allowErrorBody && text.isNotBlank())) throw HttpError(resp.code, url)
+            text
         }
     }
 

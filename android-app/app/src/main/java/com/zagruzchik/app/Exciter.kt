@@ -36,13 +36,17 @@ class Exciter : BaseAudioProcessor() {
     }
 
     private var channels = 2
+    private var isFloat = false
     private var alphaHigh = 0.5f            // фильтр верхних частот (~6.5 кГц)
     private var alphaLow = 0.02f            // фильтр суб-баса (~120 Гц, остаётся в моно)
     private var lpHigh = FloatArray(2)
     private var lpLow = FloatArray(2)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         channels = inputAudioFormat.channelCount
         lpHigh = FloatArray(channels)
         lpLow = FloatArray(channels)
@@ -72,10 +76,12 @@ class Exciter : BaseAudioProcessor() {
         }
         val widthBoost = if (lvl >= 2) 0.20f else 0.11f
         val lowWarmth = if (lvl >= 2) 0.08f else 0.0f
+        val bytesPerSample = if (isFloat) 4 else 2
         if (channels == 2) {
-            while (inputBuffer.remaining() >= 4) {
-                val sl = inputBuffer.short / 32768f
-                val sr = inputBuffer.short / 32768f
+            val frameBytes = bytesPerSample * 2
+            while (inputBuffer.remaining() >= frameBytes) {
+                val sl = if (isFloat) inputBuffer.float else inputBuffer.short / 32768f
+                val sr = if (isFloat) inputBuffer.float else inputBuffer.short / 32768f
 
                 lpHigh[0] += alphaHigh * (sl - lpHigh[0])
                 lpHigh[1] += alphaHigh * (sr - lpHigh[1])
@@ -100,19 +106,28 @@ class Exciter : BaseAudioProcessor() {
 
                 yL = softLimit(yL)
                 yR = softLimit(yR)
-                out.putShort(kotlin.math.round(yL * 32768f).toInt().coerceIn(-32768, 32767).toShort())
-                out.putShort(kotlin.math.round(yR * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                if (isFloat) {
+                    out.putFloat(yL.coerceIn(-1f, 1f))
+                    out.putFloat(yR.coerceIn(-1f, 1f))
+                } else {
+                    out.putShort(kotlin.math.round(yL * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                    out.putShort(kotlin.math.round(yR * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                }
             }
         } else {
             var ch = 0
-            while (inputBuffer.remaining() >= 2) {
-                val s = inputBuffer.short / 32768f
+            while (inputBuffer.remaining() >= bytesPerSample) {
+                val s = if (isFloat) inputBuffer.float else inputBuffer.short / 32768f
                 lpHigh[ch] += alphaHigh * (s - lpHigh[ch])
                 val high = s - lpHigh[ch]
                 val driven = high * 3.8f
                 val shaped = driven / (1f + abs(driven))
                 val y = softLimit(s + adaptive(mix, abs(high)) * (shaped - high * 0.45f))
-                out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                if (isFloat) {
+                    out.putFloat(y.coerceIn(-1f, 1f))
+                } else {
+                    out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                }
                 ch = if (ch + 1 >= channels) 0 else ch + 1
             }
         }

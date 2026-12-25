@@ -46,14 +46,21 @@ class CarModeActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
             setBackgroundColor(Color.BLACK)
             setPadding(dp(24), dp(16), dp(24), dp(28))
         }
+        AuraDesign.applySystemBarsPadding(root, applyTop = true, applyBottom = true)
 
         // Верхняя полоса: метка «За рулём» + кнопка «Выйти»
         val top = LinearLayout(this).apply {

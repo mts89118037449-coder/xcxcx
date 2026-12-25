@@ -117,6 +117,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var statusBarTopPx = 0
+    private var applyTopInsetsFn: (() -> Unit)? = null
     private val saveProfile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@registerForActivityResult
         thread {
@@ -173,11 +175,33 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         VisiblePrefetch.install(this) // всё, что видно на экране, готовится к мгновенному старту
         setContentView(R.layout.activity_main)
         window.decorView.post { CosmicAuroraHeaderView.warmUp(this) } // build 259: прогрев шейдера
         toolbar = findViewById(R.id.toolbar)
         nav = findViewById(R.id.bottomNav)
+        // Build 260: edge-to-edge — спираль живёт под статус-баром, а фон PillNav
+        // доходит до самого физического низа за жестовой полосой (никакого обреза!).
+        val rootView = findViewById<View>(R.id.root)
+        val toolbarBaseTop = toolbar.paddingTop
+        val pagesBaseTop = findViewById<View>(R.id.pages).paddingTop
+        val pagesView = findViewById<View>(R.id.pages)
+        applyTopInsetsFn = {
+            toolbar.setPadding(toolbar.paddingLeft, toolbarBaseTop + statusBarTopPx, toolbar.paddingRight, toolbar.paddingBottom)
+            pagesView.setPadding(0, pagesBaseTop + if (toolbar.isVisible) 0 else statusBarTopPx, 0, 0)
+        }
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootView) { _, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            statusBarTopPx = bars.top
+            applyTopInsetsFn?.invoke()
+            nav.applyBottomInset(bars.bottom)
+            insets
+        }
         pages = mapOf(
             R.id.nav_download to findViewById(R.id.pageDownload),
             R.id.nav_music to findViewById(R.id.pageMusic),
@@ -490,6 +514,7 @@ class MainActivity : AppCompatActivity() {
         toolbar.menu.clear()
         // На «Музыке» своя шапка с логотипом SoundAura — обычный заголовок не нужен.
         toolbar.isVisible = false
+        applyTopInsetsFn?.invoke()
         if (id == R.id.nav_jobs) toolbar.inflateMenu(R.menu.jobs)
         refreshSummary()
     }
@@ -952,10 +977,10 @@ class MainActivity : AppCompatActivity() {
             ) { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) },
             QuickTile(
                 title = "Новинки",
-                subtitle = HomeViews.formatQuickSubtitle(releases.size, "Свежие релизы"),
+                subtitle = ReleaseRadar.homeSectionModel(this).subtitle,
                 coverUrl = releases.firstOrNull()?.album?.cover,
-                accentColor = 0xFF10B981.toInt(),
-            ) { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_NEWS)) },
+                accentColor = 0xFF8B5CF6.toInt(),
+            ) { ReleaseRadar.showSheet(this, ::snack, true) },
         )
         val sections = linkedMapOf<String,List<View>>()
         var sectionStart = home.childCount

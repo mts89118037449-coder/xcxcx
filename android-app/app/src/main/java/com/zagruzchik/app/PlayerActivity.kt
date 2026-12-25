@@ -34,10 +34,18 @@ class PlayerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_player)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         view = findViewById(R.id.playerView)
         title = findViewById(R.id.playerTitle)
         subtitle = findViewById(R.id.playerSubtitle)
         topBar = findViewById(R.id.playerTop)
+        AuraDesign.applySystemBarsPadding(topBar, applyTop = true, applyBottom = false)
         findViewById<View>(R.id.playerBack).setOnClickListener { finish() }
         setupCastButton(findViewById(R.id.playerCast))
         // Ссылки на эту песню во всех сервисах (установленные — первыми).

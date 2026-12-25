@@ -39,7 +39,15 @@ class TelegramActivity : AppCompatActivity() {
             @Suppress("DEPRECATION")
             runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
         }
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; fitsSystemWindows = true; setPadding(dp(20), dp(8), dp(20), dp(32)) }
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(32)) }
+        AuraDesign.applySystemBarsPadding(root, applyTop = true, applyBottom = false)
         root.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_arrow_back); setColorFilter(onSurface); background = getDrawable(R.drawable.bg_round_button)
             contentDescription = "Назад"; setOnClickListener { finish() }

@@ -43,12 +43,13 @@ object VkSource {
         if (::app.isInitialized) return
         app = ctx.applicationContext
         userId = prefs.getLong("user_id", 0)
-        accessToken = prefs.getString("token", null).orEmpty()
+        accessToken = SecureStore.get(app, "vk", "token")
         tokenType = prefs.getString("token_type", null).orEmpty().ifBlank { TOKEN_TYPE_KATE }
         apiDisabledForToken = prefs.getBoolean("api_disabled", false)
     }
 
-    private fun cookie(host: String): String = if (::app.isInitialized) prefs.getString("cookies_$host", null).orEmpty() else ""
+    private fun cookie(host: String): String =
+        if (::app.isInitialized) SecureStore.get(app, "vk", "cookies_$host") else ""
 
     /** User-Agent сессии: ВК привязывает вход к браузеру — запросы тем же UA, что у встроенного браузера (журнал 24.11: «Сессия истекла»). */
     private fun ua(): String = if (::app.isInitialized) prefs.getString("ua", null) ?: UA else UA
@@ -70,13 +71,12 @@ object VkSource {
         apiDisabledForToken = false
         userId = uid
         if (::app.isInitialized) {
+            SecureStore.put(app, "vk", "token", accessToken)
             prefs.edit()
-                .putString("token", accessToken)
                 .putString("token_type", tokenType)
                 .putBoolean("api_disabled", false)
-                .apply {
-                    putLong("user_id", uid)
-                }.apply()
+                .putLong("user_id", uid)
+                .apply()
         }
     }
 
@@ -85,8 +85,8 @@ object VkSource {
         tokenType = TOKEN_TYPE_KATE
         apiDisabledForToken = false
         if (::app.isInitialized) {
+            SecureStore.remove(app, "vk", "token")
             prefs.edit()
-                .remove("token")
                 .remove("token_type")
                 .remove("api_disabled")
                 .apply()
@@ -100,18 +100,21 @@ object VkSource {
 
     /** Сохранить куки из встроенного браузера после входа. */
     fun saveCookies(manager: android.webkit.CookieManager) {
-        val e = prefs.edit()
+        if (!::app.isInitialized) return
         HOSTS.forEach { h ->
-            val value=manager.getCookie("https://$h")
-            if(value.isNullOrBlank()) e.remove("cookies_$h") else e.putString("cookies_$h",value)
+            val value = manager.getCookie("https://$h")
+            if (value.isNullOrBlank()) SecureStore.remove(app, "vk", "cookies_$h")
+            else SecureStore.put(app, "vk", "cookies_$h", value)
         }
-        e.apply()
     }
 
     fun setUserId(id: Long) { userId = id; prefs.edit().putLong("user_id", id).apply() }
 
     fun logout() {
-        if (::app.isInitialized) prefs.edit().clear().apply()
+        if (::app.isInitialized) {
+            SecureStore.clear(app, "vk")
+            prefs.edit().clear().apply()
+        }
         accessToken = ""
         tokenType = TOKEN_TYPE_KATE
         apiDisabledForToken = false
@@ -203,19 +206,28 @@ object VkSource {
         return out
     }
 
-    private fun apiRequest(url: String): String {
-        val c = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 15_000
-            setRequestProperty("User-Agent", apiUserAgent())
+    /**
+     * Выполняет вызов VK API через POST form-urlencoded + заголовок Authorization: Bearer,
+     * чтобы access_token НИКОГДА не попадал в query-строку URL (логи прокси, stacktrace и т.п.).
+     */
+    private fun apiPost(method: String, params: List<Pair<String, String>>, token: String): String {
+        val url = buildApiUrl(method, params, token, tokenType, deviceId())
+        val form = buildApiFormFields(params, token)
+        val headers = if (token.isNotBlank()) mapOf("Authorization" to "Bearer $token") else emptyMap()
+        val text = try {
+            Http.postForm(
+                url = url,
+                params = form.entries.map { it.key to it.value },
+                ua = apiUserAgent(),
+                timeoutMs = 15_000,
+                headers = headers,
+                allowErrorBody = true,
+            )
+        } catch (e: Http.HttpError) {
+            throw UserError("ВК API ответил кодом ${e.code}")
         }
-        try {
-            val code = c.responseCode
-            val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader(Charsets.UTF_8)?.readText().orEmpty()
-            if (code !in 200..299 && text.isBlank()) throw UserError("ВК API ответил кодом $code")
-            return text
-        } finally {
-            c.disconnect()
-        }
+        if (text.isBlank()) throw UserError("ВК API вернул пустой ответ")
+        return text
     }
 
     private fun deviceId(): String {
@@ -292,6 +304,12 @@ object VkSource {
         return String(hex)
     }
 
+    /**
+     * Базовый URL метода VK API БЕЗ секретного access_token и query-параметров:
+     * все параметры и токен уходят только в POST form-body и заголовке Authorization: Bearer.
+     * Сигнатура сохранена для обратной совместимости с существующими тестами.
+     */
+    @Suppress("UNUSED_PARAMETER")
     internal fun buildApiUrl(
         method: String,
         params: List<Pair<String, String>>,
@@ -299,20 +317,26 @@ object VkSource {
         tokenType: String = this.tokenType,
         deviceId: String = deviceId(),
     ): String {
-        val encodedParams = if (params.isNotEmpty()) {
-            "&" + params.joinToString("&") { "${Http.enc(it.first)}=${Http.enc(it.second)}" }
-        } else ""
         if (tokenType == TOKEN_TYPE_VK_ANDROID) {
             throw UserError("Этот способ входа больше не поддерживается. Откройте сайт ВК в разделе «Способы входа».")
         }
-        val v = API_VER
-        return "https://api.vk.com/method/$method?v=${Http.enc(v)}&access_token=${Http.enc(token)}$encodedParams"
+        return "https://api.vk.com/method/$method?v=${Http.enc(API_VER)}"
+    }
+
+    /** Формирует поля тела POST-запроса (application/x-www-form-urlencoded) для VK API. */
+    internal fun buildApiFormFields(params: List<Pair<String, String>>, token: String): Map<String, String> {
+        val fields = LinkedHashMap<String, String>(params.size + 2)
+        fields["v"] = API_VER
+        if (token.isNotBlank()) fields["access_token"] = token
+        for ((k, v) in params) {
+            if (k != "access_token" && k != "v") fields[k] = v
+        }
+        return fields
     }
 
     private fun apiGetById(audios: List<String>, tok: String): Map<String, String> {
         if (audios.isEmpty()) return emptyMap()
-        val url = buildApiUrl("audio.getById", listOf("audios" to audios.joinToString(",")), tok, tokenType, deviceId())
-        val raw = apiRequest(url)
+        val raw = apiPost("audio.getById", listOf("audios" to audios.joinToString(",")), tok)
         val json = JSONObject(raw)
         checkApiError(json)
         val arr = json.optJSONArray("response") ?: json.optJSONObject("response")?.optJSONArray("items")
@@ -472,8 +496,7 @@ object VkSource {
         if (!available) throw UserError("Доступ к ВК временно недоступен")
         if (isApiUsable) {
             if (tokenType==TOKEN_TYPE_VK_ANDROID && hasCookies && offset==0) return Page(webLibrary(userId))
-            val url = buildApiUrl("audio.get", listOf("count" to "100","offset" to offset.coerceAtLeast(0).toString()), accessToken, tokenType, deviceId())
-            val raw = apiRequest(url)
+            val raw = apiPost("audio.get", listOf("count" to "100", "offset" to offset.coerceAtLeast(0).toString()), accessToken)
             val json = JSONObject(raw)
             val error = json.optJSONObject("error")?.optInt("error_code")
             if (error == 3 || error == 15 || error == 7 || error == 600) {
@@ -512,14 +535,11 @@ object VkSource {
         if (isApiUsable) {
             val mode = if (tokenType == TOKEN_TYPE_VK_ANDROID) "API vk_android" else "API kate"
             try {
-                val url = buildApiUrl(
+                val raw = apiPost(
                     "audio.search",
                     listOf("q" to query, "count" to "15", "auto_complete" to "1"),
                     accessToken,
-                    tokenType,
-                    deviceId(),
                 )
-                val raw = apiRequest(url)
                 val list = parseApiSearch(raw)
                 if (list.isEmpty()) {
                     lastSearchNote = "$mode · uid=${userId != 0L} · ${apiResponseSummary(raw)}"
@@ -766,7 +786,9 @@ object VkSource {
             if (value.isEmpty() || value.equals("deleted", true)) { if (cur.remove(name) != null) changed = true }
             else if (cur.put(name, value) != value) changed = true
         }
-        if (changed) prefs.edit().putString("cookies_$host", cur.entries.joinToString("; ") { "${it.key}=${it.value}" }).apply()
+        if (changed && ::app.isInitialized) {
+            SecureStore.put(app, "vk", "cookies_$host", cur.entries.joinToString("; ") { "${it.key}=${it.value}" })
+        }
     }
 
 }

@@ -5,15 +5,17 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -21,8 +23,9 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.res.ResourcesCompat
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
+import androidx.core.graphics.ColorUtils
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -30,8 +33,12 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 /**
- * «Радар релизов» — отслеживает свежие альбомы и синглы любимых артистов через Deezer и iTunes Search API
- * и присылает аккуратное уведомление при выходе новинок.
+ * Прозрачные «Новинки» и «Радар релизов» SoundAura (build 260).
+ *
+ * Главная идея — всегда понятно, за кем мы следим (подписки / любимое / история)
+ * и почему появился каждый релиз. Даже на маленькой библиотеке экран не пустует:
+ * свежие релизы отслеживаемых артистов (≤ 60 дней) строго отделены от чарта РФ и вкуса.
+ * Источники работают без VPN: iTunes RU, Deezer, Apple Marketing Tools RSS RU.
  */
 object ReleaseRadar {
     private const val CHANNEL_ID = "soundaura_releases"
@@ -39,10 +46,13 @@ object ReleaseRadar {
     private const val NOTIFY_ID = 4208
     private const val PREFS_NAME = "soundaura_release_radar"
     private const val KEY_SEEN = "seen_keys"
-    private const val LOOKBACK_DAYS = 30
+    private const val KEY_FOLLOW = "follow"
+    private const val KEY_MANUAL_FOLLOW = "manual_follow"
+    private const val LOOKBACK_DAYS = 60
     private const val EXTENDED_LOOKBACK_DAYS = 180
     private const val LATEST_FALLBACK_LIMIT = 12
-    private const val MAX_ARTISTS = 6
+    private const val MAX_ARTISTS = 12
+    private const val APPLE_RSS_RU_SONGS = "https://rss.marketingtools.apple.com/api/v2/ru/music/most-played/25/songs.json"
 
     data class ReleaseItem(
         val title: String,
@@ -50,32 +60,64 @@ object ReleaseRadar {
         val cover: String?,
         val releaseDate: String,
         val track: Track,
-        val single:Boolean = false,
+        val single: Boolean = false,
+    )
+
+    enum class TrackedOrigin(val label: String) {
+        FOLLOWED("Подписка"),
+        FAVORITE("Любимое"),
+        HISTORY("История"),
+    }
+
+    data class TrackedArtist(
+        val name: String,
+        val origin: TrackedOrigin,
+    )
+
+    enum class ReleaseReason(val label: String) {
+        YOUR_ARTIST("Ваш артист"),
+        FOLLOWED_ARTIST("Подписка"),
+        SIMILAR_TASTE("Похоже на ваш вкус"),
+        RU_CHART_NEW("Новинка чарта РФ"),
+    }
+
+    data class ReleaseEntry(
+        val item: ReleaseItem,
+        val reason: ReleaseReason,
+        val reasonLabel: String = reason.label,
+    )
+
+    data class HomeSectionSummary(
+        val title: String,
+        val subtitle: String,
+        val trackedCount: Int,
+        val freshPersonalCount: Int,
+        val chartNewCount: Int,
     )
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val localReads = Executors.newSingleThreadExecutor()
-    private val lookups = Executors.newFixedThreadPool(3)
+    private val lookups = Executors.newFixedThreadPool(4)
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "sa-radar-io") }
 
     @Volatile private var cached: List<ReleaseItem> = emptyList()
+    @Volatile private var cachedChart: List<ReleaseItem> = emptyList()
+    @Volatile private var cachedLatest: List<ReleaseItem> = emptyList()
     @Volatile private var lastCheckedAt: Long = 0L
     @Volatile private var usedExtendedWindow: Boolean = false
     @Volatile private var usedLatestFallback: Boolean = false
 
     private val releaseSuffix = Regex("""(?i)\s*(?:[-–—:]\s*|[(\[])\s*(?:single|ep|сингл|мини-альбом)\s*[)\]]?$""")
     private val separators = Regex("""[^\p{L}\p{N}]+""")
+
     internal fun dedupeKey(artist: String, title: String): String {
         fun norm(raw: String) = raw.lowercase().replace('ё', 'е').replace(separators, " ").trim()
         val clean = java.text.Normalizer.normalize(title, java.text.Normalizer.Form.NFKC)
-            .replace(Regex("""(?i)\s*(?:\[explicit]|\(explicit\)|🅴)\s*$"""),"")
+            .replace(Regex("""(?i)\s*(?:\[explicit]|\(explicit\)|🅴)\s*$"""), "")
         return norm(artist) + "|" + norm(clean.trim().replace(releaseSuffix, ""))
     }
 
-    /**
-     * Парсит JSON-ответ Deezer (`/artist/{id}/albums` или `/search/album?q=`)
-     * и возвращает релизы с `release_date >= cutoffIso` (формат `YYYY-MM-DD`).
-     */
+    /** Парсит Deezer JSON (`/artist/{id}/albums` или `/search/album?q=`). */
     internal fun parseRecentDeezerAlbums(
         rawJson: String,
         artistName: String,
@@ -100,9 +142,9 @@ object ReleaseRadar {
                     ?.takeIf { it.isNotEmpty() }
                     ?: artistName.trim().ifEmpty { "Неизвестный исполнитель" }
 
-                val single = o.optString("record_type") in setOf("single","ep") ||
-                    releaseSuffix.containsMatchIn(title) || o.optInt("trackCount")==1
-                val key = editionKey(resolvedArtist,title,single)
+                val single = o.optString("record_type") in setOf("single", "ep") ||
+                    releaseSuffix.containsMatchIn(title) || o.optInt("trackCount") == 1
+                val key = editionKey(resolvedArtist, title, single)
                 if (!seen.add(key)) continue
 
                 val cover = listOf(
@@ -112,28 +154,20 @@ object ReleaseRadar {
                     o.optString("cover", ""),
                 ).firstOrNull { it.isNotBlank() && it != "null" }
 
-                val track = Track(
-                    title = title,
-                    artist = resolvedArtist,
-                    durationSec = 0,
-                    cover = cover,
-                )
                 out += ReleaseItem(
                     title = title,
                     artist = resolvedArtist,
                     cover = cover,
                     releaseDate = isoDate,
-                    track = track, single = single,
+                    track = Track(title = title, artist = resolvedArtist, durationSec = 0, cover = cover),
+                    single = single,
                 )
             }
             out.sortedByDescending { it.releaseDate }
         }.getOrDefault(emptyList())
     }
 
-    /**
-     * Парсит JSON-ответ iTunes Search API (`entity=album`) в список [ReleaseItem].
-     * Чистая функция без сетевых вызовов — легко покрывается JVM-тестами.
-     */
+    /** Парсит iTunes Search API JSON (`entity=album`). */
     internal fun parseItunesAlbums(
         rawJson: String,
         artistName: String,
@@ -161,9 +195,9 @@ object ReleaseRadar {
                     if (!resNorm.contains(artistNorm) && !artistNorm.contains(resNorm)) continue
                 }
 
-                val single = o.optString("record_type") in setOf("single","ep") ||
-                    releaseSuffix.containsMatchIn(title) || o.optInt("trackCount")==1
-                val key = editionKey(resolvedArtist,title,single)
+                val single = o.optString("record_type") in setOf("single", "ep") ||
+                    releaseSuffix.containsMatchIn(title) || o.optInt("trackCount") == 1
+                val key = editionKey(resolvedArtist, title, single)
                 if (!seen.add(key)) continue
 
                 val cover = listOf(
@@ -172,31 +206,168 @@ object ReleaseRadar {
                 ).firstOrNull { !it.isNullOrBlank() && it != "null" }
 
                 val url = o.optString("collectionViewUrl", "").trim().takeIf { it.isNotEmpty() }
-                val track = Track(
-                    title = title,
-                    artist = resolvedArtist,
-                    durationSec = 0,
-                    cover = cover,
-                    url = url,
-                )
                 out += ReleaseItem(
                     title = title,
                     artist = resolvedArtist,
                     cover = cover,
                     releaseDate = isoDate,
-                    track = track, single = single,
+                    track = Track(title = title, artist = resolvedArtist, durationSec = 0, cover = cover, url = url),
+                    single = single,
                 )
             }
             out.sortedByDescending { it.releaseDate }
         }.getOrDefault(emptyList())
     }
 
+    /** Парсит Apple Marketing Tools RSS чарта РФ (`most-played/25/songs.json`). */
+    internal fun parseAppleRssChart(rawJson: String, limit: Int = 18): List<ReleaseItem> {
+        if (rawJson.isBlank()) return emptyList()
+        return runCatching {
+            val results = JSONObject(rawJson).optJSONObject("feed")?.optJSONArray("results") ?: return emptyList()
+            val out = ArrayList<ReleaseItem>()
+            val seen = HashSet<String>()
+            for (i in 0 until results.length()) {
+                if (out.size >= limit) break
+                val o = results.optJSONObject(i) ?: continue
+                val title = o.optString("name", "").trim()
+                val artist = o.optString("artistName", "").trim()
+                if (title.isEmpty() || artist.isEmpty()) continue
+                val key = editionKey(artist, title, true)
+                if (!seen.add(key)) continue
+                val date = o.optString("releaseDate", "").trim().take(10)
+                val cover = o.optString("artworkUrl100", "").trim()
+                    .takeIf { it.isNotEmpty() && it != "null" }
+                    ?.replace("100x100bb", "600x600bb")
+                val url = o.optString("url", "").trim().takeIf { it.isNotEmpty() }
+                out += ReleaseItem(
+                    title = title,
+                    artist = artist,
+                    cover = cover,
+                    releaseDate = date,
+                    track = Track(title = title, artist = artist, durationSec = 0, cover = cover, url = url),
+                    single = true,
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Чистая классификация релизов на два прозрачных блока:
+     * 1) личные новинки отслеживаемых артистов (≤ cutoffIso),
+     * 2) свежее в чарте РФ и похожее на вкус.
+     */
+    internal fun classifyReleases(
+        tracked: List<TrackedArtist>,
+        personalItems: List<ReleaseItem>,
+        chartItems: List<ReleaseItem>,
+        cutoffIso: String,
+    ): Pair<List<ReleaseEntry>, List<ReleaseEntry>> {
+        val originByName = LinkedHashMap<String, TrackedOrigin>()
+        tracked.forEach { t ->
+            val k = t.name.trim().lowercase()
+            if (k.isNotEmpty()) originByName.putIfAbsent(k, t.origin)
+        }
+        val names = originByName.keys
+
+        fun matchedOrigin(artist: String): TrackedOrigin? {
+            val full = artist.trim().lowercase()
+            originByName[full]?.let { return it }
+            val parts = full.split(Regex("""(?i)\s+(?:feat\.?|ft\.?|&|x)\s+|,\s+""")).map { it.trim() }
+            return parts.firstNotNullOfOrNull { originByName[it] }
+        }
+
+        val personal = personalItems
+            .distinctBy(::identity)
+            .filter { cutoffIso.isEmpty() || it.releaseDate >= cutoffIso }
+            .sortedByDescending { it.releaseDate }
+            .map { item ->
+                val origin = matchedOrigin(item.artist)
+                val reason = if (origin == TrackedOrigin.FOLLOWED) ReleaseReason.FOLLOWED_ARTIST else ReleaseReason.YOUR_ARTIST
+                val label = if (origin == TrackedOrigin.FOLLOWED) "Подписка" else "Ваш артист"
+                ReleaseEntry(item, reason, label)
+            }
+
+        val personalIds = personal.mapTo(HashSet()) { identity(it.item) }
+        val chart = chartItems
+            .distinctBy(::identity)
+            .filterNot { identity(it) in personalIds }
+            .map { item ->
+                val origin = matchedOrigin(item.artist)
+                when {
+                    origin == TrackedOrigin.FOLLOWED -> ReleaseEntry(item, ReleaseReason.FOLLOWED_ARTIST, "Подписка")
+                    origin != null -> ReleaseEntry(item, ReleaseReason.YOUR_ARTIST, "Ваш артист")
+                    names.isNotEmpty() && item.artist.trim().lowercase().let { a -> names.any { it in a || a in it } } ->
+                        ReleaseEntry(item, ReleaseReason.SIMILAR_TASTE, "Похоже на ваш вкус")
+                    else -> ReleaseEntry(item, ReleaseReason.RU_CHART_NEW, "Новинка чарта РФ")
+                }
+            }
+        return personal to chart
+    }
+
+    /** Чистое построение списка отслеживаемых артистов (для JVM-тестов). */
+    internal fun buildTrackedArtists(
+        manualFollowed: Collection<String>,
+        favoriteArtists: Collection<String>,
+        historyArtists: Collection<String>,
+        limit: Int = MAX_ARTISTS,
+    ): List<TrackedArtist> {
+        val out = ArrayList<TrackedArtist>()
+        val seen = HashSet<String>()
+        fun addAll(source: Collection<String>, origin: TrackedOrigin) {
+            for (raw in source) {
+                val clean = raw.trim()
+                if (clean.isEmpty() || clean.equals("Скачано", true)) continue
+                if (seen.add(clean.lowercase())) {
+                    out += TrackedArtist(clean, origin)
+                    if (out.size >= limit) return
+                }
+            }
+        }
+        addAll(manualFollowed, TrackedOrigin.FOLLOWED)
+        if (out.size < limit) addAll(favoriteArtists, TrackedOrigin.FAVORITE)
+        if (out.size < limit) addAll(historyArtists, TrackedOrigin.HISTORY)
+        return out
+    }
+
+    /** Чистая сводка для карточки «Новинки» на главной странице. */
+    internal fun buildHomeSummary(
+        trackedCount: Int,
+        freshPersonalCount: Int,
+        chartNewCount: Int,
+    ): HomeSectionSummary {
+        val subtitle = when {
+            trackedCount == 0 && chartNewCount > 0 ->
+                "Артисты не выбраны · чарт РФ: $chartNewCount"
+            trackedCount == 0 ->
+                "Добавьте артистов — или откройте чарт РФ"
+            freshPersonalCount > 0 ->
+                "Следим за $trackedCount · новых: $freshPersonalCount"
+            chartNewCount > 0 ->
+                "Следим за $trackedCount · в чарте РФ: $chartNewCount"
+            else ->
+                "Следим за $trackedCount · ждём релизы"
+        }
+        return HomeSectionSummary(
+            title = "Новинки",
+            subtitle = subtitle,
+            trackedCount = trackedCount,
+            freshPersonalCount = freshPersonalCount,
+            chartNewCount = chartNewCount,
+        )
+    }
+
     internal fun fetchArtistAlbumsItunes(artist: String): List<ReleaseItem> {
         val encoded = Http.enc(artist)
         val raw = runCatching {
-            Http.get("https://itunes.apple.com/search?entity=album&limit=15&term=$encoded", timeoutMs = 4500)
+            Http.get("https://itunes.apple.com/search?entity=album&country=ru&limit=15&term=$encoded", timeoutMs = 4500)
         }.getOrNull() ?: return emptyList()
         return parseItunesAlbums(raw, artist, cutoffIso = "")
+    }
+
+    private fun fetchRuChart(): List<ReleaseItem> {
+        val raw = runCatching { Http.get(APPLE_RSS_RU_SONGS, timeoutMs = 4500) }.getOrNull() ?: return emptyList()
+        return parseAppleRssChart(raw, limit = 18)
     }
 
     private fun cutoffIso(daysAgo: Int = LOOKBACK_DAYS): String {
@@ -205,19 +376,90 @@ object ReleaseRadar {
         return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
     }
 
-    private fun follows(ctx: Context) = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        .getStringSet("follow", null)?.toSet()
-    private fun artists(ctx: Context): List<String> = follows(ctx)?.sorted()
-        ?: topFavoriteArtists().takeIf { Library.hasFavorites() }.orEmpty()
-    internal fun editionKey(artist:String,title:String,single:Boolean) =
-        dedupeKey(artist,title) + if(single) "|single" else ""
-    private fun identity(item: ReleaseItem) = editionKey(item.artist,item.title,item.single)
+    private fun follows(ctx: Context): Set<String>? =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getStringSet(KEY_FOLLOW, null)?.toSet()
+
+    private fun manualFollows(ctx: Context): Set<String> =
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getStringSet(KEY_MANUAL_FOLLOW, emptySet()).orEmpty().toSet()
+
+    /** Добавить любого исполнителя вручную (не обязательно иметь его в «Любимом»). */
+    fun followArtist(ctx: Context, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val nextManual = manualFollows(ctx).filterNot { it.equals(clean, true) }.toMutableSet().apply { add(clean) }
+        val nextFollow = (follows(ctx) ?: emptySet()).filterNot { it.equals(clean, true) }.toMutableSet().apply { add(clean) }
+        prefs.edit()
+            .putStringSet(KEY_MANUAL_FOLLOW, nextManual)
+            .apply { if (follows(ctx) != null) putStringSet(KEY_FOLLOW, nextFollow) }
+            .remove("checked")
+            .apply()
+        cached = emptyList()
+        lastCheckedAt = 0L
+    }
+
+    /** Убрать исполнителя из ручных подписок. */
+    fun unfollowArtist(ctx: Context, name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val nextManual = manualFollows(ctx).filterNot { it.equals(clean, true) }.toSet()
+        val existingFollow = follows(ctx)
+        prefs.edit()
+            .putStringSet(KEY_MANUAL_FOLLOW, nextManual)
+            .apply {
+                if (existingFollow != null) {
+                    putStringSet(KEY_FOLLOW, existingFollow.filterNot { it.equals(clean, true) }.toSet())
+                }
+            }
+            .remove("checked")
+            .apply()
+        cached = emptyList()
+        lastCheckedAt = 0L
+    }
+
+    /** Прозрачный список всех исполнителей, за которыми сейчас следит Радар. */
+    fun trackedArtists(ctx: Context): List<TrackedArtist> {
+        val explicit = (manualFollows(ctx) + (follows(ctx) ?: emptySet()))
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
+        val favs = Library.favorites
+            .map { Library.mainArtist(it.artist).trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }
+        val hist = History.all
+            .filter { it.kind == Kind.MUSIC }
+            .map { Library.mainArtist(it.track.artist).trim() }
+            .filter { it.isNotEmpty() }
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }
+        return buildTrackedArtists(explicit, favs, hist, limit = MAX_ARTISTS)
+    }
+
+    /** Сводка для плитки/заголовка «Новинки» на главном экране (вызывается из MainActivity). */
+    fun homeSectionModel(ctx: Context): HomeSectionSummary {
+        val tracked = trackedArtists(ctx)
+        val cutoff60 = cutoffIso(LOOKBACK_DAYS)
+        val freshPersonal = cached.count { it.releaseDate >= cutoff60 }
+        val chartCount = cachedChart.size
+        return buildHomeSummary(tracked.size, freshPersonal, chartCount)
+    }
+
+    private fun artists(ctx: Context): List<String> =
+        trackedArtists(ctx).map { it.name }
+
+    internal fun editionKey(artist: String, title: String, single: Boolean) =
+        dedupeKey(artist, title) + if (single) "|single" else ""
+
+    private fun identity(item: ReleaseItem) = editionKey(item.artist, item.title, item.single)
+
     fun weeklyTracks(ctx: Context): List<Track> {
-        val albums = News.releases.associateBy { editionKey(it.album.artist,it.album.title,it.album.isSingle) }
+        val albums = News.releases.associateBy { editionKey(it.album.artist, it.album.title, it.album.isSingle) }
         return inbox(ctx).flatMap { release ->
             albums[identity(release)]?.tracks?.takeIf { it.isNotEmpty() } ?: listOf(release.track)
         }
     }
+
     fun unreadAsync(ctx: Context, callback: (Int) -> Unit) {
         val app = ctx.applicationContext
         localReads.execute {
@@ -225,70 +467,55 @@ object ReleaseRadar {
             main.post { callback(count) }
         }
     }
+
     fun unread(ctx: Context): Int {
         val read = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getStringSet("read", emptySet()).orEmpty()
         return inbox(ctx).count { identity(it) !in read }
     }
-    private fun subscriptions(a: Activity, changed: () -> Unit) {
-        val selected = artists(a).toMutableSet()
-        val names = (selected + Library.favorites.map { it.artist.trim() }).filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
-        if (names.isEmpty()) { a.auraSnack("Сначала добавьте трек в любимое"); return }
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(a)
-            .setTitle("Исполнители · до 12")
-            .setMultiChoiceItems(names.toTypedArray(), names.map { it in selected }.toBooleanArray()) { dialog, i, on ->
-                if (!on) selected.remove(names[i])
-                else if (selected.size < 12) selected.add(names[i])
-                else (dialog as? androidx.appcompat.app.AlertDialog)?.listView?.setItemChecked(i, false)
-            }.setPositiveButton("Сохранить") { _, _ ->
-                a.getSharedPreferences(PREFS_NAME, 0).edit().putStringSet("follow", selected.toSet()).remove("checked").apply()
-                cached = emptyList()
-                changed()
-            }.setNeutralButton("Автовыбор") { _, _ ->
-                a.getSharedPreferences(PREFS_NAME, 0).edit().remove("follow").remove("checked").apply()
-                cached = emptyList()
-                changed()
-            }.setNegativeButton("Отмена", null).show()
+
+    private fun promptAddArtist(a: Activity, onAdded: () -> Unit) {
+        val input = EditText(a).apply {
+            hint = "Например: Miyagi, Земфира, Linkin Park"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            isSingleLine = true
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            setHintTextColor(AuraDesign.TEXT_TERTIARY)
+            setPadding(a.dp(16), a.dp(12), a.dp(16), a.dp(12))
+        }
+        MaterialAlertDialogBuilder(a)
+            .setTitle("Отслеживать артиста")
+            .setMessage("Добавьте любого исполнителя — его свежие синглы и альбомы будут появляться здесь.")
+            .setView(input)
+            .setPositiveButton("Добавить") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isNotEmpty()) {
+                    followArtist(a, name)
+                    onAdded()
+                }
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
-    @Volatile private var rankedArtists: Pair<Long,List<String>>? = null
+    @Volatile private var rankedArtists: Pair<Long, List<String>>? = null
     private fun topFavoriteArtists(limit: Int = MAX_ARTISTS): List<String> {
         val version = Library.version
         rankedArtists?.takeIf { it.first == version }?.let { return it.second.take(limit) }
         val fromFavorites = Library.favorites
             .map { it.artist.trim() }
             .filter { it.isNotEmpty() }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .take(MAX_ARTISTS)
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }.take(MAX_ARTISTS)
         if (fromFavorites.isNotEmpty()) {
             rankedArtists = version to fromFavorites
             return fromFavorites.take(limit)
         }
-
-        val fromHistoryMusic = History.all
+        return History.all
             .filter { it.kind == Kind.MUSIC }
             .map { it.track.artist.trim() }
             .filter { it.isNotEmpty() }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .take(limit)
-        if (fromHistoryMusic.isNotEmpty()) return fromHistoryMusic
-
-        return History.all
-            .map { it.track.artist.trim() }
-            .filter { it.isNotEmpty() }
-            .groupingBy { it }
-            .eachCount()
-            .entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .take(limit)
+            .groupingBy { it }.eachCount()
+            .entries.sortedByDescending { it.value }.map { it.key }.take(limit)
     }
 
     private fun fallbackFromNews(): List<ReleaseItem> = runCatching {
@@ -297,44 +524,36 @@ object ReleaseRadar {
             val title = alb.title.trim()
             val artist = alb.artist.trim().ifEmpty { "Неизвестный исполнитель" }
             if (title.isEmpty()) return@mapNotNull null
-            val date = alb.date?.trim()?.takeIf { it.length >= 4 }
-                ?: alb.year?.trim()?.takeIf { it.isNotEmpty() }
-                ?: ""
-            val track = rel.tracks.firstOrNull() ?: Track(
-                title = title,
-                artist = artist,
-                durationSec = 0,
-                cover = alb.cover,
-            )
-            ReleaseItem(
-                title = title,
-                artist = artist,
-                cover = alb.cover ?: track.cover,
-                releaseDate = date,
-                track = track, single = alb.isSingle,
-            )
+            val date = alb.date?.trim()?.takeIf { it.length >= 4 } ?: alb.year?.trim().orEmpty()
+            val track = rel.tracks.firstOrNull() ?: Track(title = title, artist = artist, durationSec = 0, cover = alb.cover)
+            ReleaseItem(title = title, artist = artist, cover = alb.cover ?: track.cover, releaseDate = date, track = track, single = alb.isSingle)
         }
     }.getOrDefault(emptyList())
 
     private fun inbox(ctx: Context): List<ReleaseItem> = runCatching {
-        val data = org.json.JSONArray(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("inbox", "[]") ?: "[]")
+        val data = JSONArray(ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("inbox", "[]") ?: "[]")
         recent((0 until data.length()).map { i ->
             val o = data.getJSONObject(i)
             val title = o.getString("title")
             val artist = o.getString("artist")
             val cover = o.optString("cover").takeIf { it.isNotEmpty() }
-            ReleaseItem(title, artist, cover, o.getString("date"),
-                Track(title, artist, cover = cover, url = o.optString("url").takeIf { it.isNotEmpty() }),o.optBoolean("single",releaseSuffix.containsMatchIn(title)))
+            ReleaseItem(
+                title, artist, cover, o.getString("date"),
+                Track(title, artist, cover = cover, url = o.optString("url").takeIf { it.isNotEmpty() }),
+                o.optBoolean("single", releaseSuffix.containsMatchIn(title)),
+            )
         }).distinctBy(::identity)
     }.getOrDefault(emptyList())
 
     @Synchronized private fun saveInbox(ctx: Context, releases: List<ReleaseItem>) {
-        val data = org.json.JSONArray()
+        val data = JSONArray()
         (recent(releases) + inbox(ctx)).distinctBy(::identity)
             .sortedByDescending { it.releaseDate }.take(60).forEach { item ->
-                data.put(JSONObject().put("title", item.title).put("artist", item.artist)
-                    .put("date", item.releaseDate).put("single",item.single).put("cover", item.cover.orEmpty())
-                    .put("url", item.track.url.orEmpty()))
+                data.put(
+                    JSONObject().put("title", item.title).put("artist", item.artist)
+                        .put("date", item.releaseDate).put("single", item.single).put("cover", item.cover.orEmpty())
+                        .put("url", item.track.url.orEmpty())
+                )
             }
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString("inbox", data.toString()).apply()
     }
@@ -348,12 +567,17 @@ object ReleaseRadar {
     }
 
     internal fun recentFavorites(items: List<ReleaseItem>, names: Set<String>, since: String, today: String) =
-        items.filter { it.releaseDate in since..today && (it.artist.trim().lowercase() in names ||
-            it.artist.lowercase().split(Regex("""(?i)\s+(?:feat\.?|ft\.?|&|x)\s+|,\s+""")).any { part -> part.trim() in names }) }
+        items.filter {
+            it.releaseDate in since..today && (it.artist.trim().lowercase() in names ||
+                it.artist.lowercase().split(Regex("""(?i)\s+(?:feat\.?|ft\.?|&|x)\s+|,\s+""")).any { part -> part.trim() in names })
+        }
 
-    private fun recent(items: List<ReleaseItem>) = recentFavorites(items,
+    private fun recent(items: List<ReleaseItem>) = recentFavorites(
+        items,
         artists(App.instance).map { it.trim().lowercase() }.toSet(),
-        cutoffIso(6), cutoffIso(0))
+        cutoffIso(6),
+        cutoffIso(0),
+    )
 
     fun checkAsync(
         ctx: Context,
@@ -364,6 +588,8 @@ object ReleaseRadar {
         val app = ctx.applicationContext
         if (forceRefresh) {
             cached = emptyList()
+            cachedChart = emptyList()
+            cachedLatest = emptyList()
             lastCheckedAt = 0L
         } else if (cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L) {
             val snap = cached
@@ -372,69 +598,46 @@ object ReleaseRadar {
         }
 
         io.execute {
-            if (!forceRefresh && cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 600000L) {
-                val snapshot = cached
-                main.post { onReady(snapshot) }
-                return@execute
-            }
-            val artists = if (notify || follows(app) != null) artists(app) else topFavoriteArtists(MAX_ARTISTS)
-            val tasks = artists.flatMap { artist ->
+            val tracked = trackedArtists(app).map { it.name }
+            val chartFuture = lookups.submit<List<ReleaseItem>> { fetchRuChart() }
+            val artistTasks = tracked.take(8).flatMap { artist ->
                 listOf(
                     lookups.submit<List<ReleaseItem>> { fetchArtistAlbumsItunes(artist) },
                     lookups.submit<List<ReleaseItem>> {
                         val raw = fetchArtistAlbumsJson(artist).orEmpty()
                         parseRecentDeezerAlbums(raw, artist, cutoffIso = "")
-                    }
+                    },
                 )
             }
-            val allArtistReleases = tasks.flatMap { task -> runCatching { task.get() }.getOrDefault(emptyList()) }
-            if (allArtistReleases.isEmpty() && notify) {
-                app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove("checked").apply()
-            }
-
-            val mergedArtistReleases = allArtistReleases
+            val mergedPersonal = artistTasks
+                .flatMap { runCatching { it.get() }.getOrDefault(emptyList()) }
                 .distinctBy(::identity)
                 .sortedByDescending { it.releaseDate }
 
-            val cutoff30 = cutoffIso(LOOKBACK_DAYS)
-            val collected = ArrayList<ReleaseItem>()
-            collected.addAll(mergedArtistReleases.filter { it.releaseDate >= cutoff30 })
+            val chartList = runCatching { chartFuture.get() }.getOrDefault(emptyList())
+            val cutoff60 = cutoffIso(LOOKBACK_DAYS)
+            val freshPersonal = mergedPersonal.filter { it.releaseDate >= cutoff60 }
 
-            var widened = false
-            var latestFallback = false
-            if (collected.isEmpty() && mergedArtistReleases.isNotEmpty()) {
-                val cutoff180 = cutoffIso(EXTENDED_LOOKBACK_DAYS)
-                collected.addAll(mergedArtistReleases.filter { it.releaseDate >= cutoff180 })
-                if (collected.isNotEmpty()) widened = true
-            }
-
-            if (collected.isEmpty() && mergedArtistReleases.isNotEmpty()) {
-                collected.addAll(mergedArtistReleases.take(LATEST_FALLBACK_LIMIT))
-                latestFallback = true
-            }
-
-            if (collected.isEmpty() && !notify && follows(app) == null) {
-                collected.addAll(fallbackFromNews())
-            }
-
-            val deduped = collected
+            usedExtendedWindow = freshPersonal.isEmpty() && mergedPersonal.any { it.releaseDate >= cutoffIso(EXTENDED_LOOKBACK_DAYS) }
+            usedLatestFallback = freshPersonal.isEmpty() && mergedPersonal.isNotEmpty()
+            cachedLatest = mergedPersonal.take(LATEST_FALLBACK_LIMIT)
+            cachedChart = chartList
+            val deduped = (if (freshPersonal.isNotEmpty()) freshPersonal else fallbackFromNews().filter { it.releaseDate >= cutoff60 })
                 .distinctBy(::identity)
                 .sortedByDescending { it.releaseDate }
 
-            usedExtendedWindow = widened
-            usedLatestFallback = latestFallback
-            saveInbox(app, mergedArtistReleases)
-            cached = deduped
+            if (mergedPersonal.isNotEmpty()) saveInbox(app, mergedPersonal)
+            cached = if (deduped.isNotEmpty()) deduped else mergedPersonal.take(LATEST_FALLBACK_LIMIT)
             lastCheckedAt = System.currentTimeMillis()
 
-            if (notify && deduped.isNotEmpty()) {
-                val unseen = if (NotificationManagerCompat.from(app).areNotificationsEnabled()) filterAndMarkUnseen(app, recent(mergedArtistReleases)) else emptyList()
-                if (unseen.isNotEmpty()) {
-                    postReleaseNotification(app, unseen)
-                }
+            if (notify && mergedPersonal.isNotEmpty()) {
+                val unseen = if (NotificationManagerCompat.from(app).areNotificationsEnabled()) {
+                    filterAndMarkUnseen(app, recent(mergedPersonal))
+                } else emptyList()
+                if (unseen.isNotEmpty()) postReleaseNotification(app, unseen)
             }
 
-            main.post { onReady(deduped) }
+            main.post { onReady(cached) }
         }
     }
 
@@ -444,7 +647,6 @@ object ReleaseRadar {
             val search = JSONObject(Http.get("https://api.deezer.com/search/artist?limit=1&q=$encoded", timeoutMs = 3500))
             search.optJSONArray("data")?.optJSONObject(0)?.optLong("id", 0L) ?: 0L
         }.getOrDefault(0L)
-
         if (artistId > 0L) {
             val raw = runCatching {
                 Http.get("https://api.deezer.com/artist/$artistId/albums?limit=30", timeoutMs = 4500)
@@ -461,16 +663,12 @@ object ReleaseRadar {
         val seen = prefs.getStringSet(KEY_SEEN, emptySet())?.toMutableSet() ?: mutableSetOf()
         val identities = seen.mapNotNull { entry ->
             val parts = entry.split('|', limit = 3)
-            if (parts.size != 3) null else if(parts[1]=="v14") parts[2]
-            else editionKey(parts[1],parts[2],releaseSuffix.containsMatchIn(parts[2]))
+            if (parts.size != 3) null else if (parts[1] == "v14") parts[2]
+            else editionKey(parts[1], parts[2], releaseSuffix.containsMatchIn(parts[2]))
         }.toMutableSet()
-        val fresh = items.filter { item ->
-            identities.add(identity(item))
-        }
+        val fresh = items.filter { identities.add(identity(it)) }
         if (fresh.isNotEmpty()) {
-            fresh.forEach { item ->
-                seen += "${item.releaseDate}|v14|${identity(item)}"
-            }
+            fresh.forEach { seen += "${it.releaseDate}|v14|${identity(it)}" }
             prefs.edit().putStringSet(KEY_SEEN, seen.sortedDescending().take(200).toSet()).apply()
         }
         return fresh
@@ -483,29 +681,26 @@ object ReleaseRadar {
                 if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
                     nm.createNotificationChannel(
                         NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT).apply {
-                            description = "Уведомления о свежих релизах любимых исполнителей"
+                            description = "Уведомления о свежих релизах отслеживаемых исполнителей"
                         }
                     )
                 }
             }
             val first = fresh.first()
-            val title = if (fresh.size == 1) {
-                "Новый релиз: ${first.artist}"
-            } else {
-                "Новых релизов: ${fresh.size}"
-            }
-            val text = if (fresh.size == 1) {
-                "${first.title} (${first.releaseDate})"
-            } else {
-                fresh.take(3).joinToString(", ") { "${it.artist} — ${it.title}" }
-            }
+            val title = if (fresh.size == 1) "Новый релиз: ${first.artist}" else "Новых релизов: ${fresh.size}"
+            val text = if (fresh.size == 1) "${first.title} (${first.releaseDate})"
+            else fresh.take(3).joinToString(", ") { "${it.artist} — ${it.title}" }
             val smallIcon = ctx.applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_media_play
             val open = android.content.Intent(ctx, MainActivity::class.java)
                 .putExtra("release_center", true)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
             val notif = NotificationCompat.Builder(ctx, CHANNEL_ID)
-                .setContentIntent(android.app.PendingIntent.getActivity(ctx, NOTIFY_ID, open,
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE))
+                .setContentIntent(
+                    android.app.PendingIntent.getActivity(
+                        ctx, NOTIFY_ID, open,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE,
+                    )
+                )
                 .setSmallIcon(smallIcon)
                 .setContentTitle(title)
                 .setContentText(text)
@@ -519,271 +714,282 @@ object ReleaseRadar {
 
     fun showSheet(a: Activity, snack: (String) -> Unit) = showSheet(a, snack, false)
 
+    /** Прозрачный лист «Новинки» на базе AuraDesign: кого отслеживаем → личные релизы → чарт РФ и по вкусу. */
     fun showSheet(a: Activity, snack: (String) -> Unit, center: Boolean) {
         if (a.isFinishing || a.isDestroyed) return
 
-        val dlg = BottomSheetDialog(a)
-        val muted = 0xFFA8A4B8.toInt()
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
+        val accent = AuraDesign.accent(a)
 
-        val root = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(20), 0, a.dp(20), a.dp(22))
-        }
-        root.addView(glassDragHandle(a))
-        root.addView(TextView(a).apply {
-            text = if (center) "Уведомления" else "Радар релизов"
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            typeface = fontBold
-        })
-        val subtitleView = TextView(a).apply {
-            text = "Свежие синглы и альбомы ваших любимых исполнителей"
-            textSize = 13f
-            setTextColor(muted)
-            setPadding(0, a.dp(4), 0, a.dp(14))
-        }
-        root.addView(subtitleView)
-        if (center) root.addView(TextView(a).apply {
-            text = "Подписки на исполнителей  ›"
-            textSize = 15f
-            setTextColor(0xFFD6BFFF.toInt())
-            setPadding(0, a.dp(10), 0, a.dp(16))
-            setOnClickListener { subscriptions(a) { dlg.dismiss(); showSheet(a, snack, true) } }
-        })
+        val (dlg, content) = AuraDesign.sheetShell(
+            a = a,
+            title = if (center) "Новинки и подписки" else "Новинки",
+            subtitle = "Видно, за кем мы следим и почему появился каждый релиз",
+            expandImmediately = true,
+        )
 
-        // Одна загрузка везде: скелетоны списка вместо спиннера.
-        val loadingBox = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+        var showLatestArchive = false
+
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val chipsHeader = TextView(a).apply {
+            textSize = AuraDesign.SIZE_GROUP_LABEL
+            setTextColor(AuraDesign.TEXT_GROUP)
+            typeface = fontSemi
+            letterSpacing = 0.06f
+            setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(8))
         }
-        val loadingText = TextView(a).apply {
-            text = "Проверяем новинки…"
+        val chipsRow = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val chipsScroll = HorizontalScrollView(a).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chipsRow)
+        }
+        body.addView(chipsHeader)
+        body.addView(chipsScroll, LinearLayout.LayoutParams(-1, -2))
+
+        val statusBanner = TextView(a).apply {
             textSize = 13.5f
-            setTextColor(muted)
-            typeface = fontMed
-            gravity = Gravity.CENTER
-            setPadding(0, a.dp(10), 0, a.dp(6))
+            setTextColor(AuraDesign.TEXT_SECONDARY)
+            typeface = fontReg
+            setPadding(a.dp(4), a.dp(10), a.dp(4), a.dp(2))
         }
-        loadingBox.addView(loadingText)
-        val skeletonHost = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        AuraSkeleton.fill(skeletonHost, 4)
-        loadingBox.addView(skeletonHost)
-        root.addView(loadingBox)
+        body.addView(statusBanner)
 
-        val statusView = TextView(a).apply {
-            text = ""
-            textSize = 13.5f
-            setTextColor(muted)
-            typeface = fontMed
-            gravity = Gravity.CENTER
-            setPadding(0, a.dp(18), 0, a.dp(18))
-            visibility = View.GONE
-        }
-        root.addView(statusView)
-
-        val listScroll = ScrollView(a).apply { isVerticalScrollBarEnabled = false }
         val listHost = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        listScroll.addView(listHost)
-        root.addView(listScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(340)))
+        body.addView(listHost, LinearLayout.LayoutParams(-1, -2))
 
-        fun showLoading(msg: String) {
-            loadingText.text = msg
-            loadingBox.visibility = View.VISIBLE
-            statusView.visibility = View.GONE
-            listScroll.visibility = View.GONE
+        lateinit var reload: (Boolean) -> Unit
+
+        fun renderChips(tracked: List<TrackedArtist>) {
+            chipsHeader.text = "КОГО ОТСЛЕЖИВАЕМ (${tracked.size})"
+            chipsRow.removeAllViews()
+            tracked.forEachIndexed { idx, ta ->
+                val isManual = ta.origin == TrackedOrigin.FOLLOWED
+                val chip = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = a.dp(38)
+                    setPadding(a.dp(12), a.dp(6), a.dp(10), a.dp(6))
+                    background = AuraDesign.glassCard(
+                        a,
+                        radiusDp = AuraDesign.RADIUS_PILL,
+                        fill = if (isManual) ColorUtils.setAlphaComponent(accent, 0x3C) else AuraDesign.SURFACE_GLASS,
+                        stroke = if (isManual) ColorUtils.setAlphaComponent(AuraDesign.ACCENT_LAVENDER, 0x88) else AuraDesign.STROKE_SUBTLE,
+                    )
+                    addView(TextView(a).apply {
+                        text = "${ta.name} · ${ta.origin.label}"
+                        textSize = 12.5f
+                        setTextColor(AuraDesign.TEXT_PRIMARY)
+                        typeface = fontMed
+                        maxLines = 1
+                    })
+                    if (isManual) {
+                        addView(TextView(a).apply {
+                            text = "  ×"
+                            textSize = 14f
+                            setTextColor(AuraDesign.TEXT_SECONDARY)
+                            typeface = fontBold
+                        })
+                        setOnClickListener {
+                            unfollowArtist(a, ta.name)
+                            reload(true)
+                        }
+                    }
+                }
+                chipsRow.addView(chip, LinearLayout.LayoutParams(-2, -2).apply {
+                    if (idx > 0) marginStart = a.dp(8)
+                })
+            }
+            val addChip = AuraDesign.pillButton(a, "+ Добавить артиста") {
+                promptAddArtist(a) { reload(true) }
+            }
+            chipsRow.addView(addChip, LinearLayout.LayoutParams(-2, -2).apply {
+                if (tracked.isNotEmpty()) marginStart = a.dp(8)
+            })
         }
 
-        var renderId = 0
-        fun display(all: List<ReleaseItem>, artistCount: Int) {
-            val pass = ++renderId
-            val items = all
+        fun buildReleaseCard(entry: ReleaseEntry, unreadSet: Set<String>): View {
+            val item = entry.item
+            val isUnread = center && identity(item) !in unreadSet
+            return LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = a.dp(68)
+                setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
+                isClickable = true
+                isFocusable = true
+                background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    Playback.playQueue(a, listOf(Playback.QItem(item.track)), 0, openScreen = true)
+                    dlg.dismiss()
+                }
+                addView(ImageView(a).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    clipToOutline = true
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(v: View, o: android.graphics.Outline) {
+                            o.setRoundRect(0, 0, v.width, v.height, a.dp(10).toFloat())
+                        }
+                    }
+                    Images.into(this, item.cover, R.drawable.ph_cover)
+                }, LinearLayout.LayoutParams(a.dp(50), a.dp(50)))
+
+                val col = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(a.dp(12), 0, a.dp(8), 0)
+                }
+                col.addView(TextView(a).apply {
+                    text = if (isUnread) "● ${item.title}" else item.title
+                    textSize = 15.5f
+                    setTextColor(AuraDesign.TEXT_PRIMARY)
+                    typeface = fontSemi
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                col.addView(TextView(a).apply {
+                    text = listOfNotNull(item.artist, item.releaseDate.takeIf { it.isNotBlank() }).joinToString(" · ")
+                    textSize = 13f
+                    setTextColor(AuraDesign.TEXT_SECONDARY)
+                    typeface = fontReg
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, a.dp(2), 0, 0)
+                })
+                val badgeFill = when (entry.reason) {
+                    ReleaseReason.FOLLOWED_ARTIST -> ColorUtils.setAlphaComponent(accent, 0x45)
+                    ReleaseReason.YOUR_ARTIST -> ColorUtils.setAlphaComponent(AuraDesign.FALLBACK_ACCENT_2, 0x35)
+                    ReleaseReason.SIMILAR_TASTE -> 0x3038BDF8
+                    ReleaseReason.RU_CHART_NEW -> 0x26FFFFFF
+                }
+                col.addView(TextView(a).apply {
+                    text = entry.reasonLabel
+                    textSize = 11.5f
+                    setTextColor(AuraDesign.TEXT_PRIMARY)
+                    typeface = fontMed
+                    setPadding(a.dp(8), a.dp(2), a.dp(8), a.dp(2))
+                    background = AuraDesign.glassCard(a, AuraDesign.RADIUS_PILL, badgeFill, AuraDesign.STROKE_SOFT, 1f)
+                }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = a.dp(4) })
+                addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(a).apply {
+                    text = "▶"
+                    textSize = 15f
+                    setTextColor(AuraDesign.readableAccent(a))
+                    typeface = fontBold
+                })
+            }
+        }
+
+        fun renderContent(loading: Boolean = false) {
+            val tracked = trackedArtists(a)
+            renderChips(tracked)
             val prefs = a.getSharedPreferences(PREFS_NAME, 0)
             val read = prefs.getStringSet("read", emptySet()).orEmpty()
-            loadingBox.visibility = View.GONE
-            listHost.removeAllViews()
-            subtitleView.text = when {
-                center -> "За неделю · подписок  ${artistCount}   /   новых  ${items.count { identity(it) !in read }}"
-                usedLatestFallback && items.isNotEmpty() ->
-                    "Последние релизы ваших любимых исполнителей"
-                usedExtendedWindow && items.isNotEmpty() ->
-                    "Релизы ваших любимых исполнителей за последние 6 месяцев"
-                else ->
-                    "Свежие синглы и альбомы ваших любимых исполнителей"
-            }
+            val sourcePersonal = if (showLatestArchive) cachedLatest else cached
+            val (personalEntries, chartEntries) = classifyReleases(
+                tracked = tracked,
+                personalItems = sourcePersonal,
+                chartItems = cachedChart,
+                cutoffIso = if (showLatestArchive) "" else cutoffIso(LOOKBACK_DAYS),
+            )
+            val summary = buildHomeSummary(tracked.size, personalEntries.size, chartEntries.size)
+            statusBanner.text = if (loading) "Проверяем свежие релизы без VPN…" else summary.subtitle
 
-            if (items.isEmpty()) {
-                statusView.visibility = View.VISIBLE
-                statusView.text = if (center) "За неделю новых релизов не найдено" else if (Library.favorites.isEmpty() && History.all.isEmpty()) {
-                    "Добавьте любимые треки или послушайте музыку, чтобы радар отслеживал ваших артистов"
-                } else {
-                    "Новинок ваших артистов пока не найдено"
-                }
-                listScroll.visibility = View.GONE
+            listHost.removeAllViews()
+            if (loading && personalEntries.isEmpty() && chartEntries.isEmpty()) {
+                AuraSkeleton.fill(listHost, 4)
                 return
             }
-            statusView.visibility = View.GONE
-            listScroll.visibility = View.VISIBLE
-            if (center) {
-                prefs.edit().putStringSet("read", items.map(::identity).toSet()).apply()
+
+            if (center && personalEntries.isNotEmpty()) {
+                prefs.edit().putStringSet("read", personalEntries.map { identity(it.item) }.toSet()).apply()
                 NotificationManagerCompat.from(a).cancel(NOTIFY_ID)
                 (a as? MainActivity)?.updateReleaseBadge()
             }
-            fun batch(start: Int) {
-                if (renderId != pass || !dlg.isShowing || a.isDestroyed) return
-                val end = minOf(start + 5, items.size)
-                for (idx in start until end) {
-                    val item = items[idx]
-                    if (center && (idx == 0 || items[idx-1].releaseDate != item.releaseDate)) {
-                        listHost.addView(TextView(a).apply {
-                            text = when (item.releaseDate) {
-                                cutoffIso(0) -> "Сегодня"
-                                cutoffIso(1) -> "Вчера"
-                                else -> item.releaseDate
-                            }
-                            setTextColor(0xFFCAB7FF.toInt())
-                            textSize = 14f
-                            setPadding(a.dp(8),a.dp(12),0,a.dp(6))
-                        })
-                    }
-                    val row = LinearLayout(a).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding(a.dp(10), a.dp(10), a.dp(12), a.dp(10))
-                        background = GradientDrawable().apply {
-                            cornerRadius = a.dp(16).toFloat()
-                            setColor(0x14FFFFFF)
-                            setStroke(a.dp(1), 0x1EFFFFFF)
-                        }
-                        setOnClickListener {
-                            it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            Playback.playQueue(a, listOf(Playback.QItem(item.track)), 0, openScreen = true)
-                            dlg.dismiss()
-                        }
-                    }
-                    val cover = ImageView(a).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
-                        clipToOutline = true
-                        outlineProvider = object : android.view.ViewOutlineProvider() {
-                            override fun getOutline(v: View, o: android.graphics.Outline) {
-                                o.setRoundRect(0, 0, v.width, v.height, a.dp(10).toFloat())
-                            }
-                        }
-                        Images.into(this, item.cover, R.drawable.ph_cover)
-                    }
-                    row.addView(cover, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
 
-                    val textCol = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-                    textCol.addView(TextView(a).apply {
-                        text = if (center && identity(item) !in read) "●  ${item.title}" else item.title
-                        textSize = 14.5f
-                        setTextColor(Color.WHITE)
-                        typeface = fontSemi
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                    textCol.addView(TextView(a).apply {
-                        text = if (item.releaseDate.isNotBlank()) "${item.artist} · ${item.releaseDate}" else item.artist
-                        textSize = 12.5f
-                        setTextColor(muted)
-                        typeface = fontMed
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        setPadding(0, a.dp(2), 0, 0)
-                    })
-                    row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginStart = a.dp(12)
-                    })
-
-                    row.addView(TextView(a).apply {
-                        text = "▶"
-                        textSize = 14f
-                        setTextColor(Aura.PINK)
-                        typeface = fontBold
-                        setPadding(a.dp(8), 0, 0, 0)
-                    })
-
-                    listHost.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        if (idx > 0) topMargin = a.dp(8)
-                    })
+            // Секция 1: От ваших исполнителей (строго отделена от чарта РФ).
+            listHost.addView(AuraDesign.sectionTitle(a, if (showLatestArchive) "Последние релизы артистов" else "От ваших исполнителей"))
+            if (personalEntries.isEmpty()) {
+                val emptyBox = AuraDesign.groupContainer(a).apply {
+                    setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
                 }
-                if (end < items.size) listHost.postOnAnimation { batch(end) }
-            }
-            batch(0)
-        }
-
-        var request = 0
-        fun renderItems(all: List<ReleaseItem>, loading: Boolean = false) {
-            val id = ++request
-            localReads.execute {
-                val items = if (center) inbox(a) else all.distinctBy(::identity)
-                val count = if (center) artists(a).size else 0
-                main.post {
-                    if (request == id && dlg.isShowing && !a.isFinishing && !a.isDestroyed) {
-                        if (items.isEmpty() && loading) showLoading("Проверяем новинки…")
-                        else display(items, count)
+                emptyBox.addView(TextView(a).apply {
+                    text = if (tracked.isEmpty()) {
+                        "Пока нет отслеживаемых артистов. Добавьте любимых исполнителей вручную — мы будем показывать их новые треки."
+                    } else {
+                        "За последние 60 дней у отслеживаемых артистов новых релизов нет."
                     }
+                    textSize = 14f
+                    setTextColor(AuraDesign.TEXT_SECONDARY)
+                    typeface = fontReg
+                })
+                val btns = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+                btns.addView(AuraDesign.pillButton(a, "Добавить артиста") {
+                    promptAddArtist(a) { reload(true) }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (cachedLatest.isNotEmpty()) {
+                    btns.addView(AuraDesign.pillButton(a, "Последние релизы") {
+                        showLatestArchive = true
+                        renderContent(false)
+                    }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = a.dp(8) })
                 }
-            }
-        }
-
-        val refreshBtn = TextView(a).apply {
-            text = "Обновить"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            typeface = fontSemi
-            setPadding(a.dp(16), a.dp(13), a.dp(16), a.dp(13))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
-        }
-        refreshBtn.setOnClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-            refreshBtn.isEnabled = false
-            refreshBtn.alpha = 0.6f
-            cached = emptyList()
-            lastCheckedAt = 0L
-            request++
-            if (listHost.childCount == 0) showLoading("Обновляем радар релизов…")
-            checkAsync(a, notify = false, forceRefresh = true) { fresh ->
-                if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
-                refreshBtn.isEnabled = true
-                refreshBtn.alpha = 1f
-                renderItems(fresh)
-                if (!center) snack(if (fresh.isEmpty()) "Новинок пока нет" else "Найдено релизов: ${fresh.size}")
-            }
-        }
-        root.addView(refreshBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = a.dp(14)
-        })
-
-        dlg.setContentView(root)
-        dlg.makeGlassSheet(root) {
-            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            if (sheet != null) BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
-        }
-        dlg.show()
-        root.post {
-            if (!dlg.isShowing) return@post
-            if (cached.isNotEmpty() && System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L) {
-                renderItems(cached)
+                emptyBox.addView(btns, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(12) })
+                listHost.addView(emptyBox)
             } else {
-                refreshBtn.isEnabled = false
-                refreshBtn.alpha = 0.6f
-                renderItems(cached, loading = true)
-                checkAsync(a, notify = false, forceRefresh = false) { fresh ->
-                    if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
-                    refreshBtn.isEnabled = true
-                    refreshBtn.alpha = 1f
-                    renderItems(fresh)
+                val group = AuraDesign.groupContainer(a)
+                personalEntries.forEachIndexed { idx, entry ->
+                    group.addView(buildReleaseCard(entry, read))
+                    if (idx < personalEntries.lastIndex) group.addView(AuraDesign.divider(a, 74))
                 }
+                listHost.addView(group)
             }
 
+            // Секция 2: Свежее в чарте РФ и по вкусу.
+            if (chartEntries.isNotEmpty()) {
+                listHost.addView(AuraDesign.sectionTitle(a, "Свежее в чарте РФ и по вкусу"))
+                val chartGroup = AuraDesign.groupContainer(a)
+                chartEntries.forEachIndexed { idx, entry ->
+                    chartGroup.addView(buildReleaseCard(entry, read))
+                    if (idx < chartEntries.lastIndex) chartGroup.addView(AuraDesign.divider(a, 74))
+                }
+                listHost.addView(chartGroup)
+            }
         }
 
+        reload = { force ->
+            showLatestArchive = false
+            renderContent(loading = true)
+            checkAsync(a, notify = false, forceRefresh = force) {
+                if (!dlg.isShowing || a.isFinishing || a.isDestroyed) return@checkAsync
+                renderContent(loading = false)
+                if (force && !center) snack("Новинки обновлены")
+            }
+        }
+
+        val maxH = (a.resources.displayMetrics.heightPixels * 0.68f).toInt()
+        val scroll = ScrollView(a).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(body)
+        }
+        content.addView(scroll, LinearLayout.LayoutParams(-1, maxH))
+
+        val refreshBtn = AuraDesign.primaryButton(a, "Обновить новинки") {
+            reload(true)
+        }
+        content.addView(refreshBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(12) })
+
+        dlg.show()
+        body.post {
+            if (!dlg.isShowing) return@post
+            val freshCache = (cached.isNotEmpty() || cachedChart.isNotEmpty()) &&
+                System.currentTimeMillis() - lastCheckedAt < 10 * 60_000L
+            if (freshCache) renderContent(loading = false) else reload(false)
+        }
     }
 }

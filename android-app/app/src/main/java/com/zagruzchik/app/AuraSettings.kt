@@ -116,7 +116,7 @@ internal object AuraSettings {
             "Время до старта" to "Сравнение кеша и поиска",
             "Состояние источников" to "Скорость и доступность",
             "Характер потока" to "Настроение, новизна, язык и эпоха",
-            "Живая аура" to if (Settings.coverSmoke(a)) "Включена · дым в цветах обложки" else "Выключена"
+            "Живая аура" to if (Settings.coverSmoke(a)) "Включена · спираль и свечение в цветах обложки" else "Выключена"
         )
         showChoiceSheet(a,title,ids.map { options[it] }) { selected ->
             val mode=ids[selected]

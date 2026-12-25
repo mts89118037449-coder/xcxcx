@@ -328,7 +328,7 @@ object LavaDsp {
                 // --- Fill-only верх от модели ---
                 val ct = (log2(max(f, 1.0) / cutoffHz) + 0.5).coerceIn(0.0, 1.0)
                 var mask = (0.5 - 0.5 * cos(PI * ct)).toFloat()
-                if (f > 16000) mask *= 10.0.pow(-6 * log2(f / 16000) / 20).toFloat()
+                if (f > 19000) mask *= 10.0.pow(-6 * log2(f / 19000) / 20).toFloat()
                 var addMag = 0f
                 if (mask > 0f && gate > 0f) {
                     // Потолок резонансных пиков относительно сглаженного спектра.
@@ -365,10 +365,12 @@ object LavaDsp {
                 env[oStart + i] += window[i] * window[i]
             }
         }
+        // Без двойного softLimit (build 260): единый true-peak ограничитель 0.95f
+        // работает один раз в самом конце widenAndBassHarmonics.
         return FloatArray(original.size) { i ->
             val idx = i + N_FFT / 2
             val top = if (idx < total && env[idx] > 1e-10f) out[idx] / env[idx] else 0f
-            softLimit(original[i] + top)
+            original[i] + top
         }
     }
 
@@ -381,12 +383,12 @@ object LavaDsp {
      * проходят high-pass и подмешиваются тихо, 15%×сила.
      * Состояние фильтров на кусок своё, стыки прячет кроссфейд кусков в плеере.
      */
-    /** Мягкий лимитер: выше 0.85 плавно загибает к 1.0, без жёсткого клипа и металла. */
+    /** Мягкий true-peak лимитер: выше 0.95 плавно загибает к 1.0, не сжимая обычные треки. */
     internal fun softLimit(x: Float): Float {
         val a = kotlin.math.abs(x)
-        if (a <= 0.85f) return x
-        val over = (a - 0.85f) / 0.15f
-        val y = 0.85f + 0.15f * (over / (1f + over))
+        if (a <= 0.95f) return x
+        val over = (a - 0.95f) / 0.05f
+        val y = 0.95f + 0.05f * (over / (1f + over))
         return if (x < 0) -y else y
     }
 
@@ -407,13 +409,13 @@ object LavaDsp {
             val sideHp = side - sideLp
             bassLp += aBass * (mid - bassLp)
             // tanh — мягкое насыщение: чётные/нечётные гармоники без жёсткого клипа.
-            val saturated = kotlin.math.tanh(2.5f * bassLp)
+            val saturated = kotlin.math.tanh(2.2f * bassLp)
             harmLp += aHarm * (saturated - harmLp)
-            val harmonics = (saturated - harmLp) * 0.22f * scale
+            val harmonics = (saturated - harmLp) * 0.16f * scale
             val width = sideHp * 0.12f * scale
-            // Запас 0.92 (-0.7 дБ): полки низа/голоса не должны клиппить пик.
-            outL[i] = softLimit((left[i] + width + harmonics) * 0.92f)
-            outR[i] = softLimit((right[i] - width + harmonics) * 0.92f)
+            // Без постоянного ослабления 0.92f: пики безопасно ловит softLimit(0.95f).
+            outL[i] = softLimit(left[i] + width + harmonics)
+            outR[i] = softLimit(right[i] - width + harmonics)
         }
         return outL to outR
     }

@@ -376,6 +376,10 @@ object Streams {
     private val yandexBreakers = Array(2) { Breaker() }
     private val muzofondBreakers = Array(2) { Breaker() }
     private val lightAudioBreakers = Array(2) { Breaker() }
+    private val lmusicBreakers = Array(2) { Breaker() }
+    private val muzmoBreakers = Array(2) { Breaker() }
+    private val muzskyBreakers = Array(2) { Breaker() }
+    private val hitplayerBreakers = Array(2) { Breaker() }
     private val jioSaavnBreakers = Array(2) { Breaker() }
     private val audiusBreakers = Array(2) { Breaker() }
     private val jamendoBreakers = Array(2) { Breaker() }
@@ -826,9 +830,15 @@ object Streams {
      */
     internal val providerPriority = linkedMapOf(
         "Hitmotop" to 50,       // самый приоритетный
-        "Muzofond" to 40,       // второй
-        "SoundCloud" to 30,     // третий
+        "Lmusic" to 44,         // РФ/СНГ без VPN, живой MP3 до 320 kbps
+        "Muzmo" to 42,          // РФ без VPN, живой MP3 до 320 kbps (/get/music)
+        "Muzofond" to 40,       // зеркало для сетей с прямым доступом
+        "Muzsky" to 34,         // РФ без VPN, Range HTTP 206
+        "Hitplayer" to 32,      // РФ без VPN, полные HLS треки
+        "SoundCloud" to 30,     // с VPN / где доступен
+        "Muzok" to 28,          // РФ без VPN, M4A/MP3 CDN
         "Zaycev" to 26,
+        "Mp3uk" to 24,          // РФ без VPN, быстрые MP3
         "VK" to 24,
         "ВК" to 24,
         "Telegram" to 22,
@@ -836,6 +846,8 @@ object Streams {
         "YouTube" to 18,
         "Яндекс Музыка" to 16,
         "Yandex" to 16,
+        "Mp3krol" to 15,        // резерв РФ (sunproxy)
+        "Muzrecord" to 15,      // резерв РФ
         "JioSaavn" to 14,
         "Audius" to 12,
         "Jamendo" to 10,        // новый легальный источник, см. JamendoSource.kt
@@ -946,22 +958,32 @@ object Streams {
     }
 
     /**
-     * Параллельный зонд качества: первые байты и заголовки кандидатов сразу,
-     * выбираем лучший по реальному битрейту (размер/длительность), фейковый 320 не верим.
-     * Возвращает индекс лучшего и его kbps, или null, если все ссылки битые.
+     * Быстрый параллельный зонд качества через ExecutorCompletionService (лимит 700 мс):
+     * как только приходит первый подтверждённый поток ≥ 256/320 kbps (или FLAC) —
+     * сразу возвращаем его и отменяем медленные хвосты.
      */
     internal fun probeBest(urls: List<String>, durationSec: Int): Pair<Int, Int>? {
         if (urls.isEmpty()) return null
-        val jobs = urls.map { u -> searchPool.submit<Int> { Http.probeAudio(u, durationSec) } }
-        var best: Pair<Int, Int>? = null
-        val deadline = System.currentTimeMillis() + 1200
-        for ((i, f) in jobs.withIndex()) {
-            val left = deadline - System.currentTimeMillis()
-            val kbps = runCatching { f.get(maxOf(1, left), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault(-1)
-            if (kbps >= 0 && (best == null || kbps > best.second)) best = i to kbps
-            if (best?.second ?: 0 >= 320) break
+        val completion = ExecutorCompletionService<Pair<Int, Int>>(searchPool)
+        val jobs = urls.mapIndexed { i, u ->
+            completion.submit(Callable { i to Http.probeAudio(u, durationSec) })
         }
-        jobs.forEach { if (!it.isDone) it.cancel(true) }
+        var best: Pair<Int, Int>? = null
+        val deadline = System.nanoTime() + 700_000_000L
+        try {
+            for (n in jobs.indices) {
+                val leftNs = (deadline - System.nanoTime()).coerceAtLeast(0L)
+                if (leftNs == 0L && best != null) break
+                val done = completion.poll(leftNs, TimeUnit.NANOSECONDS) ?: break
+                val (idx, kbps) = runCatching { done.get() }.getOrDefault(-1 to -1)
+                if (idx >= 0 && kbps >= 0 && (best == null || kbps > best!!.second)) {
+                    best = idx to kbps
+                }
+                if ((best?.second ?: 0) >= 256) break
+            }
+        } finally {
+            jobs.forEach { if (!it.isDone) it.cancel(true) }
+        }
         return best
     }
 
@@ -1012,6 +1034,10 @@ object Streams {
         val yandexBreaker = yandexBreakers[networkIndex]
         val muzofondBreaker = muzofondBreakers[networkIndex]
         val lightAudioBreaker = lightAudioBreakers[networkIndex]
+        val lmusicBreaker = lmusicBreakers[networkIndex]
+        val muzmoBreaker = muzmoBreakers[networkIndex]
+        val muzskyBreaker = muzskyBreakers[networkIndex]
+        val hitplayerBreaker = hitplayerBreakers[networkIndex]
         val jioSaavnBreaker = jioSaavnBreakers[networkIndex]
         val audiusBreaker = audiusBreakers[networkIndex]
         val jamendoBreaker = jamendoBreakers[networkIndex]
@@ -1182,6 +1208,88 @@ object Streams {
             stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
         val muzofond = launchIfHealthy("Muzofond", ::launchMuzofond)
+
+        // Универсальный быстрый запуск проверенных РФ-каталогов без VPN (build 260).
+        fun launchRuDirect(
+            name: String,
+            breaker: Breaker?,
+            fetch: () -> List<Triple<Triple<String, String, Int>, String, String?>>,
+            isHls: Boolean = false,
+        ) = searchPool.submit<StreamInfo?> {
+            if (bg && breaker?.open == true) { log += "$name: пропущен (пауза 3 мин)"; return@submit null }
+            val t0 = System.currentTimeMillis()
+            val got = runCatching(fetch)
+            val err = got.exceptionOrNull()
+            if (isBreakerFailure(err)) {
+                breaker?.fail()
+                recordVpnFailure(vpnOn, name)
+            } else if (err == null) {
+                breaker?.ok()
+            }
+            val raw = got.getOrDefault(emptyList())
+            val ok = rankWithMatcher(t, raw) { it.first }
+            log += "$name [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
+            if (ok.isNotEmpty()) foundOn += name
+            val cands = ok.filter { !isBlacklisted(it.second) }.take(3)
+            val stream = if (cands.isEmpty()) null else if (isHls) {
+                val c = cands.firstOrNull { Http.canReadAudio(it.second) } ?: return@submit null
+                picked[name] = "direct:${c.second}"
+                StreamInfo(c.second, c.second, "$name · HLS", t.cover ?: c.third, c.first.first)
+            } else {
+                probeBest(cands.map { it.second }, t.durationSec)?.let { (i, kbps) ->
+                    val c = cands[i]
+                    picked[name] = "direct:${c.second}"
+                    if (kbps > 0) VpnSourceMemory.recordArtistQuality(appCtx, t.artist, name, kbps)
+                    val label = if (kbps >= 1000) "$name · FLAC" else if (kbps > 0) "$name · MP3 $kbps" else "$name · MP3"
+                    StreamInfo(c.second, c.second, label, t.cover ?: c.third, c.first.first, confirmedFlac = kbps >= 1000)
+                }
+            }
+            val dt = System.currentTimeMillis() - t0
+            if (stream != null) recordVpnSuccess(vpnOn, name, dt)
+            else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, name)
+            stream.also { log += "$name звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
+        }
+
+        val lmusic = launchIfHealthy("Lmusic") {
+            launchRuDirect("Lmusic", lmusicBreaker, {
+                LmusicSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
+        val muzmo = launchIfHealthy("Muzmo") {
+            launchRuDirect("Muzmo", muzmoBreaker, {
+                MuzmoSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
+        val muzsky = launchIfHealthy("Muzsky") {
+            launchRuDirect("Muzsky", muzskyBreaker, {
+                MuzskySource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
+        val hitplayer = launchIfHealthy("Hitplayer") {
+            launchRuDirect("Hitplayer", hitplayerBreaker, {
+                HitplayerSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            }, isHls = true)
+        }
+        val mp3uk = launchIfHealthy("Mp3uk") {
+            launchRuDirect("Mp3uk", null, {
+                Mp3ukSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
+        val muzok = launchIfHealthy("Muzok") {
+            launchRuDirect("Muzok", null, {
+                MuzokSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
+        val mp3krol = launchIfHealthy("Mp3krol") {
+            launchRuDirect("Mp3krol", null, {
+                Mp3krolSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
+        val muzrecord = launchIfHealthy("Muzrecord") {
+            launchRuDirect("Muzrecord", null, {
+                MuzrecordSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
 
         fun launchLightAudio() = searchPool.submit<StreamInfo?> {
             if (bg && lightAudioBreaker.open) { log += "LightAudio: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submit null }
@@ -1716,9 +1824,17 @@ object Streams {
         // варианта лежат в таблице providerPriority выше.
         val namedFallback = linkedMapOf(
             "Hitmotop" to hitmotop,
+            "Lmusic" to lmusic,
+            "Muzmo" to muzmo,
             "Muzofond" to muzofond,
+            "Muzsky" to muzsky,
+            "Hitplayer" to hitplayer,
+            "Muzok" to muzok,
+            "Mp3uk" to mp3uk,
             "SoundCloud" to onPhone.getOrNull(0),
             "Zaycev" to zaycev,
+            "Mp3krol" to mp3krol,
+            "Muzrecord" to muzrecord,
             "VK" to vk,
             "Telegram" to telegram,
             "YouTube Music" to ytm,

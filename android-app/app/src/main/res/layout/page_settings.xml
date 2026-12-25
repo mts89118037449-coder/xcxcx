@@ -54,32 +54,33 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/onest_semibold"
-                android:letterSpacing="0.08"
+                android:letterSpacing="0.06"
                 android:paddingStart="6dp"
                 android:paddingTop="12dp"
-                android:paddingBottom="6dp"
+                android:paddingBottom="8dp"
                 android:shadowColor="#E606040D"
                 android:shadowDx="0"
                 android:shadowDy="1"
                 android:shadowRadius="5"
                 android:text="ЗВУК И ПЛЕЕР"
-                android:textColor="#9895A8"
-                android:textSize="11.5sp" />
+                android:textColor="#DCD6EC"
+                android:textSize="13sp" />
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="@android:color/transparent"
-                app:cardCornerRadius="0dp"
+                app:cardBackgroundColor="@color/aura_surface_glass"
+                app:cardCornerRadius="20dp"
                 app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                app:strokeColor="@color/aura_stroke_subtle"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:id="@+id/musicSettings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="2dp" />
+                    android:paddingVertical="4dp" />
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Group 2: Library & Offline -->
@@ -87,32 +88,33 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/onest_semibold"
-                android:letterSpacing="0.08"
+                android:letterSpacing="0.06"
                 android:paddingStart="6dp"
-                android:paddingTop="18dp"
-                android:paddingBottom="6dp"
+                android:paddingTop="20dp"
+                android:paddingBottom="8dp"
                 android:shadowColor="#E606040D"
                 android:shadowDx="0"
                 android:shadowDy="1"
                 android:shadowRadius="5"
                 android:text="МЕДИАТЕКА И ОФЛАЙН"
-                android:textColor="#9895A8"
-                android:textSize="11.5sp" />
+                android:textColor="#DCD6EC"
+                android:textSize="13sp" />
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="@android:color/transparent"
-                app:cardCornerRadius="0dp"
+                app:cardBackgroundColor="@color/aura_surface_glass"
+                app:cardCornerRadius="20dp"
                 app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                app:strokeColor="@color/aura_stroke_subtle"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:id="@+id/settingsLibraryGroup"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="2dp" />
+                    android:paddingVertical="4dp" />
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Group 3: Sources & System -->
@@ -120,32 +122,33 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/onest_semibold"
-                android:letterSpacing="0.08"
+                android:letterSpacing="0.06"
                 android:paddingStart="6dp"
-                android:paddingTop="18dp"
-                android:paddingBottom="6dp"
+                android:paddingTop="20dp"
+                android:paddingBottom="8dp"
                 android:shadowColor="#E606040D"
                 android:shadowDx="0"
                 android:shadowDy="1"
                 android:shadowRadius="5"
                 android:text="ИСТОЧНИКИ И СИСТЕМА"
-                android:textColor="#9895A8"
-                android:textSize="11.5sp" />
+                android:textColor="#DCD6EC"
+                android:textSize="13sp" />
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="@android:color/transparent"
-                app:cardCornerRadius="0dp"
+                app:cardBackgroundColor="@color/aura_surface_glass"
+                app:cardCornerRadius="20dp"
                 app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                app:strokeColor="@color/aura_stroke_subtle"
+                app:strokeWidth="1dp">
 
                 <LinearLayout
                     android:id="@+id/sourceSettings"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingVertical="2dp" />
+                    android:paddingVertical="4dp" />
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Скрытые совместимые контейнеры для MainActivity:

@@ -25,13 +25,13 @@
         android:importantForAccessibility="no" />
 
     <LinearLayout
+        android:id="@+id/npRootContent"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:fitsSystemWindows="true"
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:paddingHorizontal="16dp"
-        android:paddingBottom="2dp">
+        android:paddingBottom="8dp">
 
         <ScrollView
             android:layout_width="match_parent"
@@ -154,7 +154,7 @@
                     android:shadowDx="0"
                     android:shadowDy="1"
                     android:shadowRadius="5"
-                    android:textColor="#B8FFFFFF" />
+                    android:textColor="#E8E4F3" />
 
                 <TextView
                     android:id="@+id/npSource"
@@ -169,7 +169,8 @@
                     android:shadowDx="0"
                     android:shadowDy="1"
                     android:shadowRadius="5"
-                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:textColor="#D2CCE0"
+                    android:textSize="13.5sp"
                     android:visibility="gone" />
             </LinearLayout>
         </ScrollView>

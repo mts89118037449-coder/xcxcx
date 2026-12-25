@@ -539,11 +539,20 @@ object TasteMapSheet {
         }
 
     fun show(a: Activity, snack: (String) -> Unit) {
-        val dlg = BottomSheetDialog(a)
+        if (a.isFinishing || a.isDestroyed) return
         val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
+        val accent = AuraDesign.accent(a)
+        val accent2 = AuraDesign.accent2(a)
+
+        val (dlg, shellContent) = AuraDesign.sheetShell(
+            a = a,
+            title = "Карта вкуса",
+            subtitle = "Живая музыкальная ДНК по истории и лайкам",
+            expandImmediately = true,
+        )
 
         val midnight = java.util.Calendar.getInstance().apply {
             set(java.util.Calendar.HOUR_OF_DAY, 0)
@@ -551,89 +560,327 @@ object TasteMapSheet {
             set(java.util.Calendar.SECOND, 0)
             set(java.util.Calendar.MILLISECOND, 0)
         }
-        val today = midnight.timeInMillis
-        val now = System.currentTimeMillis()
-        val week = (0..6).map { back ->
+        val weekStarts = (0..6).map { back ->
             (midnight.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -back) }.timeInMillis
         }
-        val historyEntries = History.all.filter { it.kind == Kind.MUSIC && it.time in week.last()..now }.sortedByDescending { it.time }
-        val historyTracks = historyEntries.map { it.track }.filterNot { Taste.disliked(it) }
-        val daily = historyEntries.takeWhile { it.time >= today }
-        val dailyArtists = daily.map { primaryArtist(it.track.artist) }.filter { it.isNotBlank() }.groupingBy { it }.eachCount()
-        val leader = dailyArtists.maxByOrNull { it.value }
-        val recentKeys = historyTracks.map(Library::key).toHashSet()
-        val favs = Library.favorites.filterIndexed { i, t -> i < 12 || Library.key(t) in recentKeys }.take(32)
-
-        // Считываем измеренные BPM и bass из локального хранилища Tags (если доступны)
         val tagsSnapshot = runCatching { Tags.backup() }.getOrNull()
         val tagsLookup: (Track) -> Pair<Int, Float>? = { t ->
             val obj = tagsSnapshot?.optJSONObject(Library.key(t))
-            if (obj == null) {
-                null
-            } else {
+            if (obj == null) null else {
                 val bpm = obj.optInt("bpm", 0)
                 val bass = if (obj.has("bass")) obj.optDouble("bass", 0.0).toFloat() else 0f
                 if (bpm > 0 || bass > 0f) Pair(bpm, bass) else null
             }
         }
 
-        val dna = analyzeDna(favs, historyTracks, tagsLookup).copy(totalHours = SoundDesk.weeklyMs(a) / 3600000.0)
-        val topTags = runCatching {
-            (historyTracks + favs).flatMap { Tags.of(it) }.groupingBy { it }.eachCount().entries
-                .filter { it.key !in setOf("русский", "иностранный", "без цензуры") }
-                .sortedByDescending { it.value }
-                .take(6)
-                .map { it.key }
-        }.getOrDefault(emptyList())
+        // Периоды (без каких-либо кнопок сброса алгоритма/вкуса!).
+        val periods = listOf("7 дней" to 7, "30 дней" to 30, "Всё время" to 3650)
+        var selectedPeriod = 0
 
-        // Опциональные теги настроения из TrackTags (если пользователь их расставлял)
-        val moodCounts = LinkedHashMap<TrackTags.MoodTag, Int>()
-        runCatching {
-            for (t in favs.take(120)) {
-                for (mt in TrackTags.tagsFor(a, t)) {
-                    moodCounts[mt] = (moodCounts[mt] ?: 0) + 1
+        val periodBar = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3))
+            background = AuraDesign.glassCard(a, AuraDesign.RADIUS_PILL, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
+        }
+        val periodViews = mutableListOf<TextView>()
+        val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(a).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(body)
+        }
+
+        // Секция рендера под выбранный период.
+        var lastDna: TasteDna? = null
+        var lastTags: List<String> = emptyList()
+        var lastFavs: List<Track> = emptyList()
+        var lastHist: List<Track> = emptyList()
+
+        fun renderPeriod(periodIdx: Int) {
+            selectedPeriod = periodIdx
+            periodViews.forEachIndexed { i, tv ->
+                val on = i == periodIdx
+                tv.setTextColor(if (on) Color.WHITE else AuraDesign.TEXT_SECONDARY)
+                tv.background = if (on) {
+                    AuraDesign.glassCard(
+                        a,
+                        AuraDesign.RADIUS_PILL,
+                        ColorUtils.setAlphaComponent(accent, 0x70),
+                        ColorUtils.setAlphaComponent(AuraDesign.ACCENT_LAVENDER, 0xAA),
+                        1f,
+                    )
+                } else null
+            }
+            val days = periods[periodIdx].second
+            val now = System.currentTimeMillis()
+            val since = if (days >= 3650) 0L else now - days * 86_400_000L
+            val histEntries = History.all.filter { it.kind == Kind.MUSIC && it.time >= since }.sortedByDescending { it.time }
+            val histTracks = histEntries.map { it.track }.filterNot { Taste.disliked(it) }
+            val recentKeys = histTracks.map(Library::key).toHashSet()
+            val favs = if (days >= 3650) Library.favorites.take(120)
+            else Library.favorites.filterIndexed { i, t -> i < 16 || Library.key(t) in recentKeys }.take(48)
+
+            val hours = if (periodIdx == 0) SoundDesk.weeklyMs(a) / 3600000.0
+            else histTracks.sumOf { if (it.durationSec > 0) it.durationSec.toLong() else 200L } / 3600.0
+            val dna = analyzeDna(favs, histTracks, tagsLookup).copy(totalHours = hours)
+            val topTags = runCatching {
+                (histTracks + favs).flatMap { Tags.of(it) }.groupingBy { it }.eachCount().entries
+                    .filter { it.key !in setOf("русский", "иностранный", "без цензуры") }
+                    .sortedByDescending { it.value }.take(6).map { it.key }
+            }.getOrDefault(emptyList())
+
+            lastDna = dna
+            lastTags = topTags
+            lastFavs = favs
+            lastHist = histTracks
+
+            body.removeAllViews()
+
+            // 1) Светящееся кольцо музыкальной ДНК (анимация 450 мс) + архетип в центре.
+            val radarCard = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(a.dp(16), a.dp(18), a.dp(16), a.dp(16))
+                background = AuraDesign.glassCard(a, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_ELEVATED, AuraDesign.STROKE_SUBTLE, 1f)
+            }
+            radarCard.addView(
+                TasteRadarView(a, dna.genres, dna.archetype, fontBold, fontMed),
+                LinearLayout.LayoutParams(a.dp(248), a.dp(248)),
+            )
+            radarCard.addView(TextView(a).apply {
+                text = dna.archetypeDesc
+                textSize = 14f
+                setTextColor(AuraDesign.TEXT_SECONDARY)
+                typeface = fontReg
+                gravity = Gravity.CENTER
+                setPadding(a.dp(8), a.dp(8), a.dp(8), 0)
+            })
+            body.addView(radarCard, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(12) })
+
+            // 2) Bento-ряд из 3 крупных контрастных карточек (22sp bold / 13sp #D2CCE0).
+            val bento = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+            val bpmVal = if (dna.avgBpm > 0) "${dna.avgBpm}" else "~${estimatedBpmFromGenres(dna.genres)}"
+            val bentoItems = listOf(
+                Triple(String.format(Locale.US, "%.1f ч", dna.totalHours), "Прослушано", AuraDesign.readableAccent(a)),
+                Triple(bpmVal, "Средний BPM", ColorUtils.blendARGB(accent2, Color.WHITE, 0.35f)),
+                Triple("${dna.diversityPercent}%", "Разнообразие", 0xFF7DD3FC.toInt()),
+            )
+            bentoItems.forEachIndexed { idx, (value, label, col) ->
+                val tile = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(a.dp(8), a.dp(14), a.dp(8), a.dp(14))
+                    background = AuraDesign.glassCard(a, 18, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
+                    addView(TextView(a).apply {
+                        text = value
+                        textSize = 22f
+                        setTextColor(col)
+                        typeface = fontBold
+                        maxLines = 1
+                    })
+                    addView(TextView(a).apply {
+                        text = label
+                        textSize = 13f
+                        setTextColor(AuraDesign.TEXT_SECONDARY)
+                        typeface = fontMed
+                        maxLines = 1
+                        setPadding(0, a.dp(4), 0, 0)
+                    })
                 }
+                bento.addView(tile, LinearLayout.LayoutParams(0, -2, 1f).apply { if (idx > 0) marginStart = a.dp(8) })
+            }
+            body.addView(bento, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(12) })
+
+            // 3) Пульс активности за 7 дней: скруглённые градиентные столбики + кривая тренда + подписи.
+            val plays = Taste.weeklyPlays()
+            val weekCounts = if (plays.isNotEmpty()) weekStarts.map { plays[Taste.dayKey(it)] ?: 0 }.reversed()
+            else weekStarts.mapIndexed { i, start ->
+                History.all.count { it.kind == Kind.MUSIC && it.time >= start && (i == 0 || it.time < weekStarts[i - 1]) }
+            }.reversed()
+            val dayFmt = java.text.SimpleDateFormat("EE", Locale("ru"))
+            val dayLabels = weekStarts.reversed().map { dayFmt.format(java.util.Date(it)).replaceFirstChar(Char::uppercase) }
+
+            body.addView(AuraDesign.sectionTitle(a, "Пульс недели"))
+            val pulseCard = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(10))
+                background = AuraDesign.glassCard(a, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
+            }
+            pulseCard.addView(
+                WeeklyPulseChartView(a, weekCounts, dayLabels, accent, accent2, fontMed, fontSemi),
+                LinearLayout.LayoutParams(-1, a.dp(132)),
+            )
+            body.addView(pulseCard)
+
+            // 4) Интерактивные строки жанров (тап запускает микс по жанру).
+            body.addView(AuraDesign.sectionTitle(a, "Жанры и звучание"))
+            val genreGroup = AuraDesign.groupContainer(a)
+            val activeGenres = dna.genres.filter { it.percent > 0 }.ifEmpty { dna.genres.take(3) }
+            activeGenres.forEachIndexed { idx, g ->
+                val row = LinearLayout(a).apply {
+                    orientation = LinearLayout.VERTICAL
+                    minimumHeight = a.dp(56)
+                    setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
+                    isClickable = true
+                    isFocusable = true
+                    background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
+                    setOnClickListener {
+                        it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        val matching = (favs + histTracks).distinctBy(Library::key)
+                            .filter { tr -> GENRE_SPECS.getOrNull(classifyGenreIndex(tr, tagsLookup(tr)))?.name == g.name }
+                        val pool = matching.ifEmpty { buildDnaMix(favs, histTracks) }
+                        if (pool.isEmpty()) snack("Пока мало треков для микса «${g.name}»")
+                        else {
+                            Playback.playQueue(a, pool.map { tr -> Playback.QItem(tr, Library.localFor(tr)) }, 0, openScreen = true)
+                            dlg.dismiss()
+                        }
+                    }
+                    val topLine = LinearLayout(a).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    topLine.addView(TextView(a).apply {
+                        text = g.name
+                        textSize = 15.5f
+                        setTextColor(AuraDesign.TEXT_PRIMARY)
+                        typeface = fontSemi
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    topLine.addView(TextView(a).apply {
+                        text = "${g.percent}%  ›"
+                        textSize = 14f
+                        setTextColor(AuraDesign.readableAccent(a))
+                        typeface = fontSemi
+                    })
+                    addView(topLine)
+                    val trackBg = LinearLayout(a).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        background = AuraDesign.glassCard(a, 6, 0x20FFFFFF, Color.TRANSPARENT, 0f)
+                    }
+                    val frac = (g.percent / 100f).coerceIn(if (g.percent > 0) 0.08f else 0.02f, 1f)
+                    trackBg.addView(View(a).apply {
+                        background = neonGradientBg(a.dp(6).toFloat(), g.colorStart, g.colorEnd)
+                    }, LinearLayout.LayoutParams(0, a.dp(6), frac))
+                    if (frac < 1f) trackBg.addView(View(a), LinearLayout.LayoutParams(0, a.dp(6), 1f - frac))
+                    addView(trackBg, LinearLayout.LayoutParams(-1, a.dp(6)).apply { topMargin = a.dp(8) })
+                }
+                genreGroup.addView(row)
+                if (idx < activeGenres.lastIndex) genreGroup.addView(AuraDesign.divider(a, 14))
+            }
+            body.addView(genreGroup)
+
+            // 5) Топ-5 исполнителей (тап открывает страницу артиста / запускает радио).
+            if (dna.topArtists.isNotEmpty()) {
+                body.addView(AuraDesign.sectionTitle(a, "Топ-5 исполнителей"))
+                val artistGroup = AuraDesign.groupContainer(a)
+                val maxCnt = dna.topArtists.first().count.coerceAtLeast(1)
+                dna.topArtists.forEachIndexed { idx, artist ->
+                    val row = LinearLayout(a).apply {
+                        orientation = LinearLayout.VERTICAL
+                        minimumHeight = a.dp(56)
+                        setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
+                        isClickable = true
+                        isFocusable = true
+                        background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
+                        setOnClickListener {
+                            it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                            dlg.dismiss()
+                            Rows.openArtist(a, artist.name)
+                        }
+                        val line = LinearLayout(a).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                        line.addView(TextView(a).apply {
+                            text = "${idx + 1}.  ${artist.name}"
+                            textSize = 15.5f
+                            setTextColor(AuraDesign.TEXT_PRIMARY)
+                            typeface = fontSemi
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        }, LinearLayout.LayoutParams(0, -2, 1f))
+                        line.addView(TextView(a).apply {
+                            text = "${artist.percent}% · ${artist.count} тр.  ›"
+                            textSize = 13f
+                            setTextColor(AuraDesign.TEXT_SECONDARY)
+                            typeface = fontMed
+                        })
+                        addView(line)
+                        val barWrap = LinearLayout(a).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            background = AuraDesign.glassCard(a, 6, 0x20FFFFFF, Color.TRANSPARENT, 0f)
+                        }
+                        val frac = (artist.count.toFloat() / maxCnt).coerceIn(0.10f, 1f)
+                        barWrap.addView(View(a).apply {
+                            background = neonGradientBg(a.dp(6).toFloat(), accent, accent2)
+                        }, LinearLayout.LayoutParams(0, a.dp(5), frac))
+                        if (frac < 1f) barWrap.addView(View(a), LinearLayout.LayoutParams(0, a.dp(5), 1f - frac))
+                        addView(barWrap, LinearLayout.LayoutParams(-1, a.dp(5)).apply { topMargin = a.dp(7) })
+                    }
+                    artistGroup.addView(row)
+                    if (idx < dna.topArtists.lastIndex) artistGroup.addView(AuraDesign.divider(a, 14))
+                }
+                body.addView(artistGroup)
+            }
+
+            // 6) Созвездие связей исполнителей (улучшенный контраст).
+            if (histTracks.map { Library.mainArtist(it.artist) }.filter { it.isNotBlank() }.distinct().size >= 2) {
+                body.addView(AuraDesign.sectionTitle(a, "Связи исполнителей"))
+                val skyWrap = AuraDesign.groupContainer(a).apply {
+                    setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8))
+                    addView(ArtistSky(a, histTracks), LinearLayout.LayoutParams(-1, a.dp(276)))
+                }
+                body.addView(skyWrap)
+            }
+
+            if (topTags.isNotEmpty()) {
+                body.addView(TextView(a).apply {
+                    text = topTags.joinToString("   ") { "#$it" }
+                    textSize = 13.5f
+                    setTextColor(AuraDesign.readableAccent(a))
+                    typeface = fontMed
+                    setPadding(a.dp(4), a.dp(14), a.dp(4), a.dp(8))
+                })
             }
         }
 
-        val root = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(20), 0, a.dp(20), a.dp(24))
+        periods.forEachIndexed { idx, (label, _) ->
+            val tv = TextView(a).apply {
+                text = label
+                textSize = 13.5f
+                typeface = fontSemi
+                gravity = Gravity.CENTER
+                minHeight = a.dp(40)
+                setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { renderPeriod(idx) }
+            }
+            periodViews += tv
+            periodBar.addView(tv, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        root.addView(glassDragHandle(a))
+        shellContent.addView(periodBar, LinearLayout.LayoutParams(-1, -2))
 
-        // Заголовок + кнопка «Поделиться»
-        val head = LinearLayout(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, a.dp(12))
-        }
-        val titleCol = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        titleCol.addView(TextView(a).apply {
-            text = "Карта вкуса"
-            textSize = 23f
-            setTextColor(COLOR_TEXT_PRIMARY)
-            typeface = fontBold
-        })
-        titleCol.addView(TextView(a).apply {
-            text = "Последние 7 дней и свежие лайки"
-            textSize = 13f
-            setTextColor(COLOR_TEXT_MUTED)
-            typeface = fontReg
-        })
-        head.addView(titleCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val maxH = (a.resources.displayMetrics.heightPixels * 0.60f).toInt()
+        shellContent.addView(scroll, LinearLayout.LayoutParams(-1, maxH).apply { topMargin = a.dp(4) })
 
-        val shareBtn = TextView(a).apply {
-            text = "Поделиться"
-            textSize = 13f
-            setTextColor(COLOR_TEXT_PRIMARY)
-            typeface = fontSemi
-            setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
-            background = neonGradientBg(a.dp(16).toFloat())
-            setOnClickListener { v ->
-                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        // Две чистые кнопки внизу (кнопок сброса вкуса/алгоритма нет).
+        val actions = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+        actions.addView(
+            AuraDesign.primaryButton(a, "Слушать микс по моей ДНК", R.drawable.ic_play_arrow) {
+                val mix = buildDnaMix(lastFavs, lastHist)
+                if (mix.isEmpty()) snack("Добавьте любимые треки, чтобы запустить микс ДНК")
+                else {
+                    Playback.playQueue(a, mix.map { Playback.QItem(it, Library.localFor(it)) }, 0, openScreen = true)
+                    dlg.dismiss()
+                }
+            },
+            LinearLayout.LayoutParams(-1, -2),
+        )
+        actions.addView(
+            AuraDesign.pillButton(a, "Поделиться карточкой", R.drawable.ic_share) {
+                val snap = lastDna ?: return@pillButton
                 runCatching {
-                    val file = renderShareCard(a, dna, topTags)
+                    val file = renderShareCard(a, snap, lastTags)
                     val uri = FileProvider.getUriForFile(a, a.packageName + ".files", file)
                     val intent = Intent(Intent.ACTION_SEND)
                         .setType("image/png")
@@ -641,522 +888,181 @@ object TasteMapSheet {
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     a.startActivity(Intent.createChooser(intent, "Поделиться картой вкуса"))
                 }.onFailure { snack("Не удалось создать карточку") }
-            }
-        }
-        head.addView(shareBtn)
-        root.addView(head)
-
-        val content = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-        val scroll = ScrollView(a).apply {
-            isVerticalScrollBarEnabled = false
-            addView(content)
-        }
-
-        val period = TextView(a).apply {
-            setTextColor(0xFFDACBFF.toInt())
-            textSize = 15f
-            typeface = fontSemi
-            setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(6))
-        }
-        val stats = TextView(a).apply {
-            textSize = 15f
-            typeface = fontMed
-            setTextColor(Color.WHITE)
-            setLineSpacing(a.dp(4).toFloat(), 1f)
-            setPadding(a.dp(16), 0, a.dp(16), a.dp(16))
-        }
-        val periods = listOf("Сегодня" to 1, "За неделю" to 7, "За 30 дней" to 30, "За 365 дней" to 365)
-        var request = 0
-        fun updatePeriod(i: Int) {
-            val gen = ++request
-            period.text = periods[i].first + "  ⌄"
-            stats.text = "Считаем время…"
-            kotlin.concurrent.thread {
-                val result = runCatching { SoundDesk.summary(a, periods[i].second) }.getOrDefault("Статистика пока недоступна")
-                a.runOnUiThread { if (!a.isDestroyed && request == gen) stats.text = result }
-            }
-        }
-        content.addView(LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF312051.toInt(), 0xFF151322.toInt())).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
-            addView(period)
-            addView(stats)
-            setOnClickListener { showChoiceSheet(a, "Период", periods.map { it.first to "Время и лидеры" }) { updatePeriod(it) } }
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(16) })
-        updatePeriod(0)
-        if(historyTracks.map { Library.mainArtist(it.artist) }.filter { it.isNotBlank() }.distinct().size>=2) {
-            content.addView(TextView(a).apply {
-                text="Связи за неделю"
-                textSize=18f
-                typeface=fontBold
-                setTextColor(COLOR_TEXT_PRIMARY)
-            })
-            content.addView(TextView(a).apply {
-                text="Линии соединяют исполнителей с общими тегами. Нажмите на имя, чтобы выбрать трек."
-                textSize=14f
-                typeface=fontReg
-                setTextColor(COLOR_TEXT_MUTED)
-            })
-            content.addView(ArtistSky(a,historyTracks), LinearLayout.LayoutParams(-1,a.dp(292)))
-        }
-        val plays = Taste.weeklyPlays()
-        val counts = if (plays.isNotEmpty()) week.map { plays[Taste.dayKey(it)] ?: 0 } else week.mapIndexed { i, start ->
-            historyEntries.count { it.time >= start && (i == 0 || it.time < week[i - 1]) }
-        }
-        content.addView(TextView(a).apply {
-            text = "Сегодня   ·   Треки  ${daily.size}   /   Артисты  ${dailyArtists.size}"
-            setTextColor(COLOR_TEXT_PRIMARY)
-            typeface = fontBold
-            textSize = 17f
-        })
-        val bars = LinearLayout(a).apply { gravity = Gravity.BOTTOM }
-        val peak = counts.maxOrNull()?.coerceAtLeast(1) ?: 1
-        for (i in counts.indices.reversed()) {
-            val label = java.text.SimpleDateFormat("EE", Locale("ru")).format(java.util.Date(week[i]))
-            bars.addView(TextView(a).apply {
-                text = label
-                gravity = Gravity.CENTER
-                textSize = 12f
-                setTextColor(Color.WHITE)
-                contentDescription = "$label · ${counts[i]}"
-                background = GradientDrawable().apply {
-                    cornerRadius = a.dp(9).toFloat()
-                    setColor(if (i == 0) Aura.PINK else if (counts[i] > 0) Aura.VIOLET else 0x18ffffff)
-                }
-            }, LinearLayout.LayoutParams(0, a.dp(26 + 48 * counts[i] / peak), 1f).apply { setMargins(3, 0, 3, 0) })
-        }
-        content.addView(bars, LinearLayout.LayoutParams(-1, a.dp(86)))
-        content.addView(TextView(a).apply {
-            text = (if (leader != null) "Больше разных треков · ${leader.key}  ×${leader.value}\n" else "") +
-                if (plays.isEmpty()) "Треки по дате последнего включения" else
-                    "За сегодня · ${counts.first()}   /   За неделю · ${counts.sum()}\nУчтены повторы от 30 секунд с момента обновления."
-            setTextColor(COLOR_TEXT_MUTED)
-            textSize = 13f
-            setPadding(0, a.dp(8), 0, a.dp(18))
-        })
-
-        // 1. Карточка музыкального архетипа
-        val archetypeCard = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(16), a.dp(16), a.dp(16), a.dp(16))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(
-                    ColorUtils.setAlphaComponent(COLOR_GRAD_START, 96),
-                    ColorUtils.setAlphaComponent(COLOR_GRAD_END, 76),
-                ),
-            ).apply {
-                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                setStroke(a.dp(1), 0x42FFFFFF)
-            }
-        }
-        archetypeCard.addView(TextView(a).apply {
-            text = "МУЗЫКАЛЬНЫЙ АРХЕТИП"
-            textSize = 10.5f
-            letterSpacing = 0.12f
-            setTextColor(0xFFE9DDFF.toInt())
-            typeface = fontSemi
-        })
-        archetypeCard.addView(TextView(a).apply {
-            text = dna.archetype
-            textSize = 21f
-            setTextColor(COLOR_TEXT_PRIMARY)
-            typeface = fontBold
-            setPadding(0, a.dp(4), 0, a.dp(4))
-        })
-        archetypeCard.addView(TextView(a).apply {
-            text = dna.archetypeDesc
-            textSize = 13f
-            setTextColor(0xE6F8F7FC.toInt())
-            typeface = fontReg
-        })
-        content.addView(archetypeCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = a.dp(12)
-        })
-
-        // 2. Главная CTA-кнопка «▶ Запустить микс по моей ДНК»
-        val dnaMixBtn = TextView(a).apply {
-            text = "▶ Запустить микс по моей ДНК"
-            textSize = 15f
-            setTextColor(COLOR_TEXT_PRIMARY)
-            typeface = fontSemi
-            gravity = Gravity.CENTER
-            setPadding(a.dp(18), a.dp(14), a.dp(18), a.dp(14))
-            background = neonGradientBg(a.dp(16).toFloat())
-            setOnClickListener { v ->
-                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                val mix = buildDnaMix(favs, historyTracks)
-                if (mix.isEmpty()) {
-                    snack("Добавьте любимые треки, чтобы запустить микс ДНК")
-                    return@setOnClickListener
-                }
-                val qItems = mix.map { Playback.QItem(it, Library.localFor(it)) }
-                Playback.playQueue(a, qItems, 0, openScreen = true)
-                dlg.dismiss()
-            }
-        }
-        content.addView(dnaMixBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = a.dp(14)
-        })
-
-        // 3. Звуковой профиль: Средний темп (BPM), Бас, Индекс разнообразия (%)
-        val audioRow = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-        fun metricCard(value: String, label: String, accentColor: Int, marginStartDp: Int = 0) {
-            val card = LinearLayout(a).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(a.dp(10), a.dp(13), a.dp(10), a.dp(13))
-                background = GradientDrawable().apply {
-                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                    setColor(COLOR_CARD_BG)
-                    setStroke(a.dp(1), COLOR_CARD_STROKE)
-                }
-                addView(TextView(a).apply {
-                    text = value
-                    textSize = 19f
-                    setTextColor(accentColor)
-                    typeface = fontBold
-                    maxLines = 1
-                })
-                addView(TextView(a).apply {
-                    text = label
-                    textSize = 11f
-                    setTextColor(COLOR_TEXT_MUTED)
-                    typeface = fontMed
-                    gravity = Gravity.CENTER
-                    setPadding(0, a.dp(3), 0, 0)
-                })
-            }
-            audioRow.addView(card, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                if (marginStartDp > 0) marginStart = a.dp(marginStartDp)
-            })
-        }
-        val bpmText = if (dna.avgBpm > 0) "${dna.avgBpm}" else "~${estimatedBpmFromGenres(dna.genres)}"
-        val bassText = if (dna.avgBassPercent > 0) "${dna.avgBassPercent}%" else "Баланс"
-        metricCard(bpmText, "Темп · BPM", 0xFFF472B6.toInt())
-        metricCard(bassText, "Глубина баса", 0xFFA78BFA.toInt(), 8)
-        metricCard("${dna.diversityPercent}%", "Разнообразие", 0xFF38BDF8.toInt(), 8)
-        content.addView(audioRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = a.dp(14)
-        })
-
-        // 4. Жанры и звучание (5 жанров с неоновыми полосами)
-        content.addView(TextView(a).apply {
-            text = "Жанры и звучание"
-            textSize = 16f
-            setTextColor(COLOR_TEXT_PRIMARY)
-            typeface = fontSemi
-            setPadding(a.dp(2), a.dp(4), 0, a.dp(10))
-        })
-        val genreCard = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(8))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                setColor(COLOR_CARD_BG)
-                setStroke(a.dp(1), COLOR_CARD_STROKE)
-            }
-        }
-        dna.genres.forEach { g ->
-            val gRow = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-            val line = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            line.addView(TextView(a).apply {
-                text = g.name
-                textSize = 13.5f
-                setTextColor(COLOR_TEXT_PRIMARY)
-                typeface = fontMed
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            line.addView(TextView(a).apply {
-                text = "${g.percent}%"
-                textSize = 13f
-                setTextColor(0xFFE9DDFF.toInt())
-                typeface = fontSemi
-            })
-            gRow.addView(line)
-
-            val barWrap = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-                background = GradientDrawable().apply {
-                    cornerRadius = a.dp(4).toFloat()
-                    setColor(0x1CFFFFFF)
-                }
-            }
-            val frac = (g.percent / 100f).coerceIn(if (g.percent > 0) 0.06f else 0f, 1f)
-            if (frac > 0f) {
-                barWrap.addView(View(a).apply {
-                    background = neonGradientBg(a.dp(4).toFloat(), g.colorStart, g.colorEnd)
-                }, LinearLayout.LayoutParams(0, a.dp(6), frac))
-            }
-            if (frac < 1f) {
-                barWrap.addView(View(a), LinearLayout.LayoutParams(0, a.dp(6), 1f - frac))
-            }
-            gRow.addView(barWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(6)).apply {
-                topMargin = a.dp(6)
-            })
-            genreCard.addView(gRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = a.dp(10)
-            })
-        }
-        content.addView(genreCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            bottomMargin = a.dp(14)
-        })
-
-        // 5. Темп и свежесть (4 ключевых счётчика)
-        content.addView(TextView(a).apply {
-            text = "Темп и свежесть"
-            textSize = 16f
-            setTextColor(COLOR_TEXT_PRIMARY)
-            typeface = fontSemi
-            setPadding(a.dp(2), a.dp(2), 0, a.dp(10))
-        })
-        fun makeStatGridRow(v1: String, l1: String, v2: String, l2: String): LinearLayout {
-            val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
-            fun tile(v: String, l: String, ms: Int) {
-                val box = LinearLayout(a).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(16).toFloat()
-                        setColor(COLOR_CARD_BG)
-                        setStroke(a.dp(1), COLOR_CARD_STROKE)
-                    }
-                    addView(TextView(a).apply {
-                        text = v
-                        textSize = 19f
-                        setTextColor(COLOR_TEXT_PRIMARY)
-                        typeface = fontBold
-                    })
-                    addView(TextView(a).apply {
-                        text = l
-                        textSize = 11.5f
-                        setTextColor(COLOR_TEXT_MUTED)
-                        typeface = fontReg
-                        setPadding(0, a.dp(2), 0, 0)
-                    })
-                }
-                row.addView(box, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (ms > 0) marginStart = a.dp(ms)
-                })
-            }
-            tile(v1, l1, 0)
-            tile(v2, l2, 8)
-            return row
-        }
-        content.addView(
-            makeStatGridRow(
-                dna.totalFavorites.toString(),
-                "Лайков в подборке",
-                "${dna.totalHistory} · ${String.format(Locale.US, "%.1f ч", dna.totalHours)}",
-                "Треки и время за 7 дней",
-            ),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = a.dp(8)
             },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(8) },
         )
-        content.addView(
-            makeStatGridRow(
-                dna.uniqueArtists.toString(),
-                "Уникальных артистов",
-                "${dna.freshSharePercent}%",
-                "Доля свежих открытий",
-            ),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = a.dp(14)
-            },
-        )
+        shellContent.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(12) })
 
-        // 6. Топ-5 исполнителей с % от медиатеки и неоновыми полосками
-        if (dna.topArtists.isNotEmpty()) {
-            content.addView(TextView(a).apply {
-                text = "Топ-5 исполнителей"
-                textSize = 16f
-                setTextColor(COLOR_TEXT_PRIMARY)
-                typeface = fontSemi
-                setPadding(a.dp(2), a.dp(2), 0, a.dp(10))
-            })
-            val maxCnt = dna.topArtists.first().count.coerceAtLeast(1)
-            dna.topArtists.forEachIndexed { idx, artist ->
-                val row = LinearLayout(a).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(a.dp(13), a.dp(11), a.dp(13), a.dp(11))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
-                        setColor(COLOR_CARD_BG)
-                        setStroke(a.dp(1), 0x1EFFFFFF)
-                    }
-                    setOnClickListener { v ->
-                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        dlg.dismiss()
-                        Rows.openArtist(a, artist.name)
-                    }
-                }
-                val topLine = LinearLayout(a).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                topLine.addView(TextView(a).apply {
-                    text = "${idx + 1}.  ${artist.name}"
-                    textSize = 14.5f
-                    setTextColor(COLOR_TEXT_PRIMARY)
-                    typeface = fontSemi
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                topLine.addView(TextView(a).apply {
-                    text = "${artist.percent}% · ${artist.count} тр."
-                    textSize = 12f
-                    setTextColor(0xFFD7BFFF.toInt())
-                    typeface = fontMed
-                })
-                row.addView(topLine)
-
-                val barWrap = LinearLayout(a).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(4).toFloat()
-                        setColor(0x1CFFFFFF)
-                    }
-                }
-                val frac = (artist.count.toFloat() / maxCnt).coerceIn(0.12f, 1f)
-                barWrap.addView(View(a).apply {
-                    background = neonGradientBg(a.dp(4).toFloat())
-                }, LinearLayout.LayoutParams(0, a.dp(5), frac))
-                if (frac < 1f) barWrap.addView(View(a), LinearLayout.LayoutParams(0, a.dp(5), 1f - frac))
-                row.addView(barWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(5)).apply {
-                    topMargin = a.dp(8)
-                })
-                content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = a.dp(8)
-                })
-            }
-        }
-
-        // 7. Последние добавленные треки (5 свежайших — по тапу сразу играют)
-        if (dna.recentFavorites.isNotEmpty()) {
-            content.addView(TextView(a).apply {
-                text = "Последние добавленные треки"
-                textSize = 16f
-                setTextColor(COLOR_TEXT_PRIMARY)
-                typeface = fontSemi
-                setPadding(a.dp(2), a.dp(10), 0, a.dp(10))
-            })
-            val recentQueue = dna.recentFavorites.map { Playback.QItem(it, Library.localFor(it)) }
-            dna.recentFavorites.forEachIndexed { idx, track ->
-                val row = LinearLayout(a).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
-                        setColor(COLOR_CARD_BG)
-                        setStroke(a.dp(1), 0x1EFFFFFF)
-                    }
-                    setOnClickListener { v ->
-                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        Playback.playQueue(a, recentQueue, idx, openScreen = true)
-                        dlg.dismiss()
-                    }
-                }
-                val playBadge = TextView(a).apply {
-                    text = "▶"
-                    textSize = 11f
-                    setTextColor(COLOR_TEXT_PRIMARY)
-                    gravity = Gravity.CENTER
-                    background = neonGradientBg(a.dp(12).toFloat())
-                }
-                row.addView(playBadge, LinearLayout.LayoutParams(a.dp(32), a.dp(32)).apply {
-                    marginEnd = a.dp(11)
-                })
-
-                val infoCol = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
-                infoCol.addView(TextView(a).apply {
-                    text = track.title
-                    textSize = 14f
-                    setTextColor(COLOR_TEXT_PRIMARY)
-                    typeface = fontSemi
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-                infoCol.addView(TextView(a).apply {
-                    text = track.artist.ifBlank { "Неизвестный исполнитель" }
-                    textSize = 12f
-                    setTextColor(COLOR_TEXT_MUTED)
-                    typeface = fontReg
-                    maxLines = 1
-                    ellipsize = TextUtils.TruncateAt.END
-                })
-                row.addView(infoCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-
-                val dur = formatDuration(track.durationSec)
-                if (dur.isNotEmpty()) {
-                    row.addView(TextView(a).apply {
-                        text = dur
-                        textSize = 12f
-                        setTextColor(COLOR_TEXT_MUTED)
-                        typeface = fontMed
-                        setPadding(a.dp(8), 0, 0, 0)
-                    })
-                }
-                content.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = a.dp(7)
-                })
-            }
-        }
-
-        // 8. Теги настроения / музыкальные теги
-        val chips = ArrayList<Pair<String, Int>>()
-        moodCounts.entries.sortedByDescending { it.value }.forEach { (mt, cnt) ->
-            chips += "${mt.label} · $cnt" to mt.color
-        }
-        topTags.forEach { tag ->
-            chips += "#$tag" to COLOR_GRAD_START
-        }
-        if (chips.isNotEmpty()) {
-            content.addView(TextView(a).apply {
-                text = "Отпечаток настроения"
-                textSize = 15.5f
-                setTextColor(COLOR_TEXT_PRIMARY)
-                typeface = fontSemi
-                setPadding(a.dp(2), a.dp(10), 0, a.dp(8))
-            })
-            val tagGroup = com.google.android.material.chip.ChipGroup(a).apply {
-                isSingleLine = false
-                chipSpacingHorizontal = a.dp(8)
-                chipSpacingVertical = a.dp(8)
-            }
-            chips.take(8).forEach { (label, color) ->
-                tagGroup.addView(TextView(a).apply {
-                    text = label
-                    textSize = 12.5f
-                    setTextColor(COLOR_TEXT_PRIMARY)
-                    typeface = fontMed
-                    setPadding(a.dp(12), a.dp(7), a.dp(12), a.dp(7))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
-                        setColor(ColorUtils.setAlphaComponent(color, 56))
-                        setStroke(a.dp(1), ColorUtils.setAlphaComponent(color, 130))
-                    }
-                }, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            }
-            content.addView(tagGroup, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-
-        val maxH = (a.resources.displayMetrics.heightPixels * 0.76f).toInt()
-        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH))
-
-        dlg.setContentView(root)
-        dlg.makeGlassSheet(root) {
-            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            if (sheet != null) {
-                val bh = BottomSheetBehavior.from(sheet)
-                bh.state = BottomSheetBehavior.STATE_EXPANDED
-                bh.skipCollapsed = true
-            }
-        }
+        renderPeriod(selectedPeriod)
         dlg.show()
+    }
+
+    /** Светящееся многосегментное кольцо музыкальной ДНК с плавной 450мс анимацией. */
+    private class TasteRadarView(
+        ctx: android.content.Context,
+        genres: List<GenreShare>,
+        private val archetype: String,
+        fontBold: Typeface?,
+        fontMed: Typeface?,
+    ) : View(ctx) {
+        private val segs = genres.filter { it.percent > 0 }.ifEmpty {
+            listOf(GenreShare("Ваш вкус", 100, 1, AuraDesign.FALLBACK_ACCENT, AuraDesign.FALLBACK_ACCENT_2))
+        }
+        private var sweepProgress = 0f
+        private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = ctx.dp(14).toFloat()
+        }
+        private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = ctx.dp(24).toFloat()
+        }
+        private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = ctx.dp(14).toFloat()
+            color = 0x1EFFFFFF
+        }
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AuraDesign.TEXT_SECONDARY
+            textSize = 11.5f * resources.displayMetrics.scaledDensity
+            textAlign = Paint.Align.CENTER
+            typeface = fontMed
+        }
+        private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AuraDesign.TEXT_PRIMARY
+            textSize = 15.5f * resources.displayMetrics.scaledDensity
+            textAlign = Paint.Align.CENTER
+            typeface = fontBold
+        }
+        private val rect = RectF()
+        private var anim: android.animation.ValueAnimator? = null
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            anim?.cancel()
+            anim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                duration = 450L
+                interpolator = android.view.animation.DecelerateInterpolator(2f)
+                addUpdateListener { sweepProgress = it.animatedValue as Float; invalidate() }
+                start()
+            }
+        }
+
+        override fun onDetachedFromWindow() {
+            anim?.cancel()
+            anim = null
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val pad = context.dp(24).toFloat()
+            val side = minOf(width, height).toFloat() - pad * 2f
+            val left = (width - side) / 2f
+            val top = (height - side) / 2f
+            rect.set(left, top, left + side, top + side)
+
+            canvas.drawArc(rect, 0f, 360f, false, trackPaint)
+            val totalPct = segs.sumOf { it.percent }.coerceAtLeast(1).toFloat()
+            var start = -90f
+            val gap = if (segs.size > 1) 7f else 0f
+            for (g in segs) {
+                val rawSweep = (g.percent / totalPct) * 360f * sweepProgress
+                val drawSweep = (rawSweep - gap).coerceAtLeast(2f)
+                glowPaint.color = ColorUtils.setAlphaComponent(g.colorStart, 0x30)
+                canvas.drawArc(rect, start + gap / 2f, drawSweep, false, glowPaint)
+                arcPaint.color = ColorUtils.blendARGB(g.colorStart, g.colorEnd, 0.45f)
+                canvas.drawArc(rect, start + gap / 2f, drawSweep, false, arcPaint)
+                start += rawSweep
+            }
+
+            val cx = width / 2f
+            val cy = height / 2f
+            val words = archetype.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+            if (words.size >= 2 && archetype.length > 12) {
+                val mid = (words.size + 1) / 2
+                val line1 = words.take(mid).joinToString(" ")
+                val line2 = words.drop(mid).joinToString(" ")
+                canvas.drawText("АРХЕТИП", cx, cy - context.dp(24), labelPaint)
+                canvas.drawText(line1, cx, cy + context.dp(2), titlePaint)
+                canvas.drawText(line2, cx, cy + context.dp(22), titlePaint)
+            } else {
+                canvas.drawText("АРХЕТИП", cx, cy - context.dp(14), labelPaint)
+                canvas.drawText(archetype, cx, cy + context.dp(12), titlePaint)
+            }
+        }
+    }
+
+    /** График пульса недели: скруглённые градиентные столбики, плавная линия тренда и счётчики. */
+    private class WeeklyPulseChartView(
+        ctx: android.content.Context,
+        private val counts: List<Int>,
+        private val labels: List<String>,
+        private val accent: Int,
+        private val accent2: Int,
+        fontMed: Typeface?,
+        fontSemi: Typeface?,
+    ) : View(ctx) {
+        private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val trendPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = ctx.dp(2).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            color = AuraDesign.ACCENT_LAVENDER
+        }
+        private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AuraDesign.TEXT_SECONDARY
+            textSize = 12f * resources.displayMetrics.scaledDensity
+            textAlign = Paint.Align.CENTER
+            typeface = fontMed
+        }
+        private val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AuraDesign.TEXT_PRIMARY
+            textSize = 11.5f * resources.displayMetrics.scaledDensity
+            textAlign = Paint.Align.CENTER
+            typeface = fontSemi
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val n = counts.size.coerceAtLeast(1)
+            val slotW = width.toFloat() / n
+            val barW = (slotW * 0.44f).coerceAtMost(context.dp(26).toFloat())
+            val topPad = context.dp(22).toFloat()
+            val bottomPad = context.dp(26).toFloat()
+            val chartH = (height - topPad - bottomPad).coerceAtLeast(context.dp(20).toFloat())
+            val maxVal = (counts.maxOrNull() ?: 0).coerceAtLeast(1)
+            val path = android.graphics.Path()
+
+            for (i in 0 until n) {
+                val c = counts.getOrElse(i) { 0 }
+                val cx = slotW * (i + 0.5f)
+                val barH = if (c == 0) context.dp(6).toFloat() else (chartH * c / maxVal).coerceAtLeast(context.dp(12).toFloat())
+                val barTop = topPad + chartH - barH
+                val barBottom = topPad + chartH
+                barPaint.shader = LinearGradient(
+                    0f, barTop, 0f, barBottom,
+                    intArrayOf(if (i == n - 1) accent2 else AuraDesign.ACCENT_LAVENDER, if (c == 0) 0x26FFFFFF else accent),
+                    null,
+                    Shader.TileMode.CLAMP,
+                )
+                canvas.drawRoundRect(RectF(cx - barW / 2f, barTop, cx + barW / 2f, barBottom), barW / 2f, barW / 2f, barPaint)
+                canvas.drawText(labels.getOrElse(i) { "" }, cx, height - context.dp(6).toFloat(), labelPaint)
+                if (c > 0) canvas.drawText(c.toString(), cx, barTop - context.dp(6).toFloat(), countPaint)
+                if (i == 0) path.moveTo(cx, barTop) else path.lineTo(cx, barTop)
+            }
+            if (counts.any { it > 0 }) {
+                canvas.drawPath(path, trendPaint)
+                for (i in 0 until n) {
+                    val c = counts.getOrElse(i) { 0 }
+                    if (c <= 0) continue
+                    val cx = slotW * (i + 0.5f)
+                    val barH = (chartH * c / maxVal).coerceAtLeast(context.dp(12).toFloat())
+                    canvas.drawCircle(cx, topPad + chartH - barH, context.dp(3).toFloat(), dotPaint)
+                }
+            }
+        }
     }
 
     private fun renderShareCard(
@@ -1168,40 +1074,34 @@ object TasteMapSheet {
         val h = 1350
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
+        val accent = AuraDesign.accent(a)
+        val accent2 = AuraDesign.accent2(a)
         val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             shader = LinearGradient(
                 0f, 0f, w.toFloat(), h.toFloat(),
-                intArrayOf(0xFF0E0B1A.toInt(), 0xFF1F1238.toInt(), 0xFF2E1030.toInt()),
+                intArrayOf(AuraDesign.BG_DEEP, ColorUtils.blendARGB(AuraDesign.BG_DEEP, accent, 0.35f), ColorUtils.blendARGB(AuraDesign.BG_DEEP, accent2, 0.25f)),
                 null,
                 Shader.TileMode.CLAMP,
             )
         }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
 
-        val pBrand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFFB896FF.toInt()
-            textSize = 30f
-            letterSpacing = 0.2f
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        val pTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 68f; typeface = Typeface.DEFAULT_BOLD }
-        val pSub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xC8F8F7FC.toInt(); textSize = 34f }
-        val pSec = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD9B8FF.toInt(); textSize = 44f; typeface = Typeface.DEFAULT_BOLD }
-        val pItem = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 38f; typeface = Typeface.DEFAULT_BOLD }
-        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x20FFFFFF }
+        val pBrand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.ACCENT_LAVENDER; textSize = 30f; letterSpacing = 0.2f; typeface = Typeface.DEFAULT_BOLD }
+        val pTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_PRIMARY; textSize = 68f; typeface = Typeface.DEFAULT_BOLD }
+        val pSub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_SECONDARY; textSize = 34f }
+        val pSec = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.ACCENT_LAVENDER; textSize = 44f; typeface = Typeface.DEFAULT_BOLD }
+        val pItem = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_PRIMARY; textSize = 38f; typeface = Typeface.DEFAULT_BOLD }
+        val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.SURFACE_GLASS }
 
-        c.drawText("SOUNDAURA · МУЗЫКАЛЬНАЯ ДНК", 80f, 120f, pBrand)
+        c.drawText("SOUNDAURA · КАРТА ВКУСА", 80f, 120f, pBrand)
         c.drawText(dna.archetype, 80f, 208f, pTitle)
         val bpmDisp = if (dna.avgBpm > 0) "${dna.avgBpm} BPM" else "~${estimatedBpmFromGenres(dna.genres)} BPM"
         c.drawText(
             String.format(Locale.US, "%.1f ч  ·  %d ♥  ·  %s  ·  %d%% разн.", dna.totalHours, dna.totalFavorites, bpmDisp, dna.diversityPercent),
-            80f,
-            274f,
-            pSub,
+            80f, 274f, pSub,
         )
 
-        // Топ-3 жанра
-        c.drawRoundRect(RectF(72f, 326f, w - 72f, 646f), 36f, 36f, cardPaint)
+        c.drawRoundRect(RectF(72f, 326f, w - 72f, 646f), 40f, 40f, cardPaint)
         c.drawText("Жанры и звучание", 116f, 400f, pSec)
         dna.genres.take(3).forEachIndexed { idx, g ->
             val y = 474f + idx * 72f
@@ -1209,8 +1109,7 @@ object TasteMapSheet {
             c.drawText("${g.percent}%", w - 210f, y, pSec)
         }
 
-        // Топ-5 исполнителей
-        c.drawRoundRect(RectF(72f, 678f, w - 72f, 1140f), 36f, 36f, cardPaint)
+        c.drawRoundRect(RectF(72f, 678f, w - 72f, 1140f), 40f, 40f, cardPaint)
         c.drawText("Топ исполнителей", 116f, 750f, pSec)
         dna.topArtists.forEachIndexed { idx, artist ->
             val y = 824f + idx * 70f
@@ -1219,16 +1118,7 @@ object TasteMapSheet {
         }
 
         if (topTags.isNotEmpty()) {
-            c.drawText(
-                topTags.joinToString("  ") { "#$it" },
-                80f,
-                1215f,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = 0xFFE9DDFF.toInt()
-                    textSize = 34f
-                    typeface = Typeface.DEFAULT_BOLD
-                },
-            )
+            c.drawText(topTags.joinToString("  ") { "#$it" }, 80f, 1215f, pSec.apply { textSize = 34f })
         }
         c.drawText("SoundAura · Бесконечная музыка", 80f, 1285f, pSub)
 
@@ -1239,3 +1129,4 @@ object TasteMapSheet {
         return out
     }
 }
+

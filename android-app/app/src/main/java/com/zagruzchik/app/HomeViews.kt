@@ -1587,6 +1587,33 @@ object HomeViews {
 
     fun playAura(a: androidx.activity.ComponentActivity) {
         if (auraLaunching) return
+        // Build 260: мгновенный старт — если горячая колода (или офлайн-треки) уже готовы,
+        // играем СРАЗУ (<150 мс) без блокирующего оверлея и обновляем следующую колоду в фоне.
+        val hotDeck = AuraDay.takeReadyDeck(a.applicationContext)
+        if (hotDeck.size >= 2) {
+            val session = AuraSession(Taste.favoriteArtists(4)).also { it.registerFeatures(hotDeck) }
+            thread { AuraDay.played(a.applicationContext, hotDeck); AuraDay.prepare(a.applicationContext, delayMs = 500L) }
+            Playback.playAura(a, hotDeck.map { Playback.QItem(it, Library.localFor(it), it.url) }, session)
+            return
+        }
+        val instantLocal = (Library.downloaded().map { it.first } + Library.favorites.filter { MediaCache.has(it) })
+            .distinctBy { Library.key(it) }.shuffled()
+        if (instantLocal.isNotEmpty()) {
+            val session = AuraSession(Taste.favoriteArtists(4)).also { it.registerFeatures(instantLocal.take(20)) }
+            Playback.playAura(a, instantLocal.take(6).map { Playback.QItem(it, Library.localFor(it), it.url) }, session)
+            thread {
+                val tail = runCatching { AuraDay.build(a.applicationContext) {} }.getOrDefault(emptyList())
+                if (tail.isNotEmpty()) {
+                    AuraDay.played(a.applicationContext, instantLocal.take(6) + tail)
+                    a.runOnUiThread {
+                        if (!a.isFinishing && !a.isDestroyed) {
+                            Playback.appendQueue(a, tail.map { Playback.QItem(it, Library.localFor(it), it.url) })
+                        }
+                    }
+                }
+            }
+            return
+        }
         auraLaunching = true
         val overlay = AuraOverlay.show(a)
         thread {
@@ -1627,14 +1654,21 @@ object HomeViews {
         }
     }
 
-    /** Радио от последней песни (или любимого исполнителя). */
+    /** Радио от последней песни (или любимого исполнителя): мгновенный старт из локальных/кэш треков + добор сети в хвост. */
     fun playRadio(a: Activity, snack: (String) -> Unit) {
         val seed = History.all.firstOrNull { it.kind == Kind.MUSIC && it.track.artist.isNotBlank() }?.track
             ?: Taste.favoriteArtists(1).firstOrNull()?.let { Track(it, it) }
             ?: return snack("Включите любую песню — радио подберёт похожее")
         snack("Радио: похоже на «${seed.artist}»")
+        val quickLocal = (Library.favorites + Library.downloaded().map { it.first })
+            .distinctBy { Library.key(it) }
+            .filter { !Taste.disliked(it) && (it.artist.equals(seed.artist, true) || MediaCache.has(it) || Library.localFor(it) != null) }
+            .shuffled()
+            .take(4)
+        if (quickLocal.isNotEmpty()) {
+            Playback.playQueue(a, quickLocal.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
+        }
         thread {
-            // Даже явное радио не на 100% от одной песни: 60% seed, 40% любимые артисты и открытия.
             val fromSeed = runCatching { Catalog.radio(seed, emptyList()) }.getOrDefault(emptyList())
             val fav = Taste.favoriteArtists(6).firstOrNull { !it.equals(seed.artist, true) }
             val fromFav = fav?.let { runCatching { Catalog.radio(Track(it, it), emptyList()) }.getOrDefault(emptyList()) }.orEmpty()
@@ -1645,7 +1679,9 @@ object HomeViews {
             ).filter { !Taste.disliked(it) }
             a.runOnUiThread {
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
-                if (list.isEmpty()) snack("Радио сейчас недоступно")
+                if (quickLocal.isNotEmpty()) {
+                    if (list.isNotEmpty()) Playback.appendQueue(a, list.map { Playback.QItem(it, Library.localFor(it), it.url) })
+                } else if (list.isEmpty()) snack("Радио сейчас недоступно")
                 else Playback.playQueue(a, list.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
             }
         }
@@ -1665,6 +1701,48 @@ object AuraDay {
     }
     private fun file(ctx: android.content.Context) = java.io.File(ctx.filesDir, "aura_next.json")
     @Volatile private var building = false
+    @Volatile private var readyDeck: List<Track> = emptyList()
+
+    /** Забрать заранее подготовленную горячую колоду для мгновенного старта «Моя AURA». */
+    fun takeReadyDeck(ctx: android.content.Context): List<Track> {
+        val mem = readyDeck
+        if (mem.isNotEmpty()) {
+            readyDeck = emptyList()
+            return mem
+        }
+        val arr = read(ctx).optJSONArray("deck") ?: return emptyList()
+        val disk = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val title = o.optString("title").trim()
+            if (title.isEmpty()) return@mapNotNull null
+            Track(
+                title = title,
+                artist = o.optString("artist"),
+                durationSec = o.optInt("dur"),
+                cover = o.optString("cover").ifEmpty { null },
+                url = o.optString("url").ifEmpty { null },
+            )
+        }
+        return disk
+    }
+
+    private fun saveReadyDeck(ctx: android.content.Context, list: List<Track>) {
+        readyDeck = list
+        val o = read(ctx)
+        val arr = org.json.JSONArray()
+        list.take(30).forEach { t ->
+            arr.put(
+                org.json.JSONObject()
+                    .put("title", t.title)
+                    .put("artist", t.artist)
+                    .put("dur", t.durationSec)
+                    .put("cover", t.cover.orEmpty())
+                    .put("url", t.url.orEmpty())
+            )
+        }
+        o.put("deck", arr)
+        write(ctx, o)
+    }
     // Радио исполнителей — помним 30 минут (прогревается при запуске): сборка по нажатию идёт из готового.
     private val radios = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<Track>>>()
     private val net = java.util.concurrent.Executors.newFixedThreadPool(4)
@@ -1821,10 +1899,16 @@ object AuraDay {
         building = true
         thread(name = "aura-warm") {
             try {
-                Thread.sleep(delayMs)
+                if (delayMs > 0) Thread.sleep(delayMs)
                 Streams.waitForeground()
                 Taste.favoriteArtists(12).forEach { name -> radioOf(name); Streams.waitForeground() }
                 runCatching { Recs.today(ctx, 60) }
+                // Build 260: заранее собираем горячую колоду и прогреваем URL + HeadCache для #0 и #1.
+                val deck = runCatching { build(ctx) {} }.getOrDefault(emptyList())
+                if (deck.isNotEmpty()) {
+                    saveReadyDeck(ctx, deck)
+                    Streams.prefetchAhead(deck.take(3), warm = 2)
+                }
             } finally { building = false }
         }
     }

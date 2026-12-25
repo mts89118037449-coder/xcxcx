@@ -4,8 +4,7 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#06040D"
-    android:fitsSystemWindows="true">
+    android:background="#07060F">
 
     <!-- Спираль — яркая зона сверху, слой 380dp (build 254: было 440dp, площадь
          шейдера резала плавность скролла): ниже спираль плавно растворяется
@@ -202,11 +201,12 @@
                 android:layout_gravity="bottom" />
         </FrameLayout>
 
-        <!-- Нижнее меню: полноширинная космическая обсидиановая панель -->
+        <!-- Нижнее меню: полноширинная панель, фон доходит до самого низа за жестовой полосой -->
         <com.zagruzchik.app.PillNav
             android:id="@+id/bottomNav"
             android:layout_width="match_parent"
-            android:layout_height="@dimen/section_nav_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/section_nav_height"
             android:layout_marginHorizontal="0dp"
             android:layout_marginBottom="0dp" />
     </LinearLayout>

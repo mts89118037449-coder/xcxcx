@@ -8,13 +8,16 @@ import java.security.MessageDigest
 /**
  * Опциональные источники: Audiomack, Mirlo, Dogmazic, Internet Archive, OpenSubsonic.
  *
- * Честно про статус: чистые парсеры и строители URL, без сети внутри.
- * К поиску подключены (MusicSearch), но каждый ВЫКЛЮЧЕН по умолчанию:
- * Audiomack/Mirlo — только со своим ключом, Dogmazic/Internet Archive —
- * явным тумблером, OpenSubsonic — только свой сервер и логин/пароль. Форматы ответов
- * Audiomack/Mirlo/Dogmazic здесь приняты по типовым схемам и вживую не проверены;
- * Internet Archive и Subsonic собраны по их публичным спецификациям, но в этом
- * файле тоже не проверялись на живом сервере.
+ * Честно про статус (обновлено build 260 после живой проверки):
+ * чистые парсеры и строители URL, без сети внутри. К поиску подключены (MusicSearch),
+ * но каждый ВЫКЛЮЧЕН по умолчанию: Audiomack/Mirlo — только со своим ключом/тумблером,
+ * Dogmazic/Internet Archive — явным тумблером, OpenSubsonic — только свой сервер и логин/пароль.
+ * - Internet Archive (`/advancedsearch.php`): проверено HTTP 200 JSON (1.36 с), схема `response.docs` верна.
+ * - Mirlo (`https://mirlo.space/v1/tracks`): исправлен URL! Прежний `/api/v1/tracks` отдавал HTML (SPA);
+ *   рабочий `/v1/tracks?search=` отдаёт HTTP 200 JSON (0.86 с), записи с `isPreview: true` отбрасываются.
+ * - Dogmazic (`/search?query=`): вживую ответил HTTP 404 — требуется актуальный API перед включением.
+ * - Audiomack: нужен собственный API-ключ (возможно OAuth-подпись).
+ * - OpenSubsonic: по публичной спецификации 1.16.1, на чужих серверах не проверялось.
  *
  * Превью-треки не берём: записи с явным признаком preview пропускаются,
  * нужны только полные треки.
@@ -53,13 +56,42 @@ object OptionalSources {
         return null
     }
 
-    /** Исполнитель: строка, объект {name: ...} или отдельное поле artistName. */
+    /** Исполнитель: строка, объект {name}, artistName, creator или trackArtists[0].artistName (Mirlo v1). */
     private fun artistOf(obj: JSONObject): String {
         val raw = obj.opt("artist")
         if (raw is JSONObject) str(raw, "name", "title")?.let { return it }
-        return str(obj, "artist", "artistName", "creator") ?: ""
+        str(obj, "artist", "artistName", "creator")?.let { return it }
+        val trackArtists = obj.optJSONArray("trackArtists")
+        if (trackArtists != null && trackArtists.length() > 0) {
+            val first = trackArtists.optJSONObject(0)
+            if (first != null) str(first, "artistName", "name")?.let { return it }
+        }
+        return ""
     }
 
+    /** Безопасно нормализует URL: допускает только http(s), схему "//" превращает в "https://". */
+    private fun safeHttpUrl(raw: String?): String? {
+        val t = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val normalized = if (t.startsWith("//")) "https:$t" else t
+        val lower = normalized.lowercase()
+        return normalized.takeIf { lower.startsWith("https://") || lower.startsWith("http://") }
+    }
+
+    /** Проверяет явный признак превью/семпла в URL. */
+    private fun isPreviewUrl(url: String?): Boolean {
+        val lower = url?.lowercase() ?: return false
+        return "preview" in lower || "/sample" in lower || "_sample" in lower || "-sample" in lower ||
+            Regex("""[/_-](?:30s|30sec|clip|excerpt)(?:[._/?&#-]|$)""").containsMatchIn(lower)
+    }
+
+    /** Возвращает значение поля, трактуя JSONObject.NULL как отсутствие значения (fix для `?:`). */
+    private fun nonNullOpt(obj: JSONObject, vararg keys: String): Any? {
+        for (key in keys) {
+            val v = obj.opt(key)
+            if (v != null && v != JSONObject.NULL) return v
+        }
+        return null
+    }
     /** Длительность в секундах: число, строка секунд, "mm:ss" или "hh:mm:ss". */
     private fun durationOf(value: Any?): Int {
         val seconds = when (value) {
@@ -116,17 +148,23 @@ object OptionalSources {
             val obj = array.optJSONObject(i) ?: continue
             if (isPreview(obj)) continue
             val title = str(obj, "title", "name") ?: continue
-            val streamUrl = str(obj, *streamKeys)
-            val pageUrl = str(obj, *pageKeys)
+            val streamUrl = safeHttpUrl(str(obj, *streamKeys))
+            val pageUrl = safeHttpUrl(str(obj, *pageKeys))
+            if (isPreviewUrl(streamUrl)) continue
             if (streamUrl == null && pageUrl == null) continue
+            val rawDur = nonNullOpt(obj, "duration", "length")
+                ?: obj.optJSONObject("metadata")?.let { nonNullOpt(it, "duration", "length") }
+            val dur = durationOf(rawDur)
+            // Короткие обрывки (1..44 с при известной длительности) считаем превью и отбрасываем.
+            if (dur in 1..44) continue
             out += OptionalTrack(
                 source = source,
                 title = title,
                 artist = artistOf(obj),
                 streamUrl = streamUrl,
                 pageUrl = pageUrl,
-                coverUrl = str(obj, *coverKeys),
-                durationSec = durationOf(obj.opt("duration") ?: obj.opt("length")),
+                coverUrl = safeHttpUrl(str(obj, *coverKeys)),
+                durationSec = dur,
             )
         }
         out
@@ -153,12 +191,12 @@ object OptionalSources {
         coverKeys = arrayOf("image", "cover", "cover_url", "coverUrl"),
     )
 
-    // ---------- Mirlo: опциональный, endpoint вживую не проверен ----------
+    // ---------- Mirlo: проверенный JSON endpoint https://mirlo.space/v1/tracks ----------
 
-    /** Предполагаемый URL поиска Mirlo (mirlo.space); перед включением проверить вживую. */
+    /** Рабочий URL поиска Mirlo v1 (прежний /api/v1/tracks возвращал HTML SPA). */
     fun mirloSearchUrl(query: String): String? {
         if (query.isBlank()) return null
-        return "https://mirlo.space/api/v1/tracks?search=${enc(query)}"
+        return "https://mirlo.space/v1/tracks?search=${enc(query)}"
     }
 
     fun parseMirlo(raw: String): List<OptionalTrack> = parseJsonTracks(
@@ -171,9 +209,9 @@ object OptionalSources {
         coverKeys = arrayOf("coverUrl", "cover", "image", "cover_url"),
     )
 
-    // ---------- Dogmazic: опциональный, JSON или простой XML ----------
+    // ---------- Dogmazic: вживую /search вернул HTTP 404 (нужен актуальный API) ----------
 
-    /** Предполагаемый URL поиска Dogmazic; перед включением проверить вживую. */
+    /** Заглушка URL поиска Dogmazic; вживую вернул 404 — проверять API перед включением. */
     fun dogmazicSearchUrl(query: String): String? {
         if (query.isBlank()) return null
         return "https://www.dogmazic.net/search?query=${enc(query)}"
@@ -209,20 +247,23 @@ object OptionalSources {
             }
             if (tag("preview")?.equals("true", ignoreCase = true) == true) continue
             val title = tag("title") ?: continue
-            val url = tag("streamUrl") ?: tag("stream_url") ?: tag("url")
-            val pageUrl = tag("pageUrl") ?: tag("permalink")
+            val url = safeHttpUrl(tag("streamUrl") ?: tag("stream_url") ?: tag("url"))
+            val pageUrl = safeHttpUrl(tag("pageUrl") ?: tag("permalink"))
             if (url == null && pageUrl == null) continue
             // url считаем потоком, только если он похож на аудиофайл; иначе это страница.
-            val looksLikeAudio = url != null && listOf(".mp3", ".ogg", ".flac", ".m4a")
+            val looksLikeAudio = url != null && listOf(".mp3", ".ogg", ".oga", ".opus", ".flac", ".m4a")
                 .any { url.substringBefore('?').lowercase().endsWith(it) }
+            if (looksLikeAudio && isPreviewUrl(url)) continue
+            val dur = durationOf(tag("duration") ?: tag("length"))
+            if (dur in 1..44) continue
             out += OptionalTrack(
                 source = "Dogmazic",
                 title = title,
                 artist = tag("artist") ?: "",
                 streamUrl = if (looksLikeAudio) url else null,
                 pageUrl = pageUrl ?: if (looksLikeAudio) null else url,
-                coverUrl = tag("cover") ?: tag("image"),
-                durationSec = durationOf(tag("duration") ?: tag("length")),
+                coverUrl = safeHttpUrl(tag("cover") ?: tag("image")),
+                durationSec = dur,
             )
         }
         out
@@ -234,10 +275,14 @@ object OptionalSources {
         if (out.startsWith("<![CDATA[") && out.endsWith("]]>")) {
             out = out.removePrefix("<![CDATA[").removeSuffix("]]>")
         }
+        out = Regex("""&#x([0-9a-fA-F]+);""").replace(out) { m ->
+            m.groupValues[1].toIntOrNull(16)?.toChar()?.toString() ?: m.value
+        }
         out = Regex("""&#(\d+);""").replace(out) { m ->
             m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: m.value
         }
         return out
+            .replace("&nbsp;", " ")
             .replace("&lt;", "<").replace("&gt;", ">")
             .replace("&quot;", "\"").replace("&apos;", "'")
             .replace("&amp;", "&") // &amp; последним, чтобы не декодировать дважды
@@ -293,10 +338,16 @@ object OptionalSources {
         val out = ArrayList<OptionalTrack>()
         for (i in 0 until files.length()) {
             val obj = files.optJSONObject(i) ?: continue
-            val name = str(obj, "name") ?: continue
+            val name = str(obj, "name")?.trimStart('/') ?: continue
+            if (".." in name.split('/')) continue
             val lower = name.lowercase()
-            if (!lower.endsWith(".mp3") && !lower.endsWith(".ogg") && !lower.endsWith(".flac")) continue
-            if ("preview" in lower) continue // превью не берём, только полные треки
+            val isAudioExt = lower.endsWith(".mp3") || lower.endsWith(".ogg") ||
+                lower.endsWith(".oga") || lower.endsWith(".opus") ||
+                lower.endsWith(".flac") || lower.endsWith(".m4a")
+            if (!isAudioExt) continue
+            if ("preview" in lower || "sample" in lower) continue // превью и семплы не берём
+            val dur = durationOf(nonNullOpt(obj, "length", "duration"))
+            if (dur in 1..44) continue
             val encodedName = name.split('/').joinToString("/") { pathEnc(it) }
             out += OptionalTrack(
                 source = "Internet Archive",
@@ -305,7 +356,7 @@ object OptionalSources {
                 streamUrl = "https://archive.org/download/${pathEnc(identifier)}/$encodedName",
                 pageUrl = "https://archive.org/details/${pathEnc(identifier)}",
                 coverUrl = "https://archive.org/services/img/${pathEnc(identifier)}",
-                durationSec = durationOf(obj.opt("length") ?: obj.opt("duration")),
+                durationSec = dur,
             )
         }
         out
@@ -374,10 +425,9 @@ object OptionalSources {
         val base = subsonicBase(baseUrl) ?: return@runCatching emptyList()
         if (username.isBlank() || password.isEmpty() || salt.isBlank()) return@runCatching emptyList()
         val auth = subsonicAuth(username, password, salt)
-        val songs = JSONObject(raw.trim())
-            .optJSONObject("subsonic-response")
-            ?.optJSONObject("searchResult3")
-            ?.optJSONArray("song")
+        val response = JSONObject(raw.trim()).optJSONObject("subsonic-response") ?: return@runCatching emptyList()
+        if (response.optString("status").equals("failed", ignoreCase = true)) return@runCatching emptyList()
+        val songs = response.optJSONObject("searchResult3")?.optJSONArray("song")
             ?: return@runCatching emptyList()
         val out = ArrayList<OptionalTrack>()
         for (i in 0 until songs.length()) {

@@ -2,12 +2,12 @@
 <resources>
     <color name="aura_glow_violet">#287C3AED</color>
     <color name="aura_glow_pink">#20FF4F9A</color>
-    <color name="mini_start">#CC120E1F</color>
-    <color name="mini_end">#CC0E0B1A</color>
-    <color name="line">#1AFFFFFF</color>
-    <color name="card">#AA110D1E</color>
-    <color name="glass">#1EFFFFFF</color>
-    <color name="nav_bg">#EB080612</color>
-    <color name="nav_line">#1FFFFFFF</color>
-    <color name="nav_idle">#FFB0A9C2</color>
+    <color name="mini_start">#E6131022</color>
+    <color name="mini_end">#E60E0B1A</color>
+    <color name="line">#26FFFFFF</color>
+    <color name="card">#CC131022</color>
+    <color name="glass">#26FFFFFF</color>
+    <color name="nav_bg">#EE0B0916</color>
+    <color name="nav_line">#1AFFFFFF</color>
+    <color name="nav_idle">#FFB8B2C8</color>
 </resources>

@@ -499,36 +499,44 @@ object Playback {
             cacheAndUpgrade(app, first, ready)
             return
         }
-        // Без пауз: полная версия готова (выше) — играет с начала; нет — сразу фрагмент, а полная
-        // бесшовно подхватывает его с того же места. Ждать полную в тишине больше не будем.
-        // Нажал человек (не авто-переход) — недавняя неудача поиска не в счёт: площадки флапают, ищем заново.
+        // Build 260: превью (30-секундные обрывки) строго запрещены.
+        // Всегда ждём полный трек из параллельного поиска; если не нашёлся нигде — честный переход к следующему.
         val fullSoon = worker.submit<StreamInfo> { resolve(first, force = !auto) }
         resolvingStart = fullSoon
-        // Конкретная страница/файл (результат «Везде в интернете») — фрагмента у неё нет, просто ждём.
-        val canPreview = first.pageUrl == null && first.directUrl == null
-        // «Сразу полная»: источник известен или найдётся за пару секунд — ждём её и начинаем с начала, без фрагмента.
-        // Фрагмент — только если поиск затянулся.
-        if (resumePosition > 0L || (canPreview && (Cast.isPlayingRemotely || Settings.startMode(app) == Settings.StartMode.FULL))) {
-            Pending.set(first.track, loading = true, error = null)
-            worker.execute {
-                // Фрагмент не включаем вообще: ждём полную, пока идёт поиск.
-                val s = runCatching { fullSoon.get() }.getOrNull()
-                main.post {
-                    if (gen != queueGen) return@post
-                    if (s != null) {
-                        Pending.set(null, loading = false, error = null)
-                        startPath = "нашёл по нажатию"; start(app, gen, streamItem(first, s))
-                        cacheAndUpgrade(app, first, s)
-                    } else {
-                        // Не нашлась нигде — сообщение и переход к следующей (без фрагмента).
-                        val q = QItem(first.track.copy(preview = null), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
-                        previewThenFull(app, gen, q, fullSoon, auto)
+        Pending.set(first.track, loading = true, error = null)
+        worker.execute {
+            val s = runCatching { fullSoon.get() }.getOrNull()
+            main.post {
+                if (gen != queueGen) return@post
+                if (s != null) {
+                    Pending.set(null, loading = false, error = null)
+                    startPath = "нашёл по нажатию"; start(app, gen, streamItem(first, s))
+                    cacheAndUpgrade(app, first, s)
+                } else {
+                    val errMsg = "Не нашёл полный трек ни в одном источнике"
+                    if (!advanceAfterFailure(app, gen, first.track, errMsg)) {
+                        Pending.set(first.track, loading = false, error = errMsg)
                     }
                 }
             }
-            return
         }
-        viaPreview(app, gen, first, fullSoon, auto)
+    }
+
+    /** Бесшовно добавляет треки в конец текущей очереди без остановки и перезапуска текущего трека. */
+    fun appendQueue(ctx: Context, extra: List<QItem>) {
+        if (extra.isEmpty()) return
+        val existingKeys = queue.mapTo(HashSet()) { Library.key(it.track) }
+        val fresh = extra.filter { it.track.title.isNotBlank() && existingKeys.add(Library.key(it.track)) }
+        if (fresh.isEmpty()) return
+        val gen = queueGen
+        queue = queue + fresh
+        val app = ctx.applicationContext
+        Streams.prefetchAhead(fresh.take(2).map { it.track }, warm = 2)
+        controller(app) { c ->
+            if (gen == queueGen && c.playbackState == androidx.media3.common.Player.STATE_READY) {
+                fill(app, queueGen)
+            }
+        }
     }
 
     /** Полной версии под рукой нет: фрагмент сразу, полная подхватывает. */
@@ -1199,6 +1207,10 @@ object Playback {
                         } else sourceSwap = null
                     }
                     fill(app, queueGen)
+                    // Build 260: как только текущий трек готов — сразу прогреваем URL + HeadCache для index+1 и index+2.
+                    val curIdx = playingIndex().coerceAtLeast(0)
+                    val aheadTracks = queue.drop(curIdx + 1).take(2).map { it.track }
+                    if (aheadTracks.isNotEmpty()) Streams.prefetchAhead(aheadTracks, warm = 2)
                 }
                 // Подгрузка посреди песни (сеть не успевает) — с какой секунды и сколько длилась.
                 if (state == androidx.media3.common.Player.STATE_BUFFERING) {

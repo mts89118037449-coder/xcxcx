@@ -62,6 +62,7 @@ class App : Application() {
             Tags.init(this)
             runCatching { Telegram.start(this) } // если аккаунт Telegram уже подключён — поднимаем его (нативная библиотека)
             runCatching { VkSource.init(this) } // сессия ВК — просто настройки, поднимается мгновенно
+            AuraDay.prepare(this@App, delayMs = 1_500L) // прогреваем горячую колоду «Моя AURA» для мгновенного старта
             Shortcuts.publish(this)
         }, "startup").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
         UiWatchdog.start()     // зависания интерфейса — в журнал, с местом в коде

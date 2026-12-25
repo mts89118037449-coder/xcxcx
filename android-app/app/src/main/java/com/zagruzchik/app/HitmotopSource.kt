@@ -8,18 +8,24 @@ import org.json.JSONObject
  */
 object HitmotopSource {
     private const val PRIMARY_BASE = "https://ru.hitmos.site"
-    // Кандидаты-зеркала: приложение само находит живое при запуске/поиске,
-    // а не полагается на один захардкоженный домен (build 257, Danil).
-    private val ALL_BASES = listOf(
-        PRIMARY_BASE, "https://rus.hitmotop.com", "https://eu.hitmotop.com",
-        "https://hitmotop.com", "https://www.hitmotop.com", "https://hitmos.site",
-        "https://rus.hitmos.site", "https://eu.hitmos.site",
+    // Живые проверенные зеркала (build 260):
+    // ru.hitmos.site — стабильно 200 OK на поиске (2.8–3.7 с) и 206 на MP3 (5.57 МБ, 192 kbps);
+    // rus.hitmotop.com / eu.hitmotop.com — периодически 403 при повторных запросах и MP3.
+    // Домены hitmotop.com, hitmos.site, rus.hitmos.site, eu.hitmos.site стабильно дают 403 — убраны.
+    private val DIRECT_BASES = listOf(
+        PRIMARY_BASE,
+        "https://rus.hitmotop.com",
+        "https://eu.hitmotop.com",
     )
-    private val VPN_BASES = listOf("https://rus.hitmotop.com", "https://eu.hitmotop.com") + ALL_BASES
-    private val DIRECT_BASES = ALL_BASES
+    private val VPN_BASES = listOf(
+        "https://rus.hitmotop.com",
+        "https://eu.hitmotop.com",
+        PRIMARY_BASE,
+    )
     private val ITEM_RE = Regex("""data-musmeta='(\{[^']+\})'([\s\S]{0,1500}?)<div class="track__fulltime">([^<]+)</div>""")
+    private val PREVIEW_URL_RE = Regex("""(?:preview|/sample|_sample|-sample|[/_-](?:30s|30sec|clip|excerpt)(?:[._/?&#-]|$))""", RegexOption.IGNORE_CASE)
 
-    class Found(val title: String, val artist: String, val durationSec: Int, val url: String, val cover: String?)
+    class Found(val title: String, val artist: String, val durationSec: Int, val url: String, val cover: String?, val bitrate: Int = 0)
 
     internal fun orderedBases(vpnOn: Boolean): List<String> = if (vpnOn) VPN_BASES else DIRECT_BASES
 
@@ -88,7 +94,10 @@ object HitmotopSource {
             val title = o.optString("title").trim()
             val artist = o.optString("artist").trim()
             if (title.isEmpty() || artist.isEmpty()) return@mapNotNull null
+            if (PREVIEW_URL_RE.containsMatchIn(url)) return@mapNotNull null
             val dur = m.groupValues[3].trim().split(':').mapNotNull { it.toIntOrNull() }.fold(0) { acc, x -> acc * 60 + x }
+            // Превью (< 45 с при известной длительности) полностью исключаем.
+            if (dur in 1..44) return@mapNotNull null
             val rawCover = o.optString("img").trim()
             val cover = when {
                 rawCover.startsWith("http") -> rawCover

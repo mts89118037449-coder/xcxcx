@@ -14,7 +14,9 @@ android {
     defaultConfig {
         applicationId = "com.zagruzchik.app"
         minSdk = 24 // Android 7.0+
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
+        // Свойство -PsaArm64Only=true оставляет только arm64-v8a для компактной тестовой сборки под современный телефон (~133 МБ).
+        val arm64Only = providers.gradleProperty("saArm64Only").orNull?.toBooleanStrictOrNull() == true
+        ndk { abiFilters += if (arm64Only) listOf("arm64-v8a") else listOf("arm64-v8a", "armeabi-v7a") } // v7a — для Android TV на ARM32 (см. 9.49)
         targetSdk = 35
         // Тестовые сборки Muse: номер и имя приходят из скрипта сборки
         // (~/workspace/soundaura-build/build-test-apk.sh), чтобы каждая

@@ -183,7 +183,8 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
             if (!low.startsWith("http")) return false
             return listOf(
                 "lightaudio", "ligaudio", "hitmotop", "hitmos", "hitmcdn",
-                "muzofond", "zaycev",
+                "muzofond", "zaycev", "lmusic", "muzmo", "mzmdl",
+                "muzsky", "muzstorage", "mp3uk", "muzok", "muzrecord",
             ).any { it in low }
         }
 

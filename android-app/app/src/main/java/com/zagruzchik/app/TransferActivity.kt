@@ -57,6 +57,16 @@ class TransferActivity : AppCompatActivity() {
             runCatching { overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out) }
         }
         setContentView(R.layout.activity_transfer)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        findViewById<View>(R.id.transferRoot)?.let {
+            AuraDesign.applySystemBarsPadding(it, applyTop = true, applyBottom = false)
+        }
         url = intent.getStringExtra(EXTRA_URL)
         hint = intent.getStringExtra(EXTRA_HINT)
         givenTrack = intent.getStringExtra(EXTRA_TITLE)?.let { Track(it, intent.getStringExtra(EXTRA_ARTIST).orEmpty()) }

@@ -52,8 +52,14 @@ object LiveUpscale {
     @Volatile var mode: Mode = Mode.OFF
         private set
 
-    /** Сила живого эффекта, %: 30/60/100/150, по умолчанию 100. */
-    @Volatile var strengthPercent: Int = 100
+    /**
+     * true, когда текущий трек подтверждённо lossless (FLAC/ALAC/WAV):
+     * LavaSR прозрачно пропускает студийный мастер без синтетической достройки верхов.
+     */
+    @Volatile var isCurrentSourceLossless: Boolean = false
+
+    /** Сила живого эффекта, %: 30/60/75/100/150, по умолчанию 75 (чистый верх без металла). */
+    @Volatile var strengthPercent: Int = 75
         private set
     @Volatile var strengthGeneration = 0
         private set
@@ -73,11 +79,16 @@ object LiveUpscale {
 
     fun init(ctx: Context) {
         appCtx = ctx.applicationContext
-        val saved = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
-            .getString("liveUpscaleMode", Mode.OFF.name)
+        val prefs = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
+        val hasModels = runCatching {
+            val list = ctx.assets.list("") ?: emptyArray()
+            LAVA_BACKBONE in list && LAVA_HEAD in list
+        }.getOrDefault(false)
+        // По умолчанию включаем LavaSR, если модели вшиты и пользователь явно не отключал режим.
+        val defaultMode = if (hasModels) Mode.LAVASR.name else Mode.OFF.name
+        val saved = prefs.getString("liveUpscaleMode", null) ?: defaultMode
         mode = Mode.entries.firstOrNull { it.name == saved } ?: Mode.OFF
-        strengthPercent = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
-            .getInt("liveUpscaleStrength", 100)
+        strengthPercent = prefs.getInt("liveUpscaleStrength", 75)
         if (mode != Mode.OFF) { startLoading(mode) }
     }
 
@@ -270,6 +281,10 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
 
     private var channels = 2
     private var sampleRate = 44100
+    private var isFloat = false
+    private var firstWindowDone = false
+    private var wetFadeLeft = 0
+    private var wetFadeTotal = 1
 
     // Оригинал и обработанный звук по номерам кадров; вес — для кроссфейда кусков.
     // Лениво: запасной процессор и выключенный апскейл память не едят.
@@ -292,9 +307,10 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
     // Сессии нейросетей живут в LiveUpscale (кэш между открытиями меню и плеерами).
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
+        isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         channels = inputAudioFormat.channelCount
         sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
         resetStream()
@@ -304,6 +320,9 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
     private fun resetStream() {
         generation++
         inputPos = 0; outputPos = 0; nextProcess = 0
+        firstWindowDone = false
+        wetFadeLeft = 0
+        wetFadeTotal = maxOf(1, sampleRate / 25) // 40 мс плавного ввода wet
         if (ringReady) procW.fill(0f)
         seenMode = LiveUpscale.mode
     }
@@ -313,29 +332,49 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
 
     /**
      * Задержка выхода при включённом апскейле, кадров.
-     * ГЛАВНЫЙ БАГ сборок до 227: выход отдавался в том же queueInput, что и вход,
-     * поэтому обработанные куски писались в кольцо уже ПОСЛЕ того, как те же кадры
-     * ушли в колонки оригиналом. Статус писал «работает», а играл всегда оригинал.
-     * Теперь выход отстаёт от входа на 1.2 с: рабочему потоку есть куда успеть.
+     * Build 260: вместо блокирующей тишины 1.2 с держим минимальный буфер 140 мс —
+     * первые кадры выходят почти мгновенно, а как только готово первое окно LavaSR,
+     * обработанный звук плавно входит через 40 мс Hann-кроссфейд.
      */
-    private fun delayFrames(): Long =
-        if (LiveUpscale.mode == LiveUpscale.Mode.OFF) 0 else sampleRate * 12L / 10
+    internal fun delayFrames(): Long =
+        if (LiveUpscale.mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless) 0L
+        else sampleRate * 14L / 100L
 
     /** Отдаёт кадры из кольца до позиции [until]: обработанные, где успели, иначе оригинал. */
     private fun emit(until: Long) {
         val count = (until - outputPos).coerceAtLeast(0)
-        val out = replaceOutputBuffer(maxOf(1, (count * 2 * channels).toInt()))
+        val bytesPerSample = if (isFloat) 4 else 2
+        val out = replaceOutputBuffer(maxOf(1, (count * bytesPerSample * channels).toInt()))
         val mode = LiveUpscale.mode
-        val wetAllowed = mode != LiveUpscale.Mode.OFF
+        val wetAllowed = mode != LiveUpscale.Mode.OFF && !LiveUpscale.isCurrentSourceLossless
         var oPos = outputPos
         repeat(count.toInt()) {
             val i = (oPos and RING_MASK.toLong()).toInt()
             val w = procW[i]
             val useWet = wetAllowed && w > 0.01f
-            val l = if (useWet) procL[i] / w else origL[i]
-            val r = if (useWet) procR[i] / w else origR[i]
-            out.putShort(kotlin.math.round(l.coerceIn(-1f, 1f) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
-            if (channels == 2) out.putShort(kotlin.math.round(r.coerceIn(-1f, 1f) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+            var l = origL[i]
+            var r = origR[i]
+            if (useWet) {
+                val wl = procL[i] / w
+                val wr = procR[i] / w
+                if (wetFadeLeft > 0) {
+                    val t = 1f - (wetFadeLeft.toFloat() / wetFadeTotal.toFloat())
+                    val fade = 0.5f - 0.5f * cos(PI * t).toFloat()
+                    l += (wl - l) * fade
+                    r += (wr - r) * fade
+                    wetFadeLeft--
+                } else {
+                    l = wl
+                    r = wr
+                }
+            }
+            if (isFloat) {
+                out.putFloat(l.coerceIn(-1f, 1f))
+                if (channels == 2) out.putFloat(r.coerceIn(-1f, 1f))
+            } else {
+                out.putShort(kotlin.math.round(l.coerceIn(-1f, 1f) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                if (channels == 2) out.putShort(kotlin.math.round(r.coerceIn(-1f, 1f) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+            }
             // Кадр выдан — ячейку кольца очищаем. Без этого через ~47 с кольцо
             // оборачивалось, и новый обработанный кусок складывался со старым:
             // звучала одна песня в двух местах одновременно (эхо LavaSR).
@@ -347,52 +386,81 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
     }
 
     override fun onQueueEndOfStream() {
-        // Трек закончился: отдаём задержанный хвост целиком, иначе потеряем 1.2 с.
+        // Трек закончился: отдаём задержанный хвост целиком, иначе потеряем ~140 мс.
         if (channels <= 2) emit(inputPos)
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        val frames = inputBuffer.remaining() / (2 * channels)
+        val bytesPerSample = if (isFloat) 4 else 2
+        val frames = inputBuffer.remaining() / (bytesPerSample * channels)
         if (frames == 0) return
         hasFed = true
         val mode = LiveUpscale.mode
+        val lossless = LiveUpscale.isCurrentSourceLossless
+
+        // На подтверждённом lossless (FLAC/WAV) прозрачно пропускаем без задержки.
+        if (lossless && mode != LiveUpscale.Mode.OFF) {
+            LiveUpscale.setStatus("Lossless · без обработки")
+        }
 
         // Смена режима или силы на ходу: обработанное выбрасываем, начинаем с выхода.
         if (mode != seenMode || LiveUpscale.strengthGeneration != seenStrengthGen) {
             seenMode = mode
             seenStrengthGen = LiveUpscale.strengthGeneration
             generation++
+            firstWindowDone = false
+            wetFadeLeft = 0
             if (ringReady) procW.fill(0f)
-                nextProcess = outputPos
-            if (mode != LiveUpscale.Mode.OFF) ensureWorker()
+            nextProcess = outputPos
+            if (mode != LiveUpscale.Mode.OFF && !lossless) ensureWorker()
         }
 
         // 1) Пишем оригинал в кольцо — рабочий поток берёт его оттуда.
         var pos = inputPos
         if (channels == 2) {
-            repeat(frames) {
-                val i = (pos and RING_MASK.toLong()).toInt()
-                origL[i] = inputBuffer.short / 32768f
-                origR[i] = inputBuffer.short / 32768f
-                pos++
+            if (isFloat) {
+                repeat(frames) {
+                    val i = (pos and RING_MASK.toLong()).toInt()
+                    origL[i] = inputBuffer.float
+                    origR[i] = inputBuffer.float
+                    pos++
+                }
+            } else {
+                repeat(frames) {
+                    val i = (pos and RING_MASK.toLong()).toInt()
+                    origL[i] = inputBuffer.short / 32768f
+                    origR[i] = inputBuffer.short / 32768f
+                    pos++
+                }
             }
         } else if (channels == 1) {
-            repeat(frames) {
-                val i = (pos and RING_MASK.toLong()).toInt()
-                origL[i] = inputBuffer.short / 32768f
-                origR[i] = origL[i]
-                pos++
+            if (isFloat) {
+                repeat(frames) {
+                    val i = (pos and RING_MASK.toLong()).toInt()
+                    val v = inputBuffer.float
+                    origL[i] = v
+                    origR[i] = v
+                    pos++
+                }
+            } else {
+                repeat(frames) {
+                    val i = (pos and RING_MASK.toLong()).toInt()
+                    val v = inputBuffer.short / 32768f
+                    origL[i] = v
+                    origR[i] = v
+                    pos++
+                }
             }
         } else {
             // Больше двух каналов нейросети не трогают: звук как есть.
-            val out = replaceOutputBuffer(frames * 2 * channels)
+            val out = replaceOutputBuffer(frames * bytesPerSample * channels)
             out.put(inputBuffer); out.flip(); return
         }
         inputPos = pos
 
-        // 2) Отдаём кадры с задержкой: рабочий поток успевает обработать впереди.
+        // 2) Отдаём кадры с минимальной задержкой (140 мс), без 1.2 с молчания на старте.
         emit(maxOf(outputPos, inputPos - delayFrames()))
-        if (mode != LiveUpscale.Mode.OFF) ensureWorker()
+        if (mode != LiveUpscale.Mode.OFF && !lossless) ensureWorker()
     }
 
     private fun ensureWorker() {
@@ -412,17 +480,19 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
     private fun workerLoop() {
         while (true) {
             val mode = LiveUpscale.mode
-            if (mode == LiveUpscale.Mode.OFF) { Thread.sleep(3000); continue } // выкл — не будим CPU
+            if (mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless) {
+                Thread.sleep(600)
+                continue
+            }
             val sr = sampleRate
-            // Hop 0.5 c, контекст 0.25 c с краёв: LavaSR успевает на ~100%,
-            // а кроссфейд краёв прячет стыки соседних кусков.
-            val hop = sr / 2
+            // Первое окно короче (0.25 с), чтобы быстрее подхватить старт трека, дальше 0.5 с.
+            val hop = if (!firstWindowDone) sr / 4 else sr / 2
             val context = sr / 4
             // Отстали за выход — бросаем старые куски, догоняем воспроизведение.
             if (nextProcess < outputPos) {
                 nextProcess = outputPos
             }
-            if (inputPos < nextProcess + hop + context) { Thread.sleep(80); continue } // ждём звук: кусок 0,5 с, буфер 1,2 с — 80 мс сна безопасны
+            if (inputPos < nextProcess + hop + context) { Thread.sleep(30); continue }
 
             val gen = generation
             val start = nextProcess
@@ -471,6 +541,10 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
                 procR[i] += wet.second[wIdx] * ramp
                 procW[i] += ramp
             }
+            if (!firstWindowDone) {
+                firstWindowDone = true
+                wetFadeLeft = wetFadeTotal // плавный 40 мс вход обработанного звука без щелчка
+            }
             nextProcess = start + hop
             // Подпись человеческая: работает, и всё. Цифры Danil убрал.
             LiveUpscale.setStatus("Работает")
@@ -488,7 +562,15 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         val backbone = LiveUpscale.sessionFor(LiveUpscale.LAVA_BACKBONE) ?: error("Модель LavaSR не загружена")
         val head = LiveUpscale.sessionFor(LiveUpscale.LAVA_HEAD) ?: error("Модель LavaSR не загружена")
 
-        val melL = LavaDsp.logMel(winL); val melR = LavaDsp.logMel(winR)
+        // Модель LavaSR обучена строго на 44 100 Гц (Slaney mel + STFT 2048/512).
+        // Если поток 48 кГц (Opus/AAC/Rutube), ресемплируем до входа в сеть и обратно
+        // перед addGeneratedTop на родном sampleRate — тональность и компенсация сохраняются.
+        val modelRate = 44100
+        val needsResample = sampleRate != modelRate
+        val inL = if (needsResample) LavaResampler.resample(winL, sampleRate, modelRate) else winL
+        val inR = if (needsResample) LavaResampler.resample(winR, sampleRate, modelRate) else winR
+
+        val melL = LavaDsp.logMel(inL); val melR = LavaDsp.logMel(inR)
         val frames = melL[0].size
         val melFlat = FloatArray(2 * LavaDsp.MELS * frames)
         var p = 0
@@ -542,8 +624,10 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
             strength <= 100 -> 1.1f
             else -> 1.5f
         }
-        val genL = LavaDsp.istft(real[0], imag[0], winL.size)
-        val genR = LavaDsp.istft(real[1], imag[1], winR.size)
+        val rawGenL = LavaDsp.istft(real[0], imag[0], inL.size)
+        val rawGenR = LavaDsp.istft(real[1], imag[1], inR.size)
+        val genL = if (needsResample) LavaResampler.resample(rawGenL, modelRate, sampleRate, winL.size) else rawGenL
+        val genR = if (needsResample) LavaResampler.resample(rawGenR, modelRate, sampleRate, winR.size) else rawGenR
         fun rms(x: FloatArray) = kotlin.math.sqrt(x.sumOf { (it * it).toDouble() } / x.size)
         val origRms = kotlin.math.sqrt((rms(winL) * rms(winL) + rms(winR) * rms(winR)) / 2)
         val genRms = kotlin.math.sqrt((rms(genL) * rms(genL) + rms(genR) * rms(genR)) / 2)

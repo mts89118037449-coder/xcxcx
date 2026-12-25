@@ -70,12 +70,14 @@ object FramePacing {
  *  плёнки — спираль главный слой; медиатека — небольшая; инструменты и
  *  настройки — чуть сильнее, баланс в пользу текста. */
 object ReadabilityFilm {
+    // Настройки остаются на 0.85f (дополнительно защищены тёмным стеклом #CC131022, WCAG AAA >= 7:1),
+    // на главной спираль остаётся главным слоем (0.25f).
     fun alphaForTab(tabIndex: Int): Float = when (tabIndex.coerceIn(0, 4)) {
         0 -> 0.25f // Музыка (главная): плёнки почти не надо
         1 -> 0.65f // Медиатека: песни/артисты/альбомы/плейлисты
         2 -> 0.80f // Инструменты
-        3 -> 0.65f // Загрузки
-        else -> 0.85f // Настройки
+        3 -> 0.80f // Загрузки
+        else -> 0.85f // Настройки: максимум читаемости
     }
 }
 
@@ -1166,11 +1168,14 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             canvas.drawCircle(sx, sy, r, starPaint)
         }
 
-        // Build 256: плёнка внутри фона и в Canvas-пути, градиентом без края.
+        // Build 260: плёнка внутри фона и в Canvas-пути, градиентом без края (до 0.48 альфы).
         if (!playerMode && filmSmooth > 0.01f) {
             val filmPaint = Paint().apply {
-                shader = LinearGradient(0f, h * 0.15f, 0f, h,
-                    intArrayOf(0x0006040D, ColorUtils.setAlphaComponent(0xFF06040D.toInt(), (filmSmooth * 51).toInt())),
+                shader = LinearGradient(0f, h * 0.08f, 0f, h,
+                    intArrayOf(
+                        ColorUtils.setAlphaComponent(0xFF07060F.toInt(), (filmSmooth * 42).toInt()),
+                        ColorUtils.setAlphaComponent(0xFF07060F.toInt(), (filmSmooth * 122).toInt()),
+                    ),
                     null, Shader.TileMode.CLAMP)
             }
             canvas.drawRect(0f, 0f, w, h, filmPaint)
@@ -1351,6 +1356,12 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
         internal var sharedCol6B: Float = colorB(TAB_PALETTES[0][5])
         internal var sharedCoverColors: IntArray? = null
         internal var sharedCoverVersion: Int = 0
+
+        /** Главный цвет активной обложки для единой дизайн-системы [AuraDesign]. */
+        fun primaryCoverColor(): Int = sharedCoverColors?.firstOrNull() ?: Ui.VIOLET
+
+        /** Второй цвет активной обложки для градиентов и активных статусов. */
+        fun secondaryCoverColor(): Int = sharedCoverColors?.getOrNull(1) ?: Ui.PINK
 
         /**
          * Обновляет общую палитру активного трека для всех экранов (Главная, Медиатека,

@@ -3,6 +3,8 @@ package com.zagruzchik.app
 /**
  * Muzofond.fm — открытый MP3-каталог без входа и без Python:
  * один быстрый HTTP-запрос возвращает прямую ссылку на MP3 (часто 320 kbps), длительность и обложку.
+ * Статус живой проверки (build 260): с текущей сети muzofond.fm / muzofond.org дают TLS timeout (8 с),
+ * muzofond.net — HTTP 415, muzofond.top — нет DNS; оставлен для пользователей РФ с прямым доступом.
  */
 object MuzofondSource {
     private const val BASE = "https://muzofond.fm"
@@ -12,6 +14,7 @@ object MuzofondSource {
     private val ARTIST_RE = Regex("""<span[^>]*class="artist"[^>]*>([\s\S]*?)</span>""")
     private val TRACK_RE = Regex("""<span[^>]*class="track"[^>]*>([\s\S]*?)</span>""")
     private val TAG_RE = Regex("""<[^>]+>""")
+    private val PREVIEW_URL_RE = Regex("""(?:preview|/sample|_sample|-sample|[/_-](?:30s|30sec|clip|excerpt)(?:[._/?&#-]|$))""", RegexOption.IGNORE_CASE)
 
     class Found(val title: String, val artist: String, val durationSec: Int, val url: String, val cover: String?)
 
@@ -67,10 +70,13 @@ object MuzofondSource {
                 rawUrl.startsWith("/") -> "$BASE$rawUrl"
                 else -> continue
             }
+            if (PREVIEW_URL_RE.containsMatchIn(url)) continue
             val title = cleanText(TRACK_RE.find(block)?.groupValues?.get(1).orEmpty())
             val artist = cleanText(ARTIST_RE.find(block)?.groupValues?.get(1).orEmpty())
             if (title.isEmpty() || artist.isEmpty()) continue
             val dur = DUR_RE.find(block.take(260))?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            // Превью (< 45 с при известной длительности) полностью исключаем.
+            if (dur in 1..44) continue
             val rawImg = IMG_RE.find(block.take(260))?.groupValues?.get(1)?.trim().orEmpty()
             val cover = when {
                 rawImg.startsWith("http") -> rawImg

@@ -173,6 +173,7 @@ class DspEqProcessor : BaseAudioProcessor() {
     }
 
     private var channels = 2
+    private var isFloat = false
     private var sampleRate = 48000.0
 
     // Per-filter normalized biquad coefficients (5 peaking bands + 1 low-shelf bass)
@@ -205,9 +206,12 @@ class DspEqProcessor : BaseAudioProcessor() {
     private var levelGain = 1f
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount !in 1..8) {
+        if ((inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) ||
+            inputAudioFormat.channelCount !in 1..8
+        ) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
+        isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         channels = inputAudioFormat.channelCount
         sampleRate = inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0)
 
@@ -328,10 +332,12 @@ class DspEqProcessor : BaseAudioProcessor() {
         val width = sideGain
         val doWidth = doEq && width != 1f && channels == 2
 
+        val bytesPerSample = if (isFloat) 4 else 2
         if (channels == 2) {
-            while (inputBuffer.remaining() >= 4) {
-                var l = inputBuffer.short * (1f / 32768f)
-                var r = inputBuffer.short * (1f / 32768f)
+            val frameBytes = bytesPerSample * 2
+            while (inputBuffer.remaining() >= frameBytes) {
+                var l = if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)
+                var r = if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)
 
                 if (doEq) {
                     for (f in 0 until NUM_FILTERS) {
@@ -373,17 +379,22 @@ class DspEqProcessor : BaseAudioProcessor() {
 
                 l = softLimit(l)
                 r = softLimit(r)
-                out.putShort(kotlin.math.round(l * 32768f).toInt().coerceIn(-32768, 32767).toShort())
-                out.putShort(kotlin.math.round(r * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                if (isFloat) {
+                    out.putFloat(l.coerceIn(-1f, 1f))
+                    out.putFloat(r.coerceIn(-1f, 1f))
+                } else {
+                    out.putShort(kotlin.math.round(l * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                    out.putShort(kotlin.math.round(r * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                }
             }
         } else {
             val chCount = channels
-            val frameBytes = chCount * 2
+            val frameBytes = chCount * bytesPerSample
             val invCh = 1f / chCount
             while (inputBuffer.remaining() >= frameBytes) {
                 var sumSq = 0f
                 for (ch in 0 until chCount) {
-                    var s = inputBuffer.short * (1f / 32768f)
+                    var s = if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)
                     if (doEq) {
                         for (f in 0 until NUM_FILTERS) {
                             if (!filterActive[f]) continue
@@ -402,7 +413,11 @@ class DspEqProcessor : BaseAudioProcessor() {
                 val lg = if (doLevel) updateLeveler(sumSq * invCh) else 1f
                 for (ch in 0 until chCount) {
                     val y = softLimit(frameBuf[ch] * lg)
-                    out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                    if (isFloat) {
+                        out.putFloat(y.coerceIn(-1f, 1f))
+                    } else {
+                        out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                    }
                 }
             }
         }

@@ -388,11 +388,19 @@ object MiniBar {
 
         private fun place() {
             val sys=systemBottom()
+            // Build 260: сам фон PillNav тянется ДО САМОГО НИЗА экрана за жестовой полосой —
+            // вместо bottomMargin (который оставлял обрез/чёрную полосу снизу) даём нижний padding!
+            nav.applyBottomInset(sys)
+            val lp = nav.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                lp.bottomMargin = navBottom
+                nav.layoutParams = lp
+            }
             fun margin(v:View,b:Int) {
                 val params=v.layoutParams as? FrameLayout.LayoutParams ?: return
                 if(params.bottomMargin!=b) { params.bottomMargin=b; v.layoutParams=params }
             }
-            margin(nav,navBottom+sys)
             margin(view,navBottom+sys+navHeight+a.dp(6))
             val room=reserved(sys)
             for (i in 0 until content.childCount) {

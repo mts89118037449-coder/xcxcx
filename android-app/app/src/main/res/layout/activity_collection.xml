@@ -78,7 +78,7 @@
                         android:shadowDy="1"
                         android:shadowRadius="5"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
-                        android:textColor="#B8B3C8" />
+                        android:textColor="#D2CCE0" />
                 </LinearLayout>
             </FrameLayout>
 
@@ -140,7 +140,7 @@
                         android:shadowDy="1"
                         android:shadowRadius="5"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
-                        android:textColor="#B8B3C8" />
+                        android:textColor="#D2CCE0" />
                 </LinearLayout>
             </FrameLayout>
 
@@ -214,7 +214,7 @@
                 android:gravity="center"
                 android:paddingHorizontal="20dp"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="#B8B3C8"
+                android:textColor="#D2CCE0"
                 android:visibility="gone" />
 
             <LinearLayout

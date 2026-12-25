@@ -122,9 +122,9 @@ class PlaybackService : MediaLibraryService() {
         val player = ExoPlayer.Builder(this, renderers.setEnableDecoderFallback(true))
             // «aura://head/…» — начало песни с телефона, продолжение из сети (мгновенный старт); остальное — как обычно.
             .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this, extractors), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this), extractors), refererFactories, seekableFactory))
-            // Начинаем играть, как только есть 1 с звука (по умолчанию ждёт 2,5 с), и держим запас на минуту вперёд.
+            // Build 260: мгновенный старт (200 мс Wi-Fi / 400 мс мобильная) и надёжный буфер вперёд.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(25_000, if (metered) 45_000 else 65_000, if (metered) 900 else 500, if (metered) 2500 else 1500).build())
+                .setBufferDurationsMs(20_000, if (metered) 45_000 else 60_000, if (metered) 400 else 200, if (metered) 1400 else 800).build())
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true, // ставить на паузу при звонке и других приложениях
@@ -192,6 +192,10 @@ class PlaybackService : MediaLibraryService() {
                 SoundDesk.measuredKbps = null
                 SoundDesk.quality = ""
                 SoundDesk.playingKey = mediaItem?.mediaMetadata?.let { Library.key(Track(it.title?.toString().orEmpty(), it.artist?.toString().orEmpty())) }
+                val uriStr = (mediaItem?.localConfiguration?.uri ?: mediaItem?.requestMetadata?.mediaUri)?.toString().orEmpty().lowercase()
+                val srcMeta = mediaItem?.mediaMetadata?.extras?.getString(Playback.X_SOURCE).orEmpty().lowercase()
+                LiveUpscale.isCurrentSourceLossless = uriStr.contains(".flac") || uriStr.contains(".wav") ||
+                    uriStr.contains(".alac") || srcMeta.contains("flac") || srcMeta.contains("lossless") || srcMeta.contains("wav")
                 videoOff(mediaItem)
                 pushDiscordPresence()
             }
@@ -210,6 +214,10 @@ class PlaybackService : MediaLibraryService() {
                 } ?: (player as? ExoPlayer)?.audioFormat
                 format?.let { f ->
                     if (f.metadata != null) updateGain(f)
+                    val mimeLow = f.sampleMimeType.orEmpty().lowercase()
+                    if (mimeLow.contains("flac") || mimeLow.contains("alac") || mimeLow.contains("raw")) {
+                        LiveUpscale.isCurrentSourceLossless = true
+                    }
                     SoundDesk.quality = listOfNotNull(
                         f.sampleMimeType?.substringAfter('/')?.uppercase()?.replace("MP4A-LATM", "AAC")?.replace("MPEG", "MP3"),
                         AudioEvidence.rate(f.averageBitrate, f.peakBitrate),

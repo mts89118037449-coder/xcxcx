@@ -132,12 +132,16 @@ object DiscordPresence {
         notifyStatus()
     }
 
-    fun token(ctx: Context): String = prefs(ctx).getString(KEY_TOKEN, "") ?: ""
+    fun token(ctx: Context): String = SecureStore.get(ctx, PREFS_NAME, KEY_TOKEN)
 
     fun setToken(ctx: Context, raw: String) {
         val clean = sanitizeToken(raw)
         val prev = token(ctx)
-        prefs(ctx).edit().putString(KEY_TOKEN, clean).apply()
+        if (clean.isEmpty()) {
+            SecureStore.remove(ctx, PREFS_NAME, KEY_TOKEN)
+        } else {
+            SecureStore.put(ctx, PREFS_NAME, KEY_TOKEN, clean)
+        }
         if (clean.isEmpty() || clean != prev) {
             disconnect()
         }

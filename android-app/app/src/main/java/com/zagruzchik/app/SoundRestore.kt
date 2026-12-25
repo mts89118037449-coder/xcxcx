@@ -110,14 +110,16 @@ object SoundRestore {
 class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
     private var channels = 2
     private var sampleRate = 44100
+    private var isFloat = false
     private var dsp: SoundRestoreDsp? = null
     private var framesSincePoll = Long.MAX_VALUE / 2  // первый блок — сразу опрос
     private var active = false
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
+        isFloat = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         channels = inputAudioFormat.channelCount
         sampleRate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
         dsp = SoundRestoreDsp(sampleRate)
@@ -146,7 +148,8 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        val frames = inputBuffer.remaining() / (2 * channels)
+        val bytesPerSample = if (isFloat) 4 else 2
+        val frames = inputBuffer.remaining() / (bytesPerSample * channels)
         if (frames == 0) return
         if (channels > 2) {  // многоканал не трогаем
             val out = replaceOutputBuffer(inputBuffer.remaining())
@@ -161,21 +164,40 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
         }
         val left = FloatArray(frames); val right = FloatArray(frames)
         if (channels == 2) {
-            for (i in 0 until frames) {
-                left[i] = inputBuffer.short / 32768f
-                right[i] = inputBuffer.short / 32768f
+            if (isFloat) {
+                for (i in 0 until frames) {
+                    left[i] = inputBuffer.float
+                    right[i] = inputBuffer.float
+                }
+            } else {
+                for (i in 0 until frames) {
+                    left[i] = inputBuffer.short / 32768f
+                    right[i] = inputBuffer.short / 32768f
+                }
             }
         } else {
-            for (i in 0 until frames) {
-                left[i] = inputBuffer.short / 32768f
-                right[i] = left[i]
+            if (isFloat) {
+                for (i in 0 until frames) {
+                    left[i] = inputBuffer.float
+                    right[i] = left[i]
+                }
+            } else {
+                for (i in 0 until frames) {
+                    left[i] = inputBuffer.short / 32768f
+                    right[i] = left[i]
+                }
             }
         }
         engine.process(left, right)
-        val out = replaceOutputBuffer(frames * 2 * channels)
+        val out = replaceOutputBuffer(frames * bytesPerSample * channels)
         for (i in 0 until frames) {
-            out.putShort((left[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
-            if (channels == 2) out.putShort((right[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            if (isFloat) {
+                out.putFloat(left[i].coerceIn(-1f, 1f))
+                if (channels == 2) out.putFloat(right[i].coerceIn(-1f, 1f))
+            } else {
+                out.putShort((left[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                if (channels == 2) out.putShort((right[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            }
         }
         out.flip()
     }
@@ -185,10 +207,16 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
         if (!active || channels > 2) return
         // Отдаём задержанный хвост, иначе конец трека потеряет ~23 мс.
         val (left, right) = engine.flushTail()
-        val out = replaceOutputBuffer(left.size * 2 * channels)
+        val bytesPerSample = if (isFloat) 4 else 2
+        val out = replaceOutputBuffer(left.size * bytesPerSample * channels)
         for (i in left.indices) {
-            out.putShort((left[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
-            if (channels == 2) out.putShort((right[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            if (isFloat) {
+                out.putFloat(left[i].coerceIn(-1f, 1f))
+                if (channels == 2) out.putFloat(right[i].coerceIn(-1f, 1f))
+            } else {
+                out.putShort((left[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                if (channels == 2) out.putShort((right[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+            }
         }
         out.flip()
     }

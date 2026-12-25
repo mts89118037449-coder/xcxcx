@@ -77,10 +77,18 @@ class ImportActivity : AppCompatActivity() {
             runCatching { overridePendingTransition(0, 0) }
             Unit
         }
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; fitsSystemWindows = true
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(32))
         }
+        AuraDesign.applySystemBarsPadding(root, applyTop = true, applyBottom = false)
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(ImageButton(this).apply {
             setImageResource(R.drawable.ic_arrow_back); setColorFilter(onSurface); background = getDrawable(R.drawable.bg_round_button)

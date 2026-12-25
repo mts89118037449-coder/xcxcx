@@ -90,43 +90,35 @@ object SettingsHub {
         showDynamicCategorySheet(a, title, subtitle) { _, _ -> items }
     }
 
-    /** Подбирает фирменный неоновый оттенок для иконки настройки по иконке и названию. */
+    /**
+     * Единый стеклянный бейдж в гармонии с палитрой активной обложки (без случайной радуги):
+     * лёгкий акцент по семантике для выхода/предупреждения, всё остальное — тона Ауры.
+     */
     internal fun neonColorFor(icon: Int, title: String): Int {
         val t = title.trim().lowercase()
         return when {
-            "telegram" in t || "телеграм" in t -> 0xFF22D3EE.toInt()
-            "вк" in t || "vk" in t -> 0xFF818CF8.toInt()
-            "звук" in t || "эквалайзер" in t || icon == R.drawable.ic_equalizer -> 0xFF8B5CF6.toInt()
-            "воспроизведение" in t || icon == R.drawable.ic_play_arrow -> 0xFFC084FC.toInt()
-            "оформление" in t || icon == R.drawable.ic_headphones -> 0xFF22D3EE.toInt()
-            "умные" in t || "вкус" in t || "любим" in t || icon == R.drawable.ic_favorite || icon == R.drawable.ic_favorite_border -> Ui.PINK
-            "офлайн" in t || "память" in t || "запас" in t || "резервн" in t || icon == R.drawable.ic_download -> 0xFF38BDF8.toInt()
-            "профиль" in t || "перенос" in t || icon == R.drawable.ic_send -> 0xFF6366F1.toInt()
-            "аккаунт" in t || icon == R.drawable.ic_person_outline || icon == R.drawable.ic_check_circle -> 0xFF818CF8.toInt()
-            "discord" in t || icon == R.drawable.ic_share -> 0xFF60A5FA.toInt()
-            "сеть" in t || "источник" in t || icon == R.drawable.ic_link -> 0xFF2DD4BF.toInt()
-            "будильник" in t || "эко" in t || icon == R.drawable.ic_ringtone || icon == R.drawable.ic_schedule -> 0xFFF59E0B.toInt()
             "выйти" in t || icon == R.drawable.ic_logout -> 0xFFF43F5E.toInt()
-            icon == R.drawable.ic_search -> 0xFF22D3EE.toInt()
-            icon == R.drawable.ic_music_note || icon == R.drawable.ic_queue_music || icon == R.drawable.ic_lyrics -> 0xFFC084FC.toInt()
-            icon == R.drawable.ic_upload_file || icon == R.drawable.ic_folder_open -> 0xFF38BDF8.toInt()
-            icon == R.drawable.ic_refresh || icon == R.drawable.ic_skip_next -> 0xFFC084FC.toInt()
-            else -> 0xFF8B5CF6.toInt()
+            "звук" in t || "эквалайзер" in t || "воспроизведение" in t ||
+                icon == R.drawable.ic_equalizer || icon == R.drawable.ic_play_arrow -> Ui.VIOLET
+            "умные" in t || "вкус" in t || "любим" in t ||
+                icon == R.drawable.ic_favorite || icon == R.drawable.ic_favorite_border -> Ui.PINK
+            "сеть" in t || "источник" in t || "аккаунт" in t || "telegram" in t || "телеграм" in t || "вк" in t || "vk" in t ||
+                icon == R.drawable.ic_link || icon == R.drawable.ic_person_outline -> Ui.LAVENDER
+            "офлайн" in t || "память" in t || "запас" in t || "резервн" in t ||
+                icon == R.drawable.ic_download || icon == R.drawable.ic_folder_open -> 0xFF9F8CFF.toInt()
+            else -> Ui.VIOLET
         }
     }
 
-    /** Светящийся радиальный неоновый ореол для иконок настроек (Cosmic Neon Aura). */
+    /** Светящийся стеклянный квадратный бейдж для иконок настроек (единая система AuraDesign). */
     fun neonBadgeDrawable(a: Activity, neonColor: Int, sizeDp: Int = 40): GradientDrawable =
-        GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = a.dp(sizeDp) * 0.56f
-            colors = intArrayOf(
-                ColorUtils.setAlphaComponent(neonColor, 0x9E),
-                ColorUtils.setAlphaComponent(neonColor, 0x36),
-                Color.TRANSPARENT,
-            )
-        }
+        AuraDesign.glassCard(
+            ctx = a,
+            radiusDp = 12,
+            fill = ColorUtils.setAlphaComponent(neonColor, 0x34),
+            stroke = ColorUtils.setAlphaComponent(neonColor, 0x60),
+            strokeWidthDp = 1f,
+        )
 
     /** Применяет неоновый радиальный ореол и яркий тинт к бейджу и иконке строки настроек. */
     fun applyNeonBadge(
@@ -151,9 +143,9 @@ object SettingsHub {
         showBottomDivider: Boolean = false,
         selectableBg: Int = 0,
     ): View {
-        val onSurface = Ui.TEXT
-        val muted = Ui.MUTED
-        val valueColor = 0xFFE9D5FF.toInt()
+        val onSurface = AuraDesign.TEXT_PRIMARY
+        val muted = AuraDesign.TEXT_SECONDARY
+        val valueColor = AuraDesign.ACCENT_LAVENDER
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
@@ -167,11 +159,11 @@ object SettingsHub {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = a.dp(62)
-            setPadding(a.dp(4), a.dp(11), a.dp(6), a.dp(11))
+            minimumHeight = a.dp(64)
+            setPadding(a.dp(14), a.dp(12), a.dp(12), a.dp(12))
             isClickable = true
             isFocusable = true
-            if (selectableBg != 0) setBackgroundResource(selectableBg)
+            background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
             setOnClickListener { item.onClick() }
         }
 
@@ -189,7 +181,7 @@ object SettingsHub {
 
         val textCol = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(12), 0, 0, 0)
+            setPadding(a.dp(14), 0, a.dp(8), 0)
         }
 
         val topLine = LinearLayout(a).apply {
@@ -198,7 +190,7 @@ object SettingsHub {
         }
         topLine.addView(TextView(a).apply {
             text = item.title
-            textSize = 15.5f
+            textSize = 16f
             setTextColor(onSurface)
             if (fontSemi != null) typeface = fontSemi
             maxLines = 1
@@ -206,23 +198,18 @@ object SettingsHub {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         if (item.value.isNotBlank()) {
-            val pillBg = GradientDrawable().apply {
-                cornerRadius = a.dp(12).toFloat()
-                setColor(
-                    if (active) ColorUtils.setAlphaComponent(neon, 0x38)
-                    else 0x18FFFFFF
-                )
-                setStroke(
-                    a.dp(1).coerceAtLeast(1),
-                    if (active) ColorUtils.setAlphaComponent(neon, 0x7A)
-                    else 0x2EFFFFFF,
-                )
-            }
+            val pillBg = AuraDesign.glassCard(
+                ctx = a,
+                radiusDp = AuraDesign.RADIUS_PILL,
+                fill = if (active) ColorUtils.setAlphaComponent(neon, 0x3C) else 0x22FFFFFF,
+                stroke = if (active) ColorUtils.setAlphaComponent(neon, 0x80) else AuraDesign.STROKE_SOFT,
+                strokeWidthDp = 1f,
+            )
             topLine.addView(TextView(a).apply {
                 text = item.value
-                textSize = 12f
+                textSize = 12.5f
                 setTextColor(
-                    if (active) ColorUtils.blendARGB(neon, Color.WHITE, 0.65f)
+                    if (active) ColorUtils.blendARGB(neon, Color.WHITE, 0.70f)
                     else valueColor
                 )
                 if (fontMed != null) typeface = fontMed
@@ -243,7 +230,7 @@ object SettingsHub {
         if (item.hint.isNotBlank()) {
             textCol.addView(TextView(a).apply {
                 text = item.hint
-                textSize = 12.5f
+                textSize = 13.5f
                 setTextColor(muted)
                 if (fontReg != null) typeface = fontReg
                 setPadding(0, a.dp(3), 0, 0)
@@ -256,18 +243,16 @@ object SettingsHub {
             textCol,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
+        row.addView(TextView(a).apply {
+            text = "›"
+            textSize = 22f
+            setTextColor(AuraDesign.TEXT_TERTIARY)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
         wrapper.addView(row)
 
         if (showBottomDivider) {
-            wrapper.addView(View(a).apply {
-                setBackgroundColor(0x1CFFFFFF)
-            }, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                a.dp(1).coerceAtLeast(1),
-            ).apply {
-                leftMargin = a.dp(56)
-                rightMargin = a.dp(6)
-            })
+            wrapper.addView(AuraDesign.divider(a, 68))
         }
         return wrapper
     }
@@ -280,84 +265,19 @@ object SettingsHub {
     ) {
         if (a.isFinishing || a.isDestroyed) return
 
-        val dlg = BottomSheetDialog(a)
-        val onSurface = Ui.TEXT
-        val muted = Ui.MUTED
-        val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
-        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
-
-        val root = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(16), 0, a.dp(16), a.dp(20))
-        }
-        root.addView(glassDragHandle(a))
-
-        val header = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(6), a.dp(2), a.dp(6), a.dp(12))
-        }
-        header.addView(TextView(a).apply {
-            text = title
-            textSize = 21f
-            setTextColor(android.graphics.Color.WHITE)
-            setShadowLayer(a.dp(5).toFloat(), 0f, a.dp(1).toFloat(), 0xF006040D.toInt())
-            if (fontBold != null) typeface = fontBold
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        })
-        if (subtitle.isNotBlank()) {
-            header.addView(TextView(a).apply {
-                text = subtitle
-                textSize = 13.5f
-                setTextColor(muted)
-                if (fontReg != null) typeface = fontReg
-                setPadding(0, a.dp(3), 0, 0)
-            })
-        }
-        root.addView(header)
-
-        val listBox = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-
-        val selectableBg = runCatching {
-            val ta = a.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground))
-            try {
-                ta.getResourceId(0, 0)
-            } finally {
-                ta.recycle()
-            }
-        }.getOrDefault(0)
+        val (dlg, content) = AuraDesign.sheetShell(a, title, subtitle)
+        val group = AuraDesign.groupContainer(a)
 
         fun renderRows() {
-            listBox.removeAllViews()
+            group.removeAllViews()
             val rows = buildItems({ renderRows() }, { if (dlg.isShowing) dlg.dismiss() })
             rows.forEachIndexed { idx, item ->
-                val card = LinearLayout(a).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(a.dp(10), a.dp(2), a.dp(10), a.dp(2))
-                    background = GradientDrawable().apply {
-                        cornerRadius = a.dp(16).toFloat()
-                        setColor(0xCC120E21.toInt())
-                        setStroke(a.dp(1).coerceAtLeast(1), 0x338B5CF6)
-                    }
-                    addView(
-                        categoryRow(
-                            a = a,
-                            item = item,
-                            showBottomDivider = false,
-                            selectableBg = selectableBg,
-                        )
+                group.addView(
+                    categoryRow(
+                        a = a,
+                        item = item,
+                        showBottomDivider = idx < rows.lastIndex,
                     )
-                }
-                listBox.addView(
-                    card,
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ).apply {
-                        if (idx > 0) topMargin = a.dp(8)
-                    },
                 )
             }
         }
@@ -367,26 +287,15 @@ object SettingsHub {
         val scroll = ScrollView(a).apply {
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(listBox)
+            addView(group)
         }
-        root.addView(
+        content.addView(
             scroll,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
-
-        dlg.setContentView(root)
-        dlg.makeGlassSheet(root) {
-            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            if (sheet != null) {
-                BottomSheetBehavior.from(sheet).apply {
-                    skipCollapsed = true
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                }
-            }
-        }
         dlg.show()
     }
 

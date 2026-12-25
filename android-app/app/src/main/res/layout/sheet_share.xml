@@ -40,7 +40,7 @@
         android:fontFamily="@font/onest_regular"
         android:singleLine="true"
         android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="#B8B3C8" />
+        android:textColor="#D2CCE0" />
 
     <com.google.android.material.button.MaterialButtonToggleGroup
         android:id="@+id/formats"

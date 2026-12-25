@@ -120,10 +120,13 @@ class EqualizerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         if (android.os.Build.VERSION.SDK_INT >= 34) {
             runCatching {
                 overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
@@ -143,10 +146,12 @@ class EqualizerActivity : AppCompatActivity() {
         selectedSoundMode = SoundModes.current().takeIf { it != SoundModes.Mode.NORMAL } ?: SoundModes.savedMode(this)
 
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; fitsSystemWindows = true
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(28))
             setBackgroundColor(Color.TRANSPARENT)
         }
+        // MiniBar добавляет нижний отступ для контента, поэтому сверху учитываем только статус-бар.
+        AuraDesign.applySystemBarsPadding(root, applyTop = true, applyBottom = false)
 
         fun toggle(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
             val row = LinearLayout(this).apply {

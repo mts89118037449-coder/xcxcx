@@ -25,8 +25,18 @@ class LoginActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
         site = Cookies.SITES.getOrNull(intent.getIntExtra(EXTRA_SITE, -1)) ?: return finish()
         setContentView(R.layout.activity_login)
+        findViewById<android.view.View>(R.id.loginRoot)?.let {
+            AuraDesign.applySystemBarsPadding(it, applyTop = true, applyBottom = true)
+        }
 
         val toolbar = findViewById<MaterialToolbar>(R.id.toolbar)
         toolbar.title = "Вход: ${site.name}"
