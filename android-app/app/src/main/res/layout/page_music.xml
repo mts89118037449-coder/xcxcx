@@ -29,20 +29,12 @@
 
                 <TextView
                     android:id="@+id/brandGreeting"
+                    style="@style/ScreenTitle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:fontFamily="@font/onest_bold"
-                    android:includeFontPadding="false"
-                    android:letterSpacing="-0.025"
                     android:maxLines="1"
-                    android:text="SoundAura"
-            android:shadowColor="#F006040D"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="7"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="26sp" />
+                    android:text="SoundAura" />
 
                 <TextView
                     android:id="@+id/brandTitle"
@@ -58,32 +50,42 @@
             </LinearLayout>
 
             <FrameLayout android:layout_width="48dp" android:layout_height="48dp">
-            <ImageButton
-                android:id="@+id/releaseCenter"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:layout_marginStart="4dp"
-                android:background="@drawable/bg_glass_circle"
-                android:contentDescription="Новые релизы любимых исполнителей"
-                android:padding="10dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_ringtone"
-                app:tint="#FFD184" />
+                <ImageButton
+                    android:id="@+id/releaseCenter"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_glass_circle"
+                    android:contentDescription="Новые релизы любимых исполнителей"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_ringtone"
+                    app:tint="#FFD184" />
 
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_gravity="top|end" android:tag="releaseCount" android:visibility="gone"
-                android:background="@drawable/bg_glass_circle" android:backgroundTint="#C23D87"
-                android:gravity="center" android:textSize="11sp" android:textColor="#FFFFFF"
-                android:minWidth="18dp" android:minHeight="18dp" android:paddingHorizontal="3dp"/>
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top|end"
+                    android:background="@drawable/bg_glass_circle"
+                    android:backgroundTint="#FF4F9A"
+                    android:fontFamily="@font/onest_bold"
+                    android:gravity="center"
+                    android:minWidth="19dp"
+                    android:minHeight="19dp"
+                    android:paddingHorizontal="4dp"
+                    android:tag="releaseCount"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11.5sp"
+                    android:visibility="gone" />
             </FrameLayout>
+
             <ImageButton
                 android:id="@+id/searchOpen"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
-                android:layout_marginStart="6dp"
+                android:layout_marginStart="8dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Поиск"
-                android:padding="10dp"
+                android:padding="12dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_search"
                 app:tint="?attr/colorOnSurface" />
@@ -95,7 +97,7 @@
                 android:layout_marginStart="8dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Распознать музыку"
-                android:padding="10dp"
+                android:padding="12dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_headphones"
                 app:tint="?attr/colorPrimary" />

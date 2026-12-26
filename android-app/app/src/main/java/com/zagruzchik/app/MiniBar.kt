@@ -200,8 +200,20 @@ object MiniBar {
             }
             setImageResource(R.drawable.ph_cover)
         }
-        private val title = TextView(a).apply { textSize = 14f; setTextColor(onSurface); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        private val artist = TextView(a).apply { textSize = 12f; setTextColor(muted); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        private val title = TextView(a).apply {
+            textSize = 15f
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(a, R.font.onest_semibold)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        private val artist = TextView(a).apply {
+            textSize = 13f
+            setTextColor(AuraDesign.TEXT_SECONDARY)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(a, R.font.onest_regular)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
         private val play = button(R.drawable.ic_pause, "Пауза") { controller?.let { if (it.isPlaying) it.pause() else it.play() } }
         private val next = button(R.drawable.ic_skip_next, "Следующая") { Playback.next(a) }
         // build 257: на месте лайка — кнопка назад; лайк поверх обложки, клик по обложке.
@@ -328,7 +340,7 @@ object MiniBar {
             setImageResource(icon); setColorFilter(onSurface)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = label
-            setBackgroundResource(android.R.drawable.list_selector_background)
+            setBackgroundResource(R.drawable.bg_icon_ghost)
             setOnClickListener { click() }
         }
 
@@ -486,5 +498,5 @@ object MiniBar {
         }
     }
 
-    private const val HEIGHT = 58
+    private const val HEIGHT = 62
 }

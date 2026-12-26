@@ -97,10 +97,13 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/openMine"
                 android:layout_width="match_parent"
-                android:layout_height="60dp"
+                android:layout_height="54dp"
                 android:layout_marginTop="12dp"
+                android:fontFamily="@font/onest_semibold"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
                 android:visibility="gone"
-                app:cornerRadius="20dp"
+                app:cornerRadius="22dp"
                 app:icon="@drawable/ic_open_in_new"
                 app:iconGravity="textStart" />
 
@@ -126,24 +129,29 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/shareAll"
             android:layout_width="0dp"
-            android:layout_height="56dp"
+            android:layout_height="52dp"
             android:layout_weight="1"
+            android:fontFamily="@font/onest_semibold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:text="Отправить"
-            app:cornerRadius="18dp"
+            app:cornerRadius="22dp"
             app:icon="@drawable/ic_send"
             app:iconGravity="textStart" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/copyAll"
             style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
             android:layout_marginStart="8dp"
             android:contentDescription="Слушать"
             android:insetLeft="0dp"
+            android:insetTop="0dp"
             android:insetRight="0dp"
+            android:insetBottom="0dp"
             android:padding="0dp"
-            app:cornerRadius="18dp"
+            app:cornerRadius="22dp"
             app:icon="@drawable/ic_play_arrow"
             app:iconGravity="textStart"
             app:iconPadding="0dp" />
@@ -152,10 +160,13 @@
             android:id="@+id/mp3"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="56dp"
+            android:layout_height="52dp"
             android:layout_marginStart="8dp"
+            android:fontFamily="@font/onest_semibold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
             android:text="MP3"
-            app:cornerRadius="18dp"
+            app:cornerRadius="22dp"
             app:icon="@drawable/ic_download" />
     </LinearLayout>
 </LinearLayout>

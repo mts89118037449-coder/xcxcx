@@ -849,7 +849,7 @@ object TasteMapSheet {
                 textSize = 13.5f
                 typeface = fontSemi
                 gravity = Gravity.CENTER
-                minHeight = a.dp(40)
+                minHeight = a.dp(44)
                 setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
                 isClickable = true
                 isFocusable = true
@@ -926,7 +926,7 @@ object TasteMapSheet {
         }
         private val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = AuraDesign.TEXT_SECONDARY
-            textSize = 11.5f * resources.displayMetrics.scaledDensity
+            textSize = 12f * resources.displayMetrics.scaledDensity
             textAlign = Paint.Align.CENTER
             typeface = fontMed
         }
@@ -1020,7 +1020,7 @@ object TasteMapSheet {
         }
         private val countPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = AuraDesign.TEXT_PRIMARY
-            textSize = 11.5f * resources.displayMetrics.scaledDensity
+            textSize = 12f * resources.displayMetrics.scaledDensity
             textAlign = Paint.Align.CENTER
             typeface = fontSemi
         }
@@ -1086,11 +1086,13 @@ object TasteMapSheet {
         }
         c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bg)
 
-        val pBrand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.ACCENT_LAVENDER; textSize = 30f; letterSpacing = 0.2f; typeface = Typeface.DEFAULT_BOLD }
-        val pTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_PRIMARY; textSize = 68f; typeface = Typeface.DEFAULT_BOLD }
-        val pSub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_SECONDARY; textSize = 34f }
-        val pSec = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.ACCENT_LAVENDER; textSize = 44f; typeface = Typeface.DEFAULT_BOLD }
-        val pItem = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_PRIMARY; textSize = 38f; typeface = Typeface.DEFAULT_BOLD }
+        val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold) ?: Typeface.DEFAULT_BOLD
+        val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular) ?: Typeface.DEFAULT
+        val pBrand = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.ACCENT_LAVENDER; textSize = 30f; letterSpacing = 0.2f; typeface = fontBold }
+        val pTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_PRIMARY; textSize = 68f; typeface = fontBold }
+        val pSub = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_SECONDARY; textSize = 34f; typeface = fontReg }
+        val pSec = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.ACCENT_LAVENDER; textSize = 44f; typeface = fontBold }
+        val pItem = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.TEXT_PRIMARY; textSize = 38f; typeface = fontBold }
         val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.SURFACE_GLASS }
 
         c.drawText("SOUNDAURA · КАРТА ВКУСА", 80f, 120f, pBrand)

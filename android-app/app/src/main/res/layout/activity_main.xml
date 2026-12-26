@@ -187,8 +187,8 @@
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/miniNext"
                     style="?attr/materialIconButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
                     android:contentDescription="Следующая"
                     app:icon="@drawable/ic_skip_next"
                     app:iconTint="?attr/colorOnSurface" />

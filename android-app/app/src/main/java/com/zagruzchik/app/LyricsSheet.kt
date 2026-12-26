@@ -17,6 +17,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
@@ -32,6 +33,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.NestedScrollView
 import androidx.media3.session.MediaController
@@ -203,8 +206,8 @@ object LyricsSheet {
 
         val favBtn = ImageView(act).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
-            background = circleGlassBg(0x24FFFFFF)
+            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
+            setBackgroundResource(R.drawable.bg_glass_circle)
             contentDescription = "Избранное"
         }
         fun paintFavorite(saved: Boolean) {
@@ -221,18 +224,18 @@ object LyricsSheet {
             }.start()
             onVisibilityChanged()
         }
-        header.addView(favBtn, LinearLayout.LayoutParams(act.dp(36), act.dp(36)))
+        header.addView(favBtn, LinearLayout.LayoutParams(act.dp(44), act.dp(44)))
 
         val closeBtn = ImageView(act).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(act.dp(8), act.dp(8), act.dp(8), act.dp(8))
+            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
             setImageResource(R.drawable.ic_close)
             imageTintList = ColorStateList.valueOf(0xEEFFFFFF.toInt())
-            background = circleGlassBg(0x24FFFFFF)
+            setBackgroundResource(R.drawable.bg_glass_circle)
             contentDescription = "Закрыть"
             setOnClickListener { dlg.dismiss() }
         }
-        header.addView(closeBtn, LinearLayout.LayoutParams(act.dp(36), act.dp(36)).apply {
+        header.addView(closeBtn, LinearLayout.LayoutParams(act.dp(44), act.dp(44)).apply {
             marginStart = act.dp(8)
         })
 
@@ -389,13 +392,13 @@ object LyricsSheet {
             translateBtn.setTextColor(if (active) 0xFF14141C.toInt() else 0xE6FFFFFF.toInt())
         }
         styleTranslateBtn(active = false)
-        floatingRow.addView(translateBtn, LinearLayout.LayoutParams(act.dp(42), act.dp(42)))
+        floatingRow.addView(translateBtn, LinearLayout.LayoutParams(act.dp(46), act.dp(46)))
 
         floatingRow.addView(View(act), LinearLayout.LayoutParams(0, 1, 1f))
 
         val vocalBtn = ImageView(act).apply {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(act.dp(10), act.dp(10), act.dp(10), act.dp(10))
+            setPadding(act.dp(11), act.dp(11), act.dp(11), act.dp(11))
             setImageResource(R.drawable.ic_equalizer)
             contentDescription = "Минус (приглушение вокала)"
         }
@@ -411,7 +414,7 @@ object LyricsSheet {
             styleVocalBtn(next)
             act.auraSnack(if (next) "Минус включён — вокал приглушён" else "Оригинальный звук")
         }
-        floatingRow.addView(vocalBtn, LinearLayout.LayoutParams(act.dp(42), act.dp(42)))
+        floatingRow.addView(vocalBtn, LinearLayout.LayoutParams(act.dp(46), act.dp(46)))
 
         root.addView(floatingRow)
 
@@ -431,27 +434,28 @@ object LyricsSheet {
         }
         val elapsedTv = TextView(act).apply {
             text = "0:00"
-            textSize = 11.5f
+            textSize = 12.5f
             typeface = fontMedium
-            setTextColor(0x99FFFFFF.toInt())
+            setTextColor(AuraDesign.TEXT_SECONDARY)
         }
         val syncBadgeTv = TextView(act).apply {
             text = "HQ · Sync ▾"
-            textSize = 10.5f
+            textSize = 12f
             typeface = fontMedium
-            setTextColor(0xB8FFFFFF.toInt())
+            setTextColor(AuraDesign.TEXT_PRIMARY)
             gravity = Gravity.CENTER
-            setPadding(act.dp(8), act.dp(2), act.dp(8), act.dp(2))
+            minHeight = act.dp(32)
+            setPadding(act.dp(12), act.dp(4), act.dp(12), act.dp(4))
             background = GradientDrawable().apply {
-                cornerRadius = act.dp(8).toFloat()
-                setColor(0x1AFFFFFF)
+                cornerRadius = act.dp(16).toFloat()
+                setColor(0x26FFFFFF)
             }
         }
         val remainingTv = TextView(act).apply {
             text = formatRemaining(0L, t.durationSec * 1000L)
-            textSize = 11.5f
+            textSize = 12.5f
             typeface = fontMedium
-            setTextColor(0x99FFFFFF.toInt())
+            setTextColor(AuraDesign.TEXT_SECONDARY)
             gravity = Gravity.END
         }
         timeRow.addView(elapsedTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -528,7 +532,13 @@ object LyricsSheet {
         val utilRow = LinearLayout(act).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(act.dp(16), act.dp(4), act.dp(16), act.dp(14))
+            setPadding(act.dp(16), act.dp(4), act.dp(16), act.dp(16))
+        }
+        val utilBaseBottom = act.dp(16)
+        ViewCompat.setOnApplyWindowInsetsListener(utilRow) { v, insets ->
+            val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, utilBaseBottom + navBottom)
+            insets
         }
         fun styleUtilPill(tv: TextView, active: Boolean) {
             tv.background = GradientDrawable().apply {
@@ -544,11 +554,12 @@ object LyricsSheet {
         }
         fun utilPill(label: String, active: Boolean = false): TextView = TextView(act).apply {
             text = label
-            textSize = 12f
+            textSize = 13f
             typeface = fontMedium
             setTextColor(0xEBFFFFFF.toInt())
             gravity = Gravity.CENTER
-            setPadding(act.dp(12), act.dp(6), act.dp(12), act.dp(6))
+            minHeight = act.dp(38)
+            setPadding(act.dp(14), act.dp(7), act.dp(14), act.dp(7))
             styleUtilPill(this, active)
         }
 
@@ -971,6 +982,10 @@ object LyricsSheet {
             root.layoutParams = (root.layoutParams ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, sheetHeight)).apply {
                 height = sheetHeight
             }
+            dlg.window?.let { w ->
+                w.navigationBarColor = Color.TRANSPARENT
+                if (Build.VERSION.SDK_INT >= 29) w.isNavigationBarContrastEnforced = false
+            }
             root.requestLayout()
             dlg.behavior.state = BottomSheetBehavior.STATE_EXPANDED
             dlg.behavior.skipCollapsed = true
@@ -1175,18 +1190,20 @@ object LyricsSheet {
             c.drawBitmap(coverBmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
             c.restore()
         }
+        val fontBold = ResourcesCompat.getFont(act, R.font.onest_bold) ?: Typeface.DEFAULT_BOLD
+        val fontReg = ResourcesCompat.getFont(act, R.font.onest_regular) ?: Typeface.DEFAULT
         val titleX = if (coverBmp != null) 284f else 112f
         val pTitle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 44f; typeface = Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 44f; typeface = fontBold
         }
         val pArtist = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xB8FFFFFF.toInt(); textSize = 34f
+            color = 0xD2FFFFFF.toInt(); textSize = 34f; typeface = fontReg
         }
         c.drawText(t.title.take(28), titleX, 276f, pTitle)
         c.drawText(t.artist.take(32), titleX, 330f, pArtist)
 
         val pQuote = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = 54f; typeface = Typeface.DEFAULT_BOLD
+            color = Color.WHITE; textSize = 54f; typeface = fontBold
         }
         var y = 480f
         for (rawLine in quote.lines().take(5)) {
@@ -1207,7 +1224,7 @@ object LyricsSheet {
             112f,
             1130f,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0x88FFFFFF.toInt(); textSize = 30f; typeface = Typeface.DEFAULT_BOLD
+                color = 0xA8FFFFFF.toInt(); textSize = 30f; typeface = fontBold
             },
         )
         val dir = File(act.cacheDir, "share/cards").apply { mkdirs() }

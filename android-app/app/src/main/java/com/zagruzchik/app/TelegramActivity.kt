@@ -46,44 +46,51 @@ class TelegramActivity : AppCompatActivity() {
         }
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(32)) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(32)) }
         AuraDesign.applySystemBarsPadding(root, applyTop = true, applyBottom = false)
         root.addView(ImageButton(this).apply {
-            setImageResource(R.drawable.ic_arrow_back); setColorFilter(onSurface); background = getDrawable(R.drawable.bg_round_button)
+            setImageResource(R.drawable.ic_arrow_back); setColorFilter(AuraDesign.TEXT_PRIMARY)
+            setBackgroundResource(R.drawable.bg_glass_circle)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
             contentDescription = "Назад"; setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(TextView(this).apply {
-            text = "Музыка\nиз Telegram"; textSize = 28f; setTextColor(onSurface); typeface = ResourcesCompat.getFont(this@TelegramActivity, R.font.onest_bold)
-            setPadding(0, dp(16), 0, dp(6)); setLineSpacing(0f, 1.05f)
+            text = "Музыка\nиз Telegram"; textSize = 26f; setTextColor(AuraDesign.TEXT_PRIMARY); typeface = ResourcesCompat.getFont(this@TelegramActivity, R.font.onest_bold)
+            letterSpacing = -0.02f
+            setPadding(0, dp(16), 0, dp(10)); setLineSpacing(0f, 1.08f)
         })
-        box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box = AuraDesign.groupContainer(this).apply {
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
+        val publicGroup = AuraDesign.groupContainer(this).apply {
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+        }
         val publicLink = EditText(this).apply {
             hint = "https://t.me/канал/123"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine()
-        }
-        root.addView(TextView(this).apply {
+        }.also { it.auraField() }
+        publicGroup.addView(TextView(this).apply {
             text = "Публичный пост"
-            setTextColor(onSurface)
-            setTextAppearance(R.style.TA_TitleMedium)
+            textSize = 16f
+            typeface = ResourcesCompat.getFont(this@TelegramActivity, R.font.onest_semibold)
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            setPadding(0, 0, 0, dp(8))
         })
-        root.addView(publicLink)
-        root.addView(MaterialButton(this).apply {
-            text = "Слушать без входа"
-            setOnClickListener {
-                val url = publicLink.text.toString().trim()
-                if (PublicTelegram.canonical(url) == null) publicLink.error = "Введите ссылку на публичный пост с аудио"
-                else Playback.playLink(this@TelegramActivity, url, null)
-            }
+        publicGroup.addView(publicLink, LinearLayout.LayoutParams(-1, -2))
+        publicGroup.addView(AuraDesign.primaryButton(this, "Слушать без входа", R.drawable.ic_play_arrow) {
+            val url = publicLink.text.toString().trim()
+            if (PublicTelegram.canonical(url) == null) publicLink.error = "Введите ссылку на публичный пост с аудио"
+            else Playback.playLink(this@TelegramActivity, url, null)
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        root.addView(publicGroup, LinearLayout.LayoutParams(-1, -2))
+        root.addView(AuraDesign.groupLabel(this, "Поиск через аккаунт"))
+        root.addView(box, LinearLayout.LayoutParams(-1, -2))
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(if (AmoledTheme.isEnabled(this@TelegramActivity)) Color.BLACK else AuraDesign.BG_DEEP)
+            addView(root)
         })
-        root.addView(TextView(this).apply {
-            text = "Поиск через аккаунт"
-            setTextColor(onSurface)
-            setTextAppearance(R.style.TA_TitleMedium)
-            setPadding(0, dp(20), 0, 0)
-        })
-        root.addView(box)
-        setContentView(ScrollView(this).apply { addView(root) })
         Telegram.start(this)
     }
 
@@ -102,7 +109,10 @@ class TelegramActivity : AppCompatActivity() {
 
     private fun field(hint: String, type: Int, value: String = "") = EditText(this).apply {
         this.hint = hint; inputType = type; setSingleLine(); setText(value)
-    }.also { box.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }) }
+    }.also {
+        it.auraField()
+        box.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+    }
 
     private fun button(label: String, primary: Boolean = true, click: () -> Unit) = (if (primary) MaterialButton(this) else
         MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)).apply {
@@ -179,7 +189,7 @@ class TelegramActivity : AppCompatActivity() {
         Telegram.error?.let { text(it, 14f, 0xFFFF6B8A.toInt()) }
     }
 
-    private fun toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show()
+    private fun toast(s: String) = auraSnack(s)
 
     companion object {
         fun open(ctx: Context) {

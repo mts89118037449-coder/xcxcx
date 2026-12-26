@@ -16,7 +16,7 @@
         android:scaleType="centerCrop"
         app:shapeAppearanceOverlay="@style/CardCoverShape"
         app:strokeColor="#1FFFFFFF"
-        app:strokeWidth="1dp" />
+        app:strokeWidth="0dp" />
 
     <TextView
         android:id="@+id/cardTitle"
@@ -26,8 +26,8 @@
         android:ellipsize="end"
         android:maxLines="2"
         android:textAppearance="?attr/textAppearanceTitleSmall"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="13.5sp" />
+        android:textColor="#F8F7FC"
+        android:textSize="14sp" />
 
     <TextView
         android:id="@+id/cardSub"
@@ -37,6 +37,6 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodySmall"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="12sp" />
+        android:textColor="#D2CCE0"
+        android:textSize="12.5sp" />
 </LinearLayout>

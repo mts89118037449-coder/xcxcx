@@ -278,11 +278,7 @@ class LibraryPage(
         val filter = Runnable { positions.clear(); query = field.text.toString().trim(); refresh(reset = true) }
         field.doAfterTextChanged { field.removeCallbacks(filter); field.postDelayed(filter, 150) }
         a.findViewById<View>(R.id.libShuffleAll).setOnClickListener {
-            if (query.isBlank()) {
-            actionLine("↓    Скачано     ›") { switchTab(Tab.DOWNLOADED) }
-            actionLine("◷    История     ›") { switchTab(Tab.HISTORY) }
-        }
-        val items = songs().shuffled()
+            val items = songs().shuffled()
             if (items.isEmpty()) snack("Медиатека пока пуста — ставьте ♥ песням") else Playback.playQueue(a, items, 0)
         }
         buildTabs()
@@ -317,33 +313,49 @@ class LibraryPage(
     private fun buildTabs() {
         if (tabChips.isEmpty()) {
             bar.removeAllViews()
-            val strip = HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false }
-            val row = LinearLayout(a)
+            val strip = HorizontalScrollView(a).apply {
+                isHorizontalScrollBarEnabled = false
+                overScrollMode = View.OVER_SCROLL_NEVER
+                clipToPadding = false
+            }
+            val row = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, a.dp(2), a.dp(4), a.dp(4))
+            }
             strip.addView(row)
-            bar.addView(strip, LinearLayout.LayoutParams(-1,-2))
-            primaryTabs().forEach { t ->
+            bar.addView(strip, LinearLayout.LayoutParams(-1, -2))
+            allTabs().forEachIndexed { idx, t ->
                 val label = TextView(a).apply {
                     text = t.label
-                    textSize = 15f
+                    textSize = 13.5f
                     gravity = Gravity.CENTER
+                    includeFontPadding = false
                     typeface = font(R.font.onest_semibold)
-                    setPadding(a.dp(9),0,a.dp(9),0)
+                    setPadding(a.dp(16), 0, a.dp(16), 0)
+                    isClickable = true
+                    isFocusable = true
                     setOnClickListener { switchTab(t) }
                 }
                 tabChips[t] = label
-                row.addView(label, LinearLayout.LayoutParams(-2,a.dp(48)))
+                row.addView(label, LinearLayout.LayoutParams(-2, a.dp(40)).apply {
+                    if (idx > 0) marginStart = a.dp(8)
+                })
             }
         }
-        tabChips.forEach { (t,label) ->
+        val accent = AuraDesign.accent(a)
+        tabChips.forEach { (t, label) ->
             val active = t == tab
             label.isSelected = active
-            label.setTextColor(if (active) Color.WHITE else 0xFFBCB7D0.toInt())
-            label.background = if (!active) null else android.graphics.drawable.LayerDrawable(arrayOf(
-                android.graphics.drawable.ColorDrawable(0xFFBB98FF.toInt())
-            )).apply { setLayerInset(0,a.dp(9),a.dp(45),a.dp(9),0) }
-            if (active) label.animate().alpha(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
-            else label.alpha = 0.86f
-            if (active) label.post { label.requestRectangleOnScreen(android.graphics.Rect(0,0,label.width,label.height)) }
+            label.setTextColor(if (active) Color.WHITE else AuraDesign.TEXT_SECONDARY)
+            label.background = AuraDesign.rippleCard(
+                ctx = a,
+                radiusDp = AuraDesign.RADIUS_PILL,
+                fill = if (active) androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0x55) else AuraDesign.SURFACE_GLASS,
+                stroke = if (active) 0xAAC4B5FD.toInt() else AuraDesign.STROKE_SUBTLE,
+            )
+            label.alpha = 1f
+            if (active) label.post { label.requestRectangleOnScreen(android.graphics.Rect(0, 0, label.width, label.height)) }
         }
     }
 
@@ -377,28 +389,23 @@ class LibraryPage(
             setPadding(a.dp(16), a.dp(48), a.dp(16), a.dp(16)); setLineSpacing(0f, 1.3f)
         })
         // Одна кнопка по смыслу: пустота без выхода запрещена.
-        content.addView(TextView(a).apply {
-            this.text = if (query.isBlank()) "Найти музыку" else "Сбросить поиск"
-            textSize = 15f; gravity = Gravity.CENTER; isClickable = true; isFocusable = true
-            setTextColor(0xFFE1D5FF.toInt())
-            setPadding(a.dp(20), a.dp(12), a.dp(20), a.dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(14).toFloat()
-                setColor(0x26FFFFFF)
-                setStroke(a.dp(1), 0x42FFFFFF)
-            }
-            setOnClickListener {
+        content.addView(
+            AuraDesign.pillButton(
+                ctx = a,
+                text = if (query.isBlank()) "Найти музыку" else "Сбросить поиск",
+                active = true,
+            ) {
                 if (query.isNotBlank()) {
                     a.findViewById<android.widget.EditText?>(R.id.libraryQuery)?.setText("")
                 } else {
-                    // Вкладка «Музыка» — там поиск и подборки.
                     a.findViewById<PillNav?>(R.id.bottomNav)?.selectedItemId = R.id.nav_music
                 }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = a.dp(8) }
             }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = a.dp(8) }
-        })
+        )
     }
 
     /** [reset] — другая вкладка/сортировка: с начала. Иначе (♥, загрузка) — сохраняем, сколько было пролистано. */
@@ -408,7 +415,6 @@ class LibraryPage(
         if (reset) scroll.scrollTo(0, 0)
         Rows.cancelChunked(content)
         content.removeAllViews()
-        if (tab in secondaryTabs()) actionLine("‹  Медиатека     ·     " + tab.label) { switchTab(Tab.SONGS) }
         when (tab) {
             Tab.SONGS -> songsTab()
             Tab.ARTISTS -> artistsTab()
@@ -427,10 +433,11 @@ class LibraryPage(
             android.content.res.ColorStateList.valueOf(LIKED_HEART_COLOR)
     }
 
-    /** «Умный микс» — безрамочный неоновый ряд со звуковой волной в центре и контрастной белой кнопкой ▶ 46dp. */
+    /** «Умный микс» — стеклянная карточка с неоновой звуковой волной и белой кнопкой ▶ 48dp. */
     private fun mixCard(title: String, sub: String, onPlay: () -> Unit): View {
         val card = FrameLayout(a).apply {
-            setBackgroundColor(Color.TRANSPARENT)
+            background = AuraDesign.rippleCard(a, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
+            clipToOutline = true
             isClickable = true
             isFocusable = true
             contentDescription = "$title, $sub"
@@ -448,7 +455,7 @@ class LibraryPage(
         val rowV = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(a.dp(4), 0, a.dp(4), 0)
+            setPadding(a.dp(16), 0, a.dp(14), 0)
         }
         val col = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
@@ -459,7 +466,7 @@ class LibraryPage(
             textSize = 18f
             includeFontPadding = false
             typeface = font(R.font.onest_bold)
-            setTextColor(Color.WHITE)
+            setTextColor(AuraDesign.TEXT_PRIMARY)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         })
@@ -468,7 +475,7 @@ class LibraryPage(
             textSize = 13f
             includeFontPadding = false
             typeface = font(R.font.onest_regular)
-            setTextColor(0xFF9895A8.toInt())
+            setTextColor(AuraDesign.TEXT_SECONDARY)
             setPadding(0, a.dp(3), 0, 0)
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -482,10 +489,10 @@ class LibraryPage(
                 setColor(Color.WHITE)
             }
             elevation = a.dp(4).toFloat()
-            setPadding(a.dp(11), a.dp(11), a.dp(11), a.dp(11))
+            setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
             contentDescription = "Слушать"
             setOnClickListener { onPlay() }
-        }, LinearLayout.LayoutParams(a.dp(46), a.dp(46)))
+        }, LinearLayout.LayoutParams(a.dp(48), a.dp(48)))
 
         card.addView(
             rowV,
@@ -509,17 +516,37 @@ class LibraryPage(
             if (query.isBlank()) content.addView(importCard())
             return empty("Ставьте ♥ песням или перенесите медиатеку из другого сервиса —\nпесни появятся здесь.")
         }
-        actionLine("✦    Твоя аура за месяц · Recap и колода вкуса     ›") { RecapUi.show(a, snack) }
+        val recapGroup = AuraDesign.groupContainer(a)
+        recapGroup.addView(
+            AuraDesign.settingRow(
+                ctx = a,
+                iconRes = R.drawable.ic_favorite,
+                title = "Твоя аура за месяц",
+                value = "Recap и колода вкуса",
+                accentTint = AuraDesign.accent2(a),
+                onClick = { RecapUi.show(a, snack) },
+            )
+        )
+        content.addView(recapGroup, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(12) })
         content.addView(mixCard("Умный микс", "${items.size} треков") {
             Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
         })
-        actionLine("Сортировка   ·   " + sort.label + "  ⌄") {
-            showChoiceSheet(a, "Сортировка", Sort.entries.map { it.label to "" }, sort.ordinal) { i ->
-                sort = Sort.entries[i]
-                libPrefs.edit().putString("sort",sort.name).apply()
-                refresh(true)
+        content.addView(
+            AuraDesign.pillButton(a, "Сортировка: ${sort.label}", R.drawable.ic_expand_more) {
+                showChoiceSheet(a, "Сортировка", Sort.entries.map { it.label to "" }, sort.ordinal) { i ->
+                    sort = Sort.entries[i]
+                    libPrefs.edit().putString("sort", sort.name).apply()
+                    refresh(true)
+                }
+            }.apply {
+                minimumHeight = a.dp(42)
+                setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                    topMargin = a.dp(2)
+                    bottomMargin = a.dp(10)
+                }
             }
-        }
+        )
         pagedChunked(items) { i, q ->
             tintLikedHeart(
                 row(content, q.track, q.local, Rows.statusOf(q.track, q.local), false) { Playback.playQueue(a, items, i) }
@@ -746,26 +773,42 @@ class LibraryPage(
             Triple("Новинки для вас", "Новые релизы", { q(News.tracks) }),
             Triple("Без интернета", "На телефоне", { Library.downloaded().map { (t, f) -> Playback.QItem(t, f) } }),
         )
+        val autoIcons = listOf(
+            R.drawable.ic_shuffle,
+            R.drawable.ic_equalizer,
+            R.drawable.ic_favorite,
+            R.drawable.ic_ringtone,
+            R.drawable.ic_download,
+        )
         lists.forEachIndexed { i, (title, sub, make) ->
             if (!matches(title)) return@forEachIndexed
             val r = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = a.dp(76)
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = a.dp(72)
+                setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+                background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
                 isClickable = true; isFocusable = true
                 setOnClickListener {
                     val items = make()
                     if (items.isEmpty()) snack("Пока пусто") else Playback.playQueue(a, items, 0)
                 }
             }
-            // Обложка подборки — свой оттенок ауры.
+            // Обложка подборки — градиент ауры и чёткая векторная иконка вместо растянутого логотипа.
             r.addView(FrameLayout(a).apply {
-                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(AuraColors.at(a, i / 5f), AuraColors.at(a, (i + 2) / 6f))).apply { cornerRadius = a.dp(Ui.RADIUS_M).toFloat() }
-                addView(ImageView(a).apply { setImageResource(R.drawable.ic_launcher_foreground) }, FrameLayout.LayoutParams(a.dp(60), a.dp(60), Gravity.CENTER))
-            }, LinearLayout.LayoutParams(a.dp(60), a.dp(60)))
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(AuraColors.at(a, i / 5f), AuraColors.at(a, (i + 2) / 6f)),
+                ).apply { cornerRadius = a.dp(14).toFloat() }
+                addView(ImageView(a).apply {
+                    setImageResource(autoIcons.getOrElse(i) { R.drawable.ic_music_note })
+                    imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, FrameLayout.LayoutParams(a.dp(24), a.dp(24), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
             val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
-            col.addView(TextView(a).apply { text = title; textSize = 16f; typeface = font(R.font.onest_semibold); setTextColor(onSurface) })
-            col.addView(TextView(a).apply { text = sub; textSize = 13f; setTextColor(muted) })
-            r.addView(col)
-            content.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(8) })
+            col.addView(TextView(a).apply { text = title; textSize = 16f; typeface = font(R.font.onest_semibold); setTextColor(AuraDesign.TEXT_PRIMARY) })
+            col.addView(TextView(a).apply { text = sub; textSize = 13f; typeface = font(R.font.onest_regular); setTextColor(AuraDesign.TEXT_SECONDARY) })
+            r.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            content.addView(r, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = a.dp(6) })
         }
     }
 
@@ -814,22 +857,17 @@ class LibraryPage(
         val all = History.all.filter { matches(it.track.artist + " " + it.track.title) }.distinctBy { Library.looseKey(it.track) }
         if (all.isEmpty()) return empty("Здесь будет всё, что вы слушали и смотрели.\nПовторное включение — мгновенно.")
         if (query.isBlank()) {
-            content.addView(TextView(a).apply {
-                text = "📅 Календарь прослушиваний по дням ›"
-                textSize = 13.5f
-                typeface = font(R.font.onest_semibold)
-                setTextColor(0xFFF5F0FF.toInt())
-                background = GradientDrawable().apply {
-                    cornerRadius = a.dp(16).toFloat()
-                    setColor(0x229B5CF6)
-                    setStroke(a.dp(1), 0x558B5CF6)
+            content.addView(
+                AuraDesign.pillButton(a, "Календарь прослушиваний по дням  ›", R.drawable.ic_schedule, active = true) {
+                    HistoryTimeline.showSheet(a, snack)
+                }.apply {
+                    minimumHeight = a.dp(44)
+                    setPadding(a.dp(16), a.dp(10), a.dp(16), a.dp(10))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = a.dp(12)
+                    }
                 }
-                setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
-                isClickable = true; isFocusable = true
-                setOnClickListener { HistoryTimeline.showSheet(a, snack) }
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = a.dp(12)
-            })
+            )
         }
         pagedChunked(all) { _, e ->
             val local = e.local ?: if (e.kind == Kind.MUSIC) Library.localFor(e.track) else null
@@ -865,6 +903,7 @@ class LibraryPage(
         internal const val TAB_INACTIVE_STROKE = 0x22FFFFFF
         internal const val TAB_INACTIVE_TEXT = Ui.MUTED
 
+        internal fun allTabs(): List<Tab> = Tab.entries.toList()
         internal fun primaryTabs(): List<Tab> = listOf(Tab.SONGS, Tab.ARTISTS, Tab.ALBUMS, Tab.PLAYLISTS)
         internal fun secondaryTabs(): List<Tab> = listOf(Tab.DOWNLOADED, Tab.HISTORY)
         private const val PAGE = 40

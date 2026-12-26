@@ -748,14 +748,10 @@ class MainActivity : AppCompatActivity() {
             box.addView(TextView(this).apply {
                 text = label
                 textSize = 14f
-                setTextColor(0xFFE1D5FF.toInt())
-                setPadding(dp(14), dp(12), dp(14), dp(12)); minHeight = dp(44); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(AuraDesign.TEXT_PRIMARY)
+                setPadding(dp(16), dp(12), dp(16), dp(12)); minHeight = dp(48); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
                 isClickable = true; isFocusable = true
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(14).toFloat()
-                    setColor(0x1AFFFFFF)
-                    setStroke(dp(1), 0x26FFFFFF)
-                }
+                background = AuraDesign.rippleCard(this@MainActivity, AuraDesign.RADIUS_ROW, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { bottomMargin = dp(8) }
@@ -1027,7 +1023,7 @@ class MainActivity : AppCompatActivity() {
         lastPins = pinnedIds()
         val pinned = Library.playlists.filter { it.id in lastPins }
         if (pinned.isNotEmpty()) {
-            home.addView(sectionHeader("Закреплено", "Все · ${pinned.size}  ›") {
+            home.addView(sectionHeader("Закреплено", "Все · ${pinned.size}") {
                 showChoiceSheet(this,"Закреплённые плейлисты",pinned.map { it.name to "Треков · ${it.tracks.size}" }) {
                     startActivity(CollectionActivity.playlist(this,pinned[it].id))
                 }
@@ -1036,35 +1032,40 @@ class MainActivity : AppCompatActivity() {
                 val activity = this
                 val row = LinearLayout(activity).apply {
                     gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(dp(12),dp(10),dp(12),dp(10))
-                    background = getDrawable(R.drawable.bg_card)
+                    minimumHeight = dp(68)
+                    setPadding(dp(12), dp(10), dp(8), dp(10))
+                    isClickable = true
+                    isFocusable = true
+                    background = AuraDesign.rippleCard(activity, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
                     setOnClickListener { Rows.openPlaylist(activity, list.id, getChildAt(0)) }
                 }
-                row.addView(android.widget.ImageView(activity).apply {
+                row.addView(com.google.android.material.imageview.ShapeableImageView(activity).apply {
                     scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                    Images.into(this,list.tracks.firstOrNull()?.cover,R.drawable.ph_cover)
-                },LinearLayout.LayoutParams(dp(54),dp(54)))
+                    shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder()
+                        .setAllCornerSizes(dp(12).toFloat()).build()
+                    Images.into(this, list.tracks.firstOrNull()?.cover, R.drawable.ph_cover)
+                }, LinearLayout.LayoutParams(dp(50), dp(50)))
                 row.addView(TextView(activity).apply {
                     text = list.name
                     maxLines = 2
                     ellipsize = android.text.TextUtils.TruncateAt.END
-                    typeface = androidx.core.content.res.ResourcesCompat.getFont(activity,R.font.onest_semibold)
-                    textSize = 16f
-                    setTextColor(-1)
-                    setPadding(dp(12),0,dp(8),0)
-                },LinearLayout.LayoutParams(0,-2,1f))
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(activity, R.font.onest_semibold)
+                    textSize = 15.5f
+                    setTextColor(AuraDesign.TEXT_PRIMARY)
+                    setPadding(dp(12), 0, dp(8), 0)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
                 row.addView(android.widget.ImageButton(activity).apply {
                     setImageResource(R.drawable.ic_play_arrow)
-                    setColorFilter(0xFFC4AEFF.toInt())
-                    setBackgroundColor(0)
+                    setColorFilter(AuraDesign.readableAccent(activity))
+                    setBackgroundResource(R.drawable.bg_icon_ghost)
                     contentDescription = "Слушать ${list.name}"
                     isEnabled = list.tracks.isNotEmpty()
                     setOnClickListener {
-                        Playback.playQueue(activity,list.tracks.map { Playback.QItem(it,Library.localFor(it),it.url) },0)
+                        Playback.playQueue(activity, list.tracks.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
                     }
-                },LinearLayout.LayoutParams(dp(48),dp(48)))
-                home.addView(row, LinearLayout.LayoutParams(-1,-2).apply {
-                    setMargins(dp(16),0,dp(16),dp(8))
+                }, LinearLayout.LayoutParams(dp(48), dp(48)))
+                home.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
+                    bottomMargin = dp(8)
                 })
             }
         }
@@ -1077,25 +1078,43 @@ class MainActivity : AppCompatActivity() {
         finishSection("stations")
         // 3. Подборки дня — чистый вертикальный список без обрезанного текста
         if (Playback.nowPlayingKey == null) SoundDesk.last(this)?.let { label ->
-            home.addView(sectionHeader("Продолжить слушать", "Включить  ›") { SoundDesk.restore(this) })
-            home.addView(TextView(this).apply {
-                text = label
-                setTextColor(0xFFD8D2E8.toInt())
-                textSize = 15f
-                setPadding(dp(18), dp(6), dp(18), dp(14))
+            home.addView(sectionHeader("Продолжить слушать", "Включить") { SoundDesk.restore(this) })
+            home.addView(LinearLayout(this).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = dp(52)
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                isClickable = true
+                isFocusable = true
+                background = AuraDesign.rippleCard(this@MainActivity, AuraDesign.RADIUS_ROW, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
                 setOnClickListener { SoundDesk.restore(this@MainActivity) }
-            })
+                addView(TextView(this@MainActivity).apply {
+                    text = label
+                    setTextColor(AuraDesign.TEXT_PRIMARY)
+                    typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.onest_medium)
+                    textSize = 15f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(this@MainActivity).apply {
+                    text = "›"
+                    textSize = 20f
+                    setTextColor(AuraDesign.TEXT_TERTIARY)
+                    setPadding(dp(8), 0, 0, 0)
+                })
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
         finishSection("resume")
-        home.addView(sectionHeader("Подборки дня", "Все миксы  ›") { PersonalMixes.collections(this) })
-        val mixList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        listOf(
+        home.addView(sectionHeader("Подборки дня", "Все миксы") { PersonalMixes.collections(this) })
+        val mixList = AuraDesign.groupContainer(this)
+        val mixModes = listOf(
             PersonalMixes.Mode.MOOD,
             PersonalMixes.Mode.REDISCOVER,
             PersonalMixes.Mode.DISCOVER,
             PersonalMixes.Mode.LIKES,
-        ).forEach { mode ->
+        )
+        mixModes.forEachIndexed { idx, mode ->
             mixList.addView(HomeViews.mixRow(this, mode) { PersonalMixes.play(this, mode) })
+            if (idx < mixModes.lastIndex) mixList.addView(AuraDesign.divider(this, 70))
         }
         home.addView(mixList)
         finishSection("mix")
@@ -1698,31 +1717,33 @@ class MainActivity : AppCompatActivity() {
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(if (service != null) 4 else 12), dp(4), dp(12), dp(4))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(Ui.RADIUS_L).toFloat()
-                if (highlighted) setColor(MaterialColors.getColor(this@MainActivity, M.attr.colorSecondaryContainer, 0))
-                else setStroke(dp(1), MaterialColors.getColor(this@MainActivity, M.attr.colorOutline, 0))
-            }
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36))
+            setPadding(dp(if (service != null) 6 else 14), dp(4), dp(14), dp(4))
+            background = AuraDesign.rippleCard(
+                ctx = this@MainActivity,
+                radiusDp = AuraDesign.RADIUS_PILL,
+                fill = if (highlighted) androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(this@MainActivity), 0x45) else AuraDesign.SURFACE_GLASS,
+                stroke = if (highlighted) 0xAAC4B5FD.toInt() else AuraDesign.STROKE_SUBTLE,
+            )
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40))
             isClickable = true
-            foreground = getDrawable(android.R.drawable.list_selector_background)
+            isFocusable = true
             setOnClickListener { onClick() }
         }
         if (service != null) {
             pill.addView(TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(6) }
                 gravity = android.view.Gravity.CENTER
-                textSize = 11f
-                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                textSize = 11.5f
+                typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.onest_bold)
                 setBackgroundResource(R.drawable.bg_circle)
                 showBadge(service.badge)
             })
         }
         pill.addView(TextView(this).apply {
             text = label
-            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_LabelLarge)
-            setTextColor(MaterialColors.getColor(this, if (highlighted) M.attr.colorOnSecondaryContainer else M.attr.colorOnSurface))
+            textSize = 13f
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(this@MainActivity, R.font.onest_semibold)
+            setTextColor(AuraDesign.TEXT_PRIMARY)
         })
         return pill
     }
@@ -1863,7 +1884,7 @@ class MainActivity : AppCompatActivity() {
         val has = MiniBar.present(c)
         mini.removeCallbacks(hideMini)
         // Появление сдвигом по высоте: страницы над мини-плеером не прыгают.
-        if (has) Ui.expandTo(mini, 58) else if (mini.isVisible) mini.postDelayed(hideMini, 180)
+        if (has) Ui.expandTo(mini, 62) else if (mini.isVisible) mini.postDelayed(hideMini, 180)
         if (!has || c == null) return
         val m = c.mediaMetadata
         miniTitle.apply {
@@ -2292,13 +2313,14 @@ class MainActivity : AppCompatActivity() {
     ) {
         if (box.childCount > 0) {
             box.addView(View(this).apply {
-                setBackgroundColor(0x16FFFFFF)
+                setBackgroundColor(AuraDesign.DIVIDER)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)).apply {
-                marginStart = dp(62)
+                marginStart = dp(66)
                 marginEnd = dp(14)
             })
         }
         val v = layoutInflater.inflate(R.layout.item_setting, box, false)
+        v.background = AuraDesign.rowRipple(this, AuraDesign.RADIUS_ROW)
         SettingsHub.applyNeonBadge(
             this,
             v.findViewById(R.id.iconBadge),

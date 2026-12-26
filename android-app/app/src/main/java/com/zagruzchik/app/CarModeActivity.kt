@@ -79,12 +79,12 @@ class CarModeActivity : AppCompatActivity() {
             textSize = 15f
             setTextColor(Color.WHITE)
             typeface = ResourcesCompat.getFont(this@CarModeActivity, R.font.onest_semibold)
-            setPadding(dp(18), dp(10), dp(18), dp(10))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(Ui.RADIUS_L).toFloat()
-                setColor(0x26FFFFFF)
-                setStroke(dp(1), 0x33FFFFFF)
-            }
+            gravity = Gravity.CENTER
+            minHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+            background = AuraDesign.rippleCard(this@CarModeActivity, AuraDesign.RADIUS_PILL, 0x28FFFFFF, 0x40FFFFFF)
             setOnClickListener { finish() }
         })
         root.addView(top)
@@ -107,7 +107,7 @@ class CarModeActivity : AppCompatActivity() {
         artistView = TextView(this).apply {
             text = "SoundAura"
             textSize = 19f
-            setTextColor(0xFFB8B4C6.toInt())
+            setTextColor(AuraDesign.TEXT_SECONDARY)
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -116,8 +116,8 @@ class CarModeActivity : AppCompatActivity() {
         }
         hintView = TextView(this).apply {
             text = "Свайп влево/вправо — трек  ·  Двойной тап — ♥"
-            textSize = 12.5f
-            setTextColor(0xFFC6C0D7.toInt())
+            textSize = 13f
+            setTextColor(AuraDesign.TEXT_SECONDARY)
             gravity = Gravity.CENTER
             setPadding(0, dp(22), 0, 0)
         }
@@ -140,11 +140,12 @@ class CarModeActivity : AppCompatActivity() {
                 val p = dp(sizeDp / 4)
                 setPadding(p, p, p, p)
                 setColorFilter(if (whiteBg) Color.BLACK else Color.WHITE)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(if (whiteBg) Color.WHITE else 0x22FFFFFF)
-                    if (!whiteBg) setStroke(dp(1), 0x33FFFFFF)
-                }
+                background = AuraDesign.rippleCard(
+                    ctx = this@CarModeActivity,
+                    radiusDp = AuraDesign.RADIUS_PILL,
+                    fill = if (whiteBg) Color.WHITE else 0x26FFFFFF,
+                    stroke = if (whiteBg) Color.TRANSPARENT else 0x38FFFFFF,
+                )
                 setOnClickListener { onClick() }
             }
 

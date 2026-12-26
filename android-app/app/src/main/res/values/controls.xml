@@ -1,10 +1,10 @@
 <resources>
     <dimen name="player_control_size">48dp</dimen>
-    <dimen name="player_control_gap">6dp</dimen>
+    <dimen name="player_control_gap">12dp</dimen>
     <dimen name="transport_primary">64dp</dimen>
     <dimen name="transport_step">52dp</dimen>
     <dimen name="transport_side">48dp</dimen>
-    <dimen name="section_nav_height">60dp</dimen>
+    <dimen name="section_nav_height">62dp</dimen>
     <dimen name="section_nav_edge">12dp</dimen>
     <dimen name="section_nav_bottom">0dp</dimen>
     <dimen name="section_nav_cell">48dp</dimen>

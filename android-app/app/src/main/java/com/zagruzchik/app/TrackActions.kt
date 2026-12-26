@@ -6,16 +6,19 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
+import android.os.Build
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.shape.ShapeAppearanceModel
@@ -23,36 +26,25 @@ import kotlin.concurrent.thread
 
 private fun Context.sheetDp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-private fun cosmicGlassSheetBackground(ctx: Context): LayerDrawable {
-    val radius = ctx.sheetDp(28).toFloat()
-    val topRadii = floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f)
-    val strokePx = ctx.sheetDp(1).coerceAtLeast(1)
-
-    val base = GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(0xF50B0917.toInt(), 0xFA07050F.toInt()),
-    ).apply {
-        cornerRadii = topRadii
-        setStroke(strokePx, 0x388B5CF6)
-    }
-
-    val topGlow = GradientDrawable().apply {
-        gradientType = GradientDrawable.RADIAL_GRADIENT
-        setGradientCenter(0.5f, 0.0f)
-        gradientRadius = ctx.sheetDp(260).toFloat()
-        colors = intArrayOf(0x288B5CF6, 0x10FF4D94, Color.TRANSPARENT)
-        cornerRadii = topRadii
-    }
-
-    return LayerDrawable(arrayOf(base, topGlow)).apply {
-        setLayerInset(1, strokePx, strokePx, strokePx, 0)
-    }
-}
-
 internal fun BottomSheetDialog.makeGlassSheet(root: View, extraOnShow: (() -> Unit)? = null) {
-    root.background = cosmicGlassSheetBackground(root.context)
+    root.background = AuraDesign.sheetBackground(root.context)
+    val baseL = root.paddingLeft
+    val baseT = root.paddingTop
+    val baseR = root.paddingRight
+    val baseB = root.paddingBottom
+    ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+        val navBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+        v.setPadding(baseL, baseT, baseR, baseB + navBottom)
+        insets
+    }
     setOnShowListener {
-        window?.setDimAmount(0.68f)
+        window?.let { w ->
+            w.setDimAmount(0.68f)
+            w.navigationBarColor = Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= 29) {
+                w.isNavigationBarContrastEnforced = false
+            }
+        }
         findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
         root.animate().cancel()
         root.translationY = root.context.sheetDp(14).toFloat()
@@ -67,20 +59,10 @@ internal fun BottomSheetDialog.makeGlassSheet(root: View, extraOnShow: (() -> Un
     }
 }
 
-internal fun glassDragHandle(a: Activity): View = View(a).apply {
-    background = GradientDrawable().apply {
-        cornerRadius = a.dp(2).toFloat()
-        setColor(0x58C4B5FD)
-    }
-    layoutParams = LinearLayout.LayoutParams(a.dp(40), a.dp(4)).apply {
-        gravity = Gravity.CENTER_HORIZONTAL
-        topMargin = a.dp(10)
-        bottomMargin = a.dp(12)
-    }
-}
+internal fun glassDragHandle(a: Activity): View = AuraDesign.dragHandle(a)
 
 internal fun glassDivider(a: Activity): View = View(a).apply {
-    setBackgroundColor(0x1CFFFFFF)
+    setBackgroundColor(AuraDesign.DIVIDER)
     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(1).coerceAtLeast(1)).apply {
         topMargin = a.dp(4)
         bottomMargin = a.dp(6)
@@ -140,79 +122,87 @@ object TrackActions {
     fun show(a: Activity, t: Track, snack: (String) -> Unit, pageUrl: String? = null, directUrl: String? = null, local: SavedFile? = null,
              onLikeChanged: (Boolean) -> Unit = {}) {
         val dlg = BottomSheetDialog(a)
-        val onSurface = Ui.TEXT
-        val muted = Ui.MUTED
-        val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
+        val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
-        val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), 0, a.dp(20), a.dp(24)) }
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(AuraDesign.PAD_SCREEN), 0, a.dp(AuraDesign.PAD_SCREEN), a.dp(24))
+        }
         root.addView(glassDragHandle(a))
 
-        val head = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 0, 0, a.dp(12)) }
+        // Приподнятая карточка шапки с обложкой и названием трека.
+        val head = LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(12), a.dp(12), a.dp(12), a.dp(12))
+            background = AuraDesign.glassCard(a, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_ELEVATED, AuraDesign.STROKE_SUBTLE, 1f)
+        }
         head.addView(ShapeableImageView(a).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(12).toFloat()).build()
             Images.into(this, t.cover, R.drawable.ph_cover)
-        }, LinearLayout.LayoutParams(a.dp(56), a.dp(56)))
+        }, LinearLayout.LayoutParams(a.dp(54), a.dp(54)))
         val names = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
         names.addView(TextView(a).apply {
             text = t.title
             textSize = 17f
-            setTextColor(onSurface)
-            if (fontSemi != null) typeface = fontSemi
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            if (fontBold != null) typeface = fontBold
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
         names.addView(TextView(a).apply {
             text = t.artist
-            textSize = 14f
-            setTextColor(muted)
+            textSize = 13.5f
+            setTextColor(AuraDesign.TEXT_SECONDARY)
             if (fontReg != null) typeface = fontReg
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, a.dp(2), 0, 0)
         })
         head.addView(names, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(head)
-        root.addView(glassDivider(a))
+        root.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(4) })
 
-        fun item(icon: Int, label: String, neonColor: Int = 0xFFC4B5FD.toInt(), action: () -> Unit) {
-            root.addView(LinearLayout(a).apply {
+        var currentGroup: LinearLayout? = null
+        fun group(name: String) {
+            root.addView(AuraDesign.groupLabel(a, name))
+            val box = AuraDesign.groupContainer(a)
+            root.addView(box, LinearLayout.LayoutParams(-1, -2))
+            currentGroup = box
+        }
+        fun item(icon: Int, label: String, neonColor: Int = AuraDesign.accent(a), action: () -> Unit) {
+            val box = currentGroup ?: return
+            if (box.childCount > 0) box.addView(AuraDesign.divider(a, 66))
+            box.addView(LinearLayout(a).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                minimumHeight = a.dp(52)
-                setPadding(a.dp(4), a.dp(6), a.dp(4), a.dp(6))
+                minimumHeight = a.dp(56)
+                setPadding(a.dp(AuraDesign.PAD_CARD), a.dp(9), a.dp(AuraDesign.PAD_CARD), a.dp(9))
+                isClickable = true
                 isFocusable = true
-                background = a.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let { ta -> ta.getDrawable(0).also { ta.recycle() } }
+                background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
 
-                val badge = LinearLayout(a).apply {
-                    gravity = Gravity.CENTER
-                    background = neonBadge(a, neonColor)
-                    addView(ImageView(a).apply {
-                        setImageResource(icon)
-                        imageTintList = ColorStateList.valueOf(ColorUtils.blendARGB(neonColor, Color.WHITE, 0.42f))
-                    }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
-                }
-                addView(badge, LinearLayout.LayoutParams(a.dp(36), a.dp(36)))
+                addView(AuraDesign.iconBadge(a, icon, neonColor, 38, 20))
 
                 addView(TextView(a).apply {
                     text = label
                     textSize = 15.5f
-                    setTextColor(onSurface)
+                    setTextColor(AuraDesign.TEXT_PRIMARY)
                     if (fontMed != null) typeface = fontMed
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
-                    setPadding(a.dp(14), 0, 0, 0)
+                    setPadding(a.dp(14), 0, a.dp(8), 0)
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
+                addView(TextView(a).apply {
+                    text = "›"
+                    textSize = 21f
+                    setTextColor(AuraDesign.TEXT_TERTIARY)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                })
+
                 setOnClickListener { dlg.dismiss(); action() }
-            })
-        }
-        fun group(name:String) {
-            root.addView(TextView(a).apply {
-                text = name
-                textSize = 13f
-                setTextColor(0xFFBDB0E1.toInt())
-                setPadding(a.dp(6),a.dp(15),0,a.dp(5))
             })
         }
         group("Медиатека")
@@ -313,46 +303,55 @@ object TrackActions {
 }
 
 internal class ChoiceCards(private val activity: Activity) {
-    private val onSurface = Ui.TEXT
-    private val muted = Ui.MUTED
-    private val valueAccent = 0xFFD8B4FE.toInt()
+    private val accent = AuraDesign.accent(activity)
+    private val readableAccent = AuraDesign.readableAccent(activity)
+    private val fontBold = ResourcesCompat.getFont(activity, R.font.onest_bold)
     private val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
     private val fontMed = ResourcesCompat.getFont(activity, R.font.onest_medium)
     private val fontReg = ResourcesCompat.getFont(activity, R.font.onest_regular)
 
     fun row(label: String, detail: String, chosen: Boolean, click: () -> Unit): View {
         return LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            minimumHeight = activity.dp(50)
+            orientation = LinearLayout.HORIZONTAL
+            minimumHeight = activity.dp(56)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(activity.dp(14), activity.dp(11), activity.dp(14), activity.dp(11))
+            setPadding(activity.dp(16), activity.dp(11), activity.dp(14), activity.dp(11))
             isFocusable = true
             isClickable = true
             isSelected = chosen
-            background = GradientDrawable().apply {
-                cornerRadius = activity.dp(Ui.RADIUS_M).toFloat()
-                setColor(if (chosen) 0x765328AA else 0xCF171524.toInt())
-                setStroke(
-                    activity.dp(1).coerceAtLeast(1),
-                    if (chosen) 0xB8C4B5FD.toInt() else 0x20FFFFFF,
-                )
+            background = AuraDesign.rippleCard(
+                ctx = activity,
+                radiusDp = AuraDesign.RADIUS_ROW,
+                fill = if (chosen) ColorUtils.setAlphaComponent(accent, 0x45) else AuraDesign.SURFACE_GLASS,
+                stroke = if (chosen) ColorUtils.setAlphaComponent(AuraDesign.ACCENT_LAVENDER, 0xB8) else AuraDesign.STROKE_SUBTLE,
+            )
+            val col = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
             }
-            addView(TextView(activity).apply {
-                text = if (chosen) "✓  $label" else label
+            col.addView(TextView(activity).apply {
+                text = label
                 textSize = 15.5f
                 if (chosen && fontSemi != null) typeface = fontSemi
                 else if (fontMed != null) typeface = fontMed
-                setTextColor(if (chosen) valueAccent else onSurface)
+                setTextColor(if (chosen) Color.WHITE else AuraDesign.TEXT_PRIMARY)
             })
-            if (detail.isNotEmpty()) addView(TextView(activity).apply {
+            if (detail.isNotEmpty()) col.addView(TextView(activity).apply {
                 text = detail
                 textSize = 13f
                 if (fontReg != null) typeface = fontReg
-                setTextColor(muted)
+                setTextColor(AuraDesign.TEXT_SECONDARY)
                 setPadding(0, activity.dp(3), 0, 0)
             })
-            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33C4B5FD), null,
-                GradientDrawable().apply { cornerRadius = activity.dp(Ui.RADIUS_M).toFloat(); setColor(Color.WHITE) })
+            addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (chosen) {
+                addView(TextView(activity).apply {
+                    text = "✓"
+                    textSize = 19f
+                    if (fontBold != null) typeface = fontBold
+                    setTextColor(readableAccent)
+                    setPadding(activity.dp(10), 0, activity.dp(2), 0)
+                })
+            }
             setOnClickListener { click() }
         }
     }
@@ -367,19 +366,19 @@ internal fun showChoiceSheet(
 ) {
     val dialog = BottomSheetDialog(activity)
     val cards = ChoiceCards(activity)
-    val fontSemi = ResourcesCompat.getFont(activity, R.font.onest_semibold)
-    val onSurface = Ui.TEXT
+    val fontBold = ResourcesCompat.getFont(activity, R.font.onest_bold)
     val root = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(activity.dp(18), 0, activity.dp(18), activity.dp(20))
+        setPadding(activity.dp(AuraDesign.PAD_SCREEN), 0, activity.dp(AuraDesign.PAD_SCREEN), activity.dp(20))
     }
     root.addView(glassDragHandle(activity))
     root.addView(TextView(activity).apply {
         text = title
-        textSize = 21f
-        setTextColor(onSurface)
-        if (fontSemi != null) typeface = fontSemi
-        setPadding(activity.dp(6), 0, activity.dp(6), activity.dp(12))
+        textSize = 22f
+        setTextColor(AuraDesign.TEXT_PRIMARY)
+        if (fontBold != null) typeface = fontBold
+        letterSpacing = -0.02f
+        setPadding(activity.dp(4), 0, activity.dp(4), activity.dp(14))
     })
     val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
     choices.forEachIndexed { index, (label, detail) ->
@@ -400,8 +399,10 @@ internal fun showChoiceSheet(
     dialog.setContentView(root)
     dialog.makeGlassSheet(root) {
         val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-        if (sheet != null) com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).state =
-            com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        if (sheet != null) BottomSheetBehavior.from(sheet).apply {
+            skipCollapsed = true
+            state = BottomSheetBehavior.STATE_EXPANDED
+        }
         if (!root.isInTouchMode) list.getChildAt(selected.coerceAtLeast(0))?.requestFocus()
     }
     dialog.show()

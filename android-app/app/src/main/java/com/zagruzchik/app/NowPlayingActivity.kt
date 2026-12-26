@@ -321,19 +321,21 @@ class NowPlayingActivity : AppCompatActivity() {
         // (не занимает отдельную строку под текстом).
         val langPill = TextView(this).apply {
             text = "文A"
-            textSize = 10.5f
+            textSize = 12f
             gravity = android.view.Gravity.CENTER
+            includeFontPadding = false
             typeface = androidx.core.content.res.ResourcesCompat.getFont(this@NowPlayingActivity, R.font.onest_bold)
             contentDescription = "Перевести бегущий текст"
             isClickable = true; isFocusable = true
             fun paintPill() {
                 val ru = LyricsTranslator.isEnabledInPlayer(this@NowPlayingActivity)
-                setTextColor(if (ru) 0xFFFFFFFF.toInt() else 0xB8FFFFFF.toInt())
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(9).toFloat()
-                    setColor(if (ru) 0x779B5CF6 else 0x26FFFFFF)
-                    setStroke(dp(1), if (ru) 0xCC9B5CF6.toInt() else 0x2EFFFFFF)
-                }
+                setTextColor(if (ru) 0xFFFFFFFF.toInt() else 0xE6FFFFFF.toInt())
+                background = AuraDesign.rippleCard(
+                    ctx = this@NowPlayingActivity,
+                    radiusDp = 14,
+                    fill = if (ru) androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(this@NowPlayingActivity), 0x77) else 0x26FFFFFF,
+                    stroke = if (ru) 0xCC9B5CF6.toInt() else 0x33FFFFFF,
+                )
             }
             refreshTranslationBadge = { paintPill() }
             paintPill()
@@ -358,9 +360,9 @@ class NowPlayingActivity : AppCompatActivity() {
             wrap.addView(lyricsPeek, android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
-            wrap.addView(langPill, android.widget.FrameLayout.LayoutParams(dp(30), dp(22)).apply {
+            wrap.addView(langPill, android.widget.FrameLayout.LayoutParams(dp(42), dp(28)).apply {
                 gravity = android.view.Gravity.TOP or android.view.Gravity.END
-                topMargin = dp(4); marginEnd = dp(6)
+                topMargin = dp(6); marginEnd = dp(8)
             })
             langPill.isVisible = false
             peekParent.addView(wrap, idx, origLp)

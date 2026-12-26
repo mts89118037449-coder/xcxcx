@@ -45,6 +45,9 @@ object SettingsHub {
             .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
             .joinToString(" · ")
 
+    /** Короткие значения показываем бейджем справа; длинные — строкой под заголовком, чтобы не сжимать текст. */
+    internal fun isCompactBadgeValue(value: String): Boolean = value.trim().length in 1..16
+
     internal fun isActiveValue(value: String): Boolean {
         val v = value.trim().lowercase()
         if (v.isEmpty()) return false
@@ -169,7 +172,7 @@ object SettingsHub {
 
         val badge = LinearLayout(a).apply {
             gravity = Gravity.CENTER
-            background = neonBadgeDrawable(a, neon, 40)
+            background = neonBadgeDrawable(a, neon, 38)
             addView(ImageView(a).apply {
                 setImageResource(item.icon)
                 imageTintList = ColorStateList.valueOf(
@@ -177,13 +180,14 @@ object SettingsHub {
                 )
             }, LinearLayout.LayoutParams(a.dp(20), a.dp(20)))
         }
-        row.addView(badge, LinearLayout.LayoutParams(a.dp(40), a.dp(40)))
+        row.addView(badge, LinearLayout.LayoutParams(a.dp(38), a.dp(38)))
 
         val textCol = LinearLayout(a).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(a.dp(14), 0, a.dp(8), 0)
         }
 
+        val compactValue = isCompactBadgeValue(item.value)
         val topLine = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -193,11 +197,11 @@ object SettingsHub {
             textSize = 16f
             setTextColor(onSurface)
             if (fontSemi != null) typeface = fontSemi
-            maxLines = 1
+            maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
-        if (item.value.isNotBlank()) {
+        if (compactValue) {
             val pillBg = AuraDesign.glassCard(
                 ctx = a,
                 radiusDp = AuraDesign.RADIUS_PILL,
@@ -227,10 +231,22 @@ object SettingsHub {
 
         textCol.addView(topLine)
 
+        if (!compactValue && item.value.isNotBlank()) {
+            textCol.addView(TextView(a).apply {
+                text = item.value
+                textSize = 13.5f
+                setTextColor(if (active) AuraDesign.readableAccent(a) else valueColor)
+                if (fontMed != null) typeface = fontMed
+                setPadding(0, a.dp(2), 0, 0)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            })
+        }
+
         if (item.hint.isNotBlank()) {
             textCol.addView(TextView(a).apply {
                 text = item.hint
-                textSize = 13.5f
+                textSize = 13f
                 setTextColor(muted)
                 if (fontReg != null) typeface = fontReg
                 setPadding(0, a.dp(3), 0, 0)
@@ -252,7 +268,7 @@ object SettingsHub {
         wrapper.addView(row)
 
         if (showBottomDivider) {
-            wrapper.addView(AuraDesign.divider(a, 68))
+            wrapper.addView(AuraDesign.divider(a, 66))
         }
         return wrapper
     }
@@ -299,18 +315,54 @@ object SettingsHub {
         dlg.show()
     }
 
+    private fun showGroupedCategorySheet(
+        a: Activity,
+        title: String,
+        subtitle: String,
+        buildGroups: (refreshSheet: () -> Unit, dismiss: () -> Unit) -> List<Pair<String, List<RowItem>>>,
+    ) {
+        if (a.isFinishing || a.isDestroyed) return
+
+        val (dlg, content) = AuraDesign.sheetShell(a, title, subtitle)
+        val container = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+
+        fun renderGroups() {
+            container.removeAllViews()
+            val groups = buildGroups({ renderGroups() }, { if (dlg.isShowing) dlg.dismiss() })
+            groups.forEach { (label, rows) ->
+                if (rows.isEmpty()) return@forEach
+                container.addView(AuraDesign.groupLabel(a, label))
+                val group = AuraDesign.groupContainer(a)
+                rows.forEachIndexed { idx, item ->
+                    group.addView(categoryRow(a = a, item = item, showBottomDivider = idx < rows.lastIndex))
+                }
+                container.addView(group)
+            }
+        }
+
+        renderGroups()
+        val scroll = ScrollView(a).apply {
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(container)
+        }
+        val maxH = (a.resources.displayMetrics.heightPixels * 0.72f).toInt()
+        content.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH))
+        dlg.show()
+    }
+
     /**
-     * Категория #2: Воспроизведение и жесты.
+     * Категория #2: Воспроизведение и жесты (3 стеклянные группы: Звук, Поведение, Источники).
      */
     fun openPlaybackCategory(
         a: Activity,
         snack: (String) -> Unit,
         onRefresh: () -> Unit,
     ) {
-        showDynamicCategorySheet(
+        showGroupedCategorySheet(
             a = a,
             title = "Воспроизведение",
-            subtitle = "Авто-старт, жесты, будильник, скорость старта и качество звука",
+            subtitle = "Звук, жесты, скорость старта и источники",
         ) { refreshSheet, dismiss ->
             val autoBt = PlayerGestures.autoResumeEnabled(a)
             val btCount = BtScenarios.all(a).size
@@ -323,66 +375,32 @@ object SettingsHub {
             val wm = Settings.warm(a)
             val radio = Settings.radio(a)
             val q = Settings.quality(a)
-            // Сколько ключей источников уже задано: пустой ключ = источник выключен.
             val keysSet = listOf(
                 Settings.jamendoClientId(a),
                 Settings.europeanaApiKey(a),
                 Settings.pixabayApiKey(a),
             ).count { it.isNotBlank() }
 
-            listOf(
+            val soundRows = listOf(
                 RowItem(
-                    icon = R.drawable.ic_headphones,
-                    title = "Звук без обработки",
-                    value = if (AudioFx.bypass(a)) "Включено" else "Выключено",
-                    hint = "Приостановить эквалайзер, усиление, выравнивание и пропуск тишины. Профиль сохраняется.",
+                    icon = R.drawable.ic_equalizer,
+                    title = "Качество музыки",
+                    value = q.label,
+                    hint = q.hint,
                 ) {
-                    AudioFx.setBypass(a, !AudioFx.bypass(a))
-                    refreshSheet(); onRefresh()
-                },
-                RowItem(
-                    icon = R.drawable.ic_link,
-                    title = "Состояние источников",
-                    value = if (Net.vpnActive()) "VPN" else "Без VPN",
-                    hint = "Замеры на этом телефоне · скорость, успешные ответы, временные отключения",
-                ) { openChildSheet(a, dismiss) { SoundDesk.showHealth(a) } },
-                RowItem(
-                    icon = R.drawable.ic_link,
-                    title = "Ключи источников",
-                    value = if (keysSet == 0) "Не заданы" else "$keysSet из 3",
-                    hint = "Бесплатные ключи Jamendo, Europeana и Pixabay. Без ключа источник просто выключен",
-                ) {
-                    openChildSheet(a, dismiss) {
-                        showSourceKeysSheet(a, snack) { onRefresh() }
+                    showChoiceSheet(a, "Качество музыки", Settings.Quality.entries.map { it.label to it.hint }, q.ordinal) { i ->
+                        Settings.setQuality(a, Settings.Quality.entries[i]); refreshSheet(); onRefresh()
                     }
                 },
-                // Серые модули (решение Danil «рискнём»): опционально, выключены
-                // по умолчанию, включение — только после предупреждения.
-                RowItem(
-                    icon = R.drawable.ic_link,
-                    title = "Серые источники",
-                    value = GreyModules.enabledIds(a).size.let { if (it == 0) "Все выключены" else "Включено: $it" },
-                    hint = "YouTube Music, SoundCloud, JioSaavn и другие неофициальные клиенты. " +
-                        "По умолчанию выключены: могут перестать работать и нарушать условия сервисов",
-                ) {
-                    openChildSheet(a, dismiss) { showGreyModulesSheet(a, snack) { onRefresh() } }
-                },
-                // Живой ИИ-апскейл LavaSR: локально на телефоне, честно без слов про lossless.
-                // Apollo убран полностью по решению Danil: вживую на телефоне не успевал.
                 RowItem(
                     icon = R.drawable.ic_headphones,
                     title = "ИИ-апскейл LavaSR",
-                    value = if (LiveUpscale.mode == LiveUpscale.Mode.LAVASR)
-                        "Вкл · сила ${LiveUpscale.strengthPercent}%" else "Выключено",
-                    hint = "Нейросеть достраивает верх, потерянный при сжатии MP3, прямо во время " +
-                        "воспроизведения. Тот же переключатель, сила и слепой тест — в меню плеера " +
-                        "по трём точкам, в группе «Звук». Работает локально на телефоне, это не " +
-                        "оригинал и не lossless. Модель LavaSR (Apache-2.0, обучена на речи; " +
-                        "DSP давит металлический привкус на музыке).",
+                    value = if (LiveUpscale.mode == LiveUpscale.Mode.LAVASR) "Вкл · сила ${LiveUpscale.strengthPercent}%" else "Выключено",
+                    hint = "Локальная нейросеть достраивает верх в реальном времени (не lossless)",
                 ) {
                     showChoiceSheet(
                         a, "ИИ-апскейл LavaSR",
-                        listOf<Pair<String, String>>(
+                        listOf(
                             "Выключено" to "Треки играют как есть",
                             "Лёгкий · 30%" to "Немного воздуха, минимум артефактов",
                             "Средний · 60%" to "Заметный верх, металл подавлен",
@@ -407,21 +425,15 @@ object SettingsHub {
                         refreshSheet(); onRefresh()
                     }
                 },
-                // Восстановление звука 246: динамика/деклиппинг/кроссфид/Bluetooth.
-                // Авто чинит только задавленное и срезанное, выбор Danil не отнимаем.
                 RowItem(
                     icon = R.drawable.ic_headphones,
                     title = "Восстановление звука",
                     value = SoundRestore.mode.label,
-                    hint = "Возвращает динамику задавленным записям, достраивает срезанные " +
-                        "пики, подстраивается под отпечаток трека. В наушниках добавляет " +
-                        "кроссфид (сцена как от колонок, без усталости), на Bluetooth не " +
-                        "усиливает верх, который кодек всё равно срежет. Авто — мягко и " +
-                        "только где есть что чинить, Максимум — сильнее.",
+                    hint = "Возвращает динамику, деклиппинг, кроссфид и защиту верха для Bluetooth",
                 ) {
                     showChoiceSheet(
                         a, "Восстановление звука",
-                        listOf<Pair<String, String>>(
+                        listOf(
                             "Авто" to "Мягко, только задавленная динамика и срезанные пики",
                             "Максимум" to "Та же логика, но заметнее",
                             "Выкл" to "Звук как есть, бит-в-бит",
@@ -432,32 +444,17 @@ object SettingsHub {
                             SoundRestore.Mode.OFF -> 2
                         },
                     ) { i ->
-                        SoundRestore.setMode(a, when (i) {
-                            0 -> SoundRestore.Mode.AUTO
-                            1 -> SoundRestore.Mode.MAX
-                            else -> SoundRestore.Mode.OFF
-                        })
+                        SoundRestore.setMode(a, when (i) { 0 -> SoundRestore.Mode.AUTO; 1 -> SoundRestore.Mode.MAX; else -> SoundRestore.Mode.OFF })
                         refreshSheet(); onRefresh()
                     }
                 },
                 RowItem(
                     icon = R.drawable.ic_headphones,
-                    title = "Авто-старт при наушниках",
-                    value = if (autoBt) "Включён" else "Выключен",
-                    hint = "Автоматически продолжать музыку при подключении Bluetooth-наушников",
+                    title = "Звук без обработки",
+                    value = if (AudioFx.bypass(a)) "Включено" else "Выключено",
+                    hint = "Обход эквалайзера и эффектов; профиль сохраняется",
                 ) {
-                    PlayerGestures.setAutoResumeEnabled(a, !autoBt)
-                    refreshSheet(); onRefresh()
-                },
-                RowItem(
-                    icon = R.drawable.ic_equalizer,
-                    title = "Bluetooth-сценарии",
-                    value = if (btCount > 0) "$btCount устр." else "Настроить",
-                    hint = "Свой пресет эквалайзера, авто-старт и «Моя аура» для каждой гарнитуры или машины",
-                ) {
-                    openChildSheet(a, dismiss) {
-                        BtScenarios.showSheet(a) { snack(it); onRefresh() }
-                    }
+                    AudioFx.setBypass(a, !AudioFx.bypass(a)); refreshSheet(); onRefresh()
                 },
                 RowItem(
                     icon = R.drawable.ic_music_note,
@@ -465,88 +462,31 @@ object SettingsHub {
                     value = cfCurve.label,
                     hint = cfCurve.hint,
                 ) {
-                    showChoiceSheet(
-                        a,
-                        "Кривая кроссфейда",
-                        CrossfadeCurve.entries.map { it.label to it.hint },
-                        cfCurve.ordinal,
-                    ) { i ->
-                        Settings.setCrossfadeCurve(a, CrossfadeCurve.entries[i])
-                        refreshSheet(); onRefresh()
+                    showChoiceSheet(a, "Кривая кроссфейда", CrossfadeCurve.entries.map { it.label to it.hint }, cfCurve.ordinal) { i ->
+                        Settings.setCrossfadeCurve(a, CrossfadeCurve.entries[i]); refreshSheet(); onRefresh()
                     }
                 },
-                RowItem(
-                    icon = R.drawable.ic_share,
-                    title = "Discord Rich Presence",
-                    value = discordStatus,
-                    hint = "Показывать текущий трек, таймер и строку текста в статусе Discord",
-                ) {
-                    openChildSheet(a, dismiss) {
-                        DiscordPresence.showSheet(a) { snack(it); onRefresh() }
-                    }
-                },
-                RowItem(
-                    icon = R.drawable.ic_skip_next,
-                    title = "Встряхнуть — следующий трек",
-                    value = if (shakeOn) "Включено" else "Выключено",
-                    hint = "Двойное встряхивание телефона переключает трек (с защитой от кармана)",
-                ) {
-                    ShakeToSkip.setEnabled(a, !shakeOn)
-                    refreshSheet(); onRefresh()
-                },
-                RowItem(
-                    icon = R.drawable.ic_schedule,
-                    title = "Эко-режим при заряде < 15%",
-                    value = if (ecoOn) "Включён" else "Выключен",
-                    hint = "При низком заряде отключает живую ауру и подсветку, оставляя чистый звук",
-                ) {
-                    BatteryEcoMode.setAutoEnabled(a, !ecoOn)
-                    refreshSheet(); onRefresh()
-                },
-                RowItem(
-                    icon = R.drawable.ic_ringtone,
-                    title = "Музыкальный будильник",
-                    value = if (alarmOn) AuraAlarm.timeLabel(a) else "Выключен",
-                    hint = "Плавное пробуждение под «Мою ауру» с нарастанием громкости",
-                ) {
-                    openChildSheet(a, dismiss) {
-                        AuraAlarm.showSheet(a) { snack(it); onRefresh() }
-                    }
-                },
+            )
+
+            val behaviorRows = listOf(
                 RowItem(
                     icon = R.drawable.ic_play_arrow,
                     title = "Начало песни",
                     value = sm.label,
                     hint = sm.hint,
                 ) {
-                    showChoiceSheet(
-                        a,
-                        "Начало песни",
-                        Settings.StartMode.entries.map { it.label to it.hint },
-                        sm.ordinal,
-                    ) { i ->
-                        Settings.setStartMode(a, Settings.StartMode.entries[i])
-                        refreshSheet(); onRefresh()
+                    showChoiceSheet(a, "Начало песни", Settings.StartMode.entries.map { it.label to it.hint }, sm.ordinal) { i ->
+                        Settings.setStartMode(a, Settings.StartMode.entries[i]); refreshSheet(); onRefresh()
                     }
                 },
                 RowItem(
                     icon = R.drawable.ic_download,
                     title = "Мгновенный старт",
-                    value = summarizeStatus(
-                        wm.label,
-                        "готово ${HeadCache.count}" + (Warm.left.takeIf { it > 0 }?.let { ", ост. $it" } ?: ""),
-                    ),
+                    value = summarizeStatus(wm.label, "готово ${HeadCache.count}" + (Warm.left.takeIf { it > 0 }?.let { ", ост. $it" } ?: "")),
                     hint = wm.hint,
                 ) {
-                    showChoiceSheet(
-                        a,
-                        "Мгновенный старт",
-                        Settings.Warm.entries.map { it.label to it.hint },
-                        wm.ordinal,
-                    ) { i ->
-                        Settings.setWarm(a, Settings.Warm.entries[i])
-                        Warm.start(a)
-                        refreshSheet(); onRefresh()
+                    showChoiceSheet(a, "Мгновенный старт", Settings.Warm.entries.map { it.label to it.hint }, wm.ordinal) { i ->
+                        Settings.setWarm(a, Settings.Warm.entries[i]); Warm.start(a); refreshSheet(); onRefresh()
                     }
                 },
                 RowItem(
@@ -554,27 +494,67 @@ object SettingsHub {
                     title = "Радио после очереди",
                     value = if (radio) "Да" else "Нет",
                     hint = "Когда песни закончились — дальше играет похожая музыка",
-                ) {
-                    Settings.setRadio(a, !radio)
-                    refreshSheet(); onRefresh()
-                },
+                ) { Settings.setRadio(a, !radio); refreshSheet(); onRefresh() },
+                RowItem(
+                    icon = R.drawable.ic_headphones,
+                    title = "Авто-старт при наушниках",
+                    value = if (autoBt) "Включён" else "Выключен",
+                    hint = "Продолжать музыку при подключении Bluetooth-гарнитуры",
+                ) { PlayerGestures.setAutoResumeEnabled(a, !autoBt); refreshSheet(); onRefresh() },
                 RowItem(
                     icon = R.drawable.ic_equalizer,
-                    title = "Качество музыки",
-                    value = q.label,
-                    hint = q.hint,
-                ) {
-                    showChoiceSheet(
-                        a,
-                        "Качество музыки",
-                        Settings.Quality.entries.map { it.label to it.hint },
-                        q.ordinal,
-                    ) { i ->
-                        Settings.setQuality(a, Settings.Quality.entries[i])
-                        refreshSheet(); onRefresh()
-                    }
-                },
+                    title = "Bluetooth-сценарии",
+                    value = if (btCount > 0) "$btCount устр." else "Настроить",
+                    hint = "Свой пресет эквалайзера и авто-старт для каждой гарнитуры",
+                ) { openChildSheet(a, dismiss) { BtScenarios.showSheet(a) { snack(it); onRefresh() } } },
+                RowItem(
+                    icon = R.drawable.ic_skip_next,
+                    title = "Встряхнуть — следующий трек",
+                    value = if (shakeOn) "Включено" else "Выключено",
+                    hint = "Двойное встряхивание с защитой от случайного срабатывания",
+                ) { ShakeToSkip.setEnabled(a, !shakeOn); refreshSheet(); onRefresh() },
+                RowItem(
+                    icon = R.drawable.ic_schedule,
+                    title = "Эко-режим при заряде < 15%",
+                    value = if (ecoOn) "Включён" else "Выключен",
+                    hint = "Отключает живую ауру на низком заряде, оставляя чистый звук",
+                ) { BatteryEcoMode.setAutoEnabled(a, !ecoOn); refreshSheet(); onRefresh() },
+                RowItem(
+                    icon = R.drawable.ic_ringtone,
+                    title = "Музыкальный будильник",
+                    value = if (alarmOn) AuraAlarm.timeLabel(a) else "Выключен",
+                    hint = "Плавное пробуждение под «Мою ауру»",
+                ) { openChildSheet(a, dismiss) { AuraAlarm.showSheet(a) { snack(it); onRefresh() } } },
+                RowItem(
+                    icon = R.drawable.ic_share,
+                    title = "Discord Rich Presence",
+                    value = discordStatus,
+                    hint = "Текущий трек и таймер в статусе Discord",
+                ) { openChildSheet(a, dismiss) { DiscordPresence.showSheet(a) { snack(it); onRefresh() } } },
             )
+
+            val sourceRows = listOf(
+                RowItem(
+                    icon = R.drawable.ic_link,
+                    title = "Состояние источников",
+                    value = if (Net.vpnActive()) "VPN" else "Без VPN",
+                    hint = "Замеры скорости и доступности площадок на этом телефоне",
+                ) { openChildSheet(a, dismiss) { SoundDesk.showHealth(a) } },
+                RowItem(
+                    icon = R.drawable.ic_link,
+                    title = "Ключи источников",
+                    value = if (keysSet == 0) "Не заданы" else "$keysSet из 3",
+                    hint = "Бесплатные ключи Jamendo, Europeana и Pixabay",
+                ) { openChildSheet(a, dismiss) { showSourceKeysSheet(a, snack) { onRefresh() } } },
+                RowItem(
+                    icon = R.drawable.ic_link,
+                    title = "Серые источники",
+                    value = GreyModules.enabledIds(a).size.let { if (it == 0) "Все выключены" else "Включено: $it" },
+                    hint = "Неофициальные клиенты (выключены по умолчанию)",
+                ) { openChildSheet(a, dismiss) { showGreyModulesSheet(a, snack) { onRefresh() } } },
+            )
+
+            listOf("ЗВУК И КАЧЕСТВО" to soundRows, "ПОВЕДЕНИЕ И ЖЕСТЫ" to behaviorRows, "ИСТОЧНИКИ" to sourceRows)
         }
     }
 
@@ -1020,7 +1000,7 @@ object SettingsHub {
                 RowItem(
                     icon = R.drawable.ic_search,
                     title = "Обновления SoundAura",
-                    value = "10.1",
+                    value = versionSummary.substringBefore(" · ").ifBlank { "Актуальная" },
                     hint = "Канал, история выпусков, копия профиля",
                 ) { openChildSheet(a,dismiss) { ReleaseCheck.show(a) } },
                 RowItem(
@@ -1111,50 +1091,29 @@ object SettingsHub {
     fun showSourceKeysSheet(a: Activity, snack: (String) -> Unit, onSaved: () -> Unit) {
         if (a.isFinishing || a.isDestroyed) return
 
-        val dlg = BottomSheetDialog(a)
-        val onSurface = Ui.TEXT
-        val muted = Ui.MUTED
-        val fontBold = ResourcesCompat.getFont(a, R.font.onest_bold)
+        val (dlg, shellContent) = AuraDesign.sheetShell(
+            a = a,
+            title = "Ключи источников",
+            subtitle = "Ключи бесплатные и хранятся только на этом телефоне. Пустое поле — источник выключен.",
+        )
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)
 
-        val root = LinearLayout(a).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(a.dp(16), 0, a.dp(16), a.dp(20))
-        }
-        root.addView(glassDragHandle(a))
-        root.addView(TextView(a).apply {
-            text = "Ключи источников"
-            textSize = 21f
-            setTextColor(onSurface)
-            if (fontBold != null) typeface = fontBold
-            setPadding(a.dp(6), a.dp(2), a.dp(6), 0)
-        })
-        root.addView(TextView(a).apply {
-            text = "Ключи бесплатные и хранятся только на этом телефоне. " +
-                "Пустое поле — источник выключен, ничего страшного."
-            textSize = 13.5f
-            setTextColor(muted)
-            if (fontReg != null) typeface = fontReg
-            setPadding(a.dp(6), a.dp(3), a.dp(6), a.dp(14))
-        })
-
         val form = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
 
-        // Маленькая кнопка-пилюля, как «Показать» / «Очистить» у токена Discord.
+        // Маленькая кнопка-пилюля 44dp с рябью.
         fun smallButton(label: String, textColor: Int): TextView = TextView(a).apply {
             text = label
-            textSize = 13f
+            textSize = 13.5f
             setTextColor(textColor)
             if (fontMed != null) typeface = fontMed
             gravity = Gravity.CENTER
-            setPadding(a.dp(12), a.dp(9), a.dp(12), a.dp(9))
-            background = GradientDrawable().apply {
-                cornerRadius = a.dp(12).toFloat()
-                setColor(0x1AFFFFFF)
-                setStroke(a.dp(1).coerceAtLeast(1), 0x26FFFFFF)
-            }
+            minHeight = a.dp(44)
+            isClickable = true
+            isFocusable = true
+            setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
+            background = AuraDesign.rippleCard(a, AuraDesign.RADIUS_CONTROL, 0x22FFFFFF, AuraDesign.STROKE_SUBTLE)
         }
 
         /**
@@ -1172,22 +1131,18 @@ object SettingsHub {
             val card = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(a.dp(14), a.dp(14), a.dp(14), a.dp(14))
-                background = GradientDrawable().apply {
-                    cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                    setColor(0xCC120E21.toInt())
-                    setStroke(a.dp(1).coerceAtLeast(1), 0x338B5CF6)
-                }
+                background = AuraDesign.glassCard(a, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
             }
             card.addView(TextView(a).apply {
                 text = title
-                textSize = 15f
-                setTextColor(onSurface)
+                textSize = 15.5f
+                setTextColor(AuraDesign.TEXT_PRIMARY)
                 if (fontSemi != null) typeface = fontSemi
             })
             card.addView(TextView(a).apply {
                 text = hint
-                textSize = 12.5f
-                setTextColor(muted)
+                textSize = 13f
+                setTextColor(AuraDesign.TEXT_SECONDARY)
                 if (fontReg != null) typeface = fontReg
                 setPadding(0, a.dp(3), 0, a.dp(10))
             })
@@ -1307,28 +1262,12 @@ object SettingsHub {
             overScrollMode = View.OVER_SCROLL_NEVER
             addView(form)
         }
-        root.addView(
-            scroll,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
+        val maxH = (a.resources.displayMetrics.heightPixels * 0.58f).toInt()
+        shellContent.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH))
 
-        // Одна кнопка на все три ключа: сохранение кнопкой, как у токена Discord,
-        // а не автосейв при каждом символе.
-        root.addView(TextView(a).apply {
-            text = "Сохранить"
-            textSize = 15.5f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            if (fontSemi != null) typeface = fontSemi
-            setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Aura.VIOLET, Aura.PINK),
-            ).apply { cornerRadius = a.dp(Ui.RADIUS_L).toFloat() }
-            setOnClickListener {
+        // Одна градиентная кнопка сохранения AuraDesign.
+        shellContent.addView(
+            AuraDesign.primaryButton(a, "Сохранить") {
                 Settings.setJamendoClientId(a, jamendoInput.text?.toString().orEmpty())
                 Settings.setEuropeanaApiKey(a, europeanaInput.text?.toString().orEmpty())
                 Settings.setPixabayApiKey(a, pixabayInput.text?.toString().orEmpty())
@@ -1353,22 +1292,11 @@ object SettingsHub {
                       else "Ключи сохранены: включено/задано $set")
                 onSaved()
                 dlg.dismiss()
-            }
-        }, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply { topMargin = a.dp(14) })
-
-        dlg.setContentView(root)
-        dlg.makeGlassSheet(root) {
-            val sheet = dlg.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            if (sheet != null) {
-                BottomSheetBehavior.from(sheet).apply {
-                    skipCollapsed = true
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                }
-            }
-        }
+            },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = a.dp(14)
+            },
+        )
         dlg.show()
     }
 }

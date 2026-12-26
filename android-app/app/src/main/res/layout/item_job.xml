@@ -4,18 +4,18 @@
     android:id="@+id/card"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="2dp"
-    app:cardBackgroundColor="@android:color/transparent"
-    app:cardCornerRadius="12dp"
+    android:layout_marginBottom="10dp"
+    app:cardBackgroundColor="@color/aura_surface_glass"
+    app:cardCornerRadius="18dp"
     app:cardElevation="0dp"
-    app:strokeWidth="0dp">
+    app:strokeColor="@color/aura_stroke_subtle"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="6dp"
-        android:paddingVertical="8dp">
+        android:padding="12dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -72,8 +72,8 @@
                     android:ellipsize="end"
                     android:fontFamily="@font/onest_medium"
                     android:maxLines="1"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp" />
+                    android:textColor="#F8F7FC"
+                    android:textSize="15.5sp" />
 
                 <TextView
                     android:id="@+id/subtitle"
@@ -83,8 +83,8 @@
                     android:ellipsize="end"
                     android:fontFamily="@font/onest_regular"
                     android:maxLines="1"
-                    android:textColor="@color/aura_secondary"
-                    android:textSize="12.5sp" />
+                    android:textColor="#D2CCE0"
+                    android:textSize="13sp" />
             </LinearLayout>
 
         </LinearLayout>
@@ -228,12 +228,11 @@
             app:trackCornerRadius="3dp"
             app:trackThickness="3dp" />
 
-        <!-- Subtle flat divider -->
+        <!-- Скрытый разделитель для совместимости (у карточек своя стеклянная граница). -->
         <View
             android:layout_width="match_parent"
-            android:layout_height="0.75dp"
-            android:layout_marginTop="8dp"
-            android:background="#12FFFFFF"
+            android:layout_height="0dp"
+            android:visibility="gone"
             android:importantForAccessibility="no" />
 
         <!-- Hidden legacy streaming-services row kept intact for findViewById + isVisible safety -->

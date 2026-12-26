@@ -427,9 +427,10 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
                             R.id.nav_settings -> "Опции"
                             else -> it.label
                         } else it.label
-                    setTextColor(0xFFB8B2C8.toInt())
+                    setTextColor(AuraDesign.TEXT_SECONDARY)
                     maxLines = 1
-                    textSize = 11f
+                    textSize = 11.5f
+                    includeFontPadding = false
                     letterSpacing = -0.01f
                     ellipsize = android.text.TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
@@ -468,8 +469,8 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     fun focusSelected() { views[selectedItemId]?.requestFocus() }
 
     private fun paint() {
-        val active = 0xFFE1D5FF.toInt()
-        val idle = 0xFFAFA6BF.toInt()
+        val active = AuraDesign.readableAccent(context)
+        val idle = 0xFFB8B2C8.toInt()
         val animate = isLaidOut && isShown && (android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
         for (it in items) {
             val cell = views[it.id] ?: continue

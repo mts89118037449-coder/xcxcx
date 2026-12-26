@@ -147,7 +147,7 @@ class EqualizerActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(28))
+            setPadding(dp(16), dp(8), dp(16), dp(28))
             setBackgroundColor(Color.TRANSPARENT)
         }
         // MiniBar добавляет нижний отступ для контента, поэтому сверху учитываем только статус-бар.
@@ -178,9 +178,12 @@ class EqualizerActivity : AppCompatActivity() {
 
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(ImageButton(this).apply {
-            setImageResource(R.drawable.ic_arrow_back); setColorFilter(onSurface); background = getDrawable(R.drawable.bg_round_button)
+            setImageResource(R.drawable.ic_arrow_back); setColorFilter(AuraDesign.TEXT_PRIMARY)
+            setBackgroundResource(R.drawable.bg_glass_circle)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
             contentDescription = "Назад"; setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         head.addView(TextView(this).apply {
             text = "Эквалайзер"; textSize = 24f; setTextColor(onSurface)
             typeface = ResourcesCompat.getFont(this@EqualizerActivity, R.font.onest_bold)
@@ -194,10 +197,12 @@ class EqualizerActivity : AppCompatActivity() {
         presetName = TextView(this).apply { textSize = 14f; setTextColor(muted); setPadding(0, dp(14), 0, dp(4)) }
         root.addView(presetName)
 
-        curve = EqCurveView(this).apply { background = getDrawable(R.drawable.bg_card) }
+        curve = EqCurveView(this).apply {
+            background = AuraDesign.glassCard(this@EqualizerActivity, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
+        }
         root.addView(curve, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)).apply { topMargin = dp(6) })
         val labels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(6), dp(4), 0) }
-        AudioFx.LABELS.forEach { l -> labels.addView(TextView(this).apply { text = l; textSize = 11f; setTextColor(muted); gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
+        AudioFx.LABELS.forEach { l -> labels.addView(TextView(this).apply { text = l; textSize = 12f; setTextColor(AuraDesign.TEXT_SECONDARY); typeface = fontMedium; gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
         root.addView(labels)
 
         // Точные барабаны полос: кривая выше — обзор, барабан — шаг ровно 0,5 дБ.
@@ -235,11 +240,7 @@ class EqualizerActivity : AppCompatActivity() {
         tuneCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(Ui.RADIUS_L).toFloat()
-                setColor(0x14FFFFFF)
-                setStroke(dp(1), ContextCompat.getColor(this@EqualizerActivity, R.color.line))
-            }
+            background = AuraDesign.glassCard(this@EqualizerActivity, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
         }
         val tuneHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -253,14 +254,15 @@ class EqualizerActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val resetBtn = TextView(this).apply {
             text = "Сбросить"
-            textSize = 12.5f
+            textSize = 13f
             setTextColor(Color.WHITE)
-            typeface = fontMedium
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            background = GradientDrawable().apply {
-                cornerRadius = dp(12).toFloat()
-                setColor(0x26FFFFFF)
-            }
+            typeface = fontSemibold
+            gravity = Gravity.CENTER
+            minHeight = dp(40)
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = AuraDesign.rippleCard(this@EqualizerActivity, AuraDesign.RADIUS_PILL, 0x26FFFFFF, AuraDesign.STROKE_SUBTLE)
             setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 val mode = activeTuneMode()
@@ -368,12 +370,13 @@ class EqualizerActivity : AppCompatActivity() {
             text = "Пресеты"
             setPadding(0, dp(6), 0, dp(8))
         })
-        root.addView(com.google.android.material.button.MaterialButton(this, null,
-            com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Импорт AutoEq · наушники"
-            isAllCaps = false
-            setOnClickListener { AutoEqImport.show(this@EqualizerActivity) { render() } }
-        })
+        root.addView(
+            AuraDesign.pillButton(this, "Импорт AutoEq · наушники", R.drawable.ic_headphones, active = true) {
+                AutoEqImport.show(this@EqualizerActivity) { render() }
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            }
+        )
         presets = choiceRow()
         root.addView(presets, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -480,12 +483,17 @@ class EqualizerActivity : AppCompatActivity() {
                 text = if (open) "Дополнительные настройки  +" else "Дополнительные настройки  −"
             }
         }
-        root.addView(choiceRow().apply {
-            text="Параметрический EQ  ·  AutoEq   ›"
+        root.addView(AuraDesign.groupLabel(this, "Дополнительно"))
+        val advGroup = AuraDesign.groupContainer(this).apply {
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        advGroup.addView(choiceRow().apply {
+            text = "Параметрический EQ  ·  AutoEq  ›"
             setOnClickListener { Parametric.show(this@EqualizerActivity) { render() } }
-        })
-        root.addView(advancedButton)
-        root.addView(advanced)
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        advGroup.addView(advancedButton, LinearLayout.LayoutParams(-1, -2))
+        advGroup.addView(advanced, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        root.addView(advGroup)
         val container = FrameLayout(this).apply {
             setBackgroundColor(0xFF08070E.toInt())
         }
@@ -603,13 +611,14 @@ class EqualizerActivity : AppCompatActivity() {
     }
 
     private fun choiceRow() = TextView(this).apply {
-        minimumHeight = dp(48)
-        textSize = 16f
-        setTextColor(COSMIC_ON_SURFACE)
+        minimumHeight = dp(54)
+        textSize = 15.5f
+        setTextColor(AuraDesign.TEXT_PRIMARY)
         typeface = ResourcesCompat.getFont(this@EqualizerActivity, R.font.onest_medium)
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(14), dp(10), dp(14), dp(10))
-        background = getDrawable(R.drawable.bg_glass_pill)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        background = AuraDesign.rippleCard(this@EqualizerActivity, AuraDesign.RADIUS_ROW, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
+        isClickable = true
         isFocusable = true
     }
 

@@ -191,6 +191,12 @@ object Rows {
         return row
     }
 
+    /** Чистая подпись кнопки действия в заголовке секции (без дублирования стрелки «›»). */
+    internal fun formatActionLabel(action: String): String {
+        val clean = action.trim().trimEnd('›').trim()
+        return if (clean.isEmpty() || clean == "Слушать") clean else "$clean ›"
+    }
+
     /**
      * Один заголовок секции на всё приложение (главная, поиск, коллекция):
      * раньше у главной был свой, у коллекции свой TextView с другими отступами.
@@ -202,7 +208,7 @@ object Rows {
         }
         row.addView(TextView(act, null, 0, R.style.SectionTitle).apply {
             text = title
-            textSize = 18f
+            textSize = 19f
             letterSpacing = -0.02f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                 topMargin = act.dp(Ui.PAD); bottomMargin = act.dp(8); marginStart = act.dp(2)
@@ -210,20 +216,22 @@ object Rows {
         })
         if (action != null && onAction != null) {
             // «Слушать» — главная кнопка ауры; остальное («Все», «История») — тихая ссылка.
-            val primary = action == "Слушать"
+            val formatted = formatActionLabel(action)
+            val primary = formatted == "Слушать"
             row.addView(MaterialButton(act, null, if (primary) com.google.android.material.R.attr.materialButtonStyle else androidx.appcompat.R.attr.borderlessButtonStyle).apply {
-                text = if (primary) action else "$action ›"
+                text = formatted
                 if (primary) {
                     setIconResource(R.drawable.ic_play_arrow)
                     Aura.primaryButton(this)
                     setPadding(act.dp(14), 0, act.dp(Ui.PAD), 0)
                 } else {
-                    setTextColor(0xFFC084FC.toInt())
-                    setPadding(act.dp(8), 0, act.dp(4), 0)
+                    setTextColor(AuraDesign.readableAccent(act))
+                    textSize = 14f
+                    setPadding(act.dp(10), 0, act.dp(6), 0)
                 }
-                minHeight = act.dp(36); minimumHeight = act.dp(36)
+                minHeight = act.dp(44); minimumHeight = act.dp(44)
                 insetTop = 0; insetBottom = 0
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, act.dp(40)).apply { topMargin = act.dp(12) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, act.dp(44)).apply { topMargin = act.dp(10) }
                 setOnClickListener { onAction() }
             })
         }

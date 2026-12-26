@@ -6,7 +6,7 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:gravity="center_vertical"
-    android:minHeight="62dp"
+    android:minHeight="64dp"
     android:orientation="horizontal"
     android:paddingHorizontal="4dp"
     android:paddingVertical="7dp">
@@ -44,8 +44,8 @@
             android:fontFamily="@font/onest_medium"
             android:maxLines="2"
             android:textAppearance="?attr/textAppearanceTitleSmall"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="15sp" />
+            android:textColor="#F8F7FC"
+            android:textSize="15.5sp" />
 
         <TextView
             android:id="@+id/srSub"
@@ -56,7 +56,7 @@
             android:fontFamily="@font/onest_regular"
             android:maxLines="1"
             android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textColor="#D2CCE0"
             android:textSize="13sp" />
     </LinearLayout>
 
@@ -91,5 +91,5 @@
         app:icon="@drawable/ic_more_horiz"
         app:iconGravity="textStart"
         app:iconPadding="0dp"
-        app:iconTint="?attr/colorOnSurfaceVariant" />
+        app:iconTint="#D2CCE0" />
 </LinearLayout>

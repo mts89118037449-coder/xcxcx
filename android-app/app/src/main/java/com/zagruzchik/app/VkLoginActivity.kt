@@ -65,10 +65,12 @@ class VkLoginActivity : Activity() {
                 else -> 0xFFC9B4FF.toInt()
             }
             setTextColor(if (label.startsWith("Выйти")) tint else Color.WHITE)
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat()
-                setColor(if (accent) 0x332A88FF else 0x0CFFFFFF)
-            }
+            background = AuraDesign.rippleCard(
+                ctx = context,
+                radiusDp = AuraDesign.RADIUS_ROW,
+                fill = if (accent) 0x332A88FF else AuraDesign.SURFACE_GLASS,
+                stroke = if (accent) 0x6660A5FA else AuraDesign.STROKE_SUBTLE,
+            )
             val icon = androidx.core.content.ContextCompat.getDrawable(context, when {
                 label.startsWith("Добавить") -> R.drawable.ic_queue_music
                 label.contains("трек") -> R.drawable.ic_music_note_white
@@ -83,19 +85,42 @@ class VkLoginActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
         VkSource.init(this)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(if (AmoledTheme.isEnabled(context)) Color.BLACK else 0xFF08070E.toInt())
+            setBackgroundColor(if (AmoledTheme.isEnabled(context)) Color.BLACK else AuraDesign.BG_DEEP)
         }
-        root.addView(TextView(this).apply {
-            text = "‹   Музыка ВК"
+        AuraDesign.applySystemBarsPadding(root, applyTop = true, applyBottom = false)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(4))
+        }
+        header.addView(android.widget.ImageButton(this).apply {
+            setImageResource(R.drawable.ic_arrow_back)
+            setColorFilter(AuraDesign.TEXT_PRIMARY)
+            setBackgroundResource(R.drawable.bg_glass_circle)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = "Назад"
             setOnClickListener { finish() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(TextView(this).apply {
+            text = "Музыка ВК"
             textSize = 24f
-            setTextColor(Color.WHITE)
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_semibold)
-            setPadding(dp(18), dp(16), dp(18), 0)
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_bold)
+            letterSpacing = -0.02f
+            setPadding(dp(14), 0, 0, 0)
         })
+        root.addView(header)
         status = TextView(this).apply {
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_regular)
             textSize = 15f; setTextColor(0xFFDFE5FF.toInt())

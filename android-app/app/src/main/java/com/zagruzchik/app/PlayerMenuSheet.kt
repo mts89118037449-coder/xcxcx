@@ -438,7 +438,7 @@ object PlayerMenuSheet {
                 textSize = 13f
                 setTextColor(AuraDesign.TEXT_SECONDARY)
                 typeface = fontReg
-                maxLines = 1
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             labels.addView(statusView)
@@ -484,8 +484,8 @@ object PlayerMenuSheet {
                     textSize = 13.5f
                     typeface = fontSemi
                     gravity = Gravity.CENTER
-                    minHeight = a.dp(38)
-                    setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+                    minHeight = a.dp(42)
+                    setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
                     isClickable = true
                     isFocusable = true
                     setOnClickListener { LiveUpscale.setMode(a, mode); paint() }
@@ -499,8 +499,8 @@ object PlayerMenuSheet {
                     textSize = 13f
                     typeface = fontMed
                     gravity = Gravity.CENTER
-                    minHeight = a.dp(36)
-                    setPadding(a.dp(4), a.dp(5), a.dp(4), a.dp(5))
+                    minHeight = a.dp(42)
+                    setPadding(a.dp(6), a.dp(8), a.dp(6), a.dp(8))
                     isClickable = true
                     isFocusable = true
                     setOnClickListener { LiveUpscale.setStrength(a, value); paint() }
@@ -551,7 +551,7 @@ object PlayerMenuSheet {
                 textSize = 13f
                 setTextColor(AuraDesign.TEXT_SECONDARY)
                 typeface = fontReg
-                maxLines = 1
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }
             labels.addView(statusView)
@@ -603,8 +603,8 @@ object PlayerMenuSheet {
                     textSize = 13.5f
                     typeface = fontSemi
                     gravity = Gravity.CENTER
-                    minHeight = a.dp(38)
-                    setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+                    minHeight = a.dp(42)
+                    setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {

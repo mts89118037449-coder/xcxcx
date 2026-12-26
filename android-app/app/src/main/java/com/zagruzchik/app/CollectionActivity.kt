@@ -211,11 +211,19 @@ class CollectionActivity : AppCompatActivity() {
                     }
                 }
                 tracks = list
-                if (list.isNotEmpty()) content.addView(MaterialButton(this@CollectionActivity).apply {
-                    text="Продолжить альбом похожей музыкой"
-                    isAllCaps=false
-                    setOnClickListener { AuraSettings.extend(this@CollectionActivity,list) }
-                })
+                if (list.isNotEmpty()) content.addView(
+                    AuraDesign.pillButton(
+                        ctx = this@CollectionActivity,
+                        text = "Продолжить альбом похожей музыкой",
+                        iconRes = R.drawable.ic_queue_music,
+                        active = true,
+                    ) { AuraSettings.extend(this@CollectionActivity, list) }.apply {
+                        layoutParams = LinearLayout.LayoutParams(-1, -2).apply {
+                            topMargin = dp(12)
+                            bottomMargin = dp(8)
+                        }
+                    }
+                )
                 showTracks(list, numbered = true)
                 Streams.prefetchMany(list, 6)
             }

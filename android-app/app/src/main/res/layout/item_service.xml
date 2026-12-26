@@ -6,8 +6,11 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="8dp"
-    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-    app:cardCornerRadius="18dp">
+    app:cardBackgroundColor="@color/aura_surface_glass"
+    app:cardCornerRadius="18dp"
+    app:cardElevation="0dp"
+    app:strokeColor="@color/aura_stroke_subtle"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -63,17 +66,19 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/copy"
             style="?attr/materialIconButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:contentDescription="Копировать ссылку"
-            app:icon="@drawable/ic_content_copy" />
+            app:icon="@drawable/ic_content_copy"
+            app:iconTint="#D2CCE0" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/open"
             style="?attr/materialIconButtonStyle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:contentDescription="Открыть"
-            app:icon="@drawable/ic_open_in_new" />
+            app:icon="@drawable/ic_open_in_new"
+            app:iconTint="#D2CCE0" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

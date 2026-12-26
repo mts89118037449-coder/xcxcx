@@ -13,6 +13,32 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 265 (26.12.2026 — единая типографика Onest, полировка всех экранов, меню, кнопок и отступов)
+
+### Типографика, палитра и единая дизайн-система
+- **Шрифты (`values-v28/text_styles.xml`, `styles.xml`, `SongCard.kt`, `LyricsSheet.kt`, `TasteMapSheet.kt`):** убран `@font/unbounded` на Android 9–17 (`TA.TitleLarge` переведён на `@font/onest` weight 700), добавлен единый стиль `ScreenTitle` (`onest_bold`, `26sp`, `-0.025`, тень), все карточки шаринга переведены с `Typeface.DEFAULT_BOLD` на `onest_bold`/`onest_regular`.
+- **Палитра и контраст (`values/colors_m3.xml`, `values-night/colors_m3.xml`, `color/download_tab_*.xml`, `drawable/bg_glass_pill_big.xml`, `values/controls.xml`, `AuraDesign.kt`):** светлая тема `colors_m3.xml` заменена на единую тёмную обсидиановую палитру (`#07060F` / `#F8F7FC` / `#D2CCE0`), `player_control_gap` расширен `6→12dp`, `section_nav_height` `60→62dp`; в `AuraDesign` добавлены `contrastRatio()`, `LayerDrawable` в `sheetBackground()` с мягким свечением сверху от обложки и `divider(startInsetDp = 66)`.
+
+### Шторки, меню и баг-фиксы
+- **`TrackActions.kt`, `QueueSheet.kt`, `SourcePicker.kt`, `LyricsSheet.kt`, `TasteMapSheet.kt`:** `makeGlassSheet()` и `LyricsSheet` теперь учитывают нижний отступ жестовой полосы (`WindowInsetsCompat.Type.navigationBars().bottom`) и отключают системную подложку (`isNavigationBarContrastEnforced = false`); `TrackActions.show()` собран в 4 стеклянные группы с `iconBadge(38/20)` и `minHeight=56dp`, в `ChoiceCards` галочка `✓` вынесена справа без сдвига текста; `QueueSheet` и `SourcePicker` переведены на токены `AuraDesign`, кнопки очереди увеличены до `44dp`, `Toast` заменён на `auraSnack`.
+- **Исправленные баги:**
+  - `LibraryPage.kt`: убран ошибочно попавший вызов `actionLine("↓ Скачано")` / `actionLine("◷ История")` из клика кнопки перемешивания `libShuffleAll`; добавлена `allTabs()` — все 6 вкладок Медиатеки теперь сразу доступны пилюлями `40dp`.
+  - `Rows.kt` (`formatActionLabel`): устранены двойные стрелки «› ›» в заголовках секций (`"Все миксы  ›"`, `"Включить  ›"`, `"Все · 3  ›"`).
+  - `page_music.xml`: убран `layout_marginStart="4dp"` на `releaseCenter` внутри `48dp` `FrameLayout`, который обрезал правый край кнопки.
+  - `np_lyrics.xml`: добавлен `layout_marginEnd="46dp"` на `npLyrPrev`, чтобы длинная строка текста не заходила под кнопку перевода `文A`.
+  - `SettingsHub.kt`: убрана захардкоженная версия `"10.1"` в «О приложении», добавлен `isCompactBadgeValue()` (длинные статусы переносятся под заголовок), `openPlaybackCategory()` разбит на 3 стеклянные группы с короткими подсказками.
+  - `MiniBar.kt` / `MainActivity.kt`: убран устаревший `android.R.drawable.list_selector_background` (`bg_icon_ghost` и `AuraDesign.rippleCard`).
+
+### Все 5 главных и вторичных экранов
+- **Главная, Медиатека, Инструменты, Загрузки, Настройки** (`page_*.xml`, `item_*.xml`, `HomeViews.kt`, `LibraryPage.kt`, `MainActivity.kt`): заменены тусклые серые `#9895A8`/`#6E6A80` на `#D2CCE0` (WCAG AAA ≥ 7:1), единые `minHeight="48dp"` на кнопках в `page_download.xml` и `page_jobs.xml`, стеклянные карточки на всех 8 инструментах и задачах загрузок, векторные иконки авто-подборок вместо растянутого логотипа.
+- **Плеер и вторичные экраны** (`activity_main.xml`, `activity_now_playing_wave.xml`, `np_top_bar.xml`, `NowPlayingActivity.kt`, `PlayerMenuSheet.kt`, `AuraViews.kt`, `EqualizerActivity.kt`, `CollectionActivity.kt`, `ImportActivity.kt`, `TelegramActivity.kt`, `VkLoginActivity.kt`, `CarModeActivity.kt`, `activity_transfer.xml`, `item_service.xml`, `sheet_share.xml`, `item_action.xml`): `miniNext` `48dp`, `langPill` `42×28dp`, кнопки «Назад» `48dp`, `VkLoginActivity` переведён на edge-to-edge, чипы и строки получили единые скругления, отступы и `rippleCard`.
+
+### Верификация build 265
+- **Визуальный аудит (`tools/render_screens_audit.py`):** сгенерированы и просмотрены **9/9 PNG** (`1220×2712`, `01_home.png`..`09_releases_and_taste.png`); по результатам осмотра дополнительно убран дубль `⌄` на кнопке сортировки в `LibraryPage.kt` и добавлен `layout_marginEnd="46dp"` на `npLyrPrev`.
+- **Python layout & smoke тесты (`tools/test_*.py`):** **18/18 OK** (включая проверки отсутствия `@font/unbounded`, `#9895A8`/`#6E6A80`, `list_selector_background`, обрезки `releaseCenter`, `minHeight>=48dp` и контраста `m3_onSurface`).
+- **Gradle JVM тесты (12 наборов, 55/55):** все зелёные (`UiDesign265Test` — 4, `AudioEngine264Test` — 5, `Build263OptimizationTest` — 7, `AudioPipeline262Test` — 3, `PlaybackAndProbe261Test` — 5, `RuSources260Test` — 8, `AudioQuality260Test` — 5, `SecureStoreTest` — 6, `NewReleasesAndTaste260Test` — 5, `Build254Test` — 4, `Build256Test` — 2, `CoreLogicTest.httpShouldBypassVpnRouting` — 1).
+- **APK:** `14.2-build.265` (`versionCode=265`, `arm64-v8a`, `136 МБ`), SHA-256 `0983395cff572264167e24cd4997c2757f03ab0312219440977b24fd6c94deea`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–264 без удаления. Обе модели LavaSR ONNX внутри APK подтверждены (`51 761 958` Б и `4 208 522` Б).
+
 ## Build 264 (26.12.2026 — аудиофильский звуковой движок и true-peak лимитер)
 
 ### Единый float-тракт и мастеринг-лимитер

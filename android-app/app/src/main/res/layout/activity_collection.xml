@@ -151,7 +151,7 @@
                 android:layout_marginTop="18dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="20dp"
+                android:paddingHorizontal="16dp"
                 android:visibility="gone">
 
                 <ImageButton
@@ -161,6 +161,8 @@
                     android:background="@drawable/bg_play_hero"
                     android:contentDescription="Слушать"
                     android:elevation="6dp"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_play_arrow"
                     app:tint="#FF111118" />
 
@@ -171,6 +173,8 @@
                     android:layout_marginStart="12dp"
                     android:background="@drawable/bg_glass_circle"
                     android:contentDescription="Перемешать"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_shuffle"
                     app:tint="#F8F7FC" />
 
@@ -181,6 +185,8 @@
                     android:layout_marginStart="10dp"
                     android:background="@drawable/bg_glass_circle"
                     android:contentDescription="В медиатеку"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
                     android:src="@drawable/ic_favorite_border"
                     android:visibility="gone"
                     app:tint="#F8F7FC" />
@@ -191,18 +197,18 @@
                     android:layout_width="wrap_content"
                     android:layout_height="48dp"
                     android:layout_marginStart="10dp"
-                    android:fontFamily="@font/onest_medium"
+                    android:fontFamily="@font/onest_semibold"
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="Радио"
                     android:textColor="#F8F7FC"
-                    android:textSize="13sp"
+                    android:textSize="13.5sp"
                     android:visibility="gone"
-                    app:backgroundTint="#22FFFFFF"
-                    app:cornerRadius="22dp"
+                    app:backgroundTint="@color/aura_surface_glass"
+                    app:cornerRadius="24dp"
                     app:icon="@drawable/ic_queue_music"
                     app:iconTint="#F8F7FC"
-                    app:strokeColor="#28FFFFFF"
+                    app:strokeColor="@color/aura_stroke_subtle"
                     app:strokeWidth="1dp" />
             </LinearLayout>
 
@@ -222,7 +228,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:paddingHorizontal="20dp" />
+                android:paddingHorizontal="16dp" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 
@@ -241,7 +247,7 @@
             android:layout_height="56dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="12dp">
+            android:paddingHorizontal="16dp">
 
             <ImageButton
                 android:id="@+id/colBack"
@@ -249,6 +255,8 @@
                 android:layout_height="48dp"
                 android:background="@drawable/bg_glass_circle"
                 android:contentDescription="Назад"
+                android:padding="12dp"
+                android:scaleType="centerInside"
                 android:src="@drawable/ic_arrow_back"
                 app:tint="@android:color/white" />
 

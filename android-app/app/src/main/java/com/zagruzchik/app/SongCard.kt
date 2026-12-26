@@ -16,6 +16,7 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import java.io.File
 
 /**
@@ -26,7 +27,9 @@ object SongCard {
     private const val W = 1080
     private const val H = 1350
 
-    fun render(t: Track, cover: Bitmap?, services: List<Service>): Bitmap {
+    fun render(t: Track, cover: Bitmap?, services: List<Service>, ctx: Context? = null): Bitmap {
+        val fontBold = ctx?.let { ResourcesCompat.getFont(it, R.font.onest_bold) } ?: Typeface.DEFAULT_BOLD
+        val fontReg = ctx?.let { ResourcesCompat.getFont(it, R.font.onest_regular) } ?: Typeface.DEFAULT
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
@@ -65,9 +68,9 @@ object SongCard {
 
         // Название и исполнитель.
         var y = coverRect.bottom + 70f
-        y += drawText(c, t.title, y, 66f, Color.WHITE, bold = true, maxLines = 2)
+        y += drawText(c, t.title, y, 66f, Color.WHITE, fontBold, maxLines = 2)
         y += 10f
-        if (t.artist.isNotEmpty()) y += drawText(c, t.artist, y, 44f, Color.argb(210, 255, 255, 255), bold = false, maxLines = 1)
+        if (t.artist.isNotEmpty()) y += drawText(c, t.artist, y, 44f, Color.argb(218, 255, 255, 255), fontReg, maxLines = 1)
 
         // Значки сервисов, где есть песня.
         val shown = services.take(8)
@@ -81,12 +84,12 @@ object SongCard {
             c.drawCircle(x + d / 2, cy, d / 2, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = b.color })
             c.drawText(b.text, x + d / 2, cy + 13f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = b.textColor; textSize = if (b.text.length > 1) 30f else 38f; textAlign = Paint.Align.CENTER
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = fontBold
             })
             x += d + gap
         }
         c.drawText("Ссылки на все сервисы — в сообщении", W / 2f, H - 80f, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(170, 255, 255, 255); textSize = 34f; textAlign = Paint.Align.CENTER
+            color = Color.argb(190, 255, 255, 255); textSize = 34f; textAlign = Paint.Align.CENTER; typeface = fontReg
         })
         return bmp
     }
@@ -96,7 +99,7 @@ object SongCard {
         val text = Transfer.shareText(t, links)
         val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
         val file = File(dir, "song.png")
-        val bmp = render(t, cover, links.map { it.service })
+        val bmp = render(t, cover, links.map { it.service }, ctx)
         try {
             file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         } finally {
@@ -121,9 +124,9 @@ object SongCard {
         }.start()
     }
 
-    private fun drawText(c: Canvas, text: String, y: Float, size: Float, color: Int, bold: Boolean, maxLines: Int): Float {
+    private fun drawText(c: Canvas, text: String, y: Float, size: Float, color: Int, tf: Typeface, maxLines: Int): Float {
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color; textSize = size; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            this.color = color; textSize = size; typeface = tf
         }
         val width = W - 160
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, p, width)

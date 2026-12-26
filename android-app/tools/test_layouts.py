@@ -67,3 +67,58 @@ class LayoutTest(unittest.TestCase):
             ratio = (max(luminance(fg), bg_l) + 0.05) / (min(luminance(fg), bg_l) + 0.05)
             with self.subTest(token=name, ratio=round(ratio, 2)):
                 self.assertGreaterEqual(ratio, 7.0)
+
+    def test_no_unbounded_font_in_resources(self):
+        for path in RES.glob("values*/*.xml"):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(file=str(path.relative_to(RES))):
+                self.assertNotIn("@font/unbounded", text)
+
+    def test_no_low_contrast_grays_in_layouts(self):
+        for path in RES.glob("layout*/*.xml"):
+            text = path.read_text(encoding="utf-8").upper()
+            with self.subTest(file=path.name):
+                self.assertNotIn("#9895A8", text)
+                self.assertNotIn("#6E6A80", text)
+
+    def test_release_center_not_clipped(self):
+        tree = ET.parse(RES / "layout/page_music.xml")
+        btn = tree.find(f".//*[@{ANDROID}id='@+id/releaseCenter']")
+        self.assertIsNotNone(btn)
+        self.assertIsNone(btn.get(ANDROID + "layout_marginStart"))
+
+    def test_m3_on_surface_aaa_contrast(self):
+        def luminance(rgb):
+            def linear(v):
+                c = v / 255.0
+                return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+            return sum(linear(c) * w for c, w in zip(rgb, (0.2126, 0.7152, 0.0722)))
+
+        colors = ET.parse(RES / "values/colors_m3.xml")
+        bg = bytes.fromhex(colors.find("color[@name='m3_background']").text[1:])
+        fg = bytes.fromhex(colors.find("color[@name='m3_onSurface']").text[1:])
+        bg_l, fg_l = luminance(bg), luminance(fg)
+        ratio = (max(fg_l, bg_l) + 0.05) / (min(fg_l, bg_l) + 0.05)
+        self.assertEqual(bg, bytes.fromhex("07060F"))
+        self.assertGreaterEqual(ratio, 7.0)
+
+    def test_min_height_48dp_on_download_and_jobs_buttons(self):
+        for fname in ("page_download.xml", "page_jobs.xml"):
+            tree = ET.parse(RES / "layout" / fname)
+            for node in tree.iter():
+                if not node.tag.endswith("Button"):
+                    continue
+                mh = node.get(ANDROID + "minHeight")
+                lh = node.get(ANDROID + "layout_height")
+                with self.subTest(file=fname, btn=node.get(ANDROID + "id")):
+                    if mh and mh.endswith("dp"):
+                        self.assertGreaterEqual(float(mh[:-2]), 48)
+                    elif lh and lh.endswith("dp"):
+                        self.assertGreaterEqual(float(lh[:-2]), 48)
+
+    def test_no_legacy_list_selector_background(self):
+        java_root = RES.parents[0] / "java"
+        for path in java_root.rglob("*.kt"):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(file=path.name):
+                self.assertNotIn("list_selector_background", text)

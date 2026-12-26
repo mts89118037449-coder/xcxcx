@@ -56,8 +56,18 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:fontFamily="@font/onest_semibold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="48dp"
             android:text="Видео"
-            app:icon="@drawable/ic_movie" />
+            android:textColor="@color/download_tab_text"
+            app:backgroundTint="@color/download_tab_bg"
+            app:cornerRadius="16dp"
+            app:icon="@drawable/ic_movie"
+            app:iconTint="@color/download_tab_text"
+            app:strokeColor="@color/download_tab_stroke"
+            app:strokeWidth="1dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/fmt720"
@@ -65,7 +75,16 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="720p" />
+            android:fontFamily="@font/onest_semibold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="48dp"
+            android:text="720p"
+            android:textColor="@color/download_tab_text"
+            app:backgroundTint="@color/download_tab_bg"
+            app:cornerRadius="16dp"
+            app:strokeColor="@color/download_tab_stroke"
+            app:strokeWidth="1dp" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/fmtMp3"
@@ -73,19 +92,32 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:fontFamily="@font/onest_semibold"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:minHeight="48dp"
             android:text="MP3"
-            app:icon="@drawable/ic_music_note" />
+            android:textColor="@color/download_tab_text"
+            app:backgroundTint="@color/download_tab_bg"
+            app:cornerRadius="16dp"
+            app:icon="@drawable/ic_music_note"
+            app:iconTint="@color/download_tab_text"
+            app:strokeColor="@color/download_tab_stroke"
+            app:strokeWidth="1dp" />
     </com.google.android.material.button.MaterialButtonToggleGroup>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/listen"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
+        android:layout_height="52dp"
         android:layout_marginTop="16dp"
+        android:fontFamily="@font/onest_semibold"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
         android:text="Слушать"
         android:textAppearance="?attr/textAppearanceTitleMedium"
         android:visibility="gone"
-        app:cornerRadius="20dp"
+        app:cornerRadius="22dp"
         app:icon="@drawable/ic_play_arrow"
         app:iconGravity="textStart" />
 
@@ -93,18 +125,25 @@
         android:id="@+id/saveOpenMusic"
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:layout_marginTop="8dp"
-        android:text="Добавить песню в SoundAura" />
+        android:fontFamily="@font/onest_semibold"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:text="Добавить песню в SoundAura"
+        app:cornerRadius="22dp" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/download"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:layout_marginTop="16dp"
+        android:layout_height="52dp"
+        android:layout_marginTop="12dp"
+        android:fontFamily="@font/onest_semibold"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
         android:text="Скачать"
         android:textAppearance="?attr/textAppearanceTitleMedium"
-        app:cornerRadius="20dp"
+        app:cornerRadius="22dp"
         app:icon="@drawable/ic_download"
         app:iconGravity="textStart" />
 
@@ -112,11 +151,14 @@
         android:id="@+id/transfer"
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="48dp"
         android:layout_marginTop="8dp"
+        android:fontFamily="@font/onest_semibold"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
         android:text="Ссылки в других сервисах"
         android:visibility="gone"
-        app:cornerRadius="20dp"
+        app:cornerRadius="22dp"
         app:icon="@drawable/ic_link"
         app:iconGravity="textStart" />
 
@@ -124,11 +166,14 @@
         android:id="@+id/importLib"
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="48dp"
         android:layout_marginTop="8dp"
+        android:fontFamily="@font/onest_semibold"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
         android:text="Перенести в медиатеку"
         android:visibility="gone"
-        app:cornerRadius="20dp"
+        app:cornerRadius="22dp"
         app:icon="@drawable/ic_library_music"
         app:iconGravity="textStart" />
 </LinearLayout>

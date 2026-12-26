@@ -16,22 +16,15 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="18dp"
+            android:paddingHorizontal="16dp"
             android:paddingTop="14dp"
             android:paddingBottom="12dp">
 
             <TextView
+                style="@style/ScreenTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/onest_bold"
-                android:letterSpacing="-0.02"
-                android:text="Инструменты"
-            android:shadowColor="#F006040D"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="7"
-                android:textColor="#F4F4F5"
-                android:textSize="26sp" />
+                android:text="Инструменты" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -66,8 +59,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="18dp"
-            android:paddingTop="14dp"
+            android:paddingHorizontal="16dp"
+            android:paddingTop="10dp"
             android:paddingBottom="28dp">
 
             <!-- Frosted glass pill URL input -->
@@ -102,18 +95,18 @@
                 android:fontFamily="@font/onest_medium"
                 android:insetTop="0dp"
                 android:insetBottom="0dp"
-                android:minHeight="0dp"
+                android:minHeight="48dp"
                 android:paddingHorizontal="18dp"
                 android:text="Вставить из буфера"
                 android:textColor="#F4F4F5"
                 android:textSize="13sp"
-                app:backgroundTint="#1AFFFFFF"
+                app:backgroundTint="@color/aura_surface_glass"
                 app:cornerRadius="22dp"
                 app:icon="@drawable/ic_content_paste"
                 app:iconPadding="8dp"
                 app:iconSize="16dp"
                 app:iconTint="#E879F9"
-                app:strokeColor="#28FFFFFF"
+                app:strokeColor="@color/aura_stroke_subtle"
                 app:strokeWidth="1dp" />
 
             <!-- Результаты поиска по названию -->
@@ -170,14 +163,14 @@
                     android:layout_marginTop="20dp"
                     android:layout_marginBottom="10dp"
                     android:fontFamily="@font/onest_semibold"
-                    android:letterSpacing="0.08"
+                    android:letterSpacing="0.06"
                     android:shadowColor="#E606040D"
                     android:shadowDx="0"
                     android:shadowDy="1"
                     android:shadowRadius="5"
                     android:text="ФОРМАТ И КАЧЕСТВО"
-                    android:textColor="#9895A8"
-                    android:textSize="11.5sp" />
+                    android:textColor="#DCD6EC"
+                    android:textSize="13sp" />
 
                 <com.google.android.material.button.MaterialButtonToggleGroup
                     android:id="@+id/formats"
@@ -191,68 +184,71 @@
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:minHeight="44dp"
+                        android:minHeight="48dp"
                         android:paddingStart="8dp"
                         android:paddingEnd="8dp"
                         android:maxLines="2"
                         android:layout_weight="1"
-                        android:fontFamily="@font/onest_medium"
+                        android:fontFamily="@font/onest_semibold"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="Видео"
-                        android:textColor="#F4F4F5"
-                        android:textSize="13sp"
-                        app:backgroundTint="#14FFFFFF"
-                        app:cornerRadius="18dp"
+                        android:textColor="@color/download_tab_text"
+                        android:textSize="13.5sp"
+                        app:backgroundTint="@color/download_tab_bg"
+                        app:cornerRadius="16dp"
                         app:icon="@drawable/ic_movie"
                         app:iconPadding="4dp"
-                        app:iconSize="14dp"
-                        app:iconTint="#C4B5FD"
-                        app:strokeColor="#2AFFFFFF" />
+                        app:iconSize="16dp"
+                        app:iconTint="@color/download_tab_text"
+                        app:strokeColor="@color/download_tab_stroke"
+                        app:strokeWidth="1dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/fmt720"
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:minHeight="44dp"
+                        android:minHeight="48dp"
                         android:paddingStart="8dp"
                         android:paddingEnd="8dp"
                         android:maxLines="2"
                         android:layout_weight="1"
-                        android:fontFamily="@font/onest_medium"
+                        android:fontFamily="@font/onest_semibold"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="720p"
-                        android:textColor="#F4F4F5"
-                        android:textSize="13sp"
-                        app:backgroundTint="#14FFFFFF"
-                        app:cornerRadius="18dp"
-                        app:strokeColor="#2AFFFFFF" />
+                        android:textColor="@color/download_tab_text"
+                        android:textSize="13.5sp"
+                        app:backgroundTint="@color/download_tab_bg"
+                        app:cornerRadius="16dp"
+                        app:strokeColor="@color/download_tab_stroke"
+                        app:strokeWidth="1dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/fmtMp3"
                         style="?attr/materialButtonOutlinedStyle"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:minHeight="44dp"
+                        android:minHeight="48dp"
                         android:paddingStart="8dp"
                         android:paddingEnd="8dp"
                         android:maxLines="2"
                         android:layout_weight="1"
-                        android:fontFamily="@font/onest_medium"
+                        android:fontFamily="@font/onest_semibold"
                         android:insetTop="0dp"
                         android:insetBottom="0dp"
                         android:text="MP3"
-                        android:textColor="#F4F4F5"
-                        android:textSize="13sp"
-                        app:backgroundTint="#14FFFFFF"
-                        app:cornerRadius="18dp"
+                        android:textColor="@color/download_tab_text"
+                        android:textSize="13.5sp"
+                        app:backgroundTint="@color/download_tab_bg"
+                        app:cornerRadius="16dp"
                         app:icon="@drawable/ic_music_note"
                         app:iconPadding="4dp"
-                        app:iconSize="14dp"
-                        app:iconTint="#FF4D94"
-                        app:strokeColor="#2AFFFFFF" />
+                        app:iconSize="16dp"
+                        app:iconTint="@color/download_tab_text"
+                        app:strokeColor="@color/download_tab_stroke"
+                        app:strokeWidth="1dp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
                 <!-- Full-width vibrant purple-magenta gradient Download CTA (#7C3AED -> #C026D3) -->
@@ -300,13 +296,13 @@
                     android:textColor="#F4F4F5"
                     android:textSize="14sp"
                     android:visibility="gone"
-                    app:backgroundTint="#18FFFFFF"
+                    app:backgroundTint="@color/aura_surface_glass"
                     app:cornerRadius="22dp"
                     app:icon="@drawable/ic_play_arrow"
                     app:iconGravity="textStart"
                     app:iconPadding="8dp"
                     app:iconTint="#FF4D94"
-                    app:strokeColor="#22FFFFFF"
+                    app:strokeColor="@color/aura_stroke_subtle"
                     app:strokeWidth="1dp" />
 
                 <com.google.android.material.button.MaterialButton
@@ -319,16 +315,16 @@
                     android:insetTop="0dp"
                     android:insetBottom="0dp"
                     android:text="Где послушать"
-                    android:textColor="#F4F4F5"
+                    android:textColor="#F8F7FC"
                     android:textSize="14sp"
                     android:visibility="gone"
-                    app:backgroundTint="#18FFFFFF"
+                    app:backgroundTint="@color/aura_surface_glass"
                     app:cornerRadius="22dp"
                     app:icon="@drawable/ic_link"
                     app:iconGravity="textStart"
                     app:iconPadding="8dp"
                     app:iconTint="#C4B5FD"
-                    app:strokeColor="#22FFFFFF"
+                    app:strokeColor="@color/aura_stroke_subtle"
                     app:strokeWidth="1dp" />
 
                 <com.google.android.material.card.MaterialCardView
@@ -388,14 +384,14 @@
                     android:layout_marginTop="24dp"
                     android:layout_marginBottom="10dp"
                     android:fontFamily="@font/onest_semibold"
-                    android:letterSpacing="0.08"
+                    android:letterSpacing="0.06"
                     android:shadowColor="#E606040D"
                     android:shadowDx="0"
                     android:shadowDy="1"
                     android:shadowRadius="5"
                     android:text="ФУНКЦИИ SOUNDAURA"
-                    android:textColor="#9895A8"
-                    android:textSize="11.5sp" />
+                    android:textColor="#DCD6EC"
+                    android:textSize="13sp" />
 
                 <!-- Row 1: Shazam & Release Radar -->
                 <LinearLayout
@@ -411,12 +407,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#26C084FC"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -452,8 +448,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Что играет?"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -463,8 +459,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Распознать (Shazam)"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -479,12 +475,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#2622D3EE"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -520,8 +516,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Радар новинок"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -531,8 +527,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Свежие релизы"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
@@ -552,12 +548,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#26FF4D94"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -593,8 +589,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Совместимость"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -604,8 +600,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Микс 50/50 с другом"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -620,12 +616,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#268B5CF6"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -661,8 +657,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Совместный зал"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -672,8 +668,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Слушать вместе"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
@@ -693,12 +689,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#26F472B6"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -734,8 +730,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Карта вкуса"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -745,8 +741,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Твоя музыкальная ДНК"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -761,12 +757,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#2634D399"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -802,8 +798,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Перенос по QR"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -813,8 +809,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Профиль за 3 сек"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
@@ -834,12 +830,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#26F59E0B"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -875,8 +871,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Будильник"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -886,8 +882,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Под «Мою ауру»"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -902,12 +898,12 @@
                         android:layout_weight="1"
                         android:clickable="true"
                         android:focusable="true"
-                        android:minHeight="84dp"
-                        app:cardBackgroundColor="#0DFFFFFF"
+                        android:minHeight="98dp"
+                        app:cardBackgroundColor="@color/aura_surface_glass"
                         app:cardCornerRadius="20dp"
                         app:cardElevation="0dp"
-                        app:rippleColor="#2638BDF8"
-                        app:strokeWidth="0dp">
+                        app:strokeColor="@color/aura_stroke_subtle"
+                        app:strokeWidth="1dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -943,8 +939,8 @@
                                 android:fontFamily="@font/onest_semibold"
                                 android:maxLines="1"
                                 android:text="Запас в дорогу"
-                                android:textColor="#F4F4F5"
-                                android:textSize="14.5sp" />
+                                android:textColor="#F8F7FC"
+                                android:textSize="15sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -954,8 +950,8 @@
                                 android:fontFamily="@font/onest_regular"
                                 android:maxLines="1"
                                 android:text="Офлайн-подборка"
-                                android:textColor="#9895A8"
-                                android:textSize="11.5sp" />
+                                android:textColor="#D2CCE0"
+                                android:textSize="12.5sp" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
@@ -992,7 +988,7 @@
                             android:fontFamily="@font/onest_regular"
                             android:lineSpacingExtra="2dp"
                             android:text="В YouTube, TikTok, VK, Spotify, Яндекс Музыке и других приложениях нажмите «Поделиться» → «SoundAura»."
-                            android:textColor="#9895A8"
+                            android:textColor="#D2CCE0"
                             android:textSize="12sp" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -1004,7 +1000,7 @@
                     android:fontFamily="@font/onest_regular"
                     android:lineSpacingExtra="3dp"
                     android:text="Видео: YouTube, TikTok, VK, X, Instagram, Snapchat, Яндекс, Дзен, Rutube, файлы Discord.\nМузыка: Spotify, Яндекс Музыка, Apple Music, Deezer, VK, SoundCloud.\nИ ещё ~1800 сайтов."
-                    android:textColor="#6E6A80"
+                    android:textColor="#D2CCE0"
                     android:textSize="12sp"
                     android:visibility="gone" />
             </LinearLayout>

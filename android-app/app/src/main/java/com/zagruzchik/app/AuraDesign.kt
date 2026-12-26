@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.text.TextUtils
@@ -93,6 +94,15 @@ object AuraDesign {
             ?.takeIf { it != 0 }
             ?: runCatching { AuraColors.c3(ctx) }.getOrDefault(FALLBACK_ACCENT_2)
 
+    /** Вычисляет коэффициент контрастности WCAG 2.x между передним и фоновым цветом. */
+    internal fun contrastRatio(fg: Int, bg: Int): Double {
+        val l1 = ColorUtils.calculateLuminance(fg)
+        val l2 = ColorUtils.calculateLuminance(bg)
+        val hi = maxOf(l1, l2)
+        val lo = minOf(l1, l2)
+        return (hi + 0.05) / (lo + 0.05)
+    }
+
     /** Светлая, гарантированно читаемая версия акцента для текста/значений на тёмном стекле. */
     fun readableAccent(ctx: Context): Int =
         ColorUtils.blendARGB(accent(ctx), Color.WHITE, 0.52f)
@@ -130,12 +140,24 @@ object AuraDesign {
         return RippleDrawable(ColorStateList.valueOf(0x22FFFFFF), null, mask)
     }
 
-    /** Фон для нижней шторки (скруглены только верхние углы). */
-    fun sheetBackground(ctx: Context): GradientDrawable = GradientDrawable().apply {
+    /** Фон для нижней шторки: глубокий обсидиан + мягкое верхнее свечение от обложки. */
+    fun sheetBackground(ctx: Context): LayerDrawable {
         val r = ctx.dp(RADIUS_SHEET).toFloat()
-        cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-        setColor(SURFACE_SHEET)
-        setStroke(ctx.dp(1).coerceAtLeast(1), STROKE_SOFT)
+        val radii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        val base = GradientDrawable().apply {
+            cornerRadii = radii
+            setColor(SURFACE_SHEET)
+            setStroke(ctx.dp(1).coerceAtLeast(1), STROKE_SOFT)
+        }
+        val glowColor = ColorUtils.setAlphaComponent(accent(ctx), 0x22)
+        val glow = GradientDrawable().apply {
+            cornerRadii = radii
+            gradientType = GradientDrawable.RADIAL_GRADIENT
+            setGradientCenter(0.5f, 0f)
+            gradientRadius = ctx.dp(240).toFloat()
+            colors = intArrayOf(glowColor, Color.TRANSPARENT)
+        }
+        return LayerDrawable(arrayOf(base, glow))
     }
 
     /** Полоска-хваталка в верхней части нижней шторки. */
@@ -278,7 +300,7 @@ object AuraDesign {
     }
 
     /** Мягкий разделитель между пунктами внутри [groupContainer]. */
-    fun divider(ctx: Context, startInsetDp: Int = 62): View = View(ctx).apply {
+    fun divider(ctx: Context, startInsetDp: Int = 66): View = View(ctx).apply {
         setBackgroundColor(DIVIDER)
         layoutParams = LinearLayout.LayoutParams(-1, ctx.dp(1).coerceAtLeast(1)).apply {
             marginStart = ctx.dp(startInsetDp)

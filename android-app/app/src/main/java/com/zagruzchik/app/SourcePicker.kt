@@ -9,6 +9,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.imageview.ShapeableImageView
+import com.google.android.material.shape.ShapeAppearanceModel
 
 /**
  * Выбор источника песни. Окно открывается сразу и музыку не останавливает: первым стоит источник, откуда песня играет
@@ -17,57 +19,68 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 object SourcePicker {
     fun show(a: Activity, t: Track, onChosen: () -> Unit = {}, fresh: Boolean = false) {
         val live = Streams.live(t, urgent = true, fresh = fresh)
-        val onSurface = 0xFFF4F4F5.toInt()
-        val muted = 0xFFA8A4B8.toInt()
-        val root = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(20), 0, a.dp(20), a.dp(20)) }
+        val root = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(a.dp(AuraDesign.PAD_SCREEN), 0, a.dp(AuraDesign.PAD_SCREEN), a.dp(20))
+        }
         root.addView(glassDragHandle(a))
         root.addView(TextView(a).apply {
             text = t.title
-            textSize = 18f
-            setTextColor(onSurface)
-            typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
-            setPadding(0, 0, 0, a.dp(8))
+            textSize = 20f
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            typeface = ResourcesCompat.getFont(a, R.font.onest_bold)
+            letterSpacing = -0.02f
+            setPadding(a.dp(4), 0, a.dp(4), a.dp(4))
         })
         root.addView(TextView(a).apply {
-            text = listOfNotNull(t.artist.takeIf { it.isNotBlank() },
-
-                t.durationSec.takeIf { it > 0 }?.let { "%d:%02d".format(it / 60, it % 60) }
+            text = listOfNotNull(
+                t.artist.takeIf { it.isNotBlank() },
+                t.durationSec.takeIf { it > 0 }?.let { "%d:%02d".format(it / 60, it % 60) },
             ).joinToString("  ·  ")
-            textSize = 14f
-            setTextColor(muted)
-            setPadding(0, 0, 0, a.dp(14))
+            textSize = 13.5f
+            setTextColor(AuraDesign.TEXT_SECONDARY)
+            typeface = ResourcesCompat.getFont(a, R.font.onest_regular)
+            setPadding(a.dp(4), 0, a.dp(4), a.dp(12))
         })
         val album = News.releases.firstOrNull { r -> r.tracks.any { Library.key(it) == Library.key(t) } }?.album
-        val details = LinearLayout(a).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        details.addView(android.widget.ImageView(a).apply {
+        val details = LinearLayout(a).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
+            background = AuraDesign.glassCard(a, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_ELEVATED, AuraDesign.STROKE_SUBTLE, 1f)
+        }
+        details.addView(ShapeableImageView(a).apply {
             scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(12).toFloat()).build()
             Images.intoTrack(this, t, R.drawable.ph_cover)
-        }, LinearLayout.LayoutParams(a.dp(58), a.dp(58)))
+        }, LinearLayout.LayoutParams(a.dp(54), a.dp(54)))
         details.addView(TextView(a).apply {
             text = listOfNotNull(album?.title, album?.year, Tags.of(t).take(3).joinToString(" · ").ifBlank { null })
                 .joinToString("  ·  ").ifBlank { "Выберите запись ниже" }
             setPadding(a.dp(12), 0, 0, 0)
-            textSize = 14f
-            setTextColor(onSurface)
+            textSize = 13.5f
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            typeface = ResourcesCompat.getFont(a, R.font.onest_medium)
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(details, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(14) })
+        root.addView(details, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(12) })
         if (SoundDesk.playingKey == Library.key(t)) {
             root.addView(TextView(a).apply {
                 val source = SoundDesk.activeSource.takeIf { it.isNotBlank() }
                 text = listOfNotNull(source, SoundDesk.displayedQuality().ifBlank { "Формат пока неизвестен" }).joinToString("  ·  ")
-                typeface = ResourcesCompat.getFont(a,R.font.onest_medium)
+                typeface = ResourcesCompat.getFont(a, R.font.onest_medium)
                 setTextColor(0xFF92EEE2.toInt())
-                textSize = 14f
-                setPadding(a.dp(12),a.dp(12),a.dp(12),a.dp(12))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(0x1431CBB0)
-                    cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
-                }
-            },LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = a.dp(12) })
+                textSize = 13.5f
+                setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+                background = AuraDesign.glassCard(a, AuraDesign.RADIUS_ROW, 0x1A31CBB0, 0x4431CBB0, 1f)
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(12) })
         }
         root.addView(glassDivider(a))
         val rows = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(0, a.dp(4), 0, 0) }
-        val foot = TextView(a).apply { textSize = 13f; setTextColor(muted); setPadding(a.dp(4), a.dp(10), a.dp(4), a.dp(4)) }
+        val foot = TextView(a).apply {
+            textSize = 13f
+            setTextColor(AuraDesign.TEXT_SECONDARY)
+            typeface = ResourcesCompat.getFont(a, R.font.onest_regular)
+            setPadding(a.dp(4), a.dp(10), a.dp(4), a.dp(4))
+        }
         val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; addView(rows); addView(foot) }
         root.addView(ScrollView(a).apply { addView(box) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val dialog = BottomSheetDialog(a)
@@ -78,7 +91,7 @@ object SourcePicker {
             dialog.dismiss()
             if (where == Streams.chosen(t) && where != null) return
             Playback.changeSource(a, t, where, option) {
-                if (!a.isDestroyed) android.widget.Toast.makeText(a, "Источник сейчас недоступен", android.widget.Toast.LENGTH_SHORT).show()
+                if (!a.isDestroyed) a.auraSnack("Источник сейчас недоступен")
             }
             onChosen()
         }

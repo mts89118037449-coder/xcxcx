@@ -91,9 +91,12 @@ class ImportActivity : AppCompatActivity() {
         AuraDesign.applySystemBarsPadding(root, applyTop = true, applyBottom = false)
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(ImageButton(this).apply {
-            setImageResource(R.drawable.ic_arrow_back); setColorFilter(onSurface); background = getDrawable(R.drawable.bg_round_button)
+            setImageResource(R.drawable.ic_arrow_back); setColorFilter(AuraDesign.TEXT_PRIMARY)
+            setBackgroundResource(R.drawable.bg_glass_circle)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
             contentDescription = "Назад"; setOnClickListener { finish() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         root.addView(head)
         root.addView(TextView(this).apply {
             text = "Перенести\nмедиатеку"; textSize = 28f; setTextColor(onSurface); typeface = ResourcesCompat.getFont(this@ImportActivity, R.font.onest_bold)
@@ -107,7 +110,11 @@ class ImportActivity : AppCompatActivity() {
         tiles = GridLayout(this).apply { columnCount = 2 }
         root.addView(tiles, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(18) })
 
-        hint = TextView(this).apply { textSize = 14f; setTextColor(onSurface); setLineSpacing(0f, 1.3f); background = getDrawable(R.drawable.bg_card); setPadding(dp(16), dp(14), dp(16), dp(14)) }
+        hint = TextView(this).apply {
+            textSize = 14f; setTextColor(AuraDesign.TEXT_PRIMARY); setLineSpacing(0f, 1.3f)
+            background = AuraDesign.glassCard(this@ImportActivity, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
         root.addView(hint, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
 
         // Главный путь — без браузера и входа: прямо из приложения сервиса на телефоне.
@@ -157,7 +164,7 @@ class ImportActivity : AppCompatActivity() {
         root.addView(done)
 
         setContentView(androidx.core.widget.NestedScrollView(this).apply {
-            setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface, Color.BLACK))
+            setBackgroundColor(if (AmoledTheme.isEnabled(this@ImportActivity)) Color.BLACK else AuraDesign.BG_DEEP)
             addView(root)
         })
         if (savedInstanceState == null) CoverMotion.enterContent(this)
@@ -198,11 +205,12 @@ class ImportActivity : AppCompatActivity() {
             val cell = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(12), 0, dp(10), 0)
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(Ui.RADIUS_L).toFloat()
-                    setColor(androidx.core.content.ContextCompat.getColor(this@ImportActivity, R.color.card))
-                    if (on) setStroke(dp(2), AuraColors.c2(this@ImportActivity)) else setStroke(dp(1), androidx.core.content.ContextCompat.getColor(this@ImportActivity, R.color.line))
-                }
+                background = AuraDesign.rippleCard(
+                    ctx = this@ImportActivity,
+                    radiusDp = AuraDesign.RADIUS_ROW,
+                    fill = if (on) androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(this@ImportActivity), 0x3C) else AuraDesign.SURFACE_GLASS,
+                    stroke = if (on) AuraColors.c2(this@ImportActivity) else AuraDesign.STROKE_SUBTLE,
+                )
                 isClickable = true; isFocusable = true
                 setOnClickListener { source = s; renderSource() }
             }
@@ -213,10 +221,11 @@ class ImportActivity : AppCompatActivity() {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(badge.color) }
             }, LinearLayout.LayoutParams(dp(30), dp(30)))
             cell.addView(TextView(this).apply {
-                text = s.title; textSize = 14f; setTextColor(onSurface); maxLines = 1
+                text = s.title; textSize = 14f; setTextColor(AuraDesign.TEXT_PRIMARY); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 typeface = ResourcesCompat.getFont(this@ImportActivity, if (on) R.font.onest_semibold else R.font.onest_regular)
                 setPadding(dp(10), 0, 0, 0)
-            })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
             tiles.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
                 width = 0; height = dp(54); setMargins(dp(4), dp(4), dp(4), dp(4))
             })
