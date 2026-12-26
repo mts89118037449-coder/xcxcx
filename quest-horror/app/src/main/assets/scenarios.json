@@ -1,0 +1,1202 @@
+[
+  {
+    "id": "walls",
+    "family": "supernatural",
+    "title": "Кто-то живёт в стенах",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "unspeakable_name",
+    "family": "supernatural",
+    "title": "Имя, которое нельзя произносить",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "previous_tenant",
+    "family": "supernatural",
+    "title": "Предыдущий жилец",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "mirror_room",
+    "family": "supernatural",
+    "title": "Зеркальная комната",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "counting_steps",
+    "family": "supernatural",
+    "title": "Она считает ваши шаги",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "behind_door",
+    "family": "human_threat",
+    "title": "Кто-то стоит за входной дверью",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "no_such_neighbor",
+    "family": "human_threat",
+    "title": "Сосед, которого не существует",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "courier_3am",
+    "family": "human_threat",
+    "title": "Курьер в три часа ночи",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "knows_names",
+    "family": "human_threat",
+    "title": "Он знает ваши имена",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "extra_player",
+    "family": "human_threat",
+    "title": "Лишний игрок",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "rooms_swap",
+    "family": "house_space",
+    "title": "Комнаты меняются местами",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "apartment_grows",
+    "family": "house_space",
+    "title": "Квартира становится больше",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "new_door",
+    "family": "house_space",
+    "title": "Дверь, которой вчера не было",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "house_remembers",
+    "family": "house_space",
+    "title": "Дом запоминает",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "silence_between",
+    "family": "house_space",
+    "title": "Тишина между комнатами",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "untouchable_thing",
+    "family": "cursed_objects",
+    "title": "Вещь, которую нельзя трогать",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "strange_photo",
+    "family": "cursed_objects",
+    "title": "Чужая фотография",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "clocks_backwards",
+    "family": "cursed_objects",
+    "title": "Часы идут назад",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "doll_watches",
+    "family": "cursed_objects",
+    "title": "Кукла смотрит",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "key_no_door",
+    "family": "cursed_objects",
+    "title": "Ключ от несуществующей двери",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "time_loop",
+    "family": "time_memory",
+    "title": "Временная петля",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "played_before",
+    "family": "time_memory",
+    "title": "Вы уже играли в это",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "missing_hour",
+    "family": "time_memory",
+    "title": "Пропавший час",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "false_memory",
+    "family": "time_memory",
+    "title": "Воспоминание, которого не было",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "tomorrow_happened",
+    "family": "time_memory",
+    "title": "Завтра уже случилось",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "phone_listens",
+    "family": "experiments_tech",
+    "title": "Телефон слушает лишнее",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "voice_recording",
+    "family": "experiments_tech",
+    "title": "Запись вашего голоса",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "experiment_13",
+    "family": "experiments_tech",
+    "title": "Эксперимент № 13",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "camera_sees",
+    "family": "experiments_tech",
+    "title": "Камера видит больше",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "signal_empty_room",
+    "family": "experiments_tech",
+    "title": "Сигнал из пустой комнаты",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "house_rules",
+    "family": "rituals",
+    "title": "Правила дома",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "dont_look_peephole",
+    "family": "rituals",
+    "title": "Не смотри в глазок",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "three_knocks",
+    "family": "rituals",
+    "title": "Три стука",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "last_candle",
+    "family": "rituals",
+    "title": "Последняя свеча",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "the_contract",
+    "family": "rituals",
+    "title": "Договор",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "narrator_lies",
+    "family": "psychological",
+    "title": "Рассказчик врёт",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "one_not_real",
+    "family": "psychological",
+    "title": "Один из вас не настоящий",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "you_invented_it",
+    "family": "psychological",
+    "title": "Вы сами это придумали",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "CHOSEN",
+      "MARKED",
+      "LIAR",
+      "KEEPER"
+    ],
+    "taskTypes": [
+      "FIND",
+      "BRING",
+      "COUNT",
+      "RITUAL",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "steps_behind_door",
+      "piano_dissonant",
+      "object_fall"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "fear_by_name",
+    "family": "psychological",
+    "title": "Страх по имени",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "RETURNED",
+      "TRUSTED",
+      "VICTIM",
+      "HEIR"
+    ],
+    "taskTypes": [
+      "SEQUENCE",
+      "RIDDLE",
+      "CHOICE",
+      "SILENCE",
+      "FIND"
+    ],
+    "soundPalette": [
+      "water_drip",
+      "piano_wrong_arpeggio",
+      "floor_creak"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  },
+  {
+    "id": "final_written",
+    "family": "psychological",
+    "title": "Финал уже написан",
+    "secret": "TODO Antigravity: тайна сценария",
+    "roles": [
+      "TRUSTED",
+      "SUSPECT",
+      "MARKED",
+      "WITNESS"
+    ],
+    "taskTypes": [
+      "RIDDLE",
+      "FIND",
+      "SILENCE",
+      "CHOICE",
+      "PERSONAL"
+    ],
+    "soundPalette": [
+      "wall_knock",
+      "piano_dissonant",
+      "string_snap"
+    ],
+    "narratorAttitude": "knows_more_than_says",
+    "finals": [
+      "escaped",
+      "accepted",
+      "replaced"
+    ]
+  }
+]
