@@ -53,9 +53,21 @@ object FramePacing {
     // весь экран, поэтому при игре держим 60 fps, на паузе/в эко — 30.
     const val PLAYING_INTERVAL_NS = 16_666_667L // 60 fps при игре
     const val ECO_INTERVAL_NS = 33_333_333L // 30 fps на паузе и в эко
+    const val VSYNC_TOLERANCE_NS = 2_000_000L // 2 мс допуск джиттера VSync (120 Гц дисплеи)
 
     fun intervalNs(playing: Boolean, eco: Boolean): Long =
         if (eco || !playing) ECO_INTERVAL_NS else PLAYING_INTERVAL_NS
+
+    fun shouldDraw(
+        elapsedNs: Long,
+        targetIntervalNs: Long,
+        animatingTransition: Boolean,
+        eco: Boolean,
+    ): Boolean {
+        if (elapsedNs <= 0L) return true
+        if (animatingTransition && !eco) return true
+        return elapsedNs >= (targetIntervalNs - VSYNC_TOLERANCE_NS).coerceAtLeast(0L)
+    }
 
     // Дым почти до минимума, спираль аналитическая: 2 октавы fbm хватает,
     // шейдер на весь экран остаётся дешёвым для стабильных 60 fps.
@@ -455,7 +467,7 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             }
 
             // В eco-режиме плавно снижаем частоту обновлений (~30fps), не останавливая аврору
-            if (frameTimeNanos - ecoCheckedAt > 1000000000L || ecoCheckedAt == 0L) {
+            if (frameTimeNanos - ecoCheckedAt > 3_000_000_000L || ecoCheckedAt == 0L) {
                 ecoCheckedAt = frameTimeNanos
                 motionScale = when(context.getSharedPreferences("app",0).getInt("motion12",1)) {
                     0 -> 0.56f
@@ -470,7 +482,8 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 playing = playbackIntensityTarget >= 0.5f,
                 eco = isEco,
             )
-            if (lastDrawNanos != 0L && (frameTimeNanos - lastDrawNanos) < frameInterval) {
+            val activeInteraction = flowDurationMs > 0L || touchActive || smoothTouchForce > 0.05f
+            if (lastDrawNanos != 0L && !FramePacing.shouldDraw(frameTimeNanos - lastDrawNanos, frameInterval, activeInteraction, isEco)) {
                 runCatching { Choreographer.getInstance().postFrameCallback(this) }
                 return
             }
@@ -510,42 +523,50 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
             // Smooth playback intensity (1.0 when playing, gentle 0.28 ambient breathing when paused)
             smoothPlaybackIntensity += ((playbackIntensityTarget * motionScale).coerceAtMost(1.22f) - smoothPlaybackIntensity) * smoothingFactor(dt, 4.5f)
 
-            // Sync BeatSink timeline on track switch so note timestamps never stall
-            val tl = runCatching { BeatSink.timeline }.getOrDefault(0L)
-            if (tl != beatTimeline) {
-                beatTimeline = tl
-                lastNoteUs = Long.MIN_VALUE
-            }
-
-            // Read live bands, beat pulse & transient note sparkles from BeatSink
-            val bands = runCatching { BeatSink.bandsNow() }.getOrNull()
-            val beatNow = runCatching { BeatSink.beatNow() }.getOrNull()
-            val bandBass = if (bands != null && bands.size >= 3) bands[0].coerceIn(0f, 1f) else IDLE_BASS
-            val rawBass = maxOf(bandBass, (beatNow ?: 0f) * 1.15f).coerceIn(0f, 1f)
-            val rawMid = if (bands != null && bands.size >= 3)
-                maxOf(bands[1], bands.getOrNull(3) ?: 0f).coerceIn(0f, 1f) else IDLE_MID
-            val rawHigh = if (bands != null && bands.size >= 3) bands[2].coerceIn(0f, 1f) else IDLE_HIGH
-
-            val targetBass = IDLE_BASS + (rawBass - IDLE_BASS) * smoothPlaybackIntensity
-            val targetMid = IDLE_MID + (rawMid - IDLE_MID) * smoothPlaybackIntensity
-            val targetHigh = IDLE_HIGH + (rawHigh - IDLE_HIGH) * smoothPlaybackIntensity
-
-            // Fast-attack (28f), smooth-release (6.5f) audio physics for punchy kick & vocal response
-            smoothBass = attackReleaseStep(smoothBass, targetBass, dt)
-            smoothMid = attackReleaseStep(smoothMid, targetMid, dt)
-            smoothHigh = attackReleaseStep(smoothHigh, targetHigh, dt)
-
-            // Transient crystalline shimmer from BeatSink.notesAfter
-            smoothNote *= exp(-dt * 6.5f)
-            val notes = runCatching { BeatSink.notesAfter(lastNoteUs) }.getOrNull()
-            if (!notes.isNullOrEmpty()) {
-                var maxStrength = 0f
-                for (n in notes) {
-                    if (n.first > lastNoteUs) lastNoteUs = n.first
-                    if (n.third > maxStrength) maxStrength = n.third
+            // На паузе не дёргаем BeatSink: экономим CPU и даём BeatSink.visualActive() корректно уснуть.
+            if (playbackIntensityTarget >= 0.5f) {
+                // Sync BeatSink timeline on track switch so note timestamps never stall
+                val tl = runCatching { BeatSink.timeline }.getOrDefault(0L)
+                if (tl != beatTimeline) {
+                    beatTimeline = tl
+                    lastNoteUs = Long.MIN_VALUE
                 }
-                val noteStrength = (maxStrength * smoothPlaybackIntensity).coerceIn(0f, 1f)
-                smoothNote = maxOf(smoothNote, noteStrength)
+
+                // Read live bands, beat pulse & transient note sparkles from BeatSink
+                val bands = runCatching { BeatSink.bandsNow() }.getOrNull()
+                val beatNow = runCatching { BeatSink.beatNow() }.getOrNull()
+                val bandBass = if (bands != null && bands.size >= 3) bands[0].coerceIn(0f, 1f) else IDLE_BASS
+                val rawBass = maxOf(bandBass, (beatNow ?: 0f) * 1.15f).coerceIn(0f, 1f)
+                val rawMid = if (bands != null && bands.size >= 3)
+                    maxOf(bands[1], bands.getOrNull(3) ?: 0f).coerceIn(0f, 1f) else IDLE_MID
+                val rawHigh = if (bands != null && bands.size >= 3) bands[2].coerceIn(0f, 1f) else IDLE_HIGH
+
+                val targetBass = IDLE_BASS + (rawBass - IDLE_BASS) * smoothPlaybackIntensity
+                val targetMid = IDLE_MID + (rawMid - IDLE_MID) * smoothPlaybackIntensity
+                val targetHigh = IDLE_HIGH + (rawHigh - IDLE_HIGH) * smoothPlaybackIntensity
+
+                // Fast-attack (28f), smooth-release (6.5f) audio physics for punchy kick & vocal response
+                smoothBass = attackReleaseStep(smoothBass, targetBass, dt)
+                smoothMid = attackReleaseStep(smoothMid, targetMid, dt)
+                smoothHigh = attackReleaseStep(smoothHigh, targetHigh, dt)
+
+                // Transient crystalline shimmer from BeatSink.notesAfter
+                smoothNote *= exp(-dt * 6.5f)
+                val notes = runCatching { BeatSink.notesAfter(lastNoteUs) }.getOrNull()
+                if (!notes.isNullOrEmpty()) {
+                    var maxStrength = 0f
+                    for (n in notes) {
+                        if (n.first > lastNoteUs) lastNoteUs = n.first
+                        if (n.third > maxStrength) maxStrength = n.third
+                    }
+                    val noteStrength = (maxStrength * smoothPlaybackIntensity).coerceIn(0f, 1f)
+                    smoothNote = maxOf(smoothNote, noteStrength)
+                }
+            } else {
+                smoothBass = attackReleaseStep(smoothBass, IDLE_BASS, dt)
+                smoothMid = attackReleaseStep(smoothMid, IDLE_MID, dt)
+                smoothHigh = attackReleaseStep(smoothHigh, IDLE_HIGH, dt)
+                smoothNote *= exp(-dt * 6.5f)
             }
             if (smoothNote < 0.001f) smoothNote = 0f
 
@@ -912,6 +933,15 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
         if (visibility == VISIBLE && this.visibility == VISIBLE && isAttachedToWindow) {
+            post { startAnim() }
+        } else {
+            stopAnim()
+        }
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (isVisible && isAttachedToWindow) {
             post { startAnim() }
         } else {
             stopAnim()

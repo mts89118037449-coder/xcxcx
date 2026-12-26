@@ -132,9 +132,9 @@ class PlaybackService : MediaLibraryService() {
         val player = ExoPlayer.Builder(this, renderers.setEnableDecoderFallback(true))
             // «aura://head/…» — начало песни с телефона, продолжение из сети (мгновенный старт); остальное — как обычно.
             .setMediaSourceFactory(MergingFactory(DefaultMediaSourceFactory(this, extractors), directPlain, DefaultMediaSourceFactory(AuraDataSourceFactory(this), extractors), refererFactories, ::refererFactory, seekableFactory))
-            // Build 261: быстрый старт (350 мс Wi-Fi / 600 мс мобильная) без микро-заиканий на РФ-сетях.
+            // Build 263: ещё более отзывчивый старт (250 мс Wi-Fi / 450 мс мобильная) с тем же запасом после ребуфера.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20_000, if (metered) 45_000 else 60_000, if (metered) 600 else 350, if (metered) 2000 else 1200).build())
+                .setBufferDurationsMs(20_000, if (metered) 45_000 else 60_000, if (metered) 450 else 250, if (metered) 2000 else 1200).build())
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
                 true, // ставить на паузу при звонке и других приложениях

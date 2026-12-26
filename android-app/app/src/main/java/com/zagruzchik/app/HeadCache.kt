@@ -44,7 +44,22 @@ object HeadCache {
     private val byId = ConcurrentHashMap<String, Entry>()
     private val pool = Executors.newFixedThreadPool(2)
     private val saver = Executors.newSingleThreadScheduledExecutor()
+    private val saveScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var dirty = false
+
+    internal fun markDirty() {
+        dirty = true
+        if (!::dir.isInitialized) return
+        if (saveScheduled.compareAndSet(false, true)) {
+            saver.schedule({
+                saveScheduled.set(false)
+                if (dirty) {
+                    dirty = false
+                    runCatching { save() }
+                }
+            }, 5, TimeUnit.SECONDS)
+        }
+    }
 
     fun init(ctx: Context) {
         dir = File(ctx.filesDir, "heads").apply { mkdirs() }
@@ -59,7 +74,6 @@ object HeadCache {
                 }
             }
         }
-        saver.scheduleWithFixedDelay({ if (dirty) { dirty = false; runCatching { save() } } }, 5, 5, TimeUnit.SECONDS)
     }
 
     val count get() = byKey.size
@@ -77,13 +91,13 @@ object HeadCache {
 
     fun drop(t: Track) {
         if (!::dir.isInitialized) return
-        byKey.remove(Library.key(t))?.let { byId.remove(it.id); tails.remove(it.id); it.file.delete(); dirty = true }
+        byKey.remove(Library.key(t))?.let { byId.remove(it.id); tails.remove(it.id); it.file.delete(); markDirty() }
     }
 
     /** Убрать сохранённые начала, взятые из источников, подходящих под условие. */
     fun dropWhere(match: (String) -> Boolean) {
         if (!::dir.isInitialized) return
-        byKey.values.filter { match(it.where) }.forEach { e -> byKey.remove(e.key); byId.remove(e.id); tails.remove(e.id); e.file.delete(); dirty = true }
+        byKey.values.filter { match(it.where) }.forEach { e -> byKey.remove(e.key); byId.remove(e.id); tails.remove(e.id); e.file.delete(); markDirty() }
     }
 
     /** Сохранить начало в фоне (песня на экране, только что найдена). */
@@ -180,7 +194,7 @@ object HeadCache {
                     val e = Entry(id, key, t.title, t.artist, t.durationSec, where, s.source, total, n, ext, System.currentTimeMillis())
                     renamed = tmp.renameTo(e.file)
                     if (!renamed) return@withConnection false
-                    byKey[key] = e; byId[id] = e; dirty = true
+                    byKey[key] = e; byId[id] = e; markDirty()
                     if (n < total) { // build 259: и при 200 (LightAudio ломает Range) хвост известен
                         tails[id] = System.currentTimeMillis() to java.util.concurrent.CompletableFuture.completedFuture(s.url)
                     }
@@ -226,7 +240,7 @@ object HeadCache {
 
     /** Начать готовить ссылку на продолжение (если ещё не готовится). */
     @Synchronized fun resolveAsync(e: Entry): Future<String> {
-        e.used = System.currentTimeMillis(); dirty = true
+        e.used = System.currentTimeMillis(); markDirty()
         tails[e.id]?.let { (time, f) -> if (System.currentTimeMillis() - time < TAIL_TTL_MS && !(f.isDone && runCatching { f.get() }.isFailure)) return f }
         val f = pool2.submit<String> {
             val t = e.track

@@ -283,6 +283,12 @@ class EqBarsView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         if (on) post(tick) else { t = 0.6f; invalidate() }
     }
 
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        removeCallbacks(tick)
+        if (isVisible && dancing && isAttachedToWindow) post(tick)
+    }
+
     override fun onDetachedFromWindow() { dancing = false; removeCallbacks(tick); super.onDetachedFromWindow() }
 
     override fun onDraw(canvas: Canvas) {
@@ -332,9 +338,11 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
             val next=items.indexOfFirst { it.id==v }
             glide?.cancel()
             if(isLaidOut && old>=0 && next>=0 && isShown) {
+                val flowDur = FlowTransition.durationMs(old, next)
+                val flowInterp = android.view.animation.PathInterpolator(0.65f, 0f, 0.35f, 1f)
                 glide=android.animation.ValueAnimator.ofFloat(if(marker>=0f) marker else old.toFloat(),next.toFloat()).apply {
-                    duration=Ui.NORMAL
-                    interpolator=Ui.curve()
+                    duration=flowDur
+                    interpolator=flowInterp
                     addUpdateListener { marker=it.animatedValue as Float; invalidate() }
                     start()
                 }
@@ -462,15 +470,37 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     private fun paint() {
         val active = 0xFFE1D5FF.toInt()
         val idle = 0xFFAFA6BF.toInt()
+        val animate = isLaidOut && isShown && (android.os.Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
         for (it in items) {
             val cell = views[it.id] ?: continue
             val on = it.id == selectedItemId
             val icon = cell.getChildAt(0) as ImageView
             val label = cell.getChildAt(1) as TextView
             cell.isSelected = on
-            // Подпись только у активной вкладки (порядок вкладок не меняем — предсказуемость).
-            // INVISIBLE, а не GONE: высота панели не прыгает при переключении.
-            label.visibility = if (on) VISIBLE else INVISIBLE
+            // Подпись только у активной вкладки (INVISIBLE не меняет высоту панели).
+            label.animate().withEndAction(null).cancel()
+            icon.animate().cancel()
+            if (animate) {
+                if (on) {
+                    if (label.visibility != VISIBLE) {
+                        label.alpha = 0f
+                        label.visibility = VISIBLE
+                    }
+                    label.animate().alpha(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+                    icon.animate().scaleX(1.06f).scaleY(1.06f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+                } else {
+                    if (label.visibility == VISIBLE) {
+                        label.animate().alpha(0f).setDuration(Ui.FAST).setInterpolator(Ui.curve())
+                            .withEndAction { label.visibility = INVISIBLE; label.alpha = 1f }.start()
+                    }
+                    icon.animate().scaleX(1f).scaleY(1f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+                }
+            } else {
+                label.visibility = if (on) VISIBLE else INVISIBLE
+                label.alpha = 1f
+                icon.scaleX = if (on) 1.06f else 1f
+                icon.scaleY = if (on) 1.06f else 1f
+            }
             label.setTextColor(if (on) active else idle)
             icon.setColorFilter(if (on) active else idle)
             cell.background = null
@@ -652,6 +682,11 @@ object AuraSkeleton {
                 addUpdateListener { alpha = it.animatedValue as Float }
                 start()
             }
+        }
+
+        override fun onVisibilityAggregated(isVisible: Boolean) {
+            super.onVisibilityAggregated(isVisible)
+            if (isVisible) pulse?.resume() else pulse?.pause()
         }
 
         override fun onDetachedFromWindow() {

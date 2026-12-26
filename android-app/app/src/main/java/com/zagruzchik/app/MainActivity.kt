@@ -50,7 +50,7 @@ class MainActivity : AppCompatActivity() {
             // прибавлялся на каждом замере, и камера уезжала даже на неподвижном телефоне.
             auroraHeader?.nudgeCamera((tx - gyroLastTx) * 0.18f)
             gyroLastTx = tx
-            auroraHeader?.onTouchImpulse(0.5f + tx * 0.3f, 0.5f + ty * 0.3f, 0.25f, true)
+            auroraHeader?.onTouchImpulse(0.5f + tx * 0.3f, 0.5f + ty * 0.3f, 0.22f, false)
         }
     }
     private var lastTouchX = 0f
@@ -82,12 +82,39 @@ class MainActivity : AppCompatActivity() {
 
     // Мини-проигрыватель
     private lateinit var mini: View
+    private val miniTitle by lazy { findViewById<TextView>(R.id.miniTitle) }
+    private val miniArtist by lazy { findViewById<TextView>(R.id.miniArtist) }
+    private val miniLikeBadge by lazy { findViewById<ImageView>(R.id.miniLikeBadge) }
+    private val miniPlay by lazy { findViewById<MaterialButton>(R.id.miniPlay) }
+    private val miniNext by lazy { findViewById<View>(R.id.miniNext) }
+    private val miniCover by lazy { findViewById<com.google.android.material.imageview.ShapeableImageView>(R.id.miniCover) }
+    private val miniGlowView by lazy { findViewById<View>(R.id.miniGlow) }
+    private val miniRing by lazy { findViewById<RingProgressView>(R.id.miniRing) }
+    private val miniProgressLine by lazy { findViewById<AuraProgressLine>(R.id.miniProgressLine) }
+    private val miniFill by lazy { findViewById<AuraMiniFillView>(R.id.miniFill) }
+    private val miniProgressAnim = android.animation.ValueAnimator().apply {
+        duration = 460L
+        interpolator = android.view.animation.LinearInterpolator()
+        addUpdateListener { anim ->
+            if (!MiniBar.isScrubbing(mini)) {
+                val p = anim.animatedValue as Float
+                miniRing.progress = p
+                miniProgressLine.progress = p
+                miniFill.progress = p
+            }
+        }
+    }
+    private var lastMiniProgress = -1f
+    private var miniProgressItem: androidx.media3.common.MediaItem? = null
     private var controller: androidx.media3.session.MediaController? = null
     private val hideMini=Runnable { if (!MiniBar.present(controller)) Ui.collapseToGone(mini) }
     private val miniTicker = object : Runnable {
         override fun run() {
             updateMiniProgress()
-            if (controller?.isPlaying == true && mini.isShown) mini.postDelayed(this, 1000)
+            if (controller?.isPlaying == true && mini.isShown) {
+                val eco = runCatching { BatteryEcoMode.isEcoActive(this@MainActivity) }.getOrDefault(false)
+                mini.postDelayed(this, if (eco) 1000L else 500L)
+            }
         }
     }
     private val playerListener = object : androidx.media3.common.Player.Listener {
@@ -364,6 +391,11 @@ class MainActivity : AppCompatActivity() {
         updateReleaseBadge()
     }
 
+    override fun onPause() {
+        gyroSmoke.stop()
+        super.onPause()
+    }
+
     override fun onStop() {
         gyroSmoke.stop()
         suspendMusicWork()
@@ -375,6 +407,7 @@ class MainActivity : AppCompatActivity() {
         window.decorView.removeCallbacks(libraryRefresh)
         controller?.removeListener(playerListener)
         controller = null
+        miniProgressAnim.cancel()
         mini.removeCallbacks(miniTicker)
         mini.removeCallbacks(hideMini)
         super.onStop()
@@ -1833,26 +1866,26 @@ class MainActivity : AppCompatActivity() {
         if (has) Ui.expandTo(mini, 58) else if (mini.isVisible) mini.postDelayed(hideMini, 180)
         if (!has || c == null) return
         val m = c.mediaMetadata
-        findViewById<TextView>(R.id.miniTitle).apply {
+        miniTitle.apply {
             val name=m.title ?: "Без названия"
             if(!android.text.TextUtils.equals(text,name)) text=name
         }
         if (!MiniBar.isScrubbing(mini)) {
             val sub=listOfNotNull(m.artist,m.albumTitle).joinToString(" · ")
-            findViewById<TextView>(R.id.miniArtist).apply { if(text.toString()!=sub) text=sub }
+            miniArtist.apply { if(text.toString()!=sub) text=sub }
         }
-        findViewById<ImageView>(R.id.miniLikeBadge).apply {
+        miniLikeBadge.apply {
             val t = Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(), cover = m.artworkUri?.toString())
             val saved = t.title.isNotBlank() && Library.isSaved(t)
             setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
             imageTintList = android.content.res.ColorStateList.valueOf(if (saved) Aura.PINK else 0xFFFFFFFF.toInt())
         }
-        findViewById<MaterialButton>(R.id.miniPlay).apply {
+        miniPlay.apply {
             setIconResource(if (c.isPlaying) R.drawable.ic_pause else R.drawable.ic_play_arrow)
             contentDescription = if (c.isPlaying) "Пауза" else "Играть"
         }
-        findViewById<View>(R.id.miniNext).visibility = if(Playback.hasNext(c)) View.VISIBLE else View.INVISIBLE
-        val cover = findViewById<com.google.android.material.imageview.ShapeableImageView>(R.id.miniCover)
+        miniNext.visibility = if(Playback.hasNext(c)) View.VISIBLE else View.INVISIBLE
+        val cover = miniCover
         // Обложка LightAudio с логотипом не показывается: донор или плейсхолдер.
         val isLightAudio = m.extras?.getString(Playback.X_SOURCE)?.startsWith("LightAudio") == true
         val art = if (isLightAudio) null else m.artworkData
@@ -1873,23 +1906,37 @@ class MainActivity : AppCompatActivity() {
             }
         }
         updateMiniProgress()
-        if (c.isPlaying && mini.isShown) mini.postDelayed(miniTicker, 1000)
+        if (c.isPlaying && mini.isShown) {
+            val eco = runCatching { BatteryEcoMode.isEcoActive(this) }.getOrDefault(false)
+            mini.postDelayed(miniTicker, if (eco) 1000L else 500L)
+        } else {
+            miniProgressAnim.cancel()
+        }
     }
 
     private var miniCoverKey: String? = null
 
     /** Слева в мини-плеере — мягкое свечение в цвет обложки + синхронизация палитры верхней авроры. */
     private fun miniGlow(b: android.graphics.Bitmap?) {
-        val glow = findViewById<View>(R.id.miniGlow)
+        val glow = miniGlowView
         if (b == null) { glow.background = null; return }
-        val palette = Images.auroraPalette(b) // build 257: все шесть цветов
-        CosmicAuroraHeaderView.setActiveCoverColors(palette)
-        val c = androidx.core.graphics.ColorUtils.setAlphaComponent(palette[0], 0x80)
-        glow.background = android.graphics.drawable.GradientDrawable().apply {
-            gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
-            gradientRadius = dp(110).toFloat()
-            setGradientCenter(0.15f, 0.5f)
-            colors = intArrayOf(c, android.graphics.Color.TRANSPARENT)
+        fun applyPalette(palette: IntArray) {
+            CosmicAuroraHeaderView.setActiveCoverColors(palette)
+            val c = androidx.core.graphics.ColorUtils.setAlphaComponent(palette[0], 0x80)
+            glow.background = android.graphics.drawable.GradientDrawable().apply {
+                gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = dp(110).toFloat()
+                setGradientCenter(0.15f, 0.5f)
+                colors = intArrayOf(c, android.graphics.Color.TRANSPARENT)
+            }
+        }
+        Images.cachedAuroraPalette(b)?.let { applyPalette(it); return }
+        val expectedKey = miniCoverKey
+        thread(name = "mini-palette") {
+            val palette = runCatching { Images.auroraPalette(b) }.getOrNull() ?: return@thread
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && miniCoverKey == expectedKey) applyPalette(palette)
+            }
         }
     }
 
@@ -1897,10 +1944,20 @@ class MainActivity : AppCompatActivity() {
         if (MiniBar.isScrubbing(mini)) return
         val c = controller ?: return
         val d = Playback.duration(c)
-        val p = if (d > 0) Playback.position(c).toFloat() / d else 0f
-        findViewById<RingProgressView>(R.id.miniRing).progress = p
-        findViewById<AuraProgressLine>(R.id.miniProgressLine).progress = p
-        findViewById<AuraMiniFillView>(R.id.miniFill).progress = p
+        val p = if (d > 0) (Playback.position(c).toFloat() / d).coerceIn(0f, 1f) else 0f
+        val item = c.currentMediaItem
+        val smooth = c.isPlaying && item == miniProgressItem && p > lastMiniProgress && (p - lastMiniProgress) < 0.08f
+        miniProgressItem = item
+        lastMiniProgress = p
+        miniProgressAnim.cancel()
+        if (smooth) {
+            miniProgressAnim.setFloatValues(miniProgressLine.progress, p)
+            miniProgressAnim.start()
+        } else {
+            miniRing.progress = p
+            miniProgressLine.progress = p
+            miniFill.progress = p
+        }
     }
 
     private fun open(job: Job) {

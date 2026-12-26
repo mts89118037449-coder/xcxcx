@@ -13,6 +13,33 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 263 (26.12.2026 — плавность 120 Гц, экономия батареи и мгновенный старт)
+
+### Батарея и фоновая нагрузка
+- **`LiveUpscale.kt`:** `LiveUpscaleProcessor.workerLoop()` переведён с busy-polling `Thread.sleep(30)` / `sleep(600)` на ожидание на `workLock.wait()` (`0` пробуждений/с и `0.0%` CPU на паузе, стопе, в lossless и эко-режиме); добавлен авто-байпас при активном `BatteryEcoMode`.
+- **`HeadCache.kt`:** вечный 5-секундный `scheduleWithFixedDelay` заменён на одноразовый отложенный сброс по требованию (`markDirty()` + `AtomicBoolean`).
+- **`BatteryEcoMode.kt`:** добавлено потокобезопасное кэширование `batteryStatus()` и `isAutoEnabled()` на `30 с` (убран синхронный Binder IPC на каждом кадре UI).
+- **`BeatSink.kt`:** добавлен `shouldAnalyze()` — после сбора достаточного портрета трека (`windows >= 1600 && beats >= 32`, либо `2400` окон) при выключенном экране по-семпловый IIR-анализ пропускается и мгновенно возобновляется при появлении экрана.
+- **`HomeViews.kt` (`AuraRingBannerView`):** исправлен скрытый рендер 30 fps на других вкладках и вне видимой области (`isShown`, `hasWindowFocus()`, `getLocalVisibleRect()`, `onVisibilityAggregated`, в эко-режиме `50 мс`).
+- **`MainActivity.kt` (`GyroSmoke`) / `AuraViews.kt` (`EqBarsView`, `AuraSkeleton`):** `GyroSmoke` останавливается в `onPause()` и больше не залипает `touchActive = true`; `EqBarsView` и `AuraSkeleton` уважают `onVisibilityAggregated()`.
+
+### Скорость старта и переключения треков
+- **`MusicSearch.kt`:** двуволной поиск — в Волну 1 (на `t = 0 мс`) входят быстрые РФ-каталоги (`Hitmotop`, `Lmusic`, `Muzmo`, `Muzofond`, `Muzsky`, `Hitplayer`, `Muzok`, `Zaycev`, `LightAudio`), личные и включённые серые источники на телефоне; резервные/зарубежные/медленные площадки (`Mp3uk`, `Mp3krol`, `Muzrecord`, `Audius`, `Jamendo`, `Incompetech`, `PeerTube`, `Newgrounds`, `OC ReMix`, `Library of Congress`, `RadioBrowser`, `SomaFM`, `Europeana`, `PixabayMusic`, `NTS`, `Yandex`, `yt-dlp`, `startSpare()`) ушли во Волну 2 (`startSlow`, `slowDelayMs = 1600 мс`, либо при полном завершении Волны 1 без попадания). В ветке «Показать все источники» (`collect != null`) по-прежнему опрашиваются все площадки сразу.
+- **`MusicSearch.kt` (баг-фиксы):** исправлен преждевременный старт медленной волны при пустом `fastPriority` (`emptyList().all { it.isDone }`); добавлен `continue` после запуска непустой Волны 2 (чтобы уже завершённые `Future` не терялись на `break`); `launchHitmotop` не отправляет источник в cooldown из-за SSL-ошибки одного зеркала, если другое ответило чисто; `resolvedCached` мгновенно возвращает свежую (`< 30 мин`) не-Zaycev ссылку без синхронного `Http.probeAudio`; `Streams.touch()` дополнительно прогревает `SeekableStreamDataSource.prefetch`.
+- **`SeekableStreamDataSource.kt` / `MediaCache.kt` / `Playback.kt`:** убрана двойная параллельная закачка того же MP3 (`MediaCache.download` забирает готовый файл через `SeekableStreamDataSource.awaitCompletedFile` без повторного HTTP GET); добавлен `SeekableStreamDataSource.prefetch()` перед стартом и для следующего трека в `queueItem()`; `upgradeToCachedIfUnseekable()` не прерывает воспроизведение, если поток уже идёт через `SeekableStreamDataSource` и перематывается.
+- **`PlaybackService.kt`:** `bufferForPlaybackMs` в `DefaultLoadControl` снижен с `350 / 600` до `250 / 450` мс (Wi-Fi / мобильная) при том же запасе после ребуфера (`1200 / 2000` мс).
+
+### Плавность и полировка UI (120 Гц)
+- **`CosmicAuroraHeaderView.kt`:** добавлены `VSYNC_TOLERANCE_NS = 2 мс` и `FramePacing.shouldDraw()` (стабильные 60 fps без падений на 120 Гц и мгновенный отклик на переходах/касаниях при `!eco`); проверка эко-режима раз в `3 с`; на паузе `BeatSink` не опрашивается; добавлен `onVisibilityAggregated()`.
+- **`Images.kt`:** кэш `auroraPalette(Bitmap)` по идентичности Bitmap (`WeakHashMap`) + `cachedAuroraPalette()`.
+- **`NowPlayingActivity.kt`:** кэширование views/цветов/`discRotates` и diffing в `render()`; `disc()` не копирует квадратный Bitmap; вычисление палитры `paintBackground()` вынесено в `paletteExecutor` (и не создаёт `GradientDrawable` при скрытом `npBackground`); добавлены `Ui.curve()` и `.withLayer()` в `fadeIn`/`applyCover`/`flipDisc`.
+- **`AuraViews.kt` (`PillNav`) / `UiMotion.kt` / `MainActivity.kt`:** `PillNav` синхронизирует скольжение с `FlowTransition` (`PathInterpolator(0.65, 0, 0.35, 1)`) и плавно анимирует подпись/масштаб иконки без прыжка высоты; в `Ui.expandTo`/`collapseToGone` отменяются конкурирующие анимации высоты; в `MainActivity` закэшированы views мини-плеера, добавлена плавная интерполяция прогресса `miniProgressAnim` и асинхронный `miniGlow`.
+
+### Верификация build 263
+- **Gradle JVM тесты (10 наборов, 46/46):** зелёные, включая новый `Build263OptimizationTest` (в том числе поймал и закрыл баг потери завершённого `Future` из Волны 2 в `awaitStream`), `AudioPipeline262Test`, `PlaybackAndProbe261Test`, `RuSources260Test`, `AudioQuality260Test`, `SecureStoreTest`, `NewReleasesAndTaste260Test`, `Build254Test`, `Build256Test`, `CoreLogicTest.httpShouldBypassVpnRouting`.
+- **Python layout & smoke тесты:** **12/12 OK** (`PYTHONDONTWRITEBYTECODE=1`).
+- **APK:** `14.2-build.263` (`versionCode=263`, `arm64-v8a`, `136 МБ`), SHA-256 `6c354ec8f103a6475ad5388db908b7acd0d4a4d561fb269071de401ec8eddd62`, подписан ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260/261/262 без удаления. Обе модели LavaSR ONNX внутри APK подтверждены (`51 761 958` Б и `4 208 522` Б).
+
 ## Build 262 (26.12.2026 — хотфикс краша аудиоцепочки Media3 `The source buffer is this buffer`)
 
 ### Точная причина из журнала устройства (`AppLog`, Android 17 / `2511FPC34G`, build 261)

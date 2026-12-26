@@ -363,8 +363,14 @@ object Images {
         return extractCoverPalette(px)
     }
 
+    // Кэш палитры по идентичности Bitmap: не пересканируем обложку повторно на UI-потоке.
+    private val paletteCache = java.util.WeakHashMap<Bitmap, IntArray>()
+
+    internal fun cachedAuroraPalette(b: Bitmap): IntArray? = synchronized(paletteCache) { paletteCache[b] }
+
     /** Цвета авроры в порядке доли на обложке. Монохром сохраняет нейтральный тон. */
     fun auroraPalette(b: Bitmap): IntArray {
+        synchronized(paletteCache) { paletteCache[b] }?.let { return it }
         // Build 257: до шести цветов обложки. Цветов мало — добиваем
         // сероватым и фирменным фиолетовым, а не дублем первого (Danil:
         // чёрный+красный+белый прожектор давал только красные лучи).
@@ -395,7 +401,9 @@ object Images {
         // фиолетовый, который топил акцент на нейтральной обложке.
         val fallbacks = if (accent != null) intArrayOf(0xFF9B97AC.toInt(), mixGray(accent,0.55f), mixGray(accent,0.3f), 0xFF6B7280.toInt(), mixGray(accent,0.7f))
             else intArrayOf(0xFF9B97AC.toInt(), Ui.VIOLET, 0xFFC4B5FD.toInt(), 0xFF6B7280.toInt(), Ui.VIOLET)
-        return IntArray(6) { i -> ordered.getOrElse(i) { if (i == 0) first else fallbacks[i - 1] } }
+        return IntArray(6) { i -> ordered.getOrElse(i) { if (i == 0) first else fallbacks[i - 1] } }.also { result ->
+            synchronized(paletteCache) { paletteCache[b] = result }
+        }
     }
 
     /** Основной цвет картинки (по площади, без грязного смешивания противоположных цветов) — для фона плеера. */

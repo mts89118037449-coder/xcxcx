@@ -49,6 +49,29 @@ class NowPlayingActivity : AppCompatActivity() {
     private var requestedCatalogCover: String? = null
     private var catalogCover: String? = null
     private var emptyCoverTrack: String? = null
+    private val npLike by lazy { findViewById<ImageView>(R.id.npLike) }
+    private val npPrev by lazy { findViewById<View>(R.id.npPrev) }
+    private val npShare by lazy { findViewById<View>(R.id.npShare) }
+    private val npHeader by lazy { findViewById<TextView>(R.id.npHeader) }
+    private val npSpinner by lazy { findViewById<View>(R.id.npSpinner) }
+    private val npEq by lazy { findViewById<EqBarsView>(R.id.npEq) }
+    private val npLyricsPeek by lazy { findViewById<View>(R.id.npLyricsPeek) }
+    private val npLyrPrev by lazy { findViewById<TextView>(R.id.npLyrPrev) }
+    private val npLyrNow by lazy { findViewById<TextView>(R.id.npLyrNow) }
+    private val npLyrNext by lazy { findViewById<TextView>(R.id.npLyrNext) }
+    private val npBackground by lazy { findViewById<View?>(R.id.npBackground) }
+    private val likeIdleTint by lazy {
+        MaterialColors.getColor(this, M.attr.colorOnSurface, 0xFFF4F4F5.toInt())
+    }
+    private val surfaceColor by lazy { MaterialColors.getColor(cover, M.attr.colorSurface) }
+    private val discRotates by lazy { CoverStyle.current(this).rotatesDisc }
+    private val paletteExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var lastRenderedTitle: String? = null
+    private var lastRenderedArtistKey: String? = null
+    private var lastRenderedHeader: String? = null
+    private var lastRenderedSaved: Boolean? = null
+    private var lastRenderedLikeEnabled: Boolean? = null
+    private var lastRenderedPlayRequested: Boolean? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -594,6 +617,7 @@ class NowPlayingActivity : AppCompatActivity() {
     override fun onDestroy() {
         updateDiscSpin(false,true)
         if (::glow.isInitialized) glow.stop()
+        paletteExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -609,7 +633,7 @@ class NowPlayingActivity : AppCompatActivity() {
         playerAurora?.setPlaybackIntensity(false)
         coverStyleOverlay?.setPlaying(false)
         discBack.pulse = 0f
-        findViewById<EqBarsView>(R.id.npEq).playing(false)
+        npEq.playing(false)
         super.onStop()
     }
 
@@ -633,14 +657,14 @@ class NowPlayingActivity : AppCompatActivity() {
             lyricsKey = null
             lyrics = null
             translatedLyrics = null
-            findViewById<View>(R.id.npLyricsPeek).isVisible = false
+            npLyricsPeek.isVisible = false
             return
         }
         val key = Library.key(t)
         if (key == lyricsKey) return
         lyricsKey = key; lyrics = null; translatedLyrics = null; translatingKey = null; lyricLine = -2
         lyricsInRu = LyricsTranslator.isEnabledInPlayer(this)
-        findViewById<View>(R.id.npLyricsPeek).isVisible = false
+        npLyricsPeek.isVisible = false
         Thread {
             val r = runCatching { Lyrics.find(t) }.getOrNull()
             val tr = if (r != null && r.synced.isNotEmpty() && LyricsTranslator.isEnabledInPlayer(this)) {
@@ -657,7 +681,7 @@ class NowPlayingActivity : AppCompatActivity() {
     }
 
     private fun updateLyrics() {
-        val peek = findViewById<View>(R.id.npLyricsPeek)
+        val peek = npLyricsPeek
         val r = lyrics
         val c = controller
         val preview = extras()?.getBoolean(Playback.X_PREVIEW) == true
@@ -667,9 +691,9 @@ class NowPlayingActivity : AppCompatActivity() {
             lyricLine = -2
             return
         }
-        val prev = findViewById<TextView>(R.id.npLyrPrev)
-        val now = findViewById<TextView>(R.id.npLyrNow)
-        val next = findViewById<TextView>(R.id.npLyrNext)
+        val prev = npLyrPrev
+        val now = npLyrNow
+        val next = npLyrNext
         // Если у песни нет LRC-таймкодов — автоматически раскладываем обычный текст по длительности трека!
         val baseLines = if (r.synced.isNotEmpty()) r.synced else {
             val durMs = Playback.duration(c).takeIf { it > 10_000L } ?: 180_000L
@@ -758,20 +782,21 @@ class NowPlayingActivity : AppCompatActivity() {
         val p = Playback.Pending
         val track = currentTrack()
         val saved = track?.let(Library::isSaved) == true
-        val likeIdleTint = com.google.android.material.color.MaterialColors.getColor(
-            this, com.google.android.material.R.attr.colorOnSurface, 0xFFF4F4F5.toInt()
-        )
-        findViewById<ImageView>(R.id.npLike).apply {
-            isEnabled = track != null
-            setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
-            imageTintList = android.content.res.ColorStateList.valueOf(if (saved) Aura.PINK else likeIdleTint)
-            contentDescription = if (saved) "Убрать из любимого" else "В любимое"
+        val likeEnabled = track != null
+        if (lastRenderedSaved != saved || lastRenderedLikeEnabled != likeEnabled) {
+            lastRenderedSaved = saved
+            lastRenderedLikeEnabled = likeEnabled
+            npLike.isEnabled = likeEnabled
+            npLike.setImageResource(if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            npLike.imageTintList = android.content.res.ColorStateList.valueOf(if (saved) Aura.PINK else likeIdleTint)
+            npLike.contentDescription = if (saved) "Убрать из любимого" else "В любимое"
         }
-        findViewById<View>(R.id.npPrev).isEnabled = c != null && (Playback.hasPrevious(c) || c.currentPosition > 4_000L)
-        findViewById<View>(R.id.npShare).isEnabled = track != null
-        loading.isVisible = pending
+        val prevEnabled = c != null && (Playback.hasPrevious(c) || c.currentPosition > 4_000L)
+        if (npPrev.isEnabled != prevEnabled) npPrev.isEnabled = prevEnabled
+        if (npShare.isEnabled != likeEnabled) npShare.isEnabled = likeEnabled
+        if (loading.isVisible != pending) loading.isVisible = pending
         if (pending || extras()?.getBoolean(Playback.X_PREVIEW) == true) {
-            findViewById<View>(R.id.npLyricsPeek).isVisible = false
+            if (npLyricsPeek.isVisible) npLyricsPeek.isVisible = false
             lyricLine = -2
         }
         // Сменилась песня — название, исполнитель и обложка мягко проявляются, а не подменяются рывком.
@@ -784,41 +809,69 @@ class NowPlayingActivity : AppCompatActivity() {
         }
         if (pending) {
             val t = p.track!!
-            title.text = t.title
-            ArtistUtils.setArtistLinks(artist, t.artist, t.title)
-            source.text = if (p.error != null) "Недоступно" else ""
+            if (lastRenderedTitle != t.title) {
+                lastRenderedTitle = t.title
+                title.text = t.title
+            }
+            val artistKey = "${t.artist}|${t.title}|"
+            if (lastRenderedArtistKey != artistKey) {
+                lastRenderedArtistKey = artistKey
+                ArtistUtils.setArtistLinks(artist, t.artist, t.title)
+            }
+            val srcText = if (p.error != null) "Недоступно" else ""
+            if (source.text.toString() != srcText) source.text = srcText
             source.isVisible = p.error != null
-            status.text = if (p.error != null) "Недоступно" + (if (p.error!!.startsWith("Включаю следующую")) " · следующая" else "") else "Загрузка…"
-            findViewById<TextView>(R.id.npHeader).text = "Сейчас играет"
-            findViewById<View>(R.id.npSpinner).isVisible = p.error == null
-            retry.isVisible = p.error != null
+            val stText = if (p.error != null) "Недоступно" + (if (p.error!!.startsWith("Включаю следующую")) " · следующая" else "") else "Загрузка…"
+            if (status.text.toString() != stText) status.text = stText
+            val hdr = "Сейчас играет"
+            if (lastRenderedHeader != hdr) {
+                lastRenderedHeader = hdr
+                npHeader.text = hdr
+            }
+            val showSpinner = p.error == null
+            if (npSpinner.isVisible != showSpinner) npSpinner.isVisible = showSpinner
+            if (retry.isVisible != !showSpinner) retry.isVisible = !showSpinner
             setCover(t.cover ?: LinkCache.get(t)?.track?.cover, null)
         } else if (c != null && c.mediaItemCount > 0) {
             val m = c.mediaMetadata
             val titleStr = m.title?.toString() ?: "Без названия"
-            title.text = titleStr
-            ArtistUtils.setArtistLinks(
-                artist, m.artist?.toString().orEmpty(), titleStr, m.albumTitle?.toString())
+            if (lastRenderedTitle != titleStr) {
+                lastRenderedTitle = titleStr
+                title.text = titleStr
+            }
+            val artistStr = m.artist?.toString().orEmpty()
+            val albumStr = m.albumTitle?.toString()
+            val artistKey = "$artistStr|$titleStr|${albumStr.orEmpty()}"
+            if (lastRenderedArtistKey != artistKey) {
+                lastRenderedArtistKey = artistKey
+                ArtistUtils.setArtistLinks(artist, artistStr, titleStr, albumStr)
+            }
             val x = extras()
             val src = x?.getString(Playback.X_SOURCE)
             val isPreview = x?.getBoolean(Playback.X_PREVIEW) == true
             val tv = Cast.deviceName(this)
             // Под артистом только человеческое: телевизор, если играет на нём.
             // Формат и кбит/с убраны по принципу Danil (сборка 234).
-            source.text = if (tv != null) "На телевизоре: $tv" else ""
-            source.visibility = if (tv != null) View.VISIBLE else View.INVISIBLE
+            val srcText = if (tv != null) "На телевизоре: $tv" else ""
+            if (source.text.toString() != srcText) source.text = srcText
+            val srcVis = if (tv != null) View.VISIBLE else View.INVISIBLE
+            if (source.visibility != srcVis) source.visibility = srcVis
             // LightAudio подмешивает в теги файла обложку с логотипом сайта — её не показываем,
             // нормальную достаёт донор обложек (Images.resolveCover), пока плейсхолдер.
             val isLightAudio = src?.startsWith("LightAudio") == true
             setCover(m.artworkUri?.toString()?.takeUnless { Images.isLogoCover(it) },
                 if (isLightAudio) null else m.artworkData)
             // Вверху — чистое название источника (без падежных «Памяти» и технических суффиксов вроде «· MP3 320»).
-            findViewById<TextView>(R.id.npHeader).text = when {
+            val hdr = when {
                 tv != null -> tv
                 src == "Скачано" || src.equals("памяти", ignoreCase = true) || src.equals("из памяти", ignoreCase = true) -> "На телефоне"
                 isPreview -> "Фрагмент"
                 src != null -> src.substringBefore(" · ").replaceFirstChar { it.uppercase() }
                 else -> "Сейчас играет"
+            }
+            if (lastRenderedHeader != hdr) {
+                lastRenderedHeader = hdr
+                npHeader.text = hdr
             }
             if (!isPreview) loadLyrics(Track(m.title?.toString().orEmpty(), m.artist?.toString().orEmpty(),
                 (Playback.duration(c) / 1000).toInt().coerceAtLeast(0)))
@@ -851,17 +904,21 @@ class NowPlayingActivity : AppCompatActivity() {
             }
         }
         val playing = c?.isPlaying == true
-        findViewById<EqBarsView>(R.id.npEq).playing(playing)
+        npEq.playing(playing)
         val playRequested = c?.let(::wantsToPlay) == true
-        play.setImageResource(if (playRequested) R.drawable.ic_pause else R.drawable.ic_play_arrow)
+        if (lastRenderedPlayRequested != playRequested) {
+            lastRenderedPlayRequested = playRequested
+            play.setImageResource(if (playRequested) R.drawable.ic_pause else R.drawable.ic_play_arrow)
+            play.contentDescription = if (playRequested) "Пауза" else "Играть"
+        }
         val eco = BatteryEcoMode.isEcoActive(this)
         val visualPlaying = playing && !eco
         glow.playing(visualPlaying && !isTv && playerAurora?.isVisible != true)
         playerAurora?.setPlaybackIntensity(visualPlaying)
         coverStyleOverlay?.setPlaying(visualPlaying)
-        updateDiscSpin(playing && CoverStyle.current(this).rotatesDisc)
-        play.contentDescription = if (playRequested) "Пауза" else "Играть"
-        play.isEnabled = !pending && c?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
+        updateDiscSpin(playing && discRotates)
+        val playEnabled = !pending && c?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
+        if (play.isEnabled != playEnabled) play.isEnabled = playEnabled
         updateProgress()
         if (needsTicker() && !tickerPosted) {
             tickerPosted = true
@@ -979,11 +1036,11 @@ class NowPlayingActivity : AppCompatActivity() {
         if (!ring || flipping) return
         flipping = true
         cover.cameraDistance = resources.displayMetrics.density * 9000
-        cover.animate().rotationY(90f).setDuration(170).setInterpolator(android.view.animation.AccelerateInterpolator()).withEndAction {
+        cover.animate().rotationY(90f).setDuration(170).setInterpolator(android.view.animation.AccelerateInterpolator()).withLayer().withEndAction {
             discFlipped = !discFlipped
             cover.setImageDrawable(if (discFlipped) discBack else front)
             cover.rotationY = -90f
-            cover.animate().rotationY(0f).setDuration(190).setInterpolator(android.view.animation.DecelerateInterpolator())
+            cover.animate().rotationY(0f).setDuration(190).setInterpolator(android.view.animation.DecelerateInterpolator()).withLayer()
                 .withEndAction {
                     flipping = false
                     updateDiscSpin(controller?.isPlaying == true)
@@ -996,7 +1053,8 @@ class NowPlayingActivity : AppCompatActivity() {
     private fun fadeIn(v: View, delay: Long) {
         v.animate().cancel()
         v.alpha = 0f; v.translationY = dp(6).toFloat()
-        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(220).start()
+        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(220)
+            .setInterpolator(Ui.curve()).withLayer().start()
     }
 
     private fun applyCover(b: Bitmap) {
@@ -1006,7 +1064,8 @@ class NowPlayingActivity : AppCompatActivity() {
             cover.animate().cancel()
             cover.rotationY = 0f; flipping = false
             cover.alpha = 0.72f; cover.scaleX = 0.985f; cover.scaleY = 0.985f
-            cover.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).start()
+            cover.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(Ui.SLOW)
+                .setInterpolator(Ui.curve()).withLayer().start()
         }
         coverBitmap = b
         // «Кольцо»: обложка — круглый диск (сама картинка обрезается по кругу, по центру квадрата).
@@ -1016,34 +1075,53 @@ class NowPlayingActivity : AppCompatActivity() {
 
     private val ring get() = seekView is RingProgressView
 
-    /** Круглая картинка из любой: центральный квадрат, обрезанный по кругу. */
+    /** Круглая картинка из любой: центральный квадрат, обрезанный по кругу (без лишней копии для квадрата). */
     private fun disc(b: Bitmap): android.graphics.drawable.Drawable {
-        val side = minOf(b.width, b.height)
-        val sq = Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+        val sq = if (b.width == b.height) b else {
+            val side = minOf(b.width, b.height)
+            Bitmap.createBitmap(b, (b.width - side) / 2, (b.height - side) / 2, side, side)
+        }
         return androidx.core.graphics.drawable.RoundedBitmapDrawableFactory.create(resources, sq).apply { isCircular = true; setAntiAlias(true) }
     }
 
-    /** Фон: цвет обложки сверху, плавно уходящий в обычный фон. */
+    /** Фон: цвет обложки сверху, плавно уходящий в обычный фон (вычисление палитры — вне UI-потока). */
     private fun paintBackground(b: Bitmap?) {
-        val surface = MaterialColors.getColor(cover, M.attr.colorSurface)
-        // Бегунок — цвета основного акцента обложки; без обложки — фирменные цвета.
-        val palette = b?.let { Images.auroraPalette(it) }
-        val c1 = palette?.first()
-        seek.accent = c1?.let { Images.accentColor(it) } ?: NO_COVER_ACCENT
-        if (palette != null) {
-            // build 257: вся палитра (до шести цветов), лучи разными цветами
-            playerAurora?.setCoverPalette(palette)
-            CosmicAuroraHeaderView.setActiveCoverColors(palette)
-        } else {
-            playerAurora?.setCoverPalette(0xFF8B5CF6.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt())
+        fun applyPalette(palette: IntArray?) {
+            val c1 = palette?.firstOrNull()
+            seek.accent = c1?.let { Images.accentColor(it) } ?: NO_COVER_ACCENT
+            if (palette != null) {
+                // build 257: вся палитра (до шести цветов), лучи разными цветами
+                playerAurora?.setCoverPalette(palette)
+                CosmicAuroraHeaderView.setActiveCoverColors(palette)
+            } else {
+                playerAurora?.setCoverPalette(0xFF8B5CF6.toInt(), 0xFFE0115F.toInt(), 0xFF00F5D4.toInt())
+            }
+            // Цвет обложки с оттенком ауры — сверху, плавно уходит в фон; вокруг обложки — свечение того же цвета.
+            // С дымом — чистый цвет обложки, без подмешивания цвета приложения.
+            val tone = c1?.let { if (playerAurora?.isVisible == true) it else ColorUtils.blendARGB(it, Aura.VIOLET, 0.25f) } ?: NO_COVER_TONE
+            glow.color(tone)
+            val bg = npBackground
+            if (bg != null && bg.isVisible) {
+                val top = ColorUtils.blendARGB(tone, surfaceColor, 0.45f)
+                bg.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, surfaceColor, surfaceColor))
+            }
         }
-        // Цвет обложки с оттенком ауры — сверху, плавно уходит в фон; вокруг обложки — свечение того же цвета.
-        // С дымом — чистый цвет обложки, без подмешивания цвета приложения.
-        val tone = c1?.let { if (playerAurora?.isVisible == true) it else ColorUtils.blendARGB(it, Aura.VIOLET, 0.25f) } ?: NO_COVER_TONE // обложки нет — спокойный нейтральный фон, а не яркий цвет приложения
-        glow.color(tone)
-        val top = ColorUtils.blendARGB(tone, surface, 0.45f)
-        findViewById<View>(R.id.npBackground).background =
-            GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, surface, surface))
+        if (b == null) {
+            applyPalette(null)
+            return
+        }
+        Images.cachedAuroraPalette(b)?.let {
+            applyPalette(it)
+            return
+        }
+        paletteExecutor.execute {
+            val palette = runCatching { Images.auroraPalette(b) }.getOrNull() ?: return@execute
+            runOnUiThread {
+                if (!isDestroyed && !isFinishing && coverBitmap === b) {
+                    applyPalette(palette)
+                }
+            }
+        }
     }
 
     private fun speedLabel(speed: Float) = speed.toString().removeSuffix(".0").replace('.', ',') + "×"

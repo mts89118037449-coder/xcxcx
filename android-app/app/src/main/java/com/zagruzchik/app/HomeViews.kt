@@ -225,19 +225,32 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
     private var animPhase = 0f
     private var animRunning = false
     private var lastFrameMs = 0L
+    private val visibleRect = android.graphics.Rect()
+    private var ecoCached = false
+    private var ecoCheckedAtMs = 0L
 
     private val frameTick = object : Runnable {
         override fun run() {
-            if (!animRunning || !isAttachedToWindow || windowVisibility != VISIBLE || visibility != VISIBLE) {
+            if (!animRunning || !isAttachedToWindow || windowVisibility != VISIBLE || !isShown || !hasWindowFocus()) {
                 animRunning = false
                 return
             }
+            val onScreen = getLocalVisibleRect(visibleRect) && visibleRect.height() > 0
+            if (!onScreen) {
+                lastFrameMs = 0L
+                postDelayed(this, 250L)
+                return
+            }
             val now = android.os.SystemClock.uptimeMillis()
+            if (ecoCheckedAtMs == 0L || now - ecoCheckedAtMs >= 3_000L) {
+                ecoCheckedAtMs = now
+                ecoCached = runCatching { BatteryEcoMode.isEcoActive(context) }.getOrDefault(false)
+            }
             val dt = if (lastFrameMs == 0L) 0.033f else ((now - lastFrameMs).coerceIn(1L, 80L) / 1000f)
             lastFrameMs = now
             animPhase = (animPhase + dt * 0.95f) % (2f * PI.toFloat() * 1000f)
             invalidate()
-            postDelayed(this, 33L) // плавные 30 fps без лишнего расхода батареи
+            postDelayed(this, if (ecoCached) 50L else 33L)
         }
     }
 
@@ -246,7 +259,7 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
     }
 
     private fun syncAnim() {
-        val shouldRun = isAttachedToWindow && windowVisibility == VISIBLE && visibility == VISIBLE
+        val shouldRun = isAttachedToWindow && windowVisibility == VISIBLE && isShown && hasWindowFocus()
         if (shouldRun && !animRunning) {
             animRunning = true
             lastFrameMs = android.os.SystemClock.uptimeMillis()
@@ -276,6 +289,16 @@ class AuraRingBannerView(ctx: Context) : View(ctx) {
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
+        syncAnim()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        syncAnim()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
         syncAnim()
     }
 

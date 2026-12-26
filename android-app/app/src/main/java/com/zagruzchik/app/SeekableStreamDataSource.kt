@@ -128,6 +128,7 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
         @Volatile var done = false
         @Volatile var failed = false
         @Volatile var errorMsg: String? = null
+        @Volatile var contentType: String = ""
 
         fun awaitHeaders(timeoutMs: Long = 15_000L) {
             val deadline = System.currentTimeMillis() + timeoutMs
@@ -193,6 +194,31 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
             return md.take(10).joinToString("") { "%02x".format(it) }
         }
 
+        /** Предзагрузка начала файла (TCP/TLS + первые байты) для мгновенного старта и скипа. */
+        fun prefetch(ctx: Context, url: String?) {
+            if (url.isNullOrBlank() || !needsSeekableProxy(url)) return
+            if (runCatching { BatteryEcoMode.isEcoActive(ctx) }.getOrDefault(false)) return
+            runCatching { getOrStart(ctx.applicationContext, url) }
+        }
+
+        /** Ждёт окончания уже идущей потоковой закачки и отдаёт файл для переноса в MediaCache без двойного трафика. */
+        fun awaitCompletedFile(url: String, timeoutMs: Long = 60_000L): Pair<File, String>? {
+            val e = entries[url] ?: return null
+            val deadline = System.currentTimeMillis() + timeoutMs
+            synchronized(e.lock) {
+                while (!e.done && !e.failed) {
+                    val left = deadline - System.currentTimeMillis()
+                    if (left <= 0L) break
+                    e.lock.wait(minOf(left, 250L))
+                }
+            }
+            return if (e.done && !e.failed && e.file.exists() && e.file.length() > 16_384L) {
+                e.file to e.contentType
+            } else {
+                null
+            }
+        }
+
         // Синхронизация обязательна: Media3 открывает DataSource параллельно
         // (preload + перемотка + повтор после ошибки). Без неё две закачки
         // писали в один файл и портили друг друга — перемотка читала мусор
@@ -236,6 +262,7 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
                     val cl = body.contentLength()
                     synchronized(e.lock) {
                         if (cl > 0L) e.totalLength = cl
+                        e.contentType = type
                         e.headersReady = true
                         e.lock.notifyAll()
                     }

@@ -104,49 +104,64 @@ internal object Ui {
         }
     }
 
+    private val heightAnims = java.util.WeakHashMap<View, ValueAnimator>()
+
     /**
      * Мини-плеер в колонке главного экрана: высота растёт/сжимается плавно,
      * страницы над ним не прыгают рывком, а сдвигаются вместе с анимацией.
      */
     fun expandTo(v: View, heightDp: Int) {
         val target = v.context.dp(heightDp)
-        if (v.isVisible && v.layoutParams.height == target) return
+        if (v.isVisible && v.layoutParams.height == target && heightAnims[v]?.isRunning != true) return
+        heightAnims.remove(v)?.cancel()
         v.isVisible = true
-        if (!animatorsOn()) { v.layoutParams.height = target; v.requestLayout(); return }
+        if (!animatorsOn()) { v.layoutParams.height = target; v.alpha = 1f; v.requestLayout(); return }
         val from = v.height
-        v.alpha = 0f
-        ValueAnimator.ofInt(from, target).apply {
+        if (v.alpha >= 0.99f && from == 0) v.alpha = 0f
+        val startAlpha = v.alpha
+        val anim = ValueAnimator.ofInt(from, target).apply {
             duration = NORMAL
             interpolator = curve()
             addUpdateListener {
                 v.layoutParams.height = it.animatedValue as Int
                 v.requestLayout()
-                v.alpha = it.animatedFraction
+                v.alpha = startAlpha + (1f - startAlpha) * it.animatedFraction
             }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (heightAnims[v] === a) heightAnims.remove(v)
+                    v.alpha = 1f
+                }
+            })
             start()
         }
+        heightAnims[v] = anim
     }
 
     fun collapseToGone(v: View) {
         if (!v.isVisible) return
-        if (!animatorsOn()) { v.isVisible = false; v.layoutParams.height = 0; return }
+        heightAnims.remove(v)?.cancel()
+        if (!animatorsOn()) { v.isVisible = false; v.layoutParams.height = 0; v.alpha = 1f; return }
         val from = v.height
-        ValueAnimator.ofInt(from, 0).apply {
+        val startAlpha = v.alpha
+        val anim = ValueAnimator.ofInt(from, 0).apply {
             duration = NORMAL
             interpolator = curve()
             addUpdateListener {
                 v.layoutParams.height = it.animatedValue as Int
                 v.requestLayout()
-                v.alpha = 1f - it.animatedFraction
+                v.alpha = startAlpha * (1f - it.animatedFraction)
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (heightAnims[v] === a) heightAnims.remove(v)
                     v.isVisible = false
                     v.alpha = 1f
                 }
             })
             start()
         }
+        heightAnims[v] = anim
     }
 
     /** Плавное сворачивание по высоте; [end] — после анимации (там прячем и чистим). */

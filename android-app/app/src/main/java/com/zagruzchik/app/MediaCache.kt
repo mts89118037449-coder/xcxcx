@@ -193,9 +193,24 @@ object MediaCache {
         val isLight = url.contains("lightaudio", ignoreCase = true) || url.contains("ligaudio", ignoreCase = true)
         var lastErr: Throwable? = null
         val ok = if (direct && !useChunks) runCatching {
+            val tmp = File(dir, "$name.part.tmp")
+            val reused = runCatching {
+                SeekableStreamDataSource.awaitCompletedFile(url)?.let { (srcFile, contentType) ->
+                    val extFromType = when {
+                        contentType.contains("flac") -> "flac"
+                        contentType.contains("mp4") || contentType.contains("m4a") || contentType.contains("aac") -> "m4a"
+                        contentType.contains("ogg") || contentType.contains("opus") -> "ogg"
+                        contentType.contains("webm") -> "webm"
+                        else -> url.substringBefore('?').substringAfterLast('.', "").lowercase()
+                            .takeIf { it in AUDIO } ?: "mp3"
+                    }
+                    srcFile.copyTo(tmp, overwrite = true)
+                    tmp.renameTo(File(dir, "$name.$extFromType"))
+                }
+            }.getOrNull()
+            if (reused == true) return@runCatching true
             // Прямая ссылка (LightAudio, Muzofond, Hitmotop, Zaycev) — качаем через OkHttp, как ExoPlayer:
             // корректные кросс-протокольные редиректы, Referer, Accept-Language и Split-Routing.
-            val tmp = File(dir, "$name.part.tmp")
             val req = okhttp3.Request.Builder()
                 .url(url)
                 .header("User-Agent", Http.DESKTOP_UA)

@@ -463,6 +463,7 @@ object Playback {
         if (replacement != null) {
             Pending.set(null, loading = false, error = null)
             startPath = "запасной источник"
+            SeekableStreamDataSource.prefetch(app, replacement.url)
             start(app, gen, streamItem(first, replacement))
             cacheAndUpgrade(app, first, replacement)
             return
@@ -495,7 +496,9 @@ object Playback {
         }
         if (ready != null) {
             Pending.set(null, loading = false, error = null)
-            startPath = if (tapAt > 0 && System.currentTimeMillis() - tapAt < 150) "ссылка была готова" else "нашёл по нажатию"; start(app, gen, streamItem(first, ready))
+            startPath = if (tapAt > 0 && System.currentTimeMillis() - tapAt < 150) "ссылка была готова" else "нашёл по нажатию"
+            SeekableStreamDataSource.prefetch(app, ready.url)
+            start(app, gen, streamItem(first, ready))
             cacheAndUpgrade(app, first, ready)
             return
         }
@@ -517,7 +520,9 @@ object Playback {
                 if (gen != queueGen) return@post
                 if (s != null) {
                     Pending.set(null, loading = false, error = null)
-                    startPath = "нашёл по нажатию"; start(app, gen, streamItem(first, s))
+                    startPath = "нашёл по нажатию"
+                    SeekableStreamDataSource.prefetch(app, s.url)
+                    start(app, gen, streamItem(first, s))
                     cacheAndUpgrade(app, first, s)
                 } else if (err !is java.util.concurrent.CancellationException && err !is InterruptedException) {
                     val errMsg = (err as? UserError)?.message ?: "Не нашёл полный трек ни в одном источнике"
@@ -903,6 +908,8 @@ object Playback {
             if (curKey != Library.key(q.track)) return@post
             val host = curUri?.host.orEmpty()
             val srcName = cur.mediaMetadata.extras?.getString(X_SOURCE).orEmpty()
+            val alreadySeekableProxy = SeekableStreamDataSource.needsSeekableProxy(curUri?.toString())
+            if (c.isCurrentMediaItemSeekable && alreadySeekableProxy) return@post
             val isLightAudio = host.contains("lightaudio", ignoreCase = true) ||
                 host.contains("ligaudio", ignoreCase = true) ||
                 srcName.contains("LightAudio", ignoreCase = true)
@@ -1810,7 +1817,14 @@ object Playback {
         return q.local?.let { item(it).withTrack(q.track) }
             ?: MediaCache.fileFor(q.track)?.let { cachedItem(q, it) }
             ?: (if (q.pageUrl == null && q.directUrl == null) HeadCache.entry(q.track)?.takeIf(HeadCache::ready)?.let { headItem(q, it) } else null)
-            ?: runCatching { Ytdlp.inBackground { resolve(q) }.also { stream -> cacheIn?.let { cacheAndUpgrade(it, q, stream) } }.let { streamItem(q, it) } }.getOrNull() // не нашлась — пропускаем
+            ?: runCatching {
+                Ytdlp.inBackground { resolve(q) }.also { stream ->
+                    cacheIn?.let {
+                        SeekableStreamDataSource.prefetch(it, stream.url)
+                        cacheAndUpgrade(it, q, stream)
+                    }
+                }.let { streamItem(q, it) }
+            }.getOrNull() // не нашлась — пропускаем
     }
 
     private fun fill(app: Context, gen: Int) {

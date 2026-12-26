@@ -304,8 +304,18 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
     private var nextProcess = 0L           // следующий кадр, который обработает рабочий поток
     private var seenMode = LiveUpscale.Mode.OFF
     private var seenStrengthGen = LiveUpscale.strengthGeneration
+    private val workLock = Object()
+    @Volatile private var ecoBypass = false
+    private var lastEcoCheckMs = 0L
+    private var lastWakePos = 0L
     private var worker: Thread? = null
     private var hasFed = false
+
+    internal fun shouldBypassForEco(eco: Boolean): Boolean = eco
+
+    private fun wakeWorker() {
+        synchronized(workLock) { workLock.notifyAll() }
+    }
 
     // Сессии нейросетей живут в LiveUpscale (кэш между открытиями меню и плеерами).
 
@@ -328,6 +338,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         wetFadeTotal = maxOf(1, sampleRate / 25) // 40 мс плавного ввода wet
         if (ringReady) procW.fill(0f)
         seenMode = LiveUpscale.mode
+        lastWakePos = 0L
+        wakeWorker()
     }
 
     override fun onFlush() = resetStream()
@@ -340,7 +352,7 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
      * обработанный звук плавно входит через 40 мс Hann-кроссфейд.
      */
     internal fun delayFrames(): Long =
-        if (LiveUpscale.mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless) 0L
+        if (LiveUpscale.mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless || ecoBypass) 0L
         else sampleRate * 14L / 100L
 
     /** Отдаёт кадры из кольца до позиции [until]: обработанные, где успели, иначе оригинал. */
@@ -350,7 +362,7 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         val bytesPerSample = if (isFloat) 4 else 2
         val out = replaceOutputBuffer(maxOf(1, (count * bytesPerSample * channels).toInt()))
         val mode = LiveUpscale.mode
-        val wetAllowed = mode != LiveUpscale.Mode.OFF && !LiveUpscale.isCurrentSourceLossless
+        val wetAllowed = mode != LiveUpscale.Mode.OFF && !LiveUpscale.isCurrentSourceLossless && !ecoBypass
         var oPos = outputPos
         repeat(count.toInt()) {
             val i = (oPos and RING_MASK.toLong()).toInt()
@@ -401,10 +413,22 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         hasFed = true
         val mode = LiveUpscale.mode
         val lossless = LiveUpscale.isCurrentSourceLossless
+        val nowMs = runCatching { android.os.SystemClock.uptimeMillis() }.getOrDefault(0L)
+        if (lastEcoCheckMs == 0L || nowMs - lastEcoCheckMs > 5_000L) {
+            lastEcoCheckMs = nowMs
+            val nextEco = shouldBypassForEco(runCatching { BatteryEcoMode.isEcoActive(ctx) }.getOrDefault(false))
+            if (nextEco != ecoBypass) {
+                ecoBypass = nextEco
+                wakeWorker()
+            }
+        }
+        val skipForEco = ecoBypass
 
-        // На подтверждённом lossless (FLAC/WAV) прозрачно пропускаем без задержки.
+        // На подтверждённом lossless (FLAC/WAV) или в эко-режиме прозрачно пропускаем без задержки.
         if (lossless && mode != LiveUpscale.Mode.OFF) {
             LiveUpscale.setStatus("Lossless · без обработки")
+        } else if (skipForEco && mode != LiveUpscale.Mode.OFF) {
+            LiveUpscale.setStatus("Эко-режим · оригинал")
         }
 
         // Смена режима или силы на ходу: обработанное выбрасываем, начинаем с выхода.
@@ -416,7 +440,11 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
             wetFadeLeft = 0
             if (ringReady) procW.fill(0f)
             nextProcess = outputPos
-            if (mode != LiveUpscale.Mode.OFF && !lossless) ensureWorker()
+            lastWakePos = 0L
+            if (mode != LiveUpscale.Mode.OFF && !lossless && !skipForEco) {
+                ensureWorker()
+                wakeWorker()
+            }
         }
 
         // 1) Пишем оригинал в кольцо — рабочий поток берёт его оттуда.
@@ -465,7 +493,13 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
 
         // 2) Отдаём кадры с минимальной задержкой (140 мс), без 1.2 с молчания на старте.
         emit(maxOf(outputPos, inputPos - delayFrames()))
-        if (mode != LiveUpscale.Mode.OFF && !lossless) ensureWorker()
+        if (mode != LiveUpscale.Mode.OFF && !lossless && !skipForEco) {
+            ensureWorker()
+            if (pos >= nextProcess + sampleRate / 4 || pos - lastWakePos >= sampleRate / 8) {
+                lastWakePos = pos
+                wakeWorker()
+            }
+        }
     }
 
     private fun ensureWorker() {
@@ -485,8 +519,12 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
     private fun workerLoop() {
         while (true) {
             val mode = LiveUpscale.mode
-            if (mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless) {
-                Thread.sleep(600)
+            if (mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless || ecoBypass) {
+                synchronized(workLock) {
+                    if (LiveUpscale.mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless || ecoBypass) {
+                        runCatching { workLock.wait() }
+                    }
+                }
                 continue
             }
             val sr = sampleRate
@@ -497,7 +535,18 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
             if (nextProcess < outputPos) {
                 nextProcess = outputPos
             }
-            if (inputPos < nextProcess + hop + context) { Thread.sleep(30); continue }
+            if (inputPos < nextProcess + hop + context) {
+                synchronized(workLock) {
+                    if (inputPos < nextProcess + hop + context &&
+                        LiveUpscale.mode != LiveUpscale.Mode.OFF &&
+                        !LiveUpscale.isCurrentSourceLossless &&
+                        !ecoBypass
+                    ) {
+                        runCatching { workLock.wait() }
+                    }
+                }
+                continue
+            }
 
             val gen = generation
             val start = nextProcess

@@ -268,6 +268,9 @@ object Streams {
                     if (!Thread.currentThread().isInterrupted && pending[k]?.isCancelled == false) {
                         done[k] = System.currentTimeMillis() to it
                         HeadCache.storeAsync(t, it)
+                        if (SeekableStreamDataSource.needsSeekableProxy(it.url)) {
+                            runCatching { SeekableStreamDataSource.prefetch(App.instance, it.url) }
+                        }
                     }
                 }
             } finally { fgEnd() }
@@ -558,6 +561,10 @@ object Streams {
         }
         if (wanted != null && liveMismatch(wanted.title, parts[2], parts[1])) {
             sourcesPrefs.edit().remove("resolved:$k").apply(); return null
+        }
+        val ageMs = System.currentTimeMillis() - at
+        if (ageMs in 0L until 30L * 60_000L && !url.contains("zaycev", ignoreCase = true)) {
+            return StreamInfo(url, url, parts[1], null, parts[2])
         }
         if (Http.probeAudio(url, 0) < 0) { sourcesPrefs.edit().remove("resolved:$k").apply(); return null }
         return StreamInfo(url, url, parts[1], null, parts[2])
@@ -1168,6 +1175,7 @@ object Streams {
             }
             var raw: List<HitmotopSource.Found> = emptyList()
             var lastErr: Throwable? = null
+            var anyCleanResponse = false
             val deadline = System.currentTimeMillis() + 7500L
             val pendingMirrors = mirrorJobs.toMutableList()
             while (pendingMirrors.isNotEmpty() && System.currentTimeMillis() < deadline) {
@@ -1175,7 +1183,7 @@ object Streams {
                 if (done == null) { Thread.sleep(20); continue }
                 pendingMirrors.remove(done)
                 val (list, err) = runCatching { done.second.get() }.getOrDefault(emptyList<HitmotopSource.Found>() to null)
-                if (err != null) lastErr = err
+                if (err != null) lastErr = err else anyCleanResponse = true
                 if (list.isNotEmpty()) {
                     raw = list
                     HitmotopSource.rememberLive(done.first)
@@ -1195,7 +1203,7 @@ object Streams {
             }
             val dt = System.currentTimeMillis() - t0
             if (pickedStream != null) recordVpnSuccess(vpnOn, "Hitmotop", dt)
-            else if (ok.isNotEmpty() || (raw.isEmpty() && isBreakerFailure(lastErr))) recordVpnFailure(vpnOn, "Hitmotop")
+            else if (ok.isNotEmpty() || (raw.isEmpty() && !anyCleanResponse && isBreakerFailure(lastErr))) recordVpnFailure(vpnOn, "Hitmotop")
             log += "Hitmotop [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(lastErr)
             pickedStream.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
@@ -1292,22 +1300,24 @@ object Streams {
                 HitplayerSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
             }, isHls = true)
         }
-        val mp3uk = launchIfHealthy("Mp3uk") {
-            launchRuDirect("Mp3uk", null, {
-                Mp3ukSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
-            })
-        }
         val muzok = launchIfHealthy("Muzok") {
             launchRuDirect("Muzok", null, {
                 MuzokSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
             })
         }
-        val mp3krol = launchIfHealthy("Mp3krol") {
+
+        // Волна 2: резервные РФ-каталоги (запускаются только если Волна 1 не успела или не нашла, либо в «Показать все источники»).
+        fun launchMp3uk() = launchIfHealthy("Mp3uk") {
+            launchRuDirect("Mp3uk", null, {
+                Mp3ukSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
+            })
+        }
+        fun launchMp3krol() = launchIfHealthy("Mp3krol") {
             launchRuDirect("Mp3krol", null, {
                 Mp3krolSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
             })
         }
-        val muzrecord = launchIfHealthy("Muzrecord") {
+        fun launchMuzrecord() = launchIfHealthy("Muzrecord") {
             launchRuDirect("Muzrecord", null, {
                 MuzrecordSource.search(t.query).map { Triple(Triple(it.title, it.artist, it.durationSec), it.url, it.cover) }
             })
@@ -1400,7 +1410,7 @@ object Streams {
                 log += "Audius звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
             }
         }
-        val audius = launchIfHealthy(AudiusSource.NAME, ::launchAudius)
+        fun startAudius() = launchIfHealthy(AudiusSource.NAME, ::launchAudius)
 
         // Jamendo — легальный каталог независимых артистов (Creative Commons).
         // Работает, только если в настройках задан client_id; пустой ключ = источник выключен.
@@ -1431,7 +1441,7 @@ object Streams {
                 log += "Jamendo звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
             }
         }
-        val jamendo = launchIfHealthy(JamendoSource.NAME, ::launchJamendo)
+        fun startJamendo() = launchIfHealthy(JamendoSource.NAME, ::launchJamendo)
 
         /**
          * Общий запуск простого открытого источника: поиск, проверка совпадения,
@@ -1475,28 +1485,48 @@ object Streams {
                 }
             }
 
-        // --- Новые источники без VPN: доступны из России напрямую, работают всегда. ---
-        val incompetech = launchIfHealthy(IncompetechSource.NAME) {
-            launchOpenSource(IncompetechSource.NAME) { IncompetechSource.search(t.query) }
-        }
-        val peertube = launchIfHealthy(PeerTubeSource.NAME) {
-            launchOpenSource(PeerTubeSource.NAME) { PeerTubeSource.search(t.query) }
-        }
-        val newgrounds = launchIfHealthy(NewgroundsSource.NAME) {
-            launchOpenSource(NewgroundsSource.NAME) { NewgroundsSource.search(t.query) }
-        }
-        val ocRemix = launchIfHealthy(OcRemixSource.NAME) {
-            launchOpenSource(OcRemixSource.NAME) { OcRemixSource.search(t.query) }
-        }
-        val libraryOfCongress = launchIfHealthy(LibraryOfCongressSource.NAME) {
-            launchOpenSource(LibraryOfCongressSource.NAME) { LibraryOfCongressSource.search(t.query) }
-        }
-        val radioBrowser = launchIfHealthy(RadioBrowserSource.NAME) {
-            launchOpenSource(RadioBrowserSource.NAME, minScore = 40) { RadioBrowserSource.search(t.query) }
-        }
-        val somaFm = launchIfHealthy(SomaFmSource.NAME) {
-            launchOpenSource(SomaFmSource.NAME, minScore = 40) { SomaFmSource.search(t.query) }
-        }
+        // --- Новые источники без VPN: отложены во Волну 2 (не забивают радио на старте быстрой РФ-гонки). ---
+        fun launchOpenWave2(): List<java.util.concurrent.Future<StreamInfo?>> = listOfNotNull(
+            launchMp3uk(),
+            launchMp3krol(),
+            launchMuzrecord(),
+            startAudius(),
+            startJamendo(),
+            launchIfHealthy(IncompetechSource.NAME) {
+                launchOpenSource(IncompetechSource.NAME) { IncompetechSource.search(t.query) }
+            },
+            launchIfHealthy(PeerTubeSource.NAME) {
+                launchOpenSource(PeerTubeSource.NAME) { PeerTubeSource.search(t.query) }
+            },
+            launchIfHealthy(NewgroundsSource.NAME) {
+                launchOpenSource(NewgroundsSource.NAME) { NewgroundsSource.search(t.query) }
+            },
+            launchIfHealthy(OcRemixSource.NAME) {
+                launchOpenSource(OcRemixSource.NAME) { OcRemixSource.search(t.query) }
+            },
+            launchIfHealthy(LibraryOfCongressSource.NAME) {
+                launchOpenSource(LibraryOfCongressSource.NAME) { LibraryOfCongressSource.search(t.query) }
+            },
+            launchIfHealthy(RadioBrowserSource.NAME) {
+                launchOpenSource(RadioBrowserSource.NAME, minScore = 40) { RadioBrowserSource.search(t.query) }
+            },
+            launchIfHealthy(SomaFmSource.NAME) {
+                launchOpenSource(SomaFmSource.NAME, minScore = 40) { SomaFmSource.search(t.query) }
+            },
+            if (!vpnOn) null else launchIfHealthy(EuropeanaSource.NAME) {
+                launchOpenSource(EuropeanaSource.NAME) {
+                    EuropeanaSource.search(t.query, appCtx?.let { Settings.europeanaApiKey(it) }.orEmpty())
+                }
+            },
+            if (!vpnOn) null else launchIfHealthy(PixabayMusicSource.NAME) {
+                launchOpenSource(PixabayMusicSource.NAME) {
+                    PixabayMusicSource.search(t.query, appCtx?.let { Settings.pixabayApiKey(it) }.orEmpty())
+                }
+            },
+            if (!vpnOn) null else launchIfHealthy(NtsMixtapesSource.NAME) {
+                launchOpenSource(NtsMixtapesSource.NAME, minScore = 40) { NtsMixtapesSource.search(t.query) }
+            },
+        )
 
         // --- Опциональные источники (ночь 249): выключены, пока Danil сам не задаст
         // ключ, тумблер или свой сервер в «Ключах источников». Превью не берём. ---
@@ -1572,22 +1602,7 @@ object Streams {
                 }
             }
 
-        // --- Новые источники с VPN: зарубежные и гео-ограниченные. ---
-        // Включаем только когда VPN реально включён (vpnOn уже определяет Net.vpnOn выше):
-        // без VPN они всё равно не ответят, а гонку только замедлят.
-        val europeana = if (!vpnOn) null else launchIfHealthy(EuropeanaSource.NAME) {
-            launchOpenSource(EuropeanaSource.NAME) {
-                EuropeanaSource.search(t.query, appCtx?.let { Settings.europeanaApiKey(it) }.orEmpty())
-            }
-        }
-        val pixabayMusic = if (!vpnOn) null else launchIfHealthy(PixabayMusicSource.NAME) {
-            launchOpenSource(PixabayMusicSource.NAME) {
-                PixabayMusicSource.search(t.query, appCtx?.let { Settings.pixabayApiKey(it) }.orEmpty())
-            }
-        }
-        val nts = if (!vpnOn) null else launchIfHealthy(NtsMixtapesSource.NAME) {
-            launchOpenSource(NtsMixtapesSource.NAME, minScore = 40) { NtsMixtapesSource.search(t.query) }
-        }
+        // --- Новые источники с VPN: запускаются внутри launchOpenWave2() (только при VPN и во Волне 2). ---
 
         // Telegram (свой аккаунт): встроенный поиск музыки, файлы обычно 320 kbps, бывает FLAC. Только по нажатию —
         // в фоновой подготовке не используем: Telegram ограничивает частые запросы.
@@ -1813,14 +1828,21 @@ object Streams {
                 }
             }
         }
+        fun startWave2(): List<java.util.concurrent.Future<StreamInfo?>> {
+            if (light) return emptyList()
+            return launchOpenWave2() + listOfNotNull(startYandex()) + startViaYtdlp().filterNotNull() + startSpare()
+        }
         val started = System.currentTimeMillis()
         if (collect != null) {
             val yandex = startYandex()
             val viaYtdlp = startViaYtdlp()
             val spare = startSpare()
+            val extraWave2 = launchOpenWave2()
             val soundcloud = listOfNotNull(viaYtdlp.getOrNull(0), onPhone.getOrNull(0), viaYtdlp.getOrNull(2))
             // Порядок показа — как приоритет Danil: Hitmotop, Muzofond, SoundCloud, остальные; LightAudio по качеству.
-            val jobs = listOfNotNull(remembered, hitmotop, muzofond) + soundcloud + listOfNotNull(zaycev, vk, telegram, ytm, onPhone.getOrNull(1), viaYtdlp.getOrNull(1), yandex, jiosaavn, audius, jamendo, incompetech, europeana, pixabayMusic, peertube, newgrounds, ocRemix, libraryOfCongress, radioBrowser, somaFm, nts, audiomack, mirlo, dogmazic, internetArchive, openSubsonic, lightaudio) + spare
+            val jobs = listOfNotNull(remembered, hitmotop, lmusic, muzmo, muzofond, muzsky, hitplayer, muzok) + soundcloud +
+                listOfNotNull(zaycev, vk, telegram, ytm, onPhone.getOrNull(1), viaYtdlp.getOrNull(1), yandex, jiosaavn,
+                    audiomack, mirlo, dogmazic, internetArchive, openSubsonic, lightaudio) + extraWave2 + spare
             // Режим «показать все источники»: отдаём каждый найденный вариант сразу, как только площадка ответила.
             val told = HashSet<Any>()
             while (true) {
@@ -1836,14 +1858,13 @@ object Streams {
             jobs.forEach { if (!it.isDone) it.cancel(true) }
             throw UserError("источники собраны")
         }
-        val publicSources = if (bg) emptyList() else startSpare()
         val preferSoundCloud = Settings.sourceOrder(App.instance) == Settings.SourceOrder.SOUNDCLOUD
         // Быстрый приоритет — только запомненный источник (выбор человека).
         // SoundCloud сюда больше не входит: раньше он выигрывал гонку почти всегда,
         // а по приоритету Danil он третий, после Hitmotop и Muzofond.
         val fastPriority = listOfNotNull(remembered)
-        // Порядок источников — как просил Danil. Веса для выбора лучшего готового
-        // варианта лежат в таблице providerPriority выше.
+        // Волна 1: проверенные РФ-каталоги, личные и включённые пользователем источники.
+        // Запасные/медленные/зарубежные площадки стартуют только во Волне 2 (startWave2).
         val namedFallback = linkedMapOf(
             "Hitmotop" to hitmotop,
             "Lmusic" to lmusic,
@@ -1852,28 +1873,13 @@ object Streams {
             "Muzsky" to muzsky,
             "Hitplayer" to hitplayer,
             "Muzok" to muzok,
-            "Mp3uk" to mp3uk,
             "SoundCloud" to onPhone.getOrNull(0),
             "Zaycev" to zaycev,
-            "Mp3krol" to mp3krol,
-            "Muzrecord" to muzrecord,
             "VK" to vk,
             "Telegram" to telegram,
             "YouTube Music" to ytm,
             "YouTube" to onPhone.getOrNull(1),
             "JioSaavn" to jiosaavn,
-            AudiusSource.NAME to audius,
-            JamendoSource.NAME to jamendo,
-            IncompetechSource.NAME to incompetech,
-            EuropeanaSource.NAME to europeana,
-            PixabayMusicSource.NAME to pixabayMusic,
-            PeerTubeSource.NAME to peertube,
-            NewgroundsSource.NAME to newgrounds,
-            OcRemixSource.NAME to ocRemix,
-            LibraryOfCongressSource.NAME to libraryOfCongress,
-            RadioBrowserSource.NAME to radioBrowser,
-            SomaFmSource.NAME to somaFm,
-            NtsMixtapesSource.NAME to nts,
             "Audiomack" to audiomack,
             "Mirlo" to mirlo,
             "Dogmazic" to dogmazic,
@@ -1884,27 +1890,20 @@ object Streams {
         // Порядок больше НЕ пересортировываем по «здоровью» сети, иначе приоритет Danil плывёт.
         // VpnSourceMemory остаётся только фильтром паузы: источник в cooldown откладывается
         // в launchIfHealthy и пробуется вторым проходом, если остальные не ответили.
-        val fallback = namedFallback.values.filterNotNull() + publicSources
+        val fallback = namedFallback.values.filterNotNull()
+        val hasWave1Flac = telegram != null || openSubsonic != null || mirlo != null || internetArchive != null || dogmazic != null
         // Фора, чтобы Hitmotop и Muzofond успели ответить, прежде чем возьмём быстрый слабый источник.
-        // В режиме «Сначала SoundCloud» фора меньше: там человек сам попросил SoundCloud первым.
-        // В 225 фору урезали до 130 мс ради быстрого старта, но тогда Hitmotop/Muzofond
-        // не успевают ответить и приоритет Danil не работает. Оставлено 600 мс; если Danil
-        // захочет скорость важнее приоритета — поменять здесь одно число.
         val graceMs = if (preferSoundCloud) 450L else 600L
         awaitStream(
             started = started,
             graceMs = graceMs,
             fastPriority = fastPriority,
             fallback = fallback,
-            startSlow = if (light) null else ({
-                val yandex = startYandex()
-                val viaYtdlp = startViaYtdlp()
-                val spare = if (bg) startSpare() else emptyList()
-                val soundcloud = listOfNotNull(viaYtdlp.getOrNull(0), onPhone.getOrNull(0), viaYtdlp.getOrNull(2))
-                listOfNotNull(remembered) + soundcloud + listOfNotNull(viaYtdlp.getOrNull(1), yandex) + spare
-            }),
+            slowDelayMs = 1600L,
+            startSlow = if (light) null else ::startWave2,
             onTimeout = { log += "Ждал площадки 25 с — не дождался" },
             wanted = t,
+            hasWave1FlacSource = hasWave1Flac,
         )?.let { return it }
 
         // Второй проход: если все здоровые источники не дали поток, пробуем отложенные в VPN-паузе.
@@ -1956,6 +1955,25 @@ object Streams {
         return null
     }
 
+    // Быстрая Волна 1: проверенные РФ-каталоги, личные и включённые серые источники.
+    // Редкие/медленные/зарубежные площадки уходят во Волну 2 (только если Волна 1 не успела или промахнулась).
+    internal val WAVE1_SOURCES = setOf(
+        "Hitmotop", "Lmusic", "Muzmo", "Muzofond", "Muzsky",
+        "Hitplayer", "Muzok", "Zaycev", "LightAudio",
+        "VK", "Telegram", "YouTube Music", "YouTube", "SoundCloud", "JioSaavn",
+        "Audiomack", "Mirlo", "Dogmazic", "Internet Archive", "OpenSubsonic",
+    )
+
+    internal fun isWave1Source(name: String): Boolean = name in WAVE1_SOURCES
+
+    internal fun shouldStartSlowWave(
+        slowStarted: Boolean,
+        hasWinner: Boolean,
+        elapsedMs: Long,
+        slowDelayMs: Long,
+        wave1AllDone: Boolean,
+    ): Boolean = !slowStarted && !hasWinner && (elapsedMs >= slowDelayMs || wave1AllDone)
+
     internal fun awaitStream(
         started: Long,
         graceMs: Long,
@@ -1965,6 +1983,8 @@ object Streams {
         startSlow: (() -> List<java.util.concurrent.Future<StreamInfo?>>)? = null,
         onTimeout: () -> Unit = {},
         wanted: Track? = null,
+        slowDelayMs: Long = 1600L,
+        hasWave1FlacSource: Boolean = false,
     ): StreamInfo? {
         val vpnForRanking = runCatching { Net.vpnActive() }.getOrDefault(false)
         val ratings = mutableMapOf<String,Int>()
@@ -1980,7 +2000,8 @@ object Streams {
         var bestPriority: StreamInfo? = null
         var bestPriorityScore = Int.MIN_VALUE
         var slowStarted = startSlow == null
-        var priority = fastPriority
+        val priority = fastPriority
+        val allFallback = fallback.toMutableList()
         var fallbackStream: StreamInfo? = null
         var fallbackScore = Int.MIN_VALUE
         var firstReadyAt: Long? = null
@@ -1988,10 +2009,6 @@ object Streams {
             while (true) {
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 val elapsed = System.currentTimeMillis() - started
-                if (!slowStarted && (elapsed >= 450 || priority.all { it.isDone })) {
-                    slowStarted = true
-                    priority = (priority + startSlow!!.invoke()).distinct()
-                }
                 for (f in priority) {
                     if (!f.isDone || !consumed.add(f) || f.isCancelled) continue
                     val stream = runCatching { f.get() }.getOrNull() ?: continue
@@ -2001,8 +2018,8 @@ object Streams {
                         bestPriorityScore = sc
                     }
                 }
-                if (fallback.isNotEmpty()) {
-                    for (f in fallback) {
+                if (allFallback.isNotEmpty()) {
+                    for (f in allFallback) {
                         if (!f.isDone || !consumed.add(f) || f.isCancelled) continue
                         val stream = runCatching { f.get() }.getOrNull() ?: continue
                         val sc = streamScore(stream)
@@ -2010,6 +2027,15 @@ object Streams {
                             fallbackStream = stream
                             fallbackScore = sc
                         }
+                    }
+                }
+                val wave1AllDone = priority.all { it.isDone } && allFallback.all { it.isDone }
+                if (shouldStartSlowWave(slowStarted, bestPriority != null || fallbackStream != null, elapsed, slowDelayMs, wave1AllDone)) {
+                    slowStarted = true
+                    val wave2 = startSlow!!.invoke()
+                    if (wave2.isNotEmpty()) {
+                        allFallback += wave2
+                        continue
                     }
                 }
                 val alternate = fallbackStream
@@ -2028,15 +2054,19 @@ object Streams {
                     }
                 } else preferred
 
+                val allStartedDone = priority.all { it.isDone } && allFallback.all { it.isDone }
                 val readyToPlay = preferred != null ||
-                    (alternate != null && ((slowStarted && priority.all { it.isDone }) || elapsed >= graceMs || fallbackScore >= 110))
+                    (alternate != null && (allStartedDone || elapsed >= graceMs || fallbackScore >= 110))
                 if (winner != null && readyToPlay) {
                     val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
-                    val lookForFlac = wanted != null && !winner.confirmedFlac &&
-                        elapsed < totalMs && elapsed - readyAt < (if (winner === preferred && bestPriorityScore >= 110 || winner === alternate && fallbackScore >= 110) 40L else 115L) && (priority.any { !it.isDone } || fallback.any { !it.isDone })
+                    val winnerScore = if (winner === preferred) bestPriorityScore else fallbackScore
+                    val skipFlacWait = !slowStarted && !hasWave1FlacSource && winnerScore >= 140
+                    val lookForFlac = !skipFlacWait && wanted != null && !winner.confirmedFlac &&
+                        elapsed < totalMs && elapsed - readyAt < (if (winnerScore >= 110) 40L else 115L) &&
+                        (priority.any { !it.isDone } || allFallback.any { !it.isDone })
                     if (!lookForFlac) {
                         if (wanted != null) {
-                            val candidates = (priority + fallback).asSequence().filter { it.isDone && !it.isCancelled }
+                            val candidates = (priority + allFallback).asSequence().filter { it.isDone && !it.isCancelled }
                                 .mapNotNull { runCatching { it.get() }.getOrNull() }
                                 .filter { it.url != winner.url && it.url.startsWith("https://") &&
                                     TrackMatcher.sameVersion(wanted.title,it.title) }
@@ -2046,7 +2076,7 @@ object Streams {
                         return winner
                     }
                 }
-                if (slowStarted && priority.all { it.isDone } && fallback.all { it.isDone }) break
+                if (slowStarted && priority.all { it.isDone } && allFallback.all { it.isDone }) break
                 if (elapsed > totalMs) {
                     onTimeout()
                     break
@@ -2055,7 +2085,7 @@ object Streams {
             }
             return fallbackStream
         } finally {
-            (priority + fallback).forEach { if (!it.isDone) it.cancel(true) }
+            (priority + allFallback).forEach { if (!it.isDone) it.cancel(true) }
         }
     }
 }

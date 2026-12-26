@@ -36,6 +36,10 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
         private fun visualActive() = SystemClock.uptimeMillis() - lastVisualReadAt < VISUAL_IDLE_MS
 
+        // После сбора достаточного портрета трека (~37 с) в фоне без экрана IIR-анализ не тратит CPU.
+        internal fun shouldAnalyze(visualActive: Boolean, windows: Long, beatsCount: Int): Boolean =
+            visualActive || windows < 1600L || (beatsCount < 32 && windows < 2400L)
+
         /** То, что звучит сейчас, мкс по шкале записи. null — не играет или проигрыватель давно не сообщал позицию. */
         private fun nowUs(): Long? {
             val now = SystemClock.uptimeMillis()
@@ -211,6 +215,7 @@ class BeatSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
     private fun analyze(b: ByteBuffer, ptsUs: Long) {
         val draw = visualActive()
+        if (!shouldAnalyze(draw, windowCount, intervals.size)) return
         val step = channels * (if (floating) 4 else 2)
         var frame = 0L
         while (b.remaining() >= step) {
