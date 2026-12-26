@@ -89,7 +89,7 @@ object LiveUpscale {
         val saved = prefs.getString("liveUpscaleMode", null) ?: defaultMode
         mode = Mode.entries.firstOrNull { it.name == saved } ?: Mode.OFF
         strengthPercent = prefs.getInt("liveUpscaleStrength", 75)
-        if (mode != Mode.OFF) { startLoading(mode) }
+        if (mode != Mode.OFF) { startLoading(mode, delayMs = 3_000L) }
     }
 
     fun setStrength(ctx: Context, percent: Int) {
@@ -110,7 +110,7 @@ object LiveUpscale {
             status = "Выключено"
         } else {
             failures.remove(newMode)  // ручной выбор = пробуем заново сразу
-            startLoading(newMode)
+            startLoading(newMode, delayMs = 0L)
         }
     }
 
@@ -126,8 +126,8 @@ object LiveUpscale {
 
     fun isLoading() = loadingSince != 0L
 
-    /** Загрузка модели отдельным потоком сразу при включении, а не при первом куске звука. */
-    private fun startLoading(m: Mode) {
+    /** Загрузка модели отдельным потоком: при старте сервиса ждём [delayMs], чтобы не мешать первому треку. */
+    private fun startLoading(m: Mode, delayMs: Long = 0L) {
         if (isLoaded(m)) {
             loadingSince = 0
             status = "Работает"
@@ -138,7 +138,10 @@ object LiveUpscale {
         if (preloading == m) return
         preloading = m
         Thread({
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
             try {
+                if (delayMs > 0L) Thread.sleep(delayMs)
+                if (mode != m) return@Thread
                 ensureLoaded(m)
                 if (mode == m) status = "Работает"
             } catch (e: Exception) {
@@ -192,7 +195,7 @@ object LiveUpscale {
     /** Сессия ONNX LavaSR: XNNPACK, не вышло — CPU (работает 100%, не трогаем). */
     private fun createSession(ctx: Context, file: File, asset: String, stage: (String) -> Unit): OrtSession {
         val env = OrtEnvironment.getEnvironment()
-        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+        val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
         fun options(basicOpt: Boolean, configure: OrtSession.SessionOptions.() -> Unit) =
             OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(threads)

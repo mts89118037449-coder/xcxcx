@@ -13,6 +13,7 @@ object VpnSourceMemory {
     private const val KEY_STATS = "stats_v1"
     private const val KEY_ARTIST_FAILS = "artist_fails_v1"
     private const val KEY_ARTIST_QUALITY = "artist_quality_v1"
+    private const val KEY_PROBE_FIX_261 = "probe_fix_261_cleared"
     // Умный автоподбор: источник три раза подряд дал битый/пустой результат по артисту —
     // для этого артиста он уходит во второй проход на неделю. Интерфейс об этом молчит.
     internal const val ARTIST_FAIL_LIMIT = 3
@@ -58,12 +59,18 @@ object VpnSourceMemory {
         if (loaded || ctx == null) return
         loaded = true
         runCatching {
-            val raw = ctx.applicationContext
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_STATS, null)
-            val rawArtist = ctx.applicationContext
-                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_ARTIST_FAILS, null)
+            val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            // Одноразовый сброс отравленной статистики build 260 (700-мс зонды ошибочно писали провалы и 7-дневные блокировки).
+            val cleared261 = !prefs.getBoolean(KEY_PROBE_FIX_261, false)
+            if (cleared261) {
+                prefs.edit()
+                    .remove(KEY_STATS)
+                    .remove(KEY_ARTIST_FAILS)
+                    .putBoolean(KEY_PROBE_FIX_261, true)
+                    .apply()
+            }
+            val raw = if (cleared261) null else prefs.getString(KEY_STATS, null)
+            val rawArtist = if (cleared261) null else prefs.getString(KEY_ARTIST_FAILS, null)
             if (rawArtist != null) {
                 val aroot = JSONObject(rawArtist)
                 val akeys = aroot.keys()
@@ -73,8 +80,7 @@ object VpnSourceMemory {
                     artistFails[k] = o.optInt("n", 0).coerceAtLeast(0) to o.optLong("until", 0L)
                 }
             }
-            val rawQ = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_ARTIST_QUALITY, null)
+            val rawQ = prefs.getString(KEY_ARTIST_QUALITY, null)
             if (rawQ != null) {
                 val qroot = JSONObject(rawQ); val qkeys = qroot.keys()
                 while (qkeys.hasNext()) { val k = qkeys.next(); val o = qroot.optJSONObject(k) ?: continue

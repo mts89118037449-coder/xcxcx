@@ -22,7 +22,7 @@ object Mp3ukSource {
                 val html = Http.get(
                     "$base/index.php?do=search&subaction=search&story=${Http.enc(q)}",
                     Http.DESKTOP_UA,
-                    4000,
+                    7000,
                     headers = mapOf("Referer" to "$base/"),
                 )
                 parseHtml(html, limit, base)

@@ -13,6 +13,30 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 261 (26.12.2026 — хотфикс воспроизведения и автопролистывания)
+
+### Что сломалось в build 260 («песни просто переключались и не играли»)
+1. **700-мс таймаут `Streams.probeBest()` и 2.5 с `Http.probeClient`:** реальная задержка Range-зонда российских CDN (замер вживую из РФ) — `0.76–4.3 с` (`Muzmo` 1.15–1.92 с, `Lmusic` 0.99–3.90 с, `Muzsky` 0.89–1.34 с, `Hitplayer` 0.99–3.54 с, `LightAudio` 1.30–4.31 с, `Hitmotop` ~4.2 с). Лимит 700 мс отбрасывал почти все рабочие РФ-источники и сразу писал провалы в `VpnSourceMemory` (вплоть до 7-дневных блокировок по артистам).
+2. **Короткие поисковые таймауты РФ-каталогов:** 3.5–5.5 с резали живые ответы (`Hitmotop`, `Lmusic`, `Muzmo`, `Muzsky`, `Hitplayer`, `Muzrecord`).
+3. **`Playback.startWatchdog` (9 с) и буферизация (5 с):** без 30-с превью (`viaPreview`) сторож обрывал идущий поиск (`Pending.loading == true`) и стартовую загрузку с РФ CDN, запуская каскад `advanceAfterFailure`. Кроме того, `Playback.kt` глотал реальную ошибку `Streams.resolve()`.
+4. **Нет `Referer` для новых РФ-источников в `PlaybackService.refererFactories` и `muzok.net` в `Http`:** HLS `Hitplayer` и `Mp3krol`/`sunproxy.net` шли без `Referer`; `Http.inspectAudio` не принимал `audio/mpegurl` / `text/plain` с `#EXTM3U`.
+5. **Конкуренция за CPU/I/O на старте:** `LiveUpscale.init` распаковывал 56 МБ ONNX и компилировал XNNPACK (до 6 потоков) сразу при старте сервиса.
+
+### Что исправлено в build 261
+- **`Http.kt`:** `probeClient` поднят до `connect=4с / read=5с / call=6с`; `inspectAudio` (`5.5с`) и `detectAudioBitrate` понимают `#EXTM3U` HLS-плейлисты (с проверкой заголовка `#EXTM3U` при `text/plain`); добавлен `muzok.net` в `VPN_BYPASS_HOSTS` и `refererFor`; прогрев `warmConnections` поднят до `4с`.
+- **`MusicSearch.kt`:** `probeBest()` переписан через тестируемый `probeBestWith(firstTimeoutMs=5000, extraGraceMs=350)` — ждёт первый живой поток до 5 с, при ≥256 kbps/FLAC возвращает мгновенно, иначе даёт 350 мс форы лучшему качеству; `launchHitmotop` ждёт зеркала до `7.5с`; `Hitplayer` HLS зондируется параллельно; обновлён список источников в тексте `UserError`.
+- **Поисковые таймауты РФ-источников:** `HitmotopSource`/`Mp3ukSource`/`MuzokSource` → `7000 мс`; `MuzmoSource`/`MuzskySource`/`Mp3krolSource` → `7500 мс`; `LmusicSource`/`HitplayerSource`/`MuzrecordSource` → `8000 мс`.
+- **`Playback.kt`:** реальное исключение `Streams.resolve()` теперь логируется в `AppLog` и показывается пользователю; `startWatchdog` (`12 с`) больше не убивает активный поиск (`resolvingStart?.isDone == false`) и даёт мягкий цикл стартовой буферизации (`STATE_BUFFERING`); порог начальной буферизации поднят до `10 с` (посреди трека — `4.5 с`).
+- **`PlaybackService.kt` / `SeekableStreamDataSource.kt`:** `refererFactories` переведён на динамический `ConcurrentHashMap` для всех `Http.refererFor(url)`; `DefaultLoadControl` поднят до `350/600 мс` старт и `1200/2000 мс` после ребуферизации; `SeekableStreamDataSource` отклоняет HTML/`fail`-ответы по первым байтам.
+- **`VpnSourceMemory.kt`:** одноразовая миграция (`probe_fix_261_cleared`) очищает отравленные build 260 `KEY_STATS` и `KEY_ARTIST_FAILS` (сохраняя `KEY_ARTIST_QUALITY`), чтобы сразу снять блокировки на телефоне при обновлении поверх 260.
+- **`LiveUpscale.kt`:** при инициализации сервиса распаковка/XNNPACK откладываются на `3 с` с `THREAD_PRIORITY_BACKGROUND` и лимитом `2..4` потока.
+
+### Верификация build 261
+- **Живая сквозная проверка из РФ** (по 3 запросам: «Кино Кукушка», «Miyagi Captain», «Linkin Park Numb»): **7 из 9** источников (`Muzmo`, `Lmusic`, `Muzsky`, `Hitplayer`, `Muzok`, `LightAudio`, `Zaycev`) нашли треки и отдали реальные аудио-байты (HTTP 200/206).
+- **Python layout & smoke тесты:** **12/12 OK**.
+- **Gradle JVM тесты:** все 8 целевых наборов зелёные (`PlaybackAndProbe261Test`, `RuSources260Test`, `AudioQuality260Test`, `SecureStoreTest`, `NewReleasesAndTaste260Test`, `Build254Test`, `Build256Test`, `CoreLogicTest.httpShouldBypassVpnRouting`).
+- **APK:** `14.2-build.261` (`versionCode=261`, `arm64-v8a`, `136 МБ`), SHA-256 `d976696afef77c845782dc05f5e3f7806f906af084a216c279e1054aba7ad289`, подписан тем же ключом AGY (`dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260 без удаления. Обе модели LavaSR ONNX внутри APK подтверждены.
+
 ## Build 260 (25.12.2026 — глобальный апгрейд Antigravity)
 
 Реализованы все 11 пунктов ТЗ Danil:

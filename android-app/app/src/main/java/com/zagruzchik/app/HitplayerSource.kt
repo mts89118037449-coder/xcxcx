@@ -40,7 +40,7 @@ object HitplayerSource {
                 val html = Http.get(
                     "$base/?s=${Http.enc(norm)}",
                     Http.DESKTOP_UA,
-                    5500,
+                    8000,
                     headers = mapOf("Referer" to "$base/", "Accept-Language" to "ru-RU,ru;q=0.9,en;q=0.8"),
                 )
                 parseHtml(html, limit, base)

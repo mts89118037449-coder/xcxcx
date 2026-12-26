@@ -24,7 +24,7 @@ object Mp3krolSource {
                 val html = Http.get(
                     "$base/search/?q=${Http.enc(q)}",
                     Http.DESKTOP_UA,
-                    5000,
+                    7500,
                     headers = mapOf("Referer" to "$base/"),
                 )
                 parseHtml(html, limit, PRIMARY_BASE)

@@ -30,7 +30,7 @@ object LmusicSource {
         val html = Http.get(
             "$PRIMARY_BASE/search?q=${Http.enc(norm)}",
             Http.DESKTOP_UA,
-            5500,
+            8000,
             headers = mapOf("Referer" to "$PRIMARY_BASE/", "Accept-Language" to "ru-RU,ru;q=0.9,en;q=0.8"),
         )
         return parseHtml(html, limit, PRIMARY_BASE)

@@ -505,15 +505,22 @@ object Playback {
         resolvingStart = fullSoon
         Pending.set(first.track, loading = true, error = null)
         worker.execute {
-            val s = runCatching { fullSoon.get() }.getOrNull()
+            val resolved = runCatching {
+                try { fullSoon.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+            }
+            val s = resolved.getOrNull()
+            val err = resolved.exceptionOrNull()
+            if (err != null && err !is java.util.concurrent.CancellationException && err !is InterruptedException) {
+                AppLog.add("ПОИСК ПОТОКА НЕ УДАЛСЯ «${first.track.label}»: ${(err as? UserError)?.message ?: err.message ?: err.javaClass.simpleName}")
+            }
             main.post {
                 if (gen != queueGen) return@post
                 if (s != null) {
                     Pending.set(null, loading = false, error = null)
                     startPath = "нашёл по нажатию"; start(app, gen, streamItem(first, s))
                     cacheAndUpgrade(app, first, s)
-                } else {
-                    val errMsg = "Не нашёл полный трек ни в одном источнике"
+                } else if (err !is java.util.concurrent.CancellationException && err !is InterruptedException) {
+                    val errMsg = (err as? UserError)?.message ?: "Не нашёл полный трек ни в одном источнике"
                     if (!advanceAfterFailure(app, gen, first.track, errMsg)) {
                         Pending.set(first.track, loading = false, error = errMsg)
                     }
@@ -598,7 +605,7 @@ object Playback {
      * зависшей подгрузке в начале или мёртвом плеере — автопереход/повтор, а не ожидание,
      * пока человек сам переключит. Паузу человека и звонок (фокус) не трогаем.
      */
-    private fun startWatchdog(app: Context, gen: Int, attempt: Int = 0) {
+    private fun startWatchdog(app: Context, gen: Int, attempt: Int = 0, delayMs: Long = 12_000L) {
         main.postDelayed({
             if (gen != queueGen || Cast.isPlayingRemotely) return@postDelayed
             val c = hooked
@@ -608,6 +615,11 @@ object Playback {
                 return@postDelayed
             }
             if (BtScenarios.manualPause) return@postDelayed // человек сам поставил паузу
+            // Пока идёт активный поиск полного трека (лимит Streams.awaitStream — 25 с), не обрываем его.
+            if (Pending.loading && resolvingStart?.isDone == false && attempt < 3) {
+                startWatchdog(app, gen, attempt + 1, delayMs = 6_000L)
+                return@postDelayed
+            }
             val state = c?.playbackState
             val bufferedAhead = if (c != null) c.bufferedPosition - c.currentPosition else 0L
             val stuck = Pending.loading || c == null ||
@@ -617,6 +629,11 @@ object Playback {
                 (state == androidx.media3.common.Player.STATE_READY && c.playWhenReady)
             if (!stuck) {
                 if (attempt < 3) startWatchdog(app, gen, attempt + 1)
+                return@postDelayed
+            }
+            // Поток уже найден, но ещё качаются первые байты с медленного РФ CDN — даём один мягкий цикл.
+            if (!Pending.loading && state == androidx.media3.common.Player.STATE_BUFFERING && attempt == 0) {
+                startWatchdog(app, gen, attempt + 1, delayMs = 8_000L)
                 return@postDelayed
             }
             // Готов, но не играет (система приглушила/фокус) — сначала мягкий пинок, без смены трека.
@@ -644,7 +661,7 @@ object Playback {
             } else {
                 Pending.set(failed, loading = false, error = "Не получилось включить. Нажмите «Ещё раз».")
             }
-        }, 9_000L)
+        }, delayMs)
     }
 
     /** Полная версия ещё ищется: играем официальный фрагмент, потом подхватываем полную с того же места. */
@@ -1264,7 +1281,7 @@ object Playback {
                                 }
                             }
                         }
-                    }, if (c.currentPosition>1500) 3500L else 5000L)
+                    }, if (c.currentPosition > 1500) 4500L else 10_000L)
                 } else if (state == androidx.media3.common.Player.STATE_READY && bufferingAt > 0) {
                     val ms = System.currentTimeMillis() - bufferingAt; bufferingAt = 0
                     if (ms > 700 && c.currentPosition > 1500) AppLog.add("ПОДГРУЗКА закончилась: ждали ${ms / 100 / 10.0} с")

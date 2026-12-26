@@ -20,7 +20,7 @@ object MuzrecordSource {
             Http.get(
                 "$PRIMARY_BASE/?do=search&subaction=search&story=${Http.enc(q)}",
                 Http.DESKTOP_UA,
-                5000,
+                8000,
                 headers = mapOf("Referer" to "$PRIMARY_BASE/"),
             )
         }.getOrNull() ?: return emptyList()

@@ -18,7 +18,7 @@ object MuzokSource {
         val q = query.replace('ё', 'е').replace('Ё', 'Е').trim()
         if (q.isEmpty()) return emptyList()
         val html = runCatching {
-            Http.get("$PRIMARY_BASE/search/${Http.encPath(q)}", Http.DESKTOP_UA, 4500, headers = mapOf("Referer" to "$PRIMARY_BASE/"))
+            Http.get("$PRIMARY_BASE/search/${Http.encPath(q)}", Http.DESKTOP_UA, 7000, headers = mapOf("Referer" to "$PRIMARY_BASE/"))
         }.getOrNull() ?: return emptyList()
         return parseHtml(html, limit, PRIMARY_BASE)
     }

@@ -76,7 +76,7 @@ object HitmotopSource {
     }
 
     private fun fetch(query: String, limit: Int, base: String): List<Found> {
-        val html = Http.get("$base/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 3500, headers = mapOf("Referer" to "$base/"))
+        val html = Http.get("$base/search?q=${Http.enc(query)}", Http.DESKTOP_UA, 7000, headers = mapOf("Referer" to "$base/"))
         return parseHtml(html, limit, base)
     }
 

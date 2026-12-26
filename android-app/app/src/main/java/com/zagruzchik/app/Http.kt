@@ -47,6 +47,7 @@ object Http {
         "muzsky.net",
         "muzstorage.org",
         "muzrecord.com",
+        "muzok.net",
         "zaycev.net",
         "vk.com",
         "vk.ru",
@@ -251,11 +252,16 @@ object Http {
             "lmusic.kz" in lower -> "https://lmusic.kz/"
             "muzsky" in lower || "muzstorage" in lower -> "https://muzsky.net/"
             "muzrecord.com" in lower -> "https://muzrecord.com/"
+            "muzok.net" in lower -> "https://muzok.net/"
             else -> null
         }
     }
 
-    private val probeClient = client.newBuilder().callTimeout(2500, TimeUnit.MILLISECONDS).build()
+    private val probeClient = client.newBuilder()
+        .connectTimeout(4_000, TimeUnit.MILLISECONDS)
+        .readTimeout(5_000, TimeUnit.MILLISECONDS)
+        .callTimeout(6_000, TimeUnit.MILLISECONDS)
+        .build()
 
     internal fun estimateKbps(totalBytes: Long, durationSec: Int): Int {
         if (totalBytes <= 0L || durationSec <= 0) return 0
@@ -324,6 +330,8 @@ object Http {
         ) {
             return -1
         }
+        // HLS-плейлист (например Hitplayer .m3u8)
+        if (headAscii.startsWith("#extm3u")) return 192
         // FLAC lossless
         if (bytes.size >= 4 && bytes[0] == 'f'.code.toByte() && bytes[1] == 'L'.code.toByte() && bytes[2] == 'a'.code.toByte() && bytes[3] == 'C'.code.toByte()) {
             val est = estimateKbps(contentLength, durationSec)
@@ -373,7 +381,7 @@ object Http {
             )) {
                 runCatching {
                     val req = Request.Builder().url(base).header("User-Agent", DESKTOP_UA).header("Range", "bytes=0-0").build()
-                    executeWithBypass(base, 2500, req, fallbackClient = probeClient) { it.code }
+                    executeWithBypass(base, 4000, req, fallbackClient = probeClient) { it.code }
                 }
             }
         }, "warm-connections").apply { isDaemon = true }.start()
@@ -385,11 +393,14 @@ object Http {
             .header("Range", "bytes=0-8191")
             .apply { if (referer != null) header("Referer", referer) }
             .build()
-        executeWithBypass(url, 2500, request, fallbackClient = probeClient) { response ->
+        executeWithBypass(url, 5500, request, fallbackClient = probeClient) { response ->
             val type = response.header("Content-Type").orEmpty().substringBefore(';').lowercase()
+            val looksHls = ".m3u8" in url.lowercase()
             val ok = response.isSuccessful && (type.startsWith("audio/") || type.startsWith("video/") ||
                 type.isEmpty() || type == "application/octet-stream" || type == "application/ogg" ||
-                type == "application/vnd.apple.mpegurl" || type == "application/x-mpegurl") && response.body?.source()?.exhausted() == false
+                type == "application/vnd.apple.mpegurl" || type == "application/x-mpegurl" ||
+                type == "application/mpegurl" || (looksHls && type == "text/plain")) &&
+                response.body?.source()?.exhausted() == false
             if (!ok) return@executeWithBypass null
             val totalBytes = response.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                 ?: response.header("Content-Length")?.toLongOrNull()?.takeIf { response.code == 200 }
@@ -399,6 +410,10 @@ object Http {
                 val src = response.body!!.source(); val buf = okio.Buffer()
                 src.read(buf, 8192L); buf.readByteArray()
             }.getOrNull() ?: ByteArray(0)
+            if (looksHls && type == "text/plain") {
+                val headAscii = String(head, 0, minOf(head.size, 64), Charsets.ISO_8859_1).trimStart().lowercase()
+                if (!headAscii.startsWith("#extm3u")) return@executeWithBypass null
+            }
             val detected = detectAudioBitrate(head, totalBytes, durationSec)
             if (detected < 0) return@executeWithBypass null
             val frame = mp3FrameKbps(head)

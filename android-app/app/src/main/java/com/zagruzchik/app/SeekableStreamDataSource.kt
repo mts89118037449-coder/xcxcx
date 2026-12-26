@@ -231,7 +231,7 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
                     val body = resp.body ?: throw IOException("Empty body")
                     val type = body.contentType()?.toString().orEmpty().lowercase()
                     if (type.contains("text/html")) {
-                        throw IOException("LightAudio returned HTML instead of audio")
+                        throw IOException("Stream returned HTML instead of audio")
                     }
                     val cl = body.contentLength()
                     synchronized(e.lock) {
@@ -246,6 +246,12 @@ class SeekableStreamDataSource(private val appCtx: Context) : BaseDataSource(/* 
                             while (true) {
                                 val n = input.read(buf)
                                 if (n <= 0) break
+                                if (written == 0L) {
+                                    val head = String(buf, 0, minOf(n, 64), Charsets.ISO_8859_1).trimStart().lowercase()
+                                    if (head.startsWith("<!doc") || head.startsWith("<html") || head.startsWith("fail")) {
+                                        throw IOException("Stream returned invalid text instead of audio")
+                                    }
+                                }
                                 out.write(buf, 0, n)
                                 written += n
                                 if (written <= 64 * 1024 || written % (32 * 1024) < n) {

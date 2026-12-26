@@ -958,28 +958,45 @@ object Streams {
     }
 
     /**
-     * Быстрый параллельный зонд качества через ExecutorCompletionService (лимит 700 мс):
-     * как только приходит первый подтверждённый поток ≥ 256/320 kbps (или FLAC) —
-     * сразу возвращаем его и отменяем медленные хвосты.
+     * Параллельный зонд качества через ExecutorCompletionService:
+     * ждём до [firstTimeoutMs] (5 с) первый подтверждённый рабочий поток (kbps >= 0) —
+     * на реальных РФ-сетях TLS + Range занимают 1.6–4.3 с.
+     * Как только пришёл поток >= 256 kbps (или FLAC) — возвращаем мгновенно.
+     * Если первый поток < 256 kbps — даём короткую фору [extraGraceMs] (350 мс) более
+     * качественному кандидату и сразу отдаём лучший, отменяя хвосты.
      */
-    internal fun probeBest(urls: List<String>, durationSec: Int): Pair<Int, Int>? {
+    internal fun probeBest(urls: List<String>, durationSec: Int): Pair<Int, Int>? =
+        probeBestWith(urls) { u -> Http.probeAudio(u, durationSec) }
+
+    internal fun probeBestWith(
+        urls: List<String>,
+        firstTimeoutMs: Long = 5_000L,
+        extraGraceMs: Long = 350L,
+        probe: (String) -> Int,
+    ): Pair<Int, Int>? {
         if (urls.isEmpty()) return null
         val completion = ExecutorCompletionService<Pair<Int, Int>>(searchPool)
         val jobs = urls.mapIndexed { i, u ->
-            completion.submit(Callable { i to Http.probeAudio(u, durationSec) })
+            completion.submit(Callable { i to probe(u) })
         }
         var best: Pair<Int, Int>? = null
-        val deadline = System.nanoTime() + 700_000_000L
+        var deadline = System.nanoTime() + firstTimeoutMs * 1_000_000L
         try {
             for (n in jobs.indices) {
                 val leftNs = (deadline - System.nanoTime()).coerceAtLeast(0L)
                 if (leftNs == 0L && best != null) break
                 val done = completion.poll(leftNs, TimeUnit.NANOSECONDS) ?: break
                 val (idx, kbps) = runCatching { done.get() }.getOrDefault(-1 to -1)
-                if (idx >= 0 && kbps >= 0 && (best == null || kbps > best!!.second)) {
-                    best = idx to kbps
+                if (idx >= 0 && kbps >= 0) {
+                    val firstHit = best == null
+                    if (best == null || kbps > best!!.second) {
+                        best = idx to kbps
+                    }
+                    if ((best?.second ?: 0) >= 256) break
+                    if (firstHit) {
+                        deadline = minOf(deadline, System.nanoTime() + extraGraceMs * 1_000_000L)
+                    }
                 }
-                if ((best?.second ?: 0) >= 256) break
             }
         } finally {
             jobs.forEach { if (!it.isDone) it.cancel(true) }
@@ -1148,7 +1165,7 @@ object Streams {
             }
             var raw: List<HitmotopSource.Found> = emptyList()
             var lastErr: Throwable? = null
-            val deadline = System.currentTimeMillis() + 4000
+            val deadline = System.currentTimeMillis() + 7500L
             val pendingMirrors = mirrorJobs.toMutableList()
             while (pendingMirrors.isNotEmpty() && System.currentTimeMillis() < deadline) {
                 val done = pendingMirrors.firstOrNull { it.second.isDone }
@@ -1232,9 +1249,11 @@ object Streams {
             if (ok.isNotEmpty()) foundOn += name
             val cands = ok.filter { !isBlacklisted(it.second) }.take(3)
             val stream = if (cands.isEmpty()) null else if (isHls) {
-                val c = cands.firstOrNull { Http.canReadAudio(it.second) } ?: return@submit null
-                picked[name] = "direct:${c.second}"
-                StreamInfo(c.second, c.second, "$name · HLS", t.cover ?: c.third, c.first.first)
+                probeBest(cands.map { it.second }, t.durationSec)?.let { (i, _) ->
+                    val c = cands[i]
+                    picked[name] = "direct:${c.second}"
+                    StreamInfo(c.second, c.second, "$name · HLS", t.cover ?: c.third, c.first.first)
+                }
             } else {
                 probeBest(cands.map { it.second }, t.durationSec)?.let { (i, kbps) ->
                     val c = cands[i]
@@ -1914,7 +1933,7 @@ object Streams {
             else if (problems.isNotEmpty()) append("Нашёл, но не играет: ${problems.first()}.")
             else append("Не нашёл «${t.label}».")
             if (missing.isNotEmpty()) append(" На ${missing.joinToString(" и ")} её нет.")
-            append(" Искал: Hitmotop, Muzofond, SoundCloud, Zaycev, JioSaavn, Audius, Jamendo, Incompetech, PeerTube, Newgrounds, OC ReMix, Library of Congress, RadioBrowser, SomaFM, LightAudio," + (if (vpnOn) " Europeana, PixabayMusic, NTS," else "") + " Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse, ccMixter, Scott Buckley," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive, Live Music Archive и Netlabels.")
+            append(" Искал: Hitmotop, Lmusic, Muzmo, Muzofond, Muzsky, Hitplayer, Mp3uk, Muzok, Mp3krol, Muzrecord, SoundCloud, Zaycev, JioSaavn, Audius, Jamendo, Incompetech, PeerTube, Newgrounds, OC ReMix, Library of Congress, RadioBrowser, SomaFM, LightAudio," + (if (vpnOn) " Europeana, PixabayMusic, NTS," else "") + " Hearthis, KEXP, PROMODJ, Tunguska, Русский архив, Википедия RU, Free Music Archive, Musopen, Openverse, ccMixter, Scott Buckley," + (if (Telegram.ready) " Telegram," else "") + (if (VkSource.loggedIn) " ВК," else "") + " SoundCloud, YouTube, YouTube Music, Яндекс, Rutube, Dailymotion, Bandcamp, Internet Archive, Live Music Archive и Netlabels.")
             append(" Нажмите на это сообщение, чтобы проверить альтернативные источники.")
         })
     }

@@ -39,7 +39,7 @@ object MuzmoSource {
                 val html = Http.get(
                     "$base/search?q=${Http.enc(norm)}",
                     Http.DESKTOP_UA,
-                    5000,
+                    7500,
                     headers = mapOf("Referer" to "$base/", "Accept-Language" to "ru-RU,ru;q=0.9,en;q=0.8"),
                 )
                 parseHtml(html, limit, base)
