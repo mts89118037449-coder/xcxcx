@@ -1,5 +1,6 @@
-// Корневой build-файл. Версии плагинов Antigravity может обновить под свой Gradle.
+// Корневой build-файл Quest Horror.
 plugins {
-    id("com.android.application") version "8.5.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.0.20" apply false
+    id("com.android.application") version "8.7.3" apply false
+    id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
 }

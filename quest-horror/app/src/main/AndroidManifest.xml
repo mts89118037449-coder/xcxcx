@@ -1,18 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Микрофон: ответы игроков и голосовые профили -->
+    <!-- Микрофон: ответы игроков, голосовые профили и проверка тишины -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Вибрация как усиление скримеров -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Экран не должен гаснуть посреди игры -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Обязательно для Android 11–15: обнаружение системного TTS и SpeechRecognizer -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
     <application
+        android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="Quest Horror"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
             android:screenOrientation="portrait">
             <intent-filter>

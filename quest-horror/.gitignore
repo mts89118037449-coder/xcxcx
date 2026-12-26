@@ -1,0 +1,10 @@
+app/src/main/assets/vosk-model-small-ru-0.22.zip
+.gradle/
+.kotlin/
+build/
+app/build/
+local.properties
+*.iml
+*.keystore
+*.jks
+.idea/
