@@ -17,11 +17,9 @@ import kotlin.math.*
  * Соединяет артистов с общими тегами; крупные контрастные подписи и мягкое свечение без каши.
  */
 internal class ArtistSky(private val host: Activity, week: List<Track>) : FrameLayout(host) {
-    private val groups = week.filter { it.artist.isNotBlank() }
-        .groupBy { Library.mainArtist(it.artist) }
-        .entries.sortedByDescending { it.value.size }.take(7)
+    private val groups = Library.groupTracksByArtist(week).take(7)
     private val tags = groups.map { entry ->
-        entry.value.flatMap(Tags::of).filterNot {
+        entry.second.flatMap(Tags::of).filterNot {
             it in setOf("иностранный", "русский", "русская", "explicit")
         }.toSet()
     }
@@ -38,8 +36,8 @@ internal class ArtistSky(private val host: Activity, week: List<Track>) : FrameL
         groups.forEachIndexed { index, group ->
             val primary = index == 0
             val node = TextView(host).apply {
-                text = group.key
-                contentDescription = "${group.key}, песен за неделю: ${group.value.size}"
+                text = group.first
+                contentDescription = "${group.first}, песен за неделю: ${group.second.size}"
                 textSize = if (primary) 14.5f else 13f
                 typeface = ResourcesCompat.getFont(host, if (primary) R.font.onest_bold else R.font.onest_semibold)
                 setTextColor(AuraDesign.TEXT_PRIMARY)
@@ -54,8 +52,8 @@ internal class ArtistSky(private val host: Activity, week: List<Track>) : FrameL
                     stroke = if (primary) ColorUtils.blendARGB(accent, Color.WHITE, 0.50f) else ColorUtils.setAlphaComponent(AuraDesign.ACCENT_LAVENDER, 0x66),
                 )
                 setOnClickListener {
-                    showChoiceSheet(host, group.key, group.value.map { it.title to it.artist }) { selected ->
-                        Playback.playQueue(host, group.value.map { Playback.QItem(it, Library.localFor(it), it.url) }, selected)
+                    showChoiceSheet(host, group.first, group.second.map { it.title to it.artist }) { selected ->
+                        Playback.playQueue(host, group.second.map { Playback.QItem(it, Library.localFor(it), it.url) }, selected)
                     }
                 }
             }

@@ -13,6 +13,30 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 266 (26.12.2026 — дедупликация артистов, безрамочная Главная, фикс фонового звука и аудиофокуса)
+
+### Что исправлено
+1. **Дубль одного исполнителя в разном регистре (`Library.kt`, `LibraryPage.kt`, `ArtistSky.kt`, `Pulse.kt`, `TasteMapSheet.kt`):**
+   - Добавлены общие чистые хелперы `Library.artistGroupKey()`, `Library.pickArtistDisplayName()` (приоритет: смешанный регистр `Playingtheangel` → верхний `INSTASAMKA` → нижний `playingtheangel`, затем частота и порядок появления) и `Library.groupTracksByArtist()` (объединение по `Match.norm`, включая `ё/е` и фиты).
+   - `LibraryPage.artistsTab()` переведена на `Library.groupTracksByArtist(all)`, кэш `artistPicture()` — на нормализованный ключ, исправлено склонение через `LibraryPage.artistsWord()` (`1 исполнитель`, `2 исполнителя`, `5 исполнителей`).
+   - `ArtistSky`, `Pulse.Period.artists` и `TasteMapSheet.analyzeDna` также объединяют варианты регистра и выбирают лучшее написание имени.
+2. **Безрамочная Главная над спиралью (`HomeViews.kt`, `MainActivity.kt`):**
+   - Убраны стеклянные коробки `rippleCard(..., SURFACE_GLASS, STROKE_SUBTLE)` с 4 быстрых плиток (`Любимое`, `Недавнее`, `Чарт России`, `Новинки`) — возвращены прозрачный фон с `AuraDesign.rowRipple`, высота `58dp` и компактные отступы (`2/6/4/6 dp`), благодаря чему «Чарт России» больше не обрезается.
+   - В «Подборках дня» убраны `AuraDesign.groupContainer` и линии-разделители `divider(70)` — возвращён чистый прозрачный список `mixRow` (`62dp`, `2/7/2/7 dp`) прямо над спиралью.
+   - В «Закреплено» и «Продолжить слушать» рамки заменены на `AuraDesign.rowRipple`; кнопка «Показать ещё» (`buildExpandPill`) смягчена до лёгкой полупрозрачной пилюли `0x14FFFFFF` / `44dp`.
+   - Стеклянные группы в Настройках и шторках сохранены без изменений.
+3. **Затухание и пропадание звука при сворачивании / смене фокуса (`AndroidManifest.xml`, `App.kt`, `DownloadService.kt`, `AudioFocusGuard.kt`, `PlaybackService.kt`, `Playback.kt`):**
+   - Добавлено разрешение `android.permission.WAKE_LOCK`, в `ExoPlayer.Builder` включён `.setWakeMode(C.WAKE_MODE_NETWORK)`.
+   - Добавлены тихий канал уведомлений `Notifications.PLAYBACK` и ID `1001` (совпадает с `DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID`), явный провайдер уведомлений Media3, слушатель ошибок FGS и ранний вызов `addSession()`.
+   - Добавлен `PlaybackService.ACTION_ENSURE_FOREGROUND` с мгновенным `ServiceCompat.startForeground(..., FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)` и вызов `Playback.ensureForegroundService()` строго при `App.isForeground && !PlaybackService.isForegroundRunning` в точках пользовательского запуска (`start`, `playStream`, `play`, `togglePlayPause`) для соответствия Android 17 Background Audio Hardening.
+   - Создан `AudioFocusGuard` с чистой JVM-тестируемой машиной состояний `AudioFocusPolicy` (вместо встроенного `handleAudioFocus = true`): поддержка `setAcceptsDelayedFocusGain(true)`, уровень приглушения `0.35f`, сторож автовосстановления громкости при зависшем ducking (`otherActiveAudioCount == 0 && elapsed >= 4 с`) + немедленная проверка при возврате в приложение (`App.onActivityResumed`), 1 отложенный повтор при `AUDIOFOCUS_REQUEST_FAILED`, защита `BtScenarios.manualPause` от паузы фокуса и запрет `crossfadeMonitor` перетирать громкость во время приглушения.
+
+### Верификация build 266
+- **Визуальный аудит (`tools/render_screens_audit.py build/renders_266`):** сгенерированы 9 PNG (`1220×2712`), визуально проверены `01_home.png` и `02_library.png` — безрамочная Главная без коробок и разделителей, «Чарт России» помещается целиком.
+- **Python layout & smoke тесты (`tools/test_*.py`):** **19/19 OK** (добавлен `test_home_is_borderless_and_wakelock_present`).
+- **Gradle JVM тесты (13 наборов, 64/64):** все зелёные (`Build266Test` — 9, `UiDesign265Test` — 4, `AudioEngine264Test` — 5, `Build263OptimizationTest` — 7, `AudioPipeline262Test` — 3, `PlaybackAndProbe261Test` — 5, `RuSources260Test` — 8, `AudioQuality260Test` — 5, `SecureStoreTest` — 6, `NewReleasesAndTaste260Test` — 5, `Build254Test` — 4, `Build256Test` — 2, `CoreLogicTest.httpShouldBypassVpnRouting` — 1).
+- **APK:** `14.2-build.266` (`versionCode=266`, `arm64-v8a`, `136 МБ`), SHA-256 `05d9b2e93ed9ffc7ef491ff5a5b0f41822a6538dd4d3fc44457fb586f3ad6cbe`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–265 без удаления. Обе модели LavaSR ONNX внутри APK подтверждены (`51 761 958` Б и `4 208 522` Б).
+
 ## Build 265 (26.12.2026 — единая типографика Onest, полировка всех экранов, меню, кнопок и отступов)
 
 ### Типографика, палитра и единая дизайн-система

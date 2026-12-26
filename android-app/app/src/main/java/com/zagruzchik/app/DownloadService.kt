@@ -18,12 +18,40 @@ import java.util.concurrent.Executors
 object Notifications {
     const val PROGRESS = "progress"
     const val FOREGROUND_ID = 1
+    const val PLAYBACK = "playback"
+    const val PLAYBACK_ID = 1001
 
     fun createChannels(ctx: Context) {
         if (android.os.Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(PROGRESS, "Фоновая загрузка", NotificationManager.IMPORTANCE_LOW))
+        // Тихий канал для фонового воспроизведения: совпадает с Media3 (ID 1001), без дублей.
+        nm.createNotificationChannel(
+            NotificationChannel(PLAYBACK, "Воспроизведение музыки", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            }
+        )
         nm.deleteNotificationChannel("result") // старые уведомления «Скачано» больше не используются
+    }
+
+    /** Временное тихое уведомление плеера для мгновенного входа в Foreground Service (ID 1001). */
+    fun playbackPlaceholder(ctx: Context): Notification {
+        val open = PendingIntent.getActivity(
+            ctx, 1,
+            Intent(ctx, NowPlayingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return androidx.core.app.NotificationCompat.Builder(ctx, PLAYBACK)
+            .setSmallIcon(R.drawable.ic_headphones)
+            .setContentTitle("SoundAura")
+            .setContentText("Воспроизведение…")
+            .setContentIntent(open)
+            .setSilent(true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
     }
 
     /** Android требует уведомление, пока идёт фоновая работа. Держим его тихим и простым. */

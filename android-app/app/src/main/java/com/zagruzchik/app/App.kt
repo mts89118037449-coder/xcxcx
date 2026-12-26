@@ -18,8 +18,13 @@ class App : Application() {
         AuraTuner.restore(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private var started = 0
-            override fun onActivityStarted(activity: Activity) { started++; UiWatchdog.visible(true) }
-            override fun onActivityStopped(activity: Activity) { started--; UiWatchdog.visible(started > 0); if (started == 0) LocalSnapshots.schedule(this@App) }
+            override fun onActivityStarted(activity: Activity) { started++; isForeground = true; UiWatchdog.visible(true) }
+            override fun onActivityStopped(activity: Activity) {
+                started = (started - 1).coerceAtLeast(0)
+                isForeground = started > 0
+                UiWatchdog.visible(started > 0)
+                if (started == 0) LocalSnapshots.schedule(this@App)
+            }
             // Build 257: мы медиаплеер. Кнопки громкости на любом экране
             // крутят медиа, а не звонок (как в Spotify/Apple Music).
             override fun onActivityCreated(activity: Activity, state: Bundle?) {
@@ -27,6 +32,7 @@ class App : Application() {
             }
             override fun onActivityResumed(activity: Activity) {
                 activity.volumeControlStream = android.media.AudioManager.STREAM_MUSIC
+                AudioFocusGuard.onAppForegrounded()
             }
             override fun onActivityPaused(activity: Activity) = Unit
             override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
@@ -94,6 +100,9 @@ class App : Application() {
 
     companion object {
         lateinit var instance: App
+            private set
+
+        @Volatile var isForeground: Boolean = false
             private set
 
         private const val TAG = "Zagruzchik"

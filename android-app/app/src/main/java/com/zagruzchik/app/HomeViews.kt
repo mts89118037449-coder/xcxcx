@@ -679,16 +679,21 @@ object HomeViews {
     }
 
     private fun buildExpandPill(a: Activity, initialLabel: String, onClick: (TextView) -> Unit): TextView {
-        return text(a, initialLabel, 14f, true, AuraDesign.TEXT_PRIMARY).apply {
+        return text(a, initialLabel, 13.5f, true, AuraDesign.TEXT_PRIMARY).apply {
             gravity = Gravity.CENTER
-            background = AuraDesign.rippleCard(a, AuraDesign.RADIUS_ROW, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
+            background = GradientDrawable().apply {
+                cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
+                setColor(0x14FFFFFF)
+                setStroke(a.dp(1), 0x22FFFFFF)
+            }
             clipToOutline = true
             isClickable = true
             isFocusable = true
-            setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+            applyRippleForeground(a, this)
+            setPadding(a.dp(14), a.dp(10), a.dp(14), a.dp(10))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                a.dp(48),
+                a.dp(44),
             ).apply {
                 topMargin = a.dp(8)
             }
@@ -1082,16 +1087,16 @@ object HomeViews {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = a.dp(64)
+            minimumHeight = a.dp(62)
             background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
-            setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8))
+            setPadding(a.dp(2), a.dp(7), a.dp(2), a.dp(7))
             isClickable = true
             isFocusable = true
             contentDescription = "${mode.title}. ${mode.description}"
             setOnClickListener { onClick() }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                a.dp(64),
+                a.dp(62),
             )
         }
 
@@ -1164,8 +1169,8 @@ object HomeViews {
                 bottomMargin = a.dp(14)
             }
         }
-        val gapHalf = a.dp(5)
-        val pillHeight = a.dp(64)
+        val gapHalf = a.dp(6)
+        val pillHeight = a.dp(58)
         val rows = visible.chunked(2)
         rows.forEachIndexed { rowIndex, pair ->
             val row = LinearLayout(a).apply {
@@ -1201,8 +1206,8 @@ object HomeViews {
         val pill = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = AuraDesign.rippleCard(a, AuraDesign.RADIUS_ROW, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
-            setPadding(a.dp(10), a.dp(8), a.dp(12), a.dp(8))
+            background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_ROW)
+            setPadding(a.dp(2), a.dp(6), a.dp(4), a.dp(6))
             isClickable = true
             isFocusable = true
             contentDescription = if (item.subtitle.isNotBlank()) "${item.title}, ${item.subtitle}" else item.title
@@ -1210,8 +1215,8 @@ object HomeViews {
         }
 
         val neon = neonQuickColor(item.title, item.accentColor)
-        val badgeSize = a.dp(42)
-        val badge = buildNeonIconBadge(a, neonQuickIcon(item.title), neon, sizeDp = 42, iconDp = 20)
+        val badgeSize = a.dp(44)
+        val badge = buildNeonIconBadge(a, neonQuickIcon(item.title), neon, sizeDp = 44, iconDp = 20)
         pill.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
 
         val labels = LinearLayout(a).apply {
@@ -1219,7 +1224,7 @@ object HomeViews {
             gravity = Gravity.CENTER_VERTICAL
         }
         labels.addView(
-            boldText(a, item.title, 15f, AuraDesign.TEXT_PRIMARY).apply {
+            boldText(a, item.title, 14.5f, AuraDesign.TEXT_PRIMARY).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             },

@@ -28,9 +28,16 @@ import com.google.common.util.concurrent.ListenableFuture
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaLibraryService() {
+    companion object {
+        const val ACTION_ENSURE_FOREGROUND = "com.zagruzchik.app.ENSURE_PLAYBACK_FOREGROUND"
+        @Volatile var isForegroundRunning: Boolean = false
+            private set
+    }
+
     private var session: MediaLibrarySession? = null
     private var local: ExoPlayer? = null
     private var cast: androidx.media3.cast.CastPlayer? = null
+    private var focusGuard: AudioFocusGuard? = null
 
     private data class QueueState(
         val items: List<MediaItem>, val index: Int, val position: Long, val play: Boolean,
@@ -40,6 +47,20 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        Notifications.createChannels(this)
+        setMediaNotificationProvider(
+            androidx.media3.session.DefaultMediaNotificationProvider.Builder(this)
+                .setChannelId(Notifications.PLAYBACK)
+                .setNotificationId(Notifications.PLAYBACK_ID)
+                .build()
+                .apply { setSmallIcon(R.drawable.ic_headphones) }
+        )
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                isForegroundRunning = false
+                AppLog.add("ОШИБКА FGS: система запретила фоновый запуск уведомления плеера")
+            }
+        })
         setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_AFTER_STOP_OR_ERROR)
         // Свой обработчик звука («восстановление верхов») встраивается в вывод проигрывателя.
         val isTv = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK ==
@@ -147,9 +168,11 @@ class PlaybackService : MediaLibraryService() {
             // Build 263: ещё более отзывчивый старт (250 мс Wi-Fi / 450 мс мобильная) с тем же запасом после ребуфера.
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(20_000, if (metered) 45_000 else 60_000, if (metered) 450 else 250, if (metered) 2000 else 1200).build())
+            // CPU + Wi-Fi wake lock только на время воспроизведения/буферизации.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
-                true, // ставить на паузу при звонке и других приложениях
+                false, // аудиофокус ведёт AudioFocusGuard (setAcceptsDelayedFocusGain + защита от залипшего ducking)
             )
             .setHandleAudioBecomingNoisy(true) // пауза, если выдернули наушники
             .build()
@@ -254,7 +277,11 @@ class PlaybackService : MediaLibraryService() {
                     }
                 }
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                focusGuard?.onPlaybackStateOrIntentChanged(playWhenReady, player.playbackState)
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
+                focusGuard?.onPlaybackStateOrIntentChanged(player.playWhenReady, playbackState)
                 if (playbackState == Player.STATE_READY) {
                     PlayerRecovery.clearPending()
                     pushDiscordPresence()
@@ -265,6 +292,7 @@ class PlaybackService : MediaLibraryService() {
         player.skipSilenceEnabled = !AudioFx.bypass(this) && AudioFx.skipSilence(this)
         AudioFx.onSkipSilence = { on -> android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { player.skipSilenceEnabled = on } } }
         Exciter.level = if (AudioFx.bypass(this)) 0 else AudioFx.exciter(this)
+        focusGuard = AudioFocusGuard(this, player)
         local = player
         session = MediaLibrarySession.Builder(this, player, object : CarLibrary() {
                 override fun onPlayerCommandRequest(
@@ -300,7 +328,43 @@ class PlaybackService : MediaLibraryService() {
                 }
             }).setSessionActivity(open)
             .build()
+        addSession(session!!)
         setupCast()
+    }
+
+    private fun promoteForegroundNow() {
+        val type = if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        } else 0
+        runCatching {
+            androidx.core.app.ServiceCompat.startForeground(
+                this,
+                Notifications.PLAYBACK_ID,
+                Notifications.playbackPlaceholder(this),
+                type,
+            )
+            isForegroundRunning = true
+        }.onFailure { err ->
+            isForegroundRunning = false
+            AppLog.add("ОШИБКА FGS startForeground: ${err.javaClass.simpleName}: ${err.message}")
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_ENSURE_FOREGROUND) {
+            promoteForegroundNow()
+            session?.let { s ->
+                if ((local?.mediaItemCount ?: 0) > 0) {
+                    onUpdateNotification(s, true)
+                }
+            }
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        isForegroundRunning = startInForegroundRequired
+        super.onUpdateNotification(session, startInForegroundRequired)
     }
 
     /**
@@ -390,6 +454,9 @@ class PlaybackService : MediaLibraryService() {
         SoundDesk.playingKey = null
         AudioFx.release()
         SoundModes.release()
+        focusGuard?.release()
+        focusGuard = null
+        isForegroundRunning = false
         ShakeToSkip.stop()
         local?.release()
         session?.release()

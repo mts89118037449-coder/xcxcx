@@ -839,7 +839,20 @@ object Playback {
     private var startPath = ""
     @Volatile var startInfo: String? = null; private set
 
+    private fun ensureForegroundService(ctx: Context) {
+        if (App.isForeground && !PlaybackService.isForegroundRunning) {
+            val app = ctx.applicationContext
+            runCatching {
+                ContextCompat.startForegroundService(
+                    app,
+                    Intent(app, PlaybackService::class.java).setAction(PlaybackService.ACTION_ENSURE_FOREGROUND),
+                )
+            }
+        }
+    }
+
     private fun start(app: Context, gen: Int, item: MediaItem, fill: Boolean = true) {
+        ensureForegroundService(app)
         fun unavailable() {
             if (gen != queueGen) return
             activeQueueGen = -1
@@ -864,6 +877,9 @@ object Playback {
                 }
                 c.prepare()
                 c.play()
+                if (!SleepTimer.isActive() && !AudioFocusGuard.isDucked && crossfadeRampStartMs == 0L && c.volume < 0.99f) {
+                    c.volume = 1f
+                }
             } catch (error: RuntimeException) {
                 AppLog.add("ОШИБКА запуска Media3: " + PlaybackReport.describe(error))
                 unavailable()
@@ -1130,6 +1146,9 @@ object Playback {
                     SoundDesk.clock(isPlaying)
                     if (isPlaying) {
                         listenedDuration = duration(c)
+                        if (!SleepTimer.isActive() && !AudioFocusGuard.isDucked && crossfadeRampStartMs == 0L && c.volume < 0.99f) {
+                            c.volume = 1f
+                        }
                         ensureCrossfadeMonitor(app,c)
                     }
                     if (!isPlaying) savePosition(position(c))
@@ -1160,7 +1179,7 @@ object Playback {
 
             // Остановки посреди песни: кто поставил на паузу и почему.
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if(playWhenReady || reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                if (playWhenReady || (reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST && !AudioFocusGuard.pausedByFocus))
                     BtScenarios.manualPause = !playWhenReady
                 if (!playWhenReady && reason == androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
                     focusLostAt = System.currentTimeMillis()
@@ -1643,8 +1662,14 @@ object Playback {
                 // Плеер мёртв (ошибка/пусто/конец), а очередь есть — перезапуск, а не play() в пустоту.
                 queue.isNotEmpty() && (c.mediaItemCount == 0 || c.playerError != null ||
                     c.playbackState == androidx.media3.common.Player.STATE_IDLE ||
-                    c.playbackState == androidx.media3.common.Player.STATE_ENDED) -> retry(ctx)
-                else -> c.play()
+                    c.playbackState == androidx.media3.common.Player.STATE_ENDED) -> {
+                    ensureForegroundService(ctx)
+                    retry(ctx)
+                }
+                else -> {
+                    ensureForegroundService(ctx)
+                    c.play()
+                }
             }
         }
     }
@@ -1708,6 +1733,11 @@ object Playback {
             override fun run() {
                 if(hooked !== c || !c.isConnected) { crossfadeTickPosted=false; return }
                 val cfSec = Settings.crossfadeSec(app)
+                if (AudioFocusGuard.isDucked) {
+                    // Не перезаписываем громкость, пока аудиосистема приглушила поток.
+                    main.postDelayed(this, 900L)
+                    return
+                }
                 if (cfSec <= 0 || !c.isPlaying || SleepTimer.isActive()) {
                     if (!SleepTimer.isActive() && c.volume < 0.99f) c.volume = 1f
                     crossfadeTickPosted = false
@@ -2065,6 +2095,7 @@ object Playback {
     fun playStream(ctx: Context, job: Job) {
         val urls = job.stream
         if (urls.isEmpty()) return
+        ensureForegroundService(ctx)
         resetQueue()
         Pending.set(null, loading = false, error = null)
         val video = job.kind == Kind.VIDEO
@@ -2095,6 +2126,7 @@ object Playback {
     /** Играть очередь: [files] с позиции [start]. Видео сразу открывает экран проигрывателя. */
     fun play(ctx: Context, files: List<Pair<SavedFile, String?>>, start: Int) {
         if (files.isEmpty()) return
+        ensureForegroundService(ctx)
         resetQueue()
         Pending.set(null, loading = false, error = null)
         controller(ctx) { c ->

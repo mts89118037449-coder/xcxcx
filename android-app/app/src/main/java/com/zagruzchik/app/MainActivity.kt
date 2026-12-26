@@ -1033,10 +1033,10 @@ class MainActivity : AppCompatActivity() {
                 val row = LinearLayout(activity).apply {
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     minimumHeight = dp(68)
-                    setPadding(dp(12), dp(10), dp(8), dp(10))
+                    setPadding(dp(2), dp(8), dp(2), dp(8))
                     isClickable = true
                     isFocusable = true
-                    background = AuraDesign.rippleCard(activity, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
+                    background = AuraDesign.rowRipple(activity, AuraDesign.RADIUS_ROW)
                     setOnClickListener { Rows.openPlaylist(activity, list.id, getChildAt(0)) }
                 }
                 row.addView(com.google.android.material.imageview.ShapeableImageView(activity).apply {
@@ -1082,10 +1082,10 @@ class MainActivity : AppCompatActivity() {
             home.addView(LinearLayout(this).apply {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 minimumHeight = dp(52)
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setPadding(dp(4), dp(8), dp(4), dp(10))
                 isClickable = true
                 isFocusable = true
-                background = AuraDesign.rippleCard(this@MainActivity, AuraDesign.RADIUS_ROW, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE)
+                background = AuraDesign.rowRipple(this@MainActivity, AuraDesign.RADIUS_ROW)
                 setOnClickListener { SoundDesk.restore(this@MainActivity) }
                 addView(TextView(this@MainActivity).apply {
                     text = label
@@ -1105,16 +1105,16 @@ class MainActivity : AppCompatActivity() {
         }
         finishSection("resume")
         home.addView(sectionHeader("Подборки дня", "Все миксы") { PersonalMixes.collections(this) })
-        val mixList = AuraDesign.groupContainer(this)
+        // Безрамочный список прямо над спиралью — без коробки и разделителей.
+        val mixList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val mixModes = listOf(
             PersonalMixes.Mode.MOOD,
             PersonalMixes.Mode.REDISCOVER,
             PersonalMixes.Mode.DISCOVER,
             PersonalMixes.Mode.LIKES,
         )
-        mixModes.forEachIndexed { idx, mode ->
+        mixModes.forEach { mode ->
             mixList.addView(HomeViews.mixRow(this, mode) { PersonalMixes.play(this, mode) })
-            if (idx < mixModes.lastIndex) mixList.addView(AuraDesign.divider(this, 70))
         }
         home.addView(mixList)
         finishSection("mix")

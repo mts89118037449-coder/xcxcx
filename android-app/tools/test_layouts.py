@@ -122,3 +122,19 @@ class LayoutTest(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             with self.subTest(file=path.name):
                 self.assertNotIn("list_selector_background", text)
+
+    def test_home_is_borderless_and_wakelock_present(self):
+        manifest = (RES.parents[0] / "AndroidManifest.xml").read_text(encoding="utf-8")
+        self.assertIn("android.permission.WAKE_LOCK", manifest)
+
+        home_views = (RES.parents[0] / "java/com/zagruzchik/app/HomeViews.kt").read_text(encoding="utf-8")
+        pill_start = home_views.index("private fun buildCompactQuickPill")
+        pill_block = home_views[pill_start:pill_start + 800]
+        self.assertIn("AuraDesign.rowRipple", pill_block)
+        self.assertNotIn("SURFACE_GLASS", pill_block)
+
+        main_act = (RES.parents[0] / "java/com/zagruzchik/app/MainActivity.kt").read_text(encoding="utf-8")
+        mix_start = main_act.index('sectionHeader("Подборки дня"')
+        mix_block = main_act[mix_start:mix_start + 600]
+        self.assertNotIn("AuraDesign.groupContainer", mix_block)
+        self.assertNotIn("AuraDesign.divider", mix_block)

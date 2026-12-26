@@ -557,11 +557,9 @@ class LibraryPage(
     /** Исполнители из любимого и скачанного: сетка кругов, число песен; фото — фоном. */
     private fun artistsTab() {
         val all = (Library.favorites + Library.downloaded().map { it.first }).filter { it.artist.isNotBlank() && matches(it.artist) }
-        val groups = all.groupBy { it.artist.split(Regex("""\s*(,|&| feat\.? | ft\.? )\s*""", RegexOption.IGNORE_CASE)).first().trim() }
-            .mapValues { (_, l) -> l.distinctBy { Library.key(it) } }
-            .entries.sortedByDescending { it.value.size }
+        val groups = Library.groupTracksByArtist(all)
         if (groups.isEmpty()) return empty("Здесь появятся исполнители песен,\nкоторые вы любите и скачиваете.")
-        content.addView(TextView(a).apply { text = "${groups.size} исполнителей"; textSize = 13f; setTextColor(muted); setPadding(0, 0, 0, a.dp(12)) })
+        content.addView(TextView(a).apply { text = artistsWord(groups.size); textSize = 13f; setTextColor(muted); setPadding(0, 0, 0, a.dp(12)) })
         val grid = GridLayout(a).apply { columnCount = 3 }
         val fresh = News.releases.map { Match.norm(it.album.artist) }.toSet()
         content.addView(grid)
@@ -606,11 +604,12 @@ class LibraryPage(
 
     /** Фото исполнителя: из памяти сразу, иначе — в фоне, не больше 4 запросов одновременно. */
     private fun artistPicture(name: String, set: (String) -> Unit) {
-        pictures[name]?.let { if (it.isNotEmpty() && !isBlankDeezerAvatar(it)) set(it); return }
+        val cacheKey = Match.norm(name).ifEmpty { name.lowercase() }
+        pictures[cacheKey]?.let { if (it.isNotEmpty() && !isBlankDeezerAvatar(it)) set(it); return }
         photoPool.execute {
-            val raw = pictures[name] ?: runCatching { Catalog.artistByName(name)?.picture }.getOrNull().orEmpty()
+            val raw = pictures[cacheKey] ?: runCatching { Catalog.artistByName(name)?.picture }.getOrNull().orEmpty()
             val pic = if (isBlankDeezerAvatar(raw)) "" else raw
-            pictures[name] = pic
+            pictures[cacheKey] = pic
             if (pic.isNotEmpty()) a.runOnUiThread {
                 if (a.isFinishing || a.isDestroyed) return@runOnUiThread
                 set(pic)
@@ -906,6 +905,12 @@ class LibraryPage(
         internal fun allTabs(): List<Tab> = Tab.entries.toList()
         internal fun primaryTabs(): List<Tab> = listOf(Tab.SONGS, Tab.ARTISTS, Tab.ALBUMS, Tab.PLAYLISTS)
         internal fun secondaryTabs(): List<Tab> = listOf(Tab.DOWNLOADED, Tab.HISTORY)
+        internal fun artistsWord(n: Int): String = "$n " + when {
+            n % 100 in 11..14 -> "исполнителей"
+            n % 10 == 1 -> "исполнитель"
+            n % 10 in 2..4 -> "исполнителя"
+            else -> "исполнителей"
+        }
         private const val PAGE = 40
         private val pictures = java.util.concurrent.ConcurrentHashMap<String, String>()
         private val photoPool = java.util.concurrent.Executors.newFixedThreadPool(4)

@@ -323,7 +323,8 @@ object TasteMapSheet {
             if (norm.isEmpty()) continue
             tracksWithArtist++
             artistCounts[norm] = (artistCounts[norm] ?: 0) + 1
-            artistDisplay.putIfAbsent(norm, main)
+            val prev = artistDisplay[norm]
+            artistDisplay[norm] = if (prev == null) main else Library.pickArtistDisplayName(listOf(prev, main))
         }
 
         val uniqueArtists = artistCounts.size

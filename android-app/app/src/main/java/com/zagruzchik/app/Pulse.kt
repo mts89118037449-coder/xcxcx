@@ -11,8 +11,18 @@ internal object Pulse {
     data class Play(val track:Track,val ms:Long,val plays:Int)
     data class Period(val name:String,val tracks:List<Play>) {
         val total = tracks.sumOf { it.ms }
-        val artists = tracks.filter { it.track.artist.isNotBlank() }.groupBy { it.track.artist }
-            .mapValues { (_,rows) -> rows.sumOf { it.ms } }.entries.sortedByDescending { it.value }
+        val artists = run {
+            val merged = LinkedHashMap<String, Long>()
+            tracks.filter { it.track.artist.isNotBlank() }
+                .groupBy { Library.artistGroupKey(it.track.artist).ifEmpty { it.track.artist.trim().lowercase() } }
+                .values.forEach { rows ->
+                    val display = Library.pickArtistDisplayName(
+                        rows.map { Library.mainArtist(it.track.artist).ifBlank { it.track.artist.trim() } }
+                    )
+                    if (display.isNotEmpty()) merged[display] = (merged[display] ?: 0L) + rows.sumOf { it.ms }
+                }
+            merged.entries.sortedByDescending { it.value }
+        }
     }
     fun periods(data:Map<String,*>,months:Boolean):List<Period> {
         val byDate = mutableMapOf<String,MutableMap<String,Play>>()

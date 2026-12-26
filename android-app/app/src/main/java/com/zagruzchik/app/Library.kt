@@ -301,6 +301,66 @@ object Library {
     private val artistSplit = Regex("""\s*(,|&|;| x | feat\.? | ft\.? | и )\s*""", RegexOption.IGNORE_CASE)
     fun mainArtist(a: String) = a.split(artistSplit).first().trim()
 
+    /** Единый регистронезависимый ключ группы исполнителя (учитывает feat/ё/пробелы). */
+    internal fun artistGroupKey(artist: String): String {
+        val main = mainArtist(artist).ifBlank { artist.trim() }
+        return Match.norm(main)
+    }
+
+    /**
+     * Выбирает лучшее написание имени среди вариантов одного артиста:
+     * смешанный регистр (`Playingtheangel`) предпочтительнее капса (`INSTASAMKA`),
+     * а капс предпочтительнее нижнего регистра (`playingtheangel`).
+     */
+    internal fun pickArtistDisplayName(variants: List<String>): String {
+        data class Stat(val name: String, val tier: Int, var count: Int, val firstIdx: Int)
+        val byExact = LinkedHashMap<String, Stat>()
+        variants.forEachIndexed { idx, raw ->
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return@forEachIndexed
+            val existing = byExact[trimmed]
+            if (existing != null) {
+                existing.count++
+            } else {
+                val hasUpper = trimmed.any { it.isUpperCase() }
+                val hasLower = trimmed.any { it.isLowerCase() }
+                val tier = when {
+                    hasUpper && hasLower -> 2
+                    hasUpper -> 1
+                    else -> 0
+                }
+                byExact[trimmed] = Stat(trimmed, tier, 1, idx)
+            }
+        }
+        return byExact.values.maxWithOrNull(
+            compareBy<Stat> { it.tier }
+                .thenBy { it.count }
+                .thenByDescending { -it.firstIdx }
+        )?.name.orEmpty()
+    }
+
+    /** Группирует треки по основному исполнителю без учёта регистра и выбирает лучшее имя группы. */
+    internal fun groupTracksByArtist(tracks: List<Track>): List<Pair<String, List<Track>>> {
+        val grouped = LinkedHashMap<String, Pair<MutableList<String>, MutableList<Track>>>()
+        for (t in tracks) {
+            if (t.artist.isBlank()) continue
+            val main = mainArtist(t.artist).ifBlank { t.artist.trim() }
+            val k = artistGroupKey(main)
+            if (k.isEmpty()) continue
+            val bucket = grouped.getOrPut(k) { mutableListOf<String>() to mutableListOf() }
+            bucket.first += main
+            bucket.second += t
+        }
+        return grouped.values.map { (variants, list) ->
+            val display = pickArtistDisplayName(variants)
+            val unique = list.distinctBy { key(it) }
+            display to unique
+        }.sortedWith(
+            compareByDescending<Pair<String, List<Track>>> { it.second.size }
+                .thenBy { it.first.lowercase() }
+        )
+    }
+
     /** Ключ попроще: название + основной исполнитель (совместные песни записаны в сервисах по-разному). */
     fun looseKey(t: Track): String {
         val id = t.title + "\u0000" + t.artist

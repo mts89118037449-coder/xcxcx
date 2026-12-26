@@ -162,24 +162,23 @@ def render_01_home():
     d.ellipse([dp(191), y + dp(15), dp(209), y + dp(33)], outline=TEXT_PRIMARY, width=dp(2))
     y += dp(68)
 
-    # Сетка 2×2 быстрых плиток 64dp
-    gw = (W - dp(42)) // 2
+    # Безрамочная сетка 2×2 быстрых плиток 58dp (без коробок поверх спирали)
+    gw = (W - dp(44)) // 2
     tiles = [
-        ("Любимое", "48 треков", ACCENT2),
-        ("Недавние", "22 трека", (245, 158, 11, 255)),
-        ("Чарт РФ", "18 треков", (239, 68, 68, 255)),
-        ("Новинки", "Следим за 5", (251, 191, 36, 255)),
+        ("Любимое", "1 трек", ACCENT2),
+        ("Недавнее", "Playingtheangel", (245, 158, 11, 255)),
+        ("Чарт России", "100 треков", (239, 68, 68, 255)),
+        ("Новинки", "Следим за 12", (251, 191, 36, 255)),
     ]
     for idx, (t, s, c) in enumerate(tiles):
         col_i = idx % 2
         row_i = idx // 2
-        x0 = dp(16) + col_i * (gw + dp(10))
-        y0 = y + row_i * dp(72)
-        glass_rect(d, [x0, y0, x0 + gw, y0 + dp(64)], 16)
-        d.ellipse([x0 + dp(10), y0 + dp(11), x0 + dp(52), y0 + dp(53)], fill=(c[0], c[1], c[2], 90))
-        d.text((x0 + dp(62), y0 + dp(22)), t, font=F_B(15), fill=TEXT_PRIMARY, anchor="lm")
-        d.text((x0 + dp(62), y0 + dp(44)), s, font=F_R(12.5), fill=TEXT_SECONDARY, anchor="lm")
-    y += dp(160)
+        x0 = dp(16) + col_i * (gw + dp(12))
+        y0 = y + row_i * dp(66)
+        d.ellipse([x0 + dp(2), y0 + dp(7), x0 + dp(46), y0 + dp(51)], fill=(c[0], c[1], c[2], 95))
+        d.text((x0 + dp(56), y0 + dp(20)), t, font=F_B(14.5), fill=TEXT_PRIMARY, anchor="lm")
+        d.text((x0 + dp(56), y0 + dp(41)), s, font=F_R(12.5), fill=TEXT_SECONDARY, anchor="lm")
+    y += dp(148)
 
     # Заголовок секции с ОДНОЙ стрелкой ›
     d.text((dp(18), y + dp(14)), "Подборки дня", font=F_B(19), fill=TEXT_PRIMARY, anchor="lm")
@@ -187,19 +186,17 @@ def render_01_home():
     y += dp(38)
     mixes = [
         ("По настроению", "Под вечерний темп и бас", (192, 132, 252, 255)),
-        ("Вспомнить", "Забытые любимые треки", (34, 211, 238, 255)),
-        ("Открытия", "Свежие по вашему вкусу", (45, 212, 191, 255)),
+        ("Давно не слушали", "Забытые любимые треки", (34, 211, 238, 255)),
+        ("Может понравиться", "Свежие по вашему вкусу", (45, 212, 191, 255)),
         ("Из любимого", "Полные треки без превью", ACCENT2),
     ]
-    glass_rect(d, [dp(16), y, W - dp(16), y + len(mixes) * dp(64) + dp(8)], 20)
+    # Безрамочный список прямо над спиралью (без контейнера и разделителей)
     for i, (t, s, c) in enumerate(mixes):
-        ry = y + dp(4) + i * dp(64)
-        d.ellipse([dp(28), ry + dp(9), dp(74), ry + dp(55)], fill=(c[0], c[1], c[2], 95))
-        d.text((dp(86), ry + dp(22)), t, font=F_SB(15.5), fill=TEXT_PRIMARY, anchor="lm")
-        d.text((dp(86), ry + dp(43)), s, font=F_R(13), fill=TEXT_SECONDARY, anchor="lm")
-        d.ellipse([W - dp(64), ry + dp(14), W - dp(28), ry + dp(50)], fill=(255, 255, 255, 32), outline=(255, 255, 255, 50), width=dp(1))
-        if i < len(mixes) - 1:
-            d.line([dp(86), ry + dp(64), W - dp(30), ry + dp(64)], fill=DIVIDER, width=dp(1))
+        ry = y + i * dp(62)
+        d.ellipse([dp(18), ry + dp(8), dp(64), ry + dp(54)], fill=(c[0], c[1], c[2], 95))
+        d.text((dp(76), ry + dp(21)), t, font=F_SB(15.5), fill=TEXT_PRIMARY, anchor="lm")
+        d.text((dp(76), ry + dp(42)), s, font=F_R(13), fill=TEXT_SECONDARY, anchor="lm")
+        d.ellipse([W - dp(54), ry + dp(13), W - dp(18), ry + dp(49)], fill=(255, 255, 255, 32), outline=(255, 255, 255, 50), width=dp(1))
 
     draw_chrome(d, active_tab=0, with_mini=True)
     img.save(OUT_DIR / "01_home.png")
