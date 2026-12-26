@@ -22,6 +22,7 @@ object AnswerMatcher {
     )
 
     private val russianNumbers: Map<String, Int> = mapOf(
+        "ноль" to 0, "нуль" to 0,
         "один" to 1, "одна" to 1, "одно" to 1, "раз" to 1, "первый" to 1,
         "два" to 2, "две" to 2, "пару" to 2, "пара" to 2,
         "три" to 3, "трое" to 3, "трижды" to 3,
@@ -31,6 +32,20 @@ object AnswerMatcher {
         "одиннадцать" to 11, "двенадцать" to 12, "тринадцать" to 13, "четырнадцать" to 14,
         "пятнадцать" to 15, "шестнадцать" to 16, "семнадцать" to 17, "восемнадцать" to 18,
         "девятнадцать" to 19, "двадцать" to 20
+    )
+
+    /** Синонимы реальных звуков для звуковых головоломок AudioPuzzleBank. */
+    val soundKeySynonyms: Map<String, List<String>> = mapOf(
+        "water_drip" to listOf("капля", "капли", "вода", "кран", "капает"),
+        "floor_creak" to listOf("скрип", "пол", "половица", "доска", "паркет"),
+        "glass_touch" to listOf("стекло", "звон", "бокал", "зеркало", "стекла"),
+        "wall_knock" to listOf("стук", "стена", "удар", "стуки", "постучали"),
+        "steps_behind_door" to listOf("шаги", "шаг", "топот", "коридор", "ходьба"),
+        "door_handle" to listOf("ручка", "замок", "щелчок", "поворот", "дверная ручка"),
+        "clock_tick" to listOf("часы", "тик", "тиканье", "секунды", "будильник"),
+        "string_snap" to listOf("струна", "разрыв", "лопнула", "рояль", "пианино"),
+        "object_fall" to listOf("падение", "упало", "вещь", "грохот", "предмет"),
+        "door_close" to listOf("хлопок", "закрылась", "захлопнулась", "дверь")
     )
 
     private val nameGroups: List<Set<String>> = listOf(
@@ -158,6 +173,75 @@ object AnswerMatcher {
             return if (strictlyIncreasing) Result.CORRECT else Result.NEAR
         }
         return if (matchedCount >= (expected.size - 1).coerceAtLeast(1) && expected.size >= 2 && matchedCount >= 2) {
+            Result.NEAR
+        } else {
+            Result.WRONG
+        }
+    }
+
+    /** Проверка порядка звуков в задании AudioPuzzleKind.ORDER. */
+    fun matchSoundOrder(spoken: String, expectedSoundKeys: List<String>): Result {
+        if (expectedSoundKeys.isEmpty()) return Result.CORRECT
+        val text = normalize(spoken)
+        if (text.isBlank()) return Result.WRONG
+        val words = tokenize(text)
+        val usedWordIndices = mutableSetOf<Int>()
+        val foundPositions = expectedSoundKeys.map { key ->
+            val syns = soundKeySynonyms[key] ?: listOf(key)
+            val idx = words.indices.firstOrNull { wi ->
+                wi !in usedWordIndices && syns.any { syn ->
+                    val sn = normalize(syn)
+                    !sn.contains(' ') && fuzzyWordMatch(words[wi], sn)
+                }
+            } ?: -1
+            if (idx >= 0) usedWordIndices += idx
+            idx
+        }
+        val matched = foundPositions.count { it >= 0 }
+        if (matched == expectedSoundKeys.size) {
+            val strictlyIncreasing = foundPositions.zipWithNext().all { (a, b) -> a < b }
+            return if (strictlyIncreasing) Result.CORRECT else Result.NEAR
+        }
+        return if (matched >= 2 && matched >= expectedSoundKeys.size - 1) Result.NEAR else Result.WRONG
+    }
+
+    /** Проверка одиночного лишнего звука в задании AudioPuzzleKind.ODD_SOUND. */
+    fun matchSoundSingle(spoken: String, soundKey: String): Result {
+        val syns = soundKeySynonyms[soundKey] ?: listOf(soundKey)
+        return match(spoken, syns, emptyList())
+    }
+
+    /** Проверка цифрового кода (например, "241", "два четыре один", "2 4 1"). */
+    fun matchDigitsCode(spoken: String, expectedCode: String): Result {
+        val target = expectedCode.filter { it.isDigit() }
+        if (target.isEmpty()) return Result.WRONG
+        val text = normalize(spoken)
+        if (text.isBlank()) return Result.WRONG
+        val digitsOnly = text.filter { it.isDigit() }
+        if (digitsOnly == target) return Result.CORRECT
+        if (target in digitsOnly) return Result.CORRECT
+
+        val extracted = mutableListOf<Char>()
+        for (w in tokenize(text)) {
+            if (w.all { it.isDigit() }) {
+                w.forEach { extracted += it }
+            } else {
+                val n = russianNumbers[w]
+                if (n != null && n in 0..9) {
+                    extracted += ('0' + n)
+                } else {
+                    val fuzzy = russianNumbers.entries.firstOrNull { (k, v) ->
+                        v in 0..9 && k.length >= 4 && damerauLevenshtein(w, k) <= 1
+                    }
+                    if (fuzzy != null) extracted += ('0' + fuzzy.value)
+                }
+            }
+        }
+        val joined = extracted.joinToString("")
+        if (joined == target || target in joined) return Result.CORRECT
+        val overlap = target.zip(joined).count { (a, b) -> a == b }
+        val commonCount = target.count { it in joined }
+        return if (overlap >= (target.length - 1).coerceAtLeast(2) || (target.length >= 3 && commonCount >= 2)) {
             Result.NEAR
         } else {
             Result.WRONG

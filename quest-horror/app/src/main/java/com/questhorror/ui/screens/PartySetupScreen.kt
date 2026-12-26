@@ -128,6 +128,13 @@ fun PartySetupScreen(
                     }
                 }
                 Text(text = settings.duration.subtitle, color = HorrorColors.Ash, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                Text(
+                    text = "Анти-повтор активен · 7 классов загадок, ОС найденного телефона и живые датчики.",
+                    color = HorrorColors.Moss,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

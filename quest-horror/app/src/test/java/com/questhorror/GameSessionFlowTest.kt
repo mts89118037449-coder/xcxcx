@@ -2,8 +2,12 @@ package com.questhorror
 
 import com.questhorror.data.LocalStorage
 import com.questhorror.data.ScenarioRepository
+import com.questhorror.engine.AudioPuzzleBank
+import com.questhorror.engine.ChatDetectiveBank
 import com.questhorror.engine.GameSessionController
+import com.questhorror.engine.PhoneInteractionBank
 import com.questhorror.engine.QuestGenerator
+import com.questhorror.model.AudioPuzzleKind
 import com.questhorror.model.GameState
 import com.questhorror.model.PartyRecord
 import com.questhorror.model.PartySettings
@@ -12,6 +16,7 @@ import com.questhorror.model.QuestDuration
 import com.questhorror.model.QuestPoint
 import com.questhorror.model.QuestTask
 import com.questhorror.model.TaskType
+import com.questhorror.sensor.NoOpSensorMonitor
 import com.questhorror.sound.AudioScareController
 import com.questhorror.sound.ScareDirector
 import com.questhorror.voice.HeardAnswer
@@ -33,8 +38,12 @@ class GameSessionFlowTest {
 
     private class FakeNarrator : NarratorEngine {
         val lines = mutableListOf<Pair<String, Boolean>>()
+        val earpieceLines = mutableListOf<String>()
         var stopped = false
-        override suspend fun speak(text: String, whisper: Boolean, fearLevel: Int) { lines += text to whisper }
+        override suspend fun speak(text: String, whisper: Boolean, fearLevel: Int, earpiece: Boolean) {
+            lines += text to whisper
+            if (earpiece) earpieceLines += text
+        }
         override fun stopImmediately() { stopped = true }
         override fun updateVolumeLimit(percent: Int) {}
     }
@@ -43,6 +52,9 @@ class GameSessionFlowTest {
         val triggered = mutableListOf<ScareDirector.Scare>()
         val subtleCues = mutableListOf<String>()
         var knockCountsPlayed = mutableListOf<Int>()
+        val sequencesPlayed = mutableListOf<List<String>>()
+        val morsePlayed = mutableListOf<List<Int>>()
+        var ringCount = 0
         var ambientFamily: String? = null
         var ambientSilenced = false
         var stopped = false
@@ -50,6 +62,9 @@ class GameSessionFlowTest {
         override fun pauseAmbientForSilence() { ambientSilenced = true }
         override suspend fun playSubtleCue(soundId: String) { subtleCues += soundId }
         override suspend fun playKnockCount(count: Int) { knockCountsPlayed += count }
+        override suspend fun playSoundSequence(soundIds: List<String>, gapMs: Long) { sequencesPlayed += soundIds }
+        override suspend fun playMorseKnocks(groups: List<Int>) { morsePlayed += groups }
+        override suspend fun playRingPulse() { ringCount++ }
         override suspend fun playScare(scare: ScareDirector.Scare, onFlash: (Float) -> Unit) { triggered += scare }
         override fun emergencyStop() { stopped = true }
         override fun updateSettings(settings: PartySettings) {}
@@ -80,7 +95,8 @@ class GameSessionFlowTest {
 
         val state = QuestGenerator(seed = 99L).generate(
             scenarios, players, LocalStorage.defaultSafePoints(),
-            PartySettings(duration = QuestDuration.NORMAL, scenarioId = "extra_player")
+            PartySettings(duration = QuestDuration.NORMAL, scenarioId = "extra_player"),
+            taskCountOverride = 5
         )
 
         val queue = ArrayDeque<Pair<HeardAnswer, Identification>>()
@@ -199,6 +215,75 @@ class GameSessionFlowTest {
             "openingWhisper не произнесён; lines=${narrator.lines.take(3)}",
             narrator.lines.any { it.second && it.first.contains(expectedWhisperPrefix) }
         )
+        controller.emergencyStop(notify = false)
+    }
+
+    @Test
+    fun completesFull20InteractiveNightWithPinCallChatAudioEarpieceSensorBlitz() = runBlocking {
+        val scenarios = loadScenarios()
+        val sc = scenarios.first { it.family == "found_phone" }
+        val p1 = Player("p1", "Данил")
+        val p2 = Player("p2", "Аня")
+        val pt = QuestPoint("pt1", "Гостиная", "Диван", true, true, true)
+
+        val (_, pin) = PhoneInteractionBank.generatePinCrack(kotlin.random.Random(3), 0)
+        val call = PhoneInteractionBank.calls.first()
+        val chat = ChatDetectiveBank.all.first()
+        val audioOrd = AudioPuzzleBank.all.first { it.data.kind == AudioPuzzleKind.ORDER }
+        val audioMorse = AudioPuzzleBank.all.first { it.data.kind == AudioPuzzleKind.MORSE_CODE }
+        val ear = PhoneInteractionBank.earpieceSecrets.first()
+        val (_, sensor) = PhoneInteractionBank.pickSensorTrial(kotlin.random.Random(5))
+        val (_, blitz) = PhoneInteractionBank.blitzSets.first()
+
+        val tasks = listOf(
+            QuestTask(pt, TaskType.PIN_CRACK, null, listOf(pin.code), emptyList(), pinData = pin),
+            QuestTask(pt, TaskType.INCOMING_CALL, null, call.acceptExpected, call.acceptNear, callData = call),
+            QuestTask(pt, TaskType.CHAT_DETECTIVE, null, chat.expectedAnswers, chat.nearAnswers, chatLines = chat.lines),
+            QuestTask(pt, TaskType.AUDIO_PUZZLE, null, emptyList(), emptyList(), audioPuzzle = audioOrd.data),
+            QuestTask(pt, TaskType.AUDIO_PUZZLE, null, emptyList(), emptyList(), audioPuzzle = audioMorse.data),
+            QuestTask(pt, TaskType.EARPIECE_SECRET, p1.id, ear.expectedAnswers, ear.nearAnswers, earpieceData = ear),
+            QuestTask(pt, TaskType.SENSOR_TRIAL, null, emptyList(), emptyList(), sensorData = sensor),
+            QuestTask(pt, TaskType.BLITZ_INTERROGATION, p1.id, emptyList(), emptyList(), blitzQuestions = blitz)
+        )
+        val state = GameState(seed = 200L, scenario = sc, players = listOf(p1, p2), tasks = tasks)
+        val queue = ArrayDeque<Pair<HeardAnswer, Identification>>().apply {
+            add(HeardAnswer(call.acceptExpected.first(), FloatArray(0), 0.3f) to Identification(null, 0f))
+            add(HeardAnswer(chat.expectedAnswers.first(), FloatArray(0), 0.3f) to Identification(null, 0f))
+            add(HeardAnswer(audioOrd.expectedAnswerText, FloatArray(0), 0.3f) to Identification(null, 0f))
+            add(HeardAnswer(audioMorse.expectedAnswerText, FloatArray(0), 0.3f) to Identification(null, 0f))
+            add(HeardAnswer(ear.expectedAnswers.first(), FloatArray(0), 0.3f) to Identification(null, 0f))
+            add(HeardAnswer("прихожая", FloatArray(0), 0.3f) to Identification(null, 0f))
+            add(HeardAnswer("данил", FloatArray(0), 0.3f) to Identification(null, 0f))
+            add(HeardAnswer("да", FloatArray(0), 0.3f) to Identification(null, 0f))
+        }
+        val narrator = FakeNarrator()
+        val scares = FakeScares()
+        val controller = GameSessionController(
+            voiceEngine = ScriptedVoice(queue),
+            narrator = narrator,
+            audioScares = scares,
+            sensorMonitor = NoOpSensorMonitor(),
+            pauseBetweenLinesMs = 0L
+        )
+        controller.start(state, this)
+
+        withTimeout(6000L) {
+            while (!controller.uiState.value.isCompleted) {
+                when (controller.uiState.value.phase) {
+                    GameSessionController.Phase.PIN_CRACK -> controller.submitPinCode(pin.code)
+                    GameSessionController.Phase.INCOMING_CALL -> controller.answerIncomingCall(true)
+                    GameSessionController.Phase.EARPIECE_SECRET -> controller.confirmEarpieceManual()
+                    GameSessionController.Phase.SENSOR_TRIAL -> controller.confirmSensorManual()
+                    else -> Unit
+                }
+                delay(15L)
+            }
+        }
+        assertEquals(GameSessionController.Phase.FINALE, controller.uiState.value.phase)
+        assertTrue("Должен проиграться звонок", scares.ringCount >= 1)
+        assertTrue("Должна проиграться последовательность звуков", scares.sequencesPlayed.isNotEmpty())
+        assertTrue("Должен проиграться код морзе", scares.morsePlayed.isNotEmpty())
+        assertTrue("Должен прозвучать шёпот на ухо (earpiece=true)", narrator.earpieceLines.isNotEmpty())
         controller.emergencyStop(notify = false)
     }
 

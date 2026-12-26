@@ -22,10 +22,11 @@ class QuestGeneratorTest {
     )
 
     @Test
-    fun generatesAll60ScenariosWithoutCrashingAndWithValidTasks() {
+    fun generatesAll60ScenariosFullNight16ScenesWithoutDuplicates() {
         val scenarios = loadRepoScenarios()
         val points = LocalStorage.defaultSafePoints()
         var deductionGenerated = 0
+        val seenNewTypes = mutableSetOf<TaskType>()
         scenarios.forEachIndexed { idx, sc ->
             val players = listOf(Player("1", "Данил"), Player("2", "Аня"))
             val state = QuestGenerator(seed = 1000L + idx).generate(
@@ -35,10 +36,16 @@ class QuestGeneratorTest {
                 settings = PartySettings(duration = QuestDuration.NORMAL, scenarioId = sc.id)
             )
             assertEquals(sc.id, state.scenario.id)
-            assertEquals(5, state.tasks.size)
+            assertEquals(16, state.tasks.size)
             assertNotEquals(players[0].role, players[1].role)
+            val nonEmptyIds = state.tasks.map { it.contentId }.filter { it.isNotBlank() }
+            assertEquals("Дубли contentId внутри партии ${sc.id}: $nonEmptyIds", nonEmptyIds.size, nonEmptyIds.toSet().size)
+            for (i in 1 until state.tasks.size) {
+                assertNotEquals("Одинаковые типы подряд в ${sc.id} на шаге $i", state.tasks[i - 1].type, state.tasks[i].type)
+            }
             state.tasks.forEach { t ->
                 assertTrue("Пустой prompt в ${sc.id}/${t.type}", t.prompt.isNotBlank())
+                seenNewTypes += t.type
                 if (t.isDeductionRiddle) {
                     deductionGenerated++
                     assertTrue("Пустая метка артефакта в ${sc.id}", t.phoneArtifactLabel.isNotBlank())
@@ -48,9 +55,38 @@ class QuestGeneratorTest {
                 if (t.type == TaskType.SEQUENCE) assertEquals(3, t.expectedSequence.size)
                 if (t.type == TaskType.RITUAL) assertTrue(t.ritualKeywords.isNotEmpty())
                 if (t.type == TaskType.CHOICE) assertTrue(t.choiceOptions.size >= 2)
+                if (t.type == TaskType.PIN_CRACK) assertEquals(4, t.pinData?.code?.length)
+                if (t.type == TaskType.CHAT_DETECTIVE) assertTrue(t.chatLines.size >= 3)
+                if (t.type == TaskType.BLITZ_INTERROGATION) assertEquals(3, t.blitzQuestions.size)
             }
         }
         assertTrue("Должны генерироваться дедуктивные загадки (получено $deductionGenerated)", deductionGenerated >= 10)
+        listOf(
+            TaskType.PIN_CRACK, TaskType.INCOMING_CALL, TaskType.CHAT_DETECTIVE,
+            TaskType.AUDIO_PUZZLE, TaskType.EARPIECE_SECRET, TaskType.SENSOR_TRIAL, TaskType.BLITZ_INTERROGATION
+        ).forEach { nt ->
+            assertTrue("Тип $nt не встретился в генерации", nt in seenNewTypes)
+        }
+    }
+
+    @Test
+    fun antiRepeatExcludesPreviouslyUsedIdsAndLongMarathonHas22Scenes() {
+        val scenarios = loadRepoScenarios()
+        val points = LocalStorage.defaultSafePoints()
+        val p1 = listOf(Player("1", "Данил"), Player("2", "Аня"))
+        val firstRun = QuestGenerator(seed = 11L).generate(
+            scenarios, p1, points, PartySettings(duration = QuestDuration.LONG, scenarioId = "extra_player")
+        )
+        assertEquals(22, firstRun.tasks.size)
+        val usedFirst = firstRun.usedContentIds.toSet()
+        assertEquals(usedFirst.size, firstRun.usedContentIds.size)
+
+        val secondRun = QuestGenerator(seed = 12L).generate(
+            scenarios, p1, points, PartySettings(duration = QuestDuration.NORMAL, scenarioId = "extra_player"),
+            previouslyUsedIds = usedFirst
+        )
+        val overlap = secondRun.usedContentIds.filter { it in usedFirst && !it.startsWith("obj_") }
+        assertTrue("Не должно быть повторов между двумя партиями подряд: $overlap", overlap.isEmpty())
     }
 
     @Test
@@ -75,8 +111,8 @@ class QuestGeneratorTest {
 
         val p1a = listOf(Player("1", "Данил"), Player("2", "Аня"))
         val p1b = listOf(Player("1", "Данил"), Player("2", "Аня"))
-        val stateA = QuestGenerator(seed = 42L).generate(scenarios, p1a, points, settings)
-        val stateB = QuestGenerator(seed = 42L).generate(scenarios, p1b, points, settings)
+        val stateA = QuestGenerator(seed = 42L).generate(scenarios, p1a, points, settings, taskCountOverride = 5)
+        val stateB = QuestGenerator(seed = 42L).generate(scenarios, p1b, points, settings, taskCountOverride = 5)
 
         assertEquals(stateA.tasks.map { it.point.id }, stateB.tasks.map { it.point.id })
         assertEquals(stateA.tasks.map { it.type }, stateB.tasks.map { it.type })

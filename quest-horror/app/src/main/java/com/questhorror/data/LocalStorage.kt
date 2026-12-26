@@ -27,6 +27,7 @@ class LocalStorage(context: Context) {
     private val sessionFile = File(rootDir, "session_meta.json")
     private val historyFile = File(rootDir, "history.json")
     private val flagsFile = File(rootDir, "flags.json")
+    private val usedContentFile = File(rootDir, "used_content.json")
 
     data class SavedSession(
         val seed: Long,
@@ -216,6 +217,42 @@ class LocalStorage(context: Context) {
             )
         }
         historyFile.writeText(arr.toString(2), Charsets.UTF_8)
+    }
+
+    fun loadUsedContentIds(): Set<String> {
+        if (!usedContentFile.isFile) return emptySet()
+        return runCatching {
+            val arr = JSONArray(usedContentFile.readText(Charsets.UTF_8))
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) add(v)
+                }
+            }
+        }.getOrDefault(emptySet())
+    }
+
+    fun addUsedContentIds(ids: Collection<String>, maxTracked: Int = 260) {
+        val cleanNew = ids.map { it.trim() }.filter { it.isNotEmpty() }
+        if (cleanNew.isEmpty()) return
+        val existingList = if (usedContentFile.isFile) {
+            runCatching {
+                val arr = JSONArray(usedContentFile.readText(Charsets.UTF_8))
+                List(arr.length()) { arr.optString(it).trim() }.filter { it.isNotEmpty() }
+            }.getOrDefault(emptyList())
+        } else emptyList()
+        val merged = (existingList.filter { it !in cleanNew } + cleanNew).takeLast(maxTracked)
+        usedContentFile.writeText(JSONArray(merged).toString(), Charsets.UTF_8)
+    }
+
+    fun loadLastNightMemory(): String? {
+        val last = loadHistory().firstOrNull() ?: return null
+        val worst = last.finales.maxByOrNull { it.mistakes + it.violations * 2 } ?: return null
+        return if (worst.mistakes > 0 || worst.violations > 0) {
+            "В прошлую ночь в истории «${last.scenarioTitle}» ${worst.playerName} ошибся чаще остальных. Посмотрим, как он справится сегодня."
+        } else {
+            "Я всё ещё помню прошлую ночь в истории «${last.scenarioTitle}». Сегодня будет сложнее."
+        }
     }
 
     fun loadScenarioProgress(): Map<String, ScenarioProgress> {

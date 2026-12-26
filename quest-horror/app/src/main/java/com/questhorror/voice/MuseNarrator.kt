@@ -2,10 +2,12 @@ package com.questhorror.voice
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -21,15 +23,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 interface NarratorEngine {
-    suspend fun speak(text: String, whisper: Boolean = false, fearLevel: Int = 0)
+    suspend fun speak(text: String, whisper: Boolean = false, fearLevel: Int = 0, earpiece: Boolean = false)
     suspend fun prefetch(text: String, whisper: Boolean = false, fearLevel: Int = 0) {}
     fun stopImmediately()
     fun updateVolumeLimit(percent: Int)
 }
 
 /**
- * Голос рассказчика Muse v1.0.0:
+ * Голос рассказчика Muse v2.0.0:
  *  - Системный русский TTS + чистый DSP;
+ *  - Режим «Шёпот на ухо» через разговорный динамик (earpiece = true);
  *  - LRU-кэш обработанных PCM-реплик (до 12 записей) + фоновый prefetch;
  *  - Корректный запрос AudioFocus (API 26+).
  */
@@ -100,6 +103,20 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
             track?.release()
         }
         runCatching { audioManager?.abandonAudioFocusRequest(focusRequest) }
+        restoreNormalAudioRoute()
+    }
+
+    private fun restoreNormalAudioRoute() {
+        val am = audioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.clearCommunicationDevice()
+            } else {
+                @Suppress("DEPRECATION")
+                am.isSpeakerphoneOn = true
+            }
+            am.mode = AudioManager.MODE_NORMAL
+        }
     }
 
     fun release() {
@@ -119,7 +136,7 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
         }
     }
 
-    override suspend fun speak(text: String, whisper: Boolean, fearLevel: Int) {
+    override suspend fun speak(text: String, whisper: Boolean, fearLevel: Int, earpiece: Boolean) {
         if (text.isBlank()) return
         stopped.set(false)
         var waited = 0
@@ -138,14 +155,14 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
         runCatching { audioManager?.requestAudioFocus(focusRequest) }
         try {
             if (cached != null) {
-                if (!stopped.get()) playPcm(cached.samples, cached.sampleRate)
+                if (!stopped.get()) playPcm(cached.samples, cached.sampleRate, earpiece)
                 return
             }
             val rendered = renderClip(text, whisper, fearLevel)
             if (stopped.get()) return
             if (rendered != null) {
                 synchronized(pcmCache) { pcmCache[key] = rendered }
-                playPcm(rendered.samples, rendered.sampleRate)
+                playPcm(rendered.samples, rendered.sampleRate, earpiece)
             } else {
                 speakDirectFallback(engine, text, whisper)
             }
@@ -211,13 +228,30 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
             if (code != TextToSpeech.SUCCESS && cont.isActive) cont.resume(Unit)
         }
 
-    private suspend fun playPcm(samples: FloatArray, sampleRate: Int) = withContext(Dispatchers.IO) {
-        val pcm16 = ShortArray(samples.size) { i -> (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
+    private suspend fun playPcm(samples: FloatArray, sampleRate: Int, earpiece: Boolean = false) = withContext(Dispatchers.IO) {
+        val am = audioManager
+        if (earpiece && am != null) {
+            runCatching {
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val earDevice = am.availableCommunicationDevices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    }
+                    if (earDevice != null) am.setCommunicationDevice(earDevice)
+                } else {
+                    @Suppress("DEPRECATION")
+                    am.isSpeakerphoneOn = false
+                }
+            }
+        }
+        val gain = if (earpiece) 0.55f else 1.0f
+        val pcm16 = ShortArray(samples.size) { i -> (samples[i].coerceIn(-1f, 1f) * gain * 32767f).toInt().toShort() }
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(4096)
+        val usage = if (earpiece) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(usage)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
@@ -245,6 +279,7 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
         } finally {
             if (activeTrack === track) activeTrack = null
             runCatching { track.stop(); track.release() }
+            if (earpiece) restoreNormalAudioRoute()
         }
     }
 }

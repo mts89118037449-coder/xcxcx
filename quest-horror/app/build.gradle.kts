@@ -12,8 +12,8 @@ android {
         applicationId = "com.questhorror"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.0"
+        versionCode = 20
+        versionName = "2.0.0"
 
         // Собираем компактный arm64 APK под современные Android-телефоны.
         ndk {
@@ -35,6 +35,9 @@ android {
                 storePassword = System.getenv("QH_STORE_PASS") ?: "questhorror2026"
                 keyAlias = System.getenv("QH_KEY_ALIAS") ?: "questhorror"
                 keyPassword = System.getenv("QH_KEY_PASS") ?: "questhorror2026"
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -52,7 +55,7 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
     }
 

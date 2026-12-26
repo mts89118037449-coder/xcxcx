@@ -36,6 +36,7 @@ import com.questhorror.model.PartySettings
 import com.questhorror.model.Player
 import com.questhorror.model.QuestPoint
 import com.questhorror.model.Role
+import com.questhorror.sensor.HorrorSensorController
 import com.questhorror.sound.HorrorAudioController
 import com.questhorror.sound.ScareDirector
 import com.questhorror.ui.screens.FinaleScreen
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var voiceEngine: QuestVoiceEngine
     private lateinit var narrator: MuseNarrator
     private lateinit var audioScares: HorrorAudioController
+    private lateinit var sensorMonitor: HorrorSensorController
     private lateinit var controller: GameSessionController
 
     private val micPermissionFlow = MutableStateFlow(false)
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
         voiceEngine = QuestVoiceEngine(this)
         narrator = MuseNarrator(this)
         audioScares = HorrorAudioController(this)
+        sensorMonitor = HorrorSensorController(this)
         refreshMicPermission()
 
         controller = GameSessionController(
@@ -92,10 +95,12 @@ class MainActivity : ComponentActivity() {
             narrator = narrator,
             audioScares = audioScares,
             scareDirector = ScareDirector(),
+            sensorMonitor = sensorMonitor,
             ritualCountdownSeconds = 10,
             onStatePersist = { state -> persistSession(state) },
-            onFinished = { _, record ->
+            onFinished = { state, record ->
                 storage.clearSession()
+                storage.addUsedContentIds(state.usedContentIds)
                 storage.addPartyRecord(record)
             }
         )
@@ -180,7 +185,9 @@ class MainActivity : ComponentActivity() {
                             players = partyPlayers,
                             points = points,
                             settings = effectiveSettings,
-                            unplayedScenarioIds = if (scenarioIdOverride == null) unplayed else emptySet()
+                            unplayedScenarioIds = if (scenarioIdOverride == null) unplayed else emptySet(),
+                            previouslyUsedIds = storage.loadUsedContentIds(),
+                            lastNightMemory = storage.loadLastNightMemory()
                         )
                         storage.saveSettings(effectiveSettings)
                         settings = effectiveSettings
@@ -363,6 +370,11 @@ class MainActivity : ComponentActivity() {
                         Screen.GAME -> GameScreen(
                             ui = gameUi,
                             onUnlockFoundPhone = { controller.unlockFoundPhone() },
+                            onSubmitPin = { code -> controller.submitPinCode(code) },
+                            onAnswerCall = { accepted -> controller.answerIncomingCall(accepted) },
+                            onReplayAudioPuzzle = { controller.replayAudioPuzzle(scope) },
+                            onConfirmEarpieceManual = { controller.confirmEarpieceManual() },
+                            onConfirmSensorManual = { controller.confirmSensorManual() },
                             onPause = { controller.pause() },
                             onResume = { controller.resume() },
                             onEmergencyStop = { controller.emergencyStop(notify = true) },
@@ -427,6 +439,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         controller.emergencyStop(notify = false)
+        sensorMonitor.cancel()
         audioScares.release()
         voiceEngine.release()
         narrator.release()

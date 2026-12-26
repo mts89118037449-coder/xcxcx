@@ -69,7 +69,7 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "КВАРТИРА · БЕЗ АКТЁРОВ · v1.0",
+                text = "КВАРТИРА · БЕЗ АКТЁРОВ · v2.0",
                 color = HorrorColors.Ash.copy(alpha = 0.65f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.sp,

@@ -47,6 +47,11 @@ import com.questhorror.ui.theme.MuseEclipseCanvas
 fun GameScreen(
     ui: GameSessionController.GameUiState,
     onUnlockFoundPhone: () -> Unit,
+    onSubmitPin: (String) -> Unit = {},
+    onAnswerCall: (Boolean) -> Unit = {},
+    onReplayAudioPuzzle: () -> Unit = {},
+    onConfirmEarpieceManual: () -> Unit = {},
+    onConfirmSensorManual: () -> Unit = {},
     onPause: () -> Unit,
     onResume: () -> Unit,
     onEmergencyStop: () -> Unit,
@@ -111,19 +116,32 @@ fun GameScreen(
                     )
                 }
             } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = ui.actTitle.uppercase(),
-                        color = HorrorColors.Ash.copy(alpha = 0.36f),
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 10.sp,
-                        letterSpacing = 3.sp
-                    )
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "ГЛАВА ${ui.chapterIndex + 1}/${ui.totalChapters.coerceAtLeast(1)} · ${ui.actTitle.uppercase()}",
+                            color = HorrorColors.Ash.copy(alpha = 0.45f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.6.sp
+                        )
+                        Text(
+                            text = "${ui.batteryPercentDisplay}%",
+                            color = if (ui.batteryPercentDisplay <= 5) HorrorColors.BloodBright else HorrorColors.Ash.copy(alpha = 0.55f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.2.sp
+                        )
+                    }
                     if (ui.currentArtifactLabel.isNotBlank()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = ui.currentArtifactLabel.uppercase(),
-                            color = HorrorColors.BloodBright.copy(alpha = 0.58f),
+                            color = HorrorColors.BloodBright.copy(alpha = 0.62f),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.sp,
                             letterSpacing = 2.sp
@@ -205,6 +223,18 @@ fun GameScreen(
                         text = "РАЗБЛОКИРОВАТЬ ТЕЛЕФОН",
                         onClick = onUnlockFoundPhone
                     )
+                } else if (ui.phase == GameSessionController.Phase.PIN_CRACK) {
+                    PinCrackOverlay(ui = ui, onSubmitPin = onSubmitPin)
+                } else if (ui.phase == GameSessionController.Phase.INCOMING_CALL) {
+                    IncomingCallOverlay(ui = ui, onAnswerCall = onAnswerCall)
+                } else if (ui.phase == GameSessionController.Phase.CHAT_DETECTIVE) {
+                    ChatDetectiveOverlay(ui = ui)
+                } else if (ui.phase == GameSessionController.Phase.AUDIO_PUZZLE) {
+                    AudioPuzzleOverlay(ui = ui, onReplayAudioPuzzle = onReplayAudioPuzzle)
+                } else if (ui.phase == GameSessionController.Phase.EARPIECE_SECRET) {
+                    EarpieceSecretOverlay(ui = ui, onConfirmEarpieceManual = onConfirmEarpieceManual)
+                } else if (ui.phase == GameSessionController.Phase.SENSOR_TRIAL) {
+                    SensorTrialOverlay(ui = ui, onConfirmSensorManual = onConfirmSensorManual)
                 } else {
                     MuseEclipseCanvas(
                         rms = ui.micRms,

@@ -54,7 +54,7 @@ data class QuestPoint(
     val safeInDark: Boolean
 )
 
-/** Тип задания на точке маршрута. */
+/** Тип задания на точке маршрута (16 типов в v2.0.0). */
 enum class TaskType(val titleRu: String) {
     RIDDLE("Загадка"),
     FIND("Найти предмет"),
@@ -64,14 +64,100 @@ enum class TaskType(val titleRu: String) {
     CHOICE("Выбор вслух"),
     RITUAL("Ритуал"),
     PERSONAL("Личное задание"),
-    SILENCE("Тишина")
+    SILENCE("Тишина"),
+    PIN_CRACK("Взлом PIN-кода"),
+    INCOMING_CALL("Входящий звонок"),
+    CHAT_DETECTIVE("Переписка с ложью"),
+    AUDIO_PUZZLE("Диктофон-улика"),
+    EARPIECE_SECRET("Шёпот на ухо"),
+    SENSOR_TRIAL("Испытание датчиком"),
+    BLITZ_INTERROGATION("Детектор пауз")
 }
 
-/** Длительность партии (число глав-заданий). */
+/** Вид испытания физическим датчиком телефона. */
+enum class SensorTrialKind(val titleRu: String) {
+    FACE_DOWN("Экраном вниз"),
+    DARKNESS_CHECK("Абсолютная темнота"),
+    LIGHT_REVEAL("Проявление светом"),
+    STILL_TABLE("Неподвижный стол")
+}
+
+/** Вид звуковой головоломки на диктофоне найденного телефона. */
+enum class AudioPuzzleKind { ORDER, MORSE_CODE, ODD_SOUND }
+
+/** Строка переписки или EXIF-журнала для детективных задач. */
+data class ChatClueLine(
+    val sender: String,
+    val time: String,
+    val text: String
+)
+
+/** Данные сцены «Входящий звонок» с двумя ветками: принять / сбросить. */
+data class IncomingCallData(
+    val id: String,
+    val callerName: String,
+    val callerSub: String,
+    val acceptWhisper: String,
+    val acceptQuestion: String,
+    val acceptExpected: List<String>,
+    val acceptNear: List<String>,
+    val acceptCorrectLine: String,
+    val rejectReaction: String,
+    val fearDeltaOnReject: Int = 2
+)
+
+/** Данные тайной сцены «Шёпот на ухо» через датчик приближения и разговорный динамик. */
+data class EarpieceSecretData(
+    val id: String,
+    val secretInstruction: String,
+    val publicPromptAfter: String,
+    val expectedAnswers: List<String>,
+    val nearAnswers: List<String>,
+    val correctLine: String,
+    val wrongLine: String
+)
+
+/** Вопрос блиц-допроса с детектором пауз. */
+data class BlitzQuestion(
+    val prompt: String,
+    val fastReaction: String,
+    val slowReaction: String
+)
+
+/** Данные сцены взлома 4-значного PIN-кода найденного телефона. */
+data class PinCrackData(
+    val code: String,
+    val clueLines: List<String>,
+    val unlockedLine: String,
+    val failedLine: String
+)
+
+/** Данные звуковой головоломки (порядок, азбука стуков, лишний звук). */
+data class AudioPuzzleData(
+    val id: String,
+    val kind: AudioPuzzleKind,
+    val recordingTitle: String,
+    val soundSequence: List<String>,
+    val secondSequence: List<String> = emptyList(),
+    val morseGroups: List<Int> = emptyList(),
+    val expectedSoundKeys: List<String> = emptyList()
+)
+
+/** Данные физического испытания датчиком (свет / приближение / акселерометр). */
+data class SensorTrialData(
+    val kind: SensorTrialKind,
+    val durationSec: Int,
+    val instruction: String,
+    val revealedText: String = "",
+    val successLine: String,
+    val failLine: String
+)
+
+/** Длительность партии (число сцен): формат полной ночи — 65–110+ минут. */
 enum class QuestDuration(val taskCount: Int, val titleRu: String, val subtitle: String) {
-    SHORT(3, "Короткая", "3 главы · ~10 минут"),
-    NORMAL(5, "Обычная", "5 глав · ~18 минут"),
-    LONG(7, "Длинная", "7 глав · ~28 минут")
+    SHORT(10, "Короткая", "10 сцен · ~35–40 минут"),
+    NORMAL(16, "Полная ночь", "16 сцен · ~65–75 минут"),
+    LONG(22, "Марафон", "22 сцены · ~95–110 минут")
 }
 
 /** Уровень страшности и частоты скримеров. */
@@ -194,7 +280,18 @@ data class QuestTask(
     /** true = дедуктивная/логическая загадка-артефакт с найденного телефона (DeductionRiddleBank). */
     val isDeductionRiddle: Boolean = false,
     /** Короткая метка артефакта телефона (например, «ЗАМЕТКА · 03:04»), отображается приглушённо вверху экрана. */
-    val phoneArtifactLabel: String = ""
+    val phoneArtifactLabel: String = "",
+    /** Уникальный ID контента для журнала Anti-Repeat (used_content.json). */
+    val contentId: String = "",
+    val pinData: PinCrackData? = null,
+    val callData: IncomingCallData? = null,
+    val chatLines: List<ChatClueLine> = emptyList(),
+    val audioPuzzle: AudioPuzzleData? = null,
+    val earpieceData: EarpieceSecretData? = null,
+    val sensorData: SensorTrialData? = null,
+    val blitzQuestions: List<BlitzQuestion> = emptyList(),
+    /** true = Muse требует отвечать шёпотом и реагирует, если RMS слишком высокий. */
+    val requireWhisper: Boolean = false
 )
 
 /** Итоговый результат и финал конкретного игрока. */
@@ -244,5 +341,8 @@ data class GameState(
     var strangerEvents: Int = 0,
     var isCompleted: Boolean = false,
     val finales: MutableList<PlayerFinale> = mutableListOf(),
-    val history: MutableList<String> = mutableListOf()
+    val history: MutableList<String> = mutableListOf(),
+    val usedContentIds: MutableList<String> = mutableListOf(),
+    val collectedPinDigits: MutableList<String> = mutableListOf(),
+    val lastNightMemory: String? = null
 )

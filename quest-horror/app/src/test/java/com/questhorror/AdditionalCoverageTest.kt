@@ -52,9 +52,9 @@ class AdditionalCoverageTest {
         Role.entries.forEach { assertTrue(it.titleRu.isNotBlank()); assertTrue(it.shortNote.isNotBlank()) }
     }
     @Test fun durationsMapToCorrectTaskCounts() {
-        assertEquals(3, QuestDuration.SHORT.taskCount)
-        assertEquals(5, QuestDuration.NORMAL.taskCount)
-        assertEquals(7, QuestDuration.LONG.taskCount)
+        assertEquals(10, QuestDuration.SHORT.taskCount)
+        assertEquals(16, QuestDuration.NORMAL.taskCount)
+        assertEquals(22, QuestDuration.LONG.taskCount)
     }
     @Test fun finaleCalculatorHandlesAllThreeOutcomePaths() {
         val sc = loadScenarios().first { it.id == "extra_player" }
@@ -98,12 +98,12 @@ class AdditionalCoverageTest {
         assertTrue(ObjectRiddleBank.doesNotSpoil(r, pt.place))
     }
     @Test fun allTaskTypesAreSupportedInEnum() {
-        assertEquals(9, TaskType.entries.size)
+        assertEquals(16, TaskType.entries.size)
     }
 
-    @Test fun deductionRiddleBankHasAtLeast35UniqueRiddlesAndAllMatchCanonicalAnswers() {
+    @Test fun deductionRiddleBankHas80UniqueRiddlesAndAllMatchCanonicalAnswers() {
         val riddles = DeductionRiddleBank.all
-        assertTrue("Нужно >= 35 загадок, есть ${riddles.size}", riddles.size >= 35)
+        assertEquals("Нужно ровно 80 загадок, есть ${riddles.size}", 80, riddles.size)
         assertEquals(riddles.size, riddles.map { it.id }.toSet().size)
         riddles.forEach { r ->
             assertTrue("Пустой phoneArtifactLabel в ${r.id}", r.phoneArtifactLabel.isNotBlank())

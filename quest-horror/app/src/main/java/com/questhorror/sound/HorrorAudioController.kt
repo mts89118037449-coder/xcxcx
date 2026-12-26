@@ -20,6 +20,9 @@ interface AudioScareController {
     suspend fun playScare(scare: ScareDirector.Scare, onFlash: (Float) -> Unit = {})
     suspend fun playSubtleCue(soundId: String) {}
     suspend fun playKnockCount(count: Int) {}
+    suspend fun playSoundSequence(soundIds: List<String>, gapMs: Long = 900L) {}
+    suspend fun playMorseKnocks(groups: List<Int>) {}
+    suspend fun playRingPulse() {}
     suspend fun playSoundTest(onFlash: (Float) -> Unit = {}) {}
     fun startAmbient() {}
     fun startAmbientForFamily(family: String) { startAmbient() }
@@ -222,6 +225,66 @@ class HorrorAudioController(context: Context) : AudioScareController {
             delay(620L)
         }
         delay(350L)
+    }
+
+    override suspend fun playSoundSequence(soundIds: List<String>, gapMs: Long) {
+        if (stopped.get() || soundIds.isEmpty()) return
+        if (this.soundIds.isEmpty()) warmUp()
+        val wasSilenced = ambientPausedForSilence
+        runCatching { ambientPlayer?.setVolume(0f, 0f) }
+        val master = settings.volumeLimitPercent.coerceIn(40, 100) / 100f
+        val vol = (0.82f * master).coerceIn(0.35f, 0.92f)
+        delay(350L)
+        for (id in soundIds) {
+            if (stopped.get()) break
+            playAsset(id, vol)
+            delay(gapMs.coerceIn(600L, 1800L))
+        }
+        delay(280L)
+        if (!stopped.get() && !wasSilenced) {
+            ambientPausedForSilence = false
+            applyAmbientVolume()
+        }
+    }
+
+    override suspend fun playMorseKnocks(groups: List<Int>) {
+        if (stopped.get() || groups.isEmpty()) return
+        if (soundIds.isEmpty()) warmUp()
+        val wasSilenced = ambientPausedForSilence
+        runCatching { ambientPlayer?.setVolume(0f, 0f) }
+        val master = settings.volumeLimitPercent.coerceIn(40, 100) / 100f
+        val vol = (0.80f * master).coerceIn(0.35f, 0.92f)
+        delay(380L)
+        groups.forEachIndexed { gi, count ->
+            if (stopped.get()) return@forEachIndexed
+            repeat(count.coerceIn(1, 9)) {
+                if (stopped.get()) return@repeat
+                playAsset("single_knock", vol)
+                delay(360L)
+            }
+            if (gi < groups.lastIndex && !stopped.get()) {
+                delay(1350L)
+            }
+        }
+        delay(350L)
+        if (!stopped.get() && !wasSilenced) {
+            ambientPausedForSilence = false
+            applyAmbientVolume()
+        }
+    }
+
+    override suspend fun playRingPulse() {
+        if (stopped.get()) return
+        if (soundIds.isEmpty()) warmUp()
+        val master = settings.volumeLimitPercent.coerceIn(40, 100) / 100f
+        val vol = (0.68f * master).coerceIn(0.28f, 0.85f)
+        repeat(2) {
+            if (stopped.get()) return
+            playAsset("clock_tick", vol * 0.8f)
+            playAsset("heartbeat", vol)
+            if (settings.vibrationEnabled) triggerVibration(5)
+            delay(650L)
+        }
     }
 
     override suspend fun playSoundTest(onFlash: (Float) -> Unit) {
