@@ -13,6 +13,29 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 264 (26.12.2026 — аудиофильский звуковой движок и true-peak лимитер)
+
+### Единый float-тракт и мастеринг-лимитер
+- **`MasteringLimiter.kt` (новый):** стерео-связанный lookahead (`~4.5 мс`) true-peak лимитер с 4× Catmull-Rom детекцией межотсчётных пиков, кольцевым монотонным деком максимума (`O(1)` без аллокаций), порогом `-0.3 dBFS` (`0.966f`) — бит-в-бит прозрачный ниже потолка (`0%` THD), с двухфазным релизом (`45 мс / 220 мс`) и сохранением стерео-баланса L/R. Добавлен `MasteringLimiterProcessor(ctx: Context?)` с защитой от `EMPTY_BUFFER` и уважением `AudioFx.bypass`.
+- **`PlaybackService.kt`:** финальный порядок процессоров в обоих `DefaultAudioSink` (основной и fallback) — `LiveUpscaleProcessor → SoundRestoreProcessor → Exciter → DspEqProcessor → MasteringLimiterProcessor`. Промежуточные модули больше не клиппируют 32-битный float по отдельности (`coerceIn(-4f, 4f)`), отдавая запас в единый финальный лимитер.
+- **`AudioFx.kt`:** `DynamicsProcessing` (`dyn`) создаётся лениво только при включённом выравнивании (`levelNow == true`) и освобождается при выключении, сохраняя прямой 32-битный float-путь AudioFlinger; добавлены 3 студийных пресета (`Hi-Fi Студия`, `Глубокий бас`, `Чистый воздух`).
+
+### Спектральная чистота, сцена и 64-битный EQ
+- **`LavaDsp.kt` / `LiveUpscale.kt`:** добавлены `doubledPhaseUnit` (`2φ` фазокогерентные гармоники), `detectSpectralCutoffHz` (`14.5 / 16.5 / 19.5 кГц`), стерео-связанный `addGeneratedTopStereo`, обновлённая студийная кривая (`+1.8 дБ < 95 Гц`, `−1.2 дБ @ 310 Гц`, `+1.3 дБ @ 3.2 кГц`, адаптивный воздух `+0.8 дБ > 11.5 кГц`), режим Hi-Fi Refine на полнополосных треках (`maxMissing = 1.15` против `2.6`), психоакустические 2-я + 3-я гармоники суб-баса (`75–240 Гц`), мягкий bass-mono (`< 100 Гц`, ослабление 60 Гц side ≈ `−4.3 дБ`) и флаг `preserveFloatHeadroom = isFloat`.
+- **`DspEqProcessor.kt`:** коэффициенты и состояния биквадов (`b0..a2`, `z1`, `z2`, `frameBuf`) переведены на 64-битную точность (`DoubleArray`), добавлены `computePeakingCoeffs64`/`computeLowShelfCoeffs64`/`computeHighShelfCoeffs64`, bass-mono кроссовер на `150 Гц` в расширителе сцены (`sideLow * 0.85 + sideHigh * width`) и чистый float-passthrough.
+- **`SoundRestore.kt` / `SoundRestoreDsp.kt`:** порог Bluetooth поднят с `13.0` до `17.5 кГц` (`20.0 кГц` для hi-res кодеков `isHiResBluetooth`), сила `Mode.AUTO` увеличена с `0.5f` до `0.85f`, добавлен `bypassSoftCeil = isFloat`.
+- **`Exciter.kt`:** шёлковый двухгармонический Air Exciter (`> 7.5 кГц`, 2-я гармоника без DC + мягкая 3-я гармоника) с чистым float-passthrough.
+
+### Качество потоков и быстрый переключатель
+- **`Http.kt`:** распознавание WAV (`RIFF....WAVE`) с битрейтом `1411 kbps` и `audio/wav`.
+- **`MusicSearch.kt` / `Playback.kt`:** `Streams.effectiveGraceMs` (`0 мс` для ≥256/FLAC, `1150 мс` для ≤128 kbps) и `upgradeRememberedIfBetter` — на Wi-Fi при слабом источнике (`qualityScore < 65`) подписка на `Streams.live` обновляет запомненную ссылку на ≥256/FLAC для следующих проигрываний.
+- **`PlayerMenuSheet.kt`:** в блоке «Звук и поток» добавлен однотаповый переключатель `SoundRestore` (`Выкл | Авто | Макс`) со статусом выхода и лимитера.
+
+### Верификация build 264
+- **Gradle JVM тесты (11 наборов, 51/51):** все зелёные (`AudioEngine264Test` — 5, `Build263OptimizationTest` — 7, `AudioPipeline262Test` — 3, `PlaybackAndProbe261Test` — 5, `RuSources260Test` — 8, `AudioQuality260Test` — 5, `SecureStoreTest` — 6, `NewReleasesAndTaste260Test` — 5, `Build254Test` — 4, `Build256Test` — 2, `CoreLogicTest.httpShouldBypassVpnRouting` — 1). В `AudioEngine264Test` пороги уточнены под точную математику формул (`truePeak4x` Catmull-Rom `1.25×` = `0.884` и однополюсный bass-mono `−4.3 дБ` на 60 Гц).
+- **Python layout & smoke тесты:** **12/12 OK** (`PYTHONDONTWRITEBYTECODE=1`).
+- **APK:** `14.2-build.264` (`versionCode=264`, `arm64-v8a`, `136 МБ`), SHA-256 `f3dcbf54a6a0e6a79011471dbef63b99341eb9bd3f6bcd7680bb63b9cf098dfc`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–263 без удаления. Обе модели LavaSR ONNX внутри APK подтверждены (`51 761 958` Б и `4 208 522` Б).
+
 ## Build 263 (26.12.2026 — плавность 120 Гц, экономия батареи и мгновенный старт)
 
 ### Батарея и фоновая нагрузка

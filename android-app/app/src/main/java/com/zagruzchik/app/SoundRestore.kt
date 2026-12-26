@@ -85,18 +85,38 @@ object SoundRestore {
      * худший обычный случай SBC/AAC: верх выше ~14 кГц кодек срежет, поэтому
      * там ничего не усиливаем. Проводные наушники и динамик потолка не имеют.
      */
-    internal fun paramsFor(mode: Mode, output: Output, btSpeaker: Boolean, eco: Boolean): SoundRestoreDsp.Params {
-        val strength = (if (mode == Mode.MAX) 1.5f else 0.5f) * (if (eco) 0.5f else 1f) // build 258: Авто — вдвое тише
+    internal fun paramsFor(mode: Mode, output: Output, btSpeaker: Boolean, eco: Boolean): SoundRestoreDsp.Params =
+        paramsFor(mode, output, btSpeaker, eco, bypassSoftCeil = false, hiResBt = false)
+
+    internal fun paramsFor(
+        mode: Mode,
+        output: Output,
+        btSpeaker: Boolean,
+        eco: Boolean,
+        bypassSoftCeil: Boolean,
+        hiResBt: Boolean = false,
+    ): SoundRestoreDsp.Params {
+        val strength = (if (mode == Mode.MAX) 1.5f else 0.85f) * (if (eco) 0.5f else 1f)
         val headphones = output == Output.WIRED_HEADPHONES ||
             (output == Output.BLUETOOTH && !btSpeaker)
         return SoundRestoreDsp.Params(
             strength = strength,
             expander = 1f,
             declip = true,
-            crossfeed = if (headphones && mode == Mode.MAX) 0.18f else 0f, // build 258: кроссфид сужал сцену по умолчанию
-            topCeilingHz = if (output == Output.BLUETOOTH) 13000.0 else 20000.0,
+            crossfeed = if (headphones && mode == Mode.MAX) 0.18f else 0f,
+            // Современные BT-кодеки (AAC/aptX/LDAC/LHDC) передают воздух до 17.5–20 кГц.
+            topCeilingHz = if (output == Output.BLUETOOTH && !hiResBt) 17500.0 else 20000.0,
+            bypassSoftCeil = bypassSoftCeil,
         )
     }
+
+    fun isHiResBluetooth(ctx: Context): Boolean = runCatching {
+        val am = ctx.getSystemService(AudioManager::class.java) ?: return@runCatching false
+        am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any {
+            (it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == AudioDeviceInfo.TYPE_BLE_HEADSET) &&
+                it.sampleRates.any { sr -> sr > 48000 }
+        }
+    }.getOrDefault(false)
 }
 
 /**
@@ -138,8 +158,10 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
         if (!active) return
         val (output, name) = SoundRestore.currentOutput(ctx)
         val eco = runCatching { BatteryEcoMode.isEcoActive(ctx) }.getOrDefault(false)
+        val hiResBt = output == SoundRestore.Output.BLUETOOTH && SoundRestore.isHiResBluetooth(ctx)
         engine.params = SoundRestore.paramsFor(
             SoundRestore.mode, output, name.startsWith("speaker:"), eco,
+            bypassSoftCeil = isFloat, hiResBt = hiResBt,
         )
         // Отпечаток текущего трека из скрытых тегов (BeatSink -> Tags), если уже слушали.
         engine.portrait = Playback.nowPlayingKey?.let { key ->
@@ -194,8 +216,8 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
         val out = replaceOutputBuffer(frames * bytesPerSample * channels)
         for (i in 0 until frames) {
             if (isFloat) {
-                out.putFloat(left[i].coerceIn(-1f, 1f))
-                if (channels == 2) out.putFloat(right[i].coerceIn(-1f, 1f))
+                out.putFloat(if (left[i].isFinite()) left[i].coerceIn(-4f, 4f) else 0f)
+                if (channels == 2) out.putFloat(if (right[i].isFinite()) right[i].coerceIn(-4f, 4f) else 0f)
             } else {
                 out.putShort((left[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
                 if (channels == 2) out.putShort((right[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
@@ -213,8 +235,8 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
         val out = replaceOutputBuffer(left.size * bytesPerSample * channels)
         for (i in left.indices) {
             if (isFloat) {
-                out.putFloat(left[i].coerceIn(-1f, 1f))
-                if (channels == 2) out.putFloat(right[i].coerceIn(-1f, 1f))
+                out.putFloat(if (left[i].isFinite()) left[i].coerceIn(-4f, 4f) else 0f)
+                if (channels == 2) out.putFloat(if (right[i].isFinite()) right[i].coerceIn(-4f, 4f) else 0f)
             } else {
                 out.putShort((left[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())
                 if (channels == 2) out.putShort((right[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort())

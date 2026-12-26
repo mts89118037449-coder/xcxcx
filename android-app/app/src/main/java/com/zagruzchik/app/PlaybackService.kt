@@ -74,7 +74,13 @@ class PlaybackService : MediaLibraryService() {
                         .setEnableFloatOutput(true)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     if (!isTv) {
-                        b.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(LiveUpscaleProcessor(this@PlaybackService), SoundRestoreProcessor(this@PlaybackService), DspEqProcessor(), Exciter()))
+                        b.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(
+                            LiveUpscaleProcessor(this@PlaybackService),
+                            SoundRestoreProcessor(this@PlaybackService),
+                            Exciter(),
+                            DspEqProcessor(),
+                            MasteringLimiterProcessor(this@PlaybackService),
+                        ))
                     }
                     b.build()
                 }.getOrElse {
@@ -82,7 +88,13 @@ class PlaybackService : MediaLibraryService() {
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     if (!isTv) {
-                        fallback.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(LiveUpscaleProcessor(this@PlaybackService), SoundRestoreProcessor(this@PlaybackService), DspEqProcessor(), Exciter()))
+                        fallback.setAudioProcessors(arrayOf<androidx.media3.common.audio.AudioProcessor>(
+                            LiveUpscaleProcessor(this@PlaybackService),
+                            SoundRestoreProcessor(this@PlaybackService),
+                            Exciter(),
+                            DspEqProcessor(),
+                            MasteringLimiterProcessor(this@PlaybackService),
+                        ))
                     }
                     fallback.build()
                 }

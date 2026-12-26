@@ -37,10 +37,12 @@ class Exciter : BaseAudioProcessor() {
 
     private var channels = 2
     private var isFloat = false
-    private var alphaHigh = 0.5f            // фильтр верхних частот (~6.5 кГц)
+    private var alphaHigh = 0.5f            // фильтр верхних частот (~7.5 кГц — «воздух» без сибилянтов)
+    private var alphaDc = 0.08f             // DC-блокер для чистой 2-й гармоники (~500 Гц)
     private var alphaLow = 0.02f            // фильтр суб-баса (~120 Гц, остаётся в моно)
     private var lpHigh = FloatArray(2)
     private var lpLow = FloatArray(2)
+    private var dcHigh = FloatArray(2)
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT && inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT) {
@@ -50,8 +52,10 @@ class Exciter : BaseAudioProcessor() {
         channels = inputAudioFormat.channelCount
         lpHigh = FloatArray(channels)
         lpLow = FloatArray(channels)
+        dcHigh = FloatArray(channels)
         val sr = inputAudioFormat.sampleRate.toDouble().coerceAtLeast(8000.0)
-        alphaHigh = (1.0 - exp(-2.0 * PI * 6500.0 / sr)).toFloat()
+        alphaHigh = (1.0 - exp(-2.0 * PI * 7500.0 / sr)).toFloat()
+        alphaDc = (1.0 - exp(-2.0 * PI * 500.0 / sr)).toFloat()
         alphaLow = (1.0 - exp(-2.0 * PI * 120.0 / sr)).toFloat()
         return inputAudioFormat
     }
@@ -94,10 +98,20 @@ class Exciter : BaseAudioProcessor() {
                 val loL = lpLow[0]
                 val loR = lpLow[1]
 
-                val dL = hiL * 3.8f
-                val dR = hiR * 3.8f
-                val exL = dL / (1f + abs(dL)) - hiL * 0.45f
-                val exR = dR / (1f + abs(dR)) - hiR * 0.45f
+                // Двухгармонический шёлковый Air Exciter: тёплая 2-я (с DC-блокером) + мягкая 3-я гармоники.
+                val sqL = hiL * hiL
+                val sqR = hiR * hiR
+                dcHigh[0] += alphaDc * (sqL - dcHigh[0])
+                dcHigh[1] += alphaDc * (sqR - dcHigh[1])
+                val evenL = sqL - dcHigh[0]
+                val evenR = sqR - dcHigh[1]
+
+                val dL = hiL * 2.6f
+                val dR = hiR * 2.6f
+                val oddL = dL / (1f + abs(dL)) - hiL * 0.45f
+                val oddR = dR / (1f + abs(dR)) - hiR * 0.45f
+                val exL = evenL * 1.4f + oddL * 0.65f
+                val exR = evenR * 1.4f + oddR * 0.65f
 
                 // Мягкое расширение стерео только выше 120 Гц (бас остаётся собранным по центру).
                 val sideHi = ((sl - loL) - (sr - loR)) * 0.5f * widthBoost
@@ -105,12 +119,12 @@ class Exciter : BaseAudioProcessor() {
                 var yL = sl + amount * exL + sideHi + lowWarmth * (loL / (1f + abs(loL)))
                 var yR = sr + amount * exR - sideHi + lowWarmth * (loR / (1f + abs(loR)))
 
-                yL = softLimit(yL)
-                yR = softLimit(yR)
                 if (isFloat) {
-                    out.putFloat(yL.coerceIn(-1f, 1f))
-                    out.putFloat(yR.coerceIn(-1f, 1f))
+                    out.putFloat(if (yL.isFinite()) yL.coerceIn(-4f, 4f) else 0f)
+                    out.putFloat(if (yR.isFinite()) yR.coerceIn(-4f, 4f) else 0f)
                 } else {
+                    yL = softLimit(yL)
+                    yR = softLimit(yR)
                     out.putShort(kotlin.math.round(yL * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                     out.putShort(kotlin.math.round(yR * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 }
@@ -121,13 +135,16 @@ class Exciter : BaseAudioProcessor() {
                 val s = if (isFloat) inputBuffer.float else inputBuffer.short / 32768f
                 lpHigh[ch] += alphaHigh * (s - lpHigh[ch])
                 val high = s - lpHigh[ch]
-                val driven = high * 3.8f
-                val shaped = driven / (1f + abs(driven))
-                val y = softLimit(s + adaptive(mix, abs(high)) * (shaped - high * 0.45f))
+                val sq = high * high
+                dcHigh[ch] += alphaDc * (sq - dcHigh[ch])
+                val even = sq - dcHigh[ch]
+                val driven = high * 2.6f
+                val odd = driven / (1f + abs(driven)) - high * 0.45f
+                val y = s + adaptive(mix, abs(high)) * (even * 1.4f + odd * 0.65f)
                 if (isFloat) {
-                    out.putFloat(y.coerceIn(-1f, 1f))
+                    out.putFloat(if (y.isFinite()) y.coerceIn(-4f, 4f) else 0f)
                 } else {
-                    out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                    out.putShort(kotlin.math.round(softLimit(y) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 }
                 ch = if (ch + 1 >= channels) 0 else ch + 1
             }
@@ -139,5 +156,6 @@ class Exciter : BaseAudioProcessor() {
         brightness = 0f
         lpHigh = FloatArray(channels)
         lpLow = FloatArray(channels)
+        dcHigh = FloatArray(channels)
     }
 }

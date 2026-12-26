@@ -523,6 +523,104 @@ object PlayerMenuSheet {
             return box
         }
 
+        // Быстрый 1-tap блок «Восстановление звука» (выход, деклиппинг, потолок Bluetooth, лимитер -0.3 дБ).
+        fun buildRestoreBlock(): View {
+            val box = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(a.dp(14), a.dp(12), a.dp(14), a.dp(12))
+            }
+            val headRow = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = a.dp(40)
+            }
+            headRow.addView(AuraDesign.iconBadge(a, R.drawable.ic_headphones, accent, 36, 19))
+            val labels = LinearLayout(a).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(a.dp(12), 0, a.dp(8), 0)
+            }
+            labels.addView(TextView(a).apply {
+                text = "Восстановление звука"
+                textSize = 15.5f
+                setTextColor(AuraDesign.TEXT_PRIMARY)
+                typeface = if (SoundRestore.mode != SoundRestore.Mode.OFF) fontSemi else fontMed
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            val statusView = TextView(a).apply {
+                textSize = 13f
+                setTextColor(AuraDesign.TEXT_SECONDARY)
+                typeface = fontReg
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+            labels.addView(statusView)
+            headRow.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            box.addView(headRow)
+
+            val seg = LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3))
+                background = AuraDesign.glassCard(a, 14, 0x1AFFFFFF, AuraDesign.STROKE_SOFT, 1f)
+            }
+            val chips = mutableListOf<Pair<SoundRestore.Mode, TextView>>()
+            val orderedModes = listOf(SoundRestore.Mode.OFF, SoundRestore.Mode.AUTO, SoundRestore.Mode.MAX)
+
+            fun describeRestore(): String {
+                if (AudioFx.bypass(a)) return "Без обработки (бит-в-бит)"
+                val cur = SoundRestore.mode
+                if (cur == SoundRestore.Mode.OFF) return "Выключено · лимитер -0.3 дБ"
+                val (out, name) = SoundRestore.currentOutput(a)
+                val outLabel = when {
+                    out == SoundRestore.Output.BLUETOOTH && SoundRestore.isHiResBluetooth(a) -> "BT Hi-Res"
+                    out == SoundRestore.Output.BLUETOOTH && name.startsWith("speaker:") -> "BT-колонка"
+                    out == SoundRestore.Output.BLUETOOTH -> "Bluetooth"
+                    out == SoundRestore.Output.WIRED_HEADPHONES -> "Наушники"
+                    else -> "Динамик"
+                }
+                val suffix = if (cur == SoundRestore.Mode.MAX && out != SoundRestore.Output.SPEAKER && !name.startsWith("speaker:")) {
+                    "Кроссфид"
+                } else {
+                    "Лимитер -0.3 дБ"
+                }
+                return "${cur.label} · $outLabel · $suffix"
+            }
+
+            fun paint() {
+                chips.forEach { (m, chip) ->
+                    val on = SoundRestore.mode == m
+                    chip.setTextColor(if (on) Color.WHITE else AuraDesign.TEXT_SECONDARY)
+                    chip.background = if (on) {
+                        AuraDesign.glassCard(a, 11, ColorUtils.setAlphaComponent(accent, 0x60), ColorUtils.setAlphaComponent(AuraDesign.ACCENT_LAVENDER, 0xAA), 1f)
+                    } else null
+                }
+                statusView.text = describeRestore()
+            }
+
+            orderedModes.forEach { m ->
+                val chip = TextView(a).apply {
+                    text = if (m == SoundRestore.Mode.MAX) "Макс" else m.label
+                    textSize = 13.5f
+                    typeface = fontSemi
+                    gravity = Gravity.CENTER
+                    minHeight = a.dp(38)
+                    setPadding(a.dp(8), a.dp(6), a.dp(8), a.dp(6))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        it.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                        SoundRestore.setMode(a, m)
+                        paint()
+                    }
+                }
+                chips += m to chip
+                seg.addView(chip, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            box.addView(seg, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(8) })
+            paint()
+            return box
+        }
+
         val auraOn = Settings.coverSmoke(a)
         val shuffleOn = c?.shuffleModeEnabled == true
         val repeatMode = c?.repeatMode
@@ -614,6 +712,8 @@ object PlayerMenuSheet {
             val group = AuraDesign.groupContainer(a)
             if (title == "Звук и поток") {
                 group.addView(buildUpscaleBlock())
+                group.addView(AuraDesign.divider(a, 14))
+                group.addView(buildRestoreBlock())
                 if (actions.isNotEmpty()) group.addView(AuraDesign.divider(a, 14))
             }
             actions.forEachIndexed { idx, act ->

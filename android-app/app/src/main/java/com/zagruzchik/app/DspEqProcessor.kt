@@ -92,16 +92,15 @@ class DspEqProcessor : BaseAudioProcessor() {
         }
 
         /**
-         * RBJ Audio EQ Cookbook peaking EQ biquad coefficients normalized by `a0`:
-         * returns `floatArrayOf(b0, b1, b2, a1, a2)`.
+         * 64-битные коэффициенты peaking EQ biquad (RBJ Audio EQ Cookbook), нормированные по `a0`.
          */
-        internal fun computePeakingCoeffs(
+        internal fun computePeakingCoeffs64(
             freqHz: Double,
             sampleRate: Double,
             gainDb: Double,
             q: Double = PEAKING_Q,
-        ): FloatArray {
-            if (abs(gainDb) < 0.001) return floatArrayOf(1f, 0f, 0f, 0f, 0f)
+        ): DoubleArray {
+            if (abs(gainDb) < 0.001) return doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)
             val sr = sampleRate.coerceAtLeast(8000.0)
             val f0 = freqHz.coerceIn(10.0, sr * 0.45)
             val a = 10.0.pow(gainDb / 40.0)
@@ -117,25 +116,31 @@ class DspEqProcessor : BaseAudioProcessor() {
             val a1 = -2.0 * cosW0
             val a2 = 1.0 - alpha / a
 
-            return floatArrayOf(
-                (b0 / a0).toFloat(),
-                (b1 / a0).toFloat(),
-                (b2 / a0).toFloat(),
-                (a1 / a0).toFloat(),
-                (a2 / a0).toFloat(),
-            )
+            return doubleArrayOf(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
         }
 
         /**
-         * RBJ Audio EQ Cookbook low-shelf biquad coefficients (Butterworth slope S = 1.0)
-         * normalized by `a0`: returns `floatArrayOf(b0, b1, b2, a1, a2)`.
+         * RBJ Audio EQ Cookbook peaking EQ biquad coefficients normalized by `a0`:
+         * returns `floatArrayOf(b0, b1, b2, a1, a2)`.
          */
-        internal fun computeLowShelfCoeffs(
+        internal fun computePeakingCoeffs(
             freqHz: Double,
             sampleRate: Double,
             gainDb: Double,
-        ): FloatArray {
-            if (abs(gainDb) < 0.001) return floatArrayOf(1f, 0f, 0f, 0f, 0f)
+            q: Double = PEAKING_Q,
+        ): FloatArray = computePeakingCoeffs64(freqHz, sampleRate, gainDb, q).let { c ->
+            floatArrayOf(c[0].toFloat(), c[1].toFloat(), c[2].toFloat(), c[3].toFloat(), c[4].toFloat())
+        }
+
+        /**
+         * 64-битные коэффициенты low-shelf biquad (Butterworth slope S = 1.0), нормированные по `a0`.
+         */
+        internal fun computeLowShelfCoeffs64(
+            freqHz: Double,
+            sampleRate: Double,
+            gainDb: Double,
+        ): DoubleArray {
+            if (abs(gainDb) < 0.001) return doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)
             val sr = sampleRate.coerceAtLeast(8000.0)
             val f0 = freqHz.coerceIn(10.0, sr * 0.45)
             val a = 10.0.pow(gainDb / 40.0)
@@ -152,13 +157,47 @@ class DspEqProcessor : BaseAudioProcessor() {
             val a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosW0)
             val a2 = (a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha
 
-            return floatArrayOf(
-                (b0 / a0).toFloat(),
-                (b1 / a0).toFloat(),
-                (b2 / a0).toFloat(),
-                (a1 / a0).toFloat(),
-                (a2 / a0).toFloat(),
-            )
+            return doubleArrayOf(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        }
+
+        /**
+         * 64-битные коэффициенты high-shelf biquad (Butterworth slope S = 1.0), нормированные по `a0`.
+         */
+        internal fun computeHighShelfCoeffs64(
+            freqHz: Double,
+            sampleRate: Double,
+            gainDb: Double,
+        ): DoubleArray {
+            if (abs(gainDb) < 0.001) return doubleArrayOf(1.0, 0.0, 0.0, 0.0, 0.0)
+            val sr = sampleRate.coerceAtLeast(8000.0)
+            val f0 = freqHz.coerceIn(10.0, sr * 0.45)
+            val a = 10.0.pow(gainDb / 40.0)
+            val w0 = 2.0 * PI * f0 / sr
+            val cosW0 = cos(w0)
+            val sinW0 = sin(w0)
+            val alpha = sinW0 * sqrt(0.5)
+            val twoSqrtAAlpha = 2.0 * sqrt(a) * alpha
+
+            val b0 = a * ((a + 1.0) + (a - 1.0) * cosW0 + twoSqrtAAlpha)
+            val b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW0)
+            val b2 = a * ((a + 1.0) + (a - 1.0) * cosW0 - twoSqrtAAlpha)
+            val a0 = (a + 1.0) - (a - 1.0) * cosW0 + twoSqrtAAlpha
+            val a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW0)
+            val a2 = (a + 1.0) - (a - 1.0) * cosW0 - twoSqrtAAlpha
+
+            return doubleArrayOf(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
+        }
+
+        /**
+         * RBJ Audio EQ Cookbook low-shelf biquad coefficients (Butterworth slope S = 1.0)
+         * normalized by `a0`: returns `floatArrayOf(b0, b1, b2, a1, a2)`.
+         */
+        internal fun computeLowShelfCoeffs(
+            freqHz: Double,
+            sampleRate: Double,
+            gainDb: Double,
+        ): FloatArray = computeLowShelfCoeffs64(freqHz, sampleRate, gainDb).let { c ->
+            floatArrayOf(c[0].toFloat(), c[1].toFloat(), c[2].toFloat(), c[3].toFloat(), c[4].toFloat())
         }
 
         /** C1-smooth soft limiter above [LIMITER_KNEE] (0.88), asymptoting at 1.0. */
@@ -176,20 +215,24 @@ class DspEqProcessor : BaseAudioProcessor() {
     private var isFloat = false
     private var sampleRate = 48000.0
 
-    // Per-filter normalized biquad coefficients (5 peaking bands + 1 low-shelf bass)
-    private val b0 = FloatArray(NUM_FILTERS) { 1f }
-    private val b1 = FloatArray(NUM_FILTERS)
-    private val b2 = FloatArray(NUM_FILTERS)
-    private val a1 = FloatArray(NUM_FILTERS)
-    private val a2 = FloatArray(NUM_FILTERS)
+    // 64-битные коэффициенты биквадов (FP64 на ARM64 убирает шум квантования в суб-басе 30–100 Гц).
+    private val b0 = DoubleArray(NUM_FILTERS) { 1.0 }
+    private val b1 = DoubleArray(NUM_FILTERS)
+    private val b2 = DoubleArray(NUM_FILTERS)
+    private val a1 = DoubleArray(NUM_FILTERS)
+    private val a2 = DoubleArray(NUM_FILTERS)
     private val filterActive = BooleanArray(NUM_FILTERS)
 
-    // Transposed Direct Form II delay states: index = filterIndex * channels + channelIndex
-    private var z1 = FloatArray(NUM_FILTERS * 2)
-    private var z2 = FloatArray(NUM_FILTERS * 2)
+    // Transposed Direct Form II 64-битные состояния задержек: index = filterIndex * channels + channelIndex
+    private var z1 = DoubleArray(NUM_FILTERS * 2)
+    private var z2 = DoubleArray(NUM_FILTERS * 2)
+
+    // Кроссовер Bass-Mono (150 Гц) для стерео-расширителя «Объём 3D».
+    private var sideBassAlpha = 0.02
+    private var sideBassLp = 0.0
 
     // Scratch buffer for 1..8 channel frames (allocated once, never in queueInput)
-    private val frameBuf = FloatArray(8)
+    private val frameBuf = DoubleArray(8)
 
     // Active audio-thread snapshot parameters
     private var appliedVersion = -1
@@ -217,12 +260,14 @@ class DspEqProcessor : BaseAudioProcessor() {
 
         val stateSize = NUM_FILTERS * channels
         if (z1.size != stateSize) {
-            z1 = FloatArray(stateSize)
-            z2 = FloatArray(stateSize)
+            z1 = DoubleArray(stateSize)
+            z2 = DoubleArray(stateSize)
         } else {
-            z1.fill(0f)
-            z2.fill(0f)
+            z1.fill(0.0)
+            z2.fill(0.0)
         }
+        sideBassAlpha = 1.0 - exp(-2.0 * PI * 150.0 / sampleRate)
+        sideBassLp = 0.0
 
         rmsAlpha = (1.0 - exp(-1.0 / (0.30 * sampleRate))).toFloat()
         attackAlpha = (1.0 - exp(-1.0 / (0.04 * sampleRate))).toFloat()
@@ -254,19 +299,19 @@ class DspEqProcessor : BaseAudioProcessor() {
         staticGain = 10.0.pow(netDb / 20.0).toFloat()
 
         sideGain = if (c.enabled && c.virt > 0) {
-            1f + 0.35f * (c.virt / 1000f)
+            1f + 0.42f * (c.virt / 1000f)
         } else {
             1f
         }
 
         if (c.enabled) {
             for (f in 0 until BASS_BAND_INDEX) {
-                val band=c.bands.getOrNull(f)
+                val band = c.bands.getOrNull(f)
                 val g = if (c.bands.isEmpty()) c.gainsDb.getOrNull(f)?.toDouble() ?: 0.0 else band?.db ?: 0.0
                 if (abs(g) < 0.001) {
                     setIdentity(f)
                 } else {
-                    val coeffs = computePeakingCoeffs(band?.hz ?: AudioFx.FREQS[f].toDouble(), sampleRate, g, band?.q ?: PEAKING_Q)
+                    val coeffs = computePeakingCoeffs64(band?.hz ?: AudioFx.FREQS[f].toDouble(), sampleRate, g, band?.q ?: PEAKING_Q)
                     setFilter(f, coeffs)
                 }
             }
@@ -274,7 +319,7 @@ class DspEqProcessor : BaseAudioProcessor() {
             if (bassDb < 0.001) {
                 setIdentity(BASS_BAND_INDEX)
             } else {
-                val coeffs = computeLowShelfCoeffs(BASS_SHELF_HZ, sampleRate, bassDb)
+                val coeffs = computeLowShelfCoeffs64(BASS_SHELF_HZ, sampleRate, bassDb)
                 setFilter(BASS_BAND_INDEX, coeffs)
             }
         } else {
@@ -283,15 +328,15 @@ class DspEqProcessor : BaseAudioProcessor() {
     }
 
     private fun setIdentity(f: Int) {
-        b0[f] = 1f
-        b1[f] = 0f
-        b2[f] = 0f
-        a1[f] = 0f
-        a2[f] = 0f
+        b0[f] = 1.0
+        b1[f] = 0.0
+        b2[f] = 0.0
+        a1[f] = 0.0
+        a2[f] = 0.0
         filterActive[f] = false
     }
 
-    private fun setFilter(f: Int, c: FloatArray) {
+    private fun setFilter(f: Int, c: DoubleArray) {
         b0[f] = c[0]
         b1[f] = c[1]
         b2[f] = c[2]
@@ -336,8 +381,8 @@ class DspEqProcessor : BaseAudioProcessor() {
         if (channels == 2) {
             val frameBytes = bytesPerSample * 2
             while (inputBuffer.remaining() >= frameBytes) {
-                var l = if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)
-                var r = if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)
+                var l = (if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)).toDouble()
+                var r = (if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)).toDouble()
 
                 if (doEq) {
                     for (f in 0 until NUM_FILTERS) {
@@ -361,40 +406,48 @@ class DspEqProcessor : BaseAudioProcessor() {
                         r = yR
                     }
                     if (doWidth) {
-                        val mid = (l + r) * 0.5f
-                        val side = (l - r) * 0.5f * width
-                        l = mid + side
-                        r = mid - side
+                        // Bass-Mono (>150 Гц): суб-бас собирается к 0.85×, расширяются только СЧ/ВЧ.
+                        val mid = (l + r) * 0.5
+                        val side = (l - r) * 0.5
+                        sideBassLp += sideBassAlpha * (side - sideBassLp)
+                        val sideLow = sideBassLp
+                        val sideHigh = side - sideLow
+                        val newSide = sideLow * 0.85 + sideHigh * width.toDouble()
+                        l = mid + newSide
+                        r = mid - newSide
                     }
                 }
 
-                l *= gain
-                r *= gain
+                l *= gain.toDouble()
+                r *= gain.toDouble()
 
                 if (doLevel) {
-                    val lg = updateLeveler((l * l + r * r) * 0.5f)
+                    val lg = updateLeveler(((l * l + r * r) * 0.5).toFloat()).toDouble()
                     l *= lg
                     r *= lg
                 }
 
-                l = softLimit(l)
-                r = softLimit(r)
                 if (isFloat) {
-                    out.putFloat(l.coerceIn(-1f, 1f))
-                    out.putFloat(r.coerceIn(-1f, 1f))
+                    // В float-тракте не давим пики memoryless softLimit: их точно поймает MasteringLimiterProcessor.
+                    val lf = l.toFloat()
+                    val rf = r.toFloat()
+                    out.putFloat(if (lf.isFinite()) lf.coerceIn(-4f, 4f) else 0f)
+                    out.putFloat(if (rf.isFinite()) rf.coerceIn(-4f, 4f) else 0f)
                 } else {
-                    out.putShort(kotlin.math.round(l * 32768f).toInt().coerceIn(-32768, 32767).toShort())
-                    out.putShort(kotlin.math.round(r * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                    val lf = softLimit(l.toFloat())
+                    val rf = softLimit(r.toFloat())
+                    out.putShort(kotlin.math.round(lf * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                    out.putShort(kotlin.math.round(rf * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 }
             }
         } else {
             val chCount = channels
             val frameBytes = chCount * bytesPerSample
-            val invCh = 1f / chCount
+            val invCh = 1.0 / chCount
             while (inputBuffer.remaining() >= frameBytes) {
-                var sumSq = 0f
+                var sumSq = 0.0
                 for (ch in 0 until chCount) {
-                    var s = if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)
+                    var s = (if (isFloat) inputBuffer.float else inputBuffer.short * (1f / 32768f)).toDouble()
                     if (doEq) {
                         for (f in 0 until NUM_FILTERS) {
                             if (!filterActive[f]) continue
@@ -405,18 +458,18 @@ class DspEqProcessor : BaseAudioProcessor() {
                             s = y
                         }
                     }
-                    s *= gain
+                    s *= gain.toDouble()
                     frameBuf[ch] = s
                     sumSq += s * s
                 }
 
-                val lg = if (doLevel) updateLeveler(sumSq * invCh) else 1f
+                val lg = if (doLevel) updateLeveler((sumSq * invCh).toFloat()).toDouble() else 1.0
                 for (ch in 0 until chCount) {
-                    val y = softLimit(frameBuf[ch] * lg)
+                    val s = (frameBuf[ch] * lg).toFloat()
                     if (isFloat) {
-                        out.putFloat(y.coerceIn(-1f, 1f))
+                        out.putFloat(if (s.isFinite()) s.coerceIn(-4f, 4f) else 0f)
                     } else {
-                        out.putShort(kotlin.math.round(y * 32768f).toInt().coerceIn(-32768, 32767).toShort())
+                        out.putShort(kotlin.math.round(softLimit(s) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                     }
                 }
             }
@@ -426,8 +479,9 @@ class DspEqProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
-        z1.fill(0f)
-        z2.fill(0f)
+        z1.fill(0.0)
+        z2.fill(0.0)
+        sideBassLp = 0.0
         rmsSq = TARGET_RMS * TARGET_RMS
         levelGain = 1f
     }

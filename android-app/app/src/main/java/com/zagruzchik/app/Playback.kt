@@ -882,7 +882,24 @@ object Playback {
             main.postDelayed({
                 if (queueGen == liveGen && nowPlayingKey == Library.key(q.track) && hooked?.isPlaying == true &&
                     app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false &&
-                    Streams.chosen(q.track) == null) Streams.live(q.track)
+                    Streams.chosen(q.track) == null) {
+                    val live = Streams.live(q.track)
+                    lateinit var onFound: () -> Unit
+                    onFound = {
+                        val better = live.list.firstOrNull { opt ->
+                            val r = opt.ready ?: return@firstOrNull false
+                            r.confirmedFlac || Streams.isLossless(r.url, r.source) || Streams.kbpsOf(r.source) >= 256
+                        }
+                        if (better?.ready != null) {
+                            Streams.upgradeRememberedIfBetter(q.track, better.ready, better.where)
+                            live.listeners.remove(onFound)
+                        } else if (live.done) {
+                            live.listeners.remove(onFound)
+                        }
+                    }
+                    live.listeners.add(onFound)
+                    onFound()
+                }
             }, 12000L)
         }
         if (MediaCache.has(q.track)) {

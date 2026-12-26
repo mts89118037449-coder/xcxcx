@@ -37,7 +37,8 @@ class SoundRestoreDsp(private val sampleRate: Int) {
         val expander: Float = 1f,          // сила экспандера динамики
         val declip: Boolean = true,        // достраивать срезанные пики
         val crossfeed: Float = 0f,         // 0 = нет (динамик), ~0.18 = наушники
-        val topCeilingHz: Double = 20000.0 // выше этой частоты верх не усиливаем (Bluetooth)
+        val topCeilingHz: Double = 20000.0, // выше этой частоты верх не усиливаем (Bluetooth)
+        val bypassSoftCeil: Boolean = false, // true в float-тракте (пики ловит MasteringLimiter)
     )
 
     @Volatile var params: Params = Params()
@@ -330,8 +331,10 @@ class SoundRestoreDsp(private val sampleRate: Int) {
                 (0.98f / restoredPeak).coerceIn(0.75f, 1.0f) else 1.0f
             makeup += (makeupTarget - makeup) *
                 if (makeupTarget < makeup) aMakeupAttack else aMakeupRelease
-            left[n] = softCeil(l * makeup)
-            right[n] = softCeil(r * makeup)
+            val outL = l * makeup
+            val outR = r * makeup
+            left[n] = if (p.bypassSoftCeil) outL else softCeil(outL)
+            right[n] = if (p.bypassSoftCeil) outR else softCeil(outR)
             processedFrames++
         }
     }

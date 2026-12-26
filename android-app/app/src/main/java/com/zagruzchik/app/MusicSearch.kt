@@ -1974,6 +1974,28 @@ object Streams {
         wave1AllDone: Boolean,
     ): Boolean = !slowStarted && !hasWinner && (elapsedMs >= slowDelayMs || wave1AllDone)
 
+    fun upgradeRememberedIfBetter(t: Track, better: StreamInfo, where: String?) {
+        if (pinned(t) != null) return
+        val highQuality = better.confirmedFlac || isLossless(better.url, better.source) || kbpsOf(better.source) >= 256
+        if (!highQuality || isBlacklisted(better.url, better.pageUrl)) return
+        if (liveMismatch(t.title, better.title, better.source)) return
+        val k = key(t)
+        if (!where.isNullOrBlank()) remember(k, where)
+        resolvedStore(k, better)
+        done[k] = System.currentTimeMillis() to better
+    }
+
+    internal fun effectiveGraceMs(baseGraceMs: Long, bestStream: StreamInfo?): Long {
+        if (bestStream == null) return baseGraceMs
+        if (bestStream.confirmedFlac || isLossless(bestStream.url, bestStream.source) || kbpsOf(bestStream.source) >= 256) {
+            return 0L
+        }
+        if (kbpsOf(bestStream.source) in 1..128) {
+            return maxOf(baseGraceMs, 1150L)
+        }
+        return baseGraceMs
+    }
+
     internal fun awaitStream(
         started: Long,
         graceMs: Long,
@@ -2055,8 +2077,9 @@ object Streams {
                 } else preferred
 
                 val allStartedDone = priority.all { it.isDone } && allFallback.all { it.isDone }
+                val grace = effectiveGraceMs(graceMs, alternate)
                 val readyToPlay = preferred != null ||
-                    (alternate != null && (allStartedDone || elapsed >= graceMs || fallbackScore >= 110))
+                    (alternate != null && (allStartedDone || elapsed >= grace || fallbackScore >= 110))
                 if (winner != null && readyToPlay) {
                     val readyAt = firstReadyAt ?: elapsed.also { firstReadyAt = it }
                     val winnerScore = if (winner === preferred) bestPriorityScore else fallbackScore

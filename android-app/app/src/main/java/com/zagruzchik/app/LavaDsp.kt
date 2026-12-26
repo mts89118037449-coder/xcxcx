@@ -183,6 +183,296 @@ object LavaDsp {
      * для голоса, динамический де-эссер 5.5–8.5 кГц и подъём транзиентов.
      * Всё масштабируется силой и применяется разницей спектров, фаза оригинала.
      */
+    /**
+     * Единичный вектор фазы `2φ` для гармоники `2f`, вычисленный из комплексного бина `b/2`.
+     * Обеспечивает фазовую когерентность достроенного верха там, где оригинал уже срезан.
+     */
+    internal fun doubledPhaseUnit(re: Float, im: Float): Pair<Float, Float> {
+        val mag2 = re * re + im * im
+        if (mag2 <= 1e-18f) return 1f to 0f
+        return ((re * re - im * im) / mag2) to ((2f * re * im) / mag2)
+    }
+
+    /**
+     * Детектор фактической частоты среза кодека (MP3 128 ≈ 14.5 кГц, 160–192 ≈ 16.5 кГц, 320/AAC/Opus ≈ 19.5 кГц)
+     * по сравнению средней мощности в опоре 6–10 кГц с полосами 14–16 и 16–19 кГц.
+     */
+    internal fun detectSpectralCutoffHz(oSmooth: FloatArray, binHz: Double): Double {
+        var refSum = 0.0; var refN = 0
+        var b14Sum = 0.0; var b14N = 0
+        var b16Sum = 0.0; var b16N = 0
+        for (b in oSmooth.indices) {
+            val f = b * binHz
+            when {
+                f in 6000.0..10000.0 -> { refSum += oSmooth[b]; refN++ }
+                f in 14000.0..16000.0 -> { b14Sum += oSmooth[b]; b14N++ }
+                f in 16000.0..19000.0 -> { b16Sum += oSmooth[b]; b16N++ }
+            }
+        }
+        if (refN == 0) return 19500.0
+        val refDb = 10.0 * log10(max(refSum / refN, 1e-18))
+        if (b14N > 0) {
+            val b14Db = 10.0 * log10(max(b14Sum / b14N, 1e-18))
+            if (refDb - b14Db > 28.0) return 14500.0
+        }
+        if (b16N > 0) {
+            val b16Db = 10.0 * log10(max(b16Sum / b16N, 1e-18))
+            if (refDb - b16Db > 26.0) return 16500.0
+        }
+        return 19500.0
+    }
+
+    /**
+     * Стерео-связанное подмешивание верха (build 264):
+     * единые `frameRms`, `gate`, `detectedCutoff`, `missing` и `deEsserDb` для L и R
+     * сохраняют устойчивую стерео-сцену без «плавания» панорамированных инструментов.
+     */
+    fun addGeneratedTopStereo(
+        origL: FloatArray,
+        origR: FloatArray,
+        genL: FloatArray,
+        genR: FloatArray,
+        sampleRate: Int,
+        cutoffHz: Double = 10000.0,
+        gain: Float = 1f,
+        strengthPercent: Int = 100,
+    ): Pair<FloatArray, FloatArray> {
+        val n = minOf(origL.size, origR.size, genL.size, genR.size)
+        if (n == 0) return origL.copyOf() to origR.copyOf()
+        val frames = framesFor(n)
+        val total = (frames - 1) * HOP + N_FFT
+        val outL = FloatArray(total); val outR = FloatArray(total)
+        val env = FloatArray(total)
+        val binHz = sampleRate.toDouble() / N_FFT
+        val prevAddL = FloatArray(BINS); val prevAddR = FloatArray(BINS)
+        val prevOMagL = FloatArray(BINS); val prevOMagR = FloatArray(BINS)
+        var firstFrame = true
+
+        val oReL = FloatArray(N_FFT); val oImL = FloatArray(N_FFT)
+        val oReR = FloatArray(N_FFT); val oImR = FloatArray(N_FFT)
+        val gReL = FloatArray(N_FFT); val gImL = FloatArray(N_FFT)
+        val gReR = FloatArray(N_FFT); val gImR = FloatArray(N_FFT)
+        val addReL = FloatArray(N_FFT); val addImL = FloatArray(N_FFT)
+        val addReR = FloatArray(N_FFT); val addImR = FloatArray(N_FFT)
+        val oMagL = FloatArray(BINS); val oMagR = FloatArray(BINS)
+        val gMagL = FloatArray(BINS); val gMagR = FloatArray(BINS)
+        val oSmoothL = FloatArray(BINS); val oSmoothR = FloatArray(BINS)
+        val oSmoothSum = FloatArray(BINS)
+        val gSmoothL = FloatArray(BINS); val gSmoothR = FloatArray(BINS)
+        val prefix = DoubleArray(BINS + 1)
+        val shapeScale = (strengthPercent / 100f).coerceIn(0f, 1.5f)
+        val harmonic = BooleanArray(BINS)
+        val harmonicBins = ArrayList<Int>(256)
+
+        fun smoothedPower(mag: FloatArray, out: FloatArray) {
+            for (b in 0 until BINS) prefix[b + 1] = prefix[b] + mag[b].toDouble() * mag[b]
+            for (b in 0 until BINS) {
+                val half = max(4, (0.06 * b).toInt())
+                val lo = max(0, b - half); val hi = minOf(BINS, b + half + 1)
+                out[b] = ((prefix[hi] - prefix[lo]) / (hi - lo)).toFloat()
+            }
+        }
+
+        for (t in 0 until frames) {
+            val start = t * HOP - N_FFT / 2
+            var sumSq = 0.0
+            for (i in 0 until N_FFT) {
+                val idx = start + i
+                val ol = if (idx in 0 until n) origL[idx] else 0f
+                val or = if (idx in 0 until n) origR[idx] else 0f
+                val gl = if (idx in 0 until n) genL[idx] else 0f
+                val gr = if (idx in 0 until n) genR[idx] else 0f
+                val w = window[i]
+                oReL[i] = ol * w; oImL[i] = 0f
+                oReR[i] = or * w; oImR[i] = 0f
+                gReL[i] = gl * w; gImL[i] = 0f
+                gReR[i] = gr * w; gImR[i] = 0f
+                sumSq += 0.5 * (ol.toDouble() * ol + or.toDouble() * or)
+            }
+            val frameRms = sqrt(sumSq / N_FFT)
+            fft(oReL, oImL, inverse = false)
+            fft(oReR, oImR, inverse = false)
+            fft(gReL, gImL, inverse = false)
+            fft(gReR, gImR, inverse = false)
+
+            var peakL = 1e-9f; var peakR = 1e-9f
+            for (b in 0 until BINS) {
+                oMagL[b] = sqrt(oReL[b] * oReL[b] + oImL[b] * oImL[b])
+                oMagR[b] = sqrt(oReR[b] * oReR[b] + oImR[b] * oImR[b])
+                gMagL[b] = sqrt(gReL[b] * gReL[b] + gImL[b] * gImL[b])
+                gMagR[b] = sqrt(gReR[b] * gReR[b] + gImR[b] * gImR[b])
+                if (oMagL[b] > peakL) peakL = oMagL[b]
+                if (oMagR[b] > peakR) peakR = oMagR[b]
+            }
+            val peak = max(peakL, peakR)
+            smoothedPower(oMagL, oSmoothL)
+            smoothedPower(oMagR, oSmoothR)
+            smoothedPower(gMagL, gSmoothL)
+            smoothedPower(gMagR, gSmoothR)
+            for (b in 0 until BINS) oSmoothSum[b] = (oSmoothL[b] + oSmoothR[b]) * 0.5f
+
+            val gate = ((20 * log10(max(frameRms, 1e-9)) + 45) / 15).coerceIn(0.0, 1.0).toFloat()
+            val detectedCutoff = detectSpectralCutoffHz(oSmoothSum, binHz)
+            val isFullBand = detectedCutoff >= 19000.0
+            val maxMissing = if (isFullBand) 1.15 else 2.6
+            val maxBirdCut = if (isFullBand) 3.0 else 4.0
+
+            var oTop = 0.0; var gTop = 0.0
+            var airSum = 0.0; var refSum = 0.0
+            for (b in 0 until BINS) {
+                val f = b * binHz
+                if (f in 14000.0..20000.0) {
+                    oTop += oSmoothL[b] + oSmoothR[b]
+                    gTop += gSmoothL[b] + gSmoothR[b]
+                }
+                if (f in 11500.0..18000.0) airSum += oSmoothSum[b]
+                if (f in 2000.0..6000.0) refSum += oSmoothSum[b]
+            }
+            val missing = if (oTop > 1e-18) sqrt(gTop / oTop).coerceIn(1.0, maxMissing).toFloat() else maxMissing.toFloat()
+            // На уже ярких треках деликатный воздух автоматически ослабляется.
+            val airBright = if (refSum > 1e-18) (airSum / refSum).coerceIn(0.0, 1.5) else 0.0
+            val airScale = (1.0 - airBright * 0.55).coerceIn(0.25, 1.0)
+
+            for (b in harmonicBins) harmonic[b] = false
+            harmonicBins.clear()
+            for (b in 2 until BINS - 2) {
+                val f = b * binHz
+                if (f < 80.0 || f > 4000.0) continue
+                val m = max(oMagL[b], oMagR[b])
+                val mPrev = max(oMagL[b - 1], oMagR[b - 1])
+                val mNext = max(oMagL[b + 1], oMagR[b + 1])
+                if (m > peak * 0.06f && m > mPrev * 1.35f && m > mNext * 1.35f) {
+                    for (mult in 2..4) {
+                        val hb = b * mult
+                        if (hb < BINS && !harmonic[hb]) { harmonic[hb] = true; harmonicBins += hb }
+                    }
+                }
+            }
+
+            for (b in 0 until BINS) {
+                val f = b * binHz
+                // Сбалансированная студийная кривая различимости (build 264).
+                var baseShapeDb = 0.0
+                if (f < 210.0) baseShapeDb += 1.8 * (1.0 - (log2(max(f, 20.0) / 95.0) + 0.4).coerceIn(0.0, 1.0))
+                if (f in 180.0..540.0) baseShapeDb -= 1.2 * (0.5 - 0.5 * cos(PI * ((log2(f / 310.0) + 0.8) / 1.6).coerceIn(0.0, 1.0)))
+                if (f in 1400.0..7000.0) {
+                    val x = log2(f / 3200.0)
+                    baseShapeDb += 1.3 * exp(-x * x / 0.55)
+                }
+                if (f > 11500.0) {
+                    val tAir = ((log2(f / 11500.0)) / 0.75).coerceIn(0.0, 1.0)
+                    baseShapeDb += 0.8 * airScale * tAir
+                }
+                // Единый стерео-связанный де-эссер (5.5–8.5 кГц).
+                val oMagLink = max(oMagL[b], oMagR[b])
+                if (f in 5500.0..8500.0 && oSmoothSum[b] > 0f) {
+                    val excessDb = 20.0 * log10(max(oMagLink.toDouble(), 1e-9)) -
+                        10.0 * log10(max(oSmoothSum[b].toDouble(), 1e-18)) - 6.0
+                    if (excessDb > 0.0) baseShapeDb -= minOf(excessDb * 0.33, 4.0)
+                }
+
+                val ct = (log2(max(f, 1.0) / cutoffHz) + 0.5).coerceIn(0.0, 1.0)
+                var mask = (0.5 - 0.5 * cos(PI * ct)).toFloat()
+                if (f > 19000.0) mask *= 10.0.pow(-6.0 * log2(f / 19000.0) / 20.0).toFloat()
+
+                fun processBin(
+                    oRe: Float, oIm: Float, oMag: Float, oSmooth: Float, prevOMag: Float,
+                    oReLow: Float, oImLow: Float,
+                    gMag: Float, gSmooth: Float, prevAdd: Float,
+                    leftNbr: Float, rightNbr: Float,
+                ): Triple<Float, Float, Float> {
+                    var shapeDb = baseShapeDb
+                    var transient = 1f
+                    if (!firstFrame && f in 1000.0..8000.0 && prevOMag > 1e-6f && oMag > prevOMag * 1.5f) {
+                        transient = 1f + 0.06f * shapeScale
+                    }
+                    if (!firstFrame && f in 800.0..15000.0 && oSmooth > 0f && prevOMag > 1e-7f) {
+                        val excessDb = 20.0 * log10(max(oMag.toDouble(), 1e-9)) -
+                            10.0 * log10(max(oSmooth.toDouble(), 1e-18))
+                        val flickerDb = abs(20.0 * log10(max(oMag.toDouble(), 1e-9) / max(prevOMag.toDouble(), 1e-9)))
+                        val isolated = oMag > leftNbr * 1.8f && oMag > rightNbr * 1.8f
+                        if (isolated && !harmonic[b] && ((excessDb > 8.0 && flickerDb > 7.0) || excessDb > 11.0)) {
+                            shapeDb -= minOf((excessDb - 8.0) * 0.38 + max(flickerDb - 7.0, 0.0) * 0.22, maxBirdCut)
+                        } else if (excessDb in -12.0..-3.0 && flickerDb < 3.0 && oMag > peak * 0.004f) {
+                            shapeDb += if (harmonic[b]) 1.4 else 0.7
+                        } else if (harmonic[b] && excessDb in -3.0..4.0 && flickerDb < 4.0) {
+                            shapeDb += 0.6
+                        }
+                    }
+                    val shapedMag = oMag * 10.0.pow(shapeDb * shapeScale / 20.0).toFloat() * transient
+                    val diffMag = (shapedMag - oMag) * gate
+
+                    var addMag = 0f
+                    if (mask > 0f && gate > 0f) {
+                        val smoothDb = 10.0 * log10(max(gSmooth.toDouble(), 1e-18))
+                        var magDb = 20.0 * log10(max(gMag.toDouble(), 1e-9))
+                        if (magDb > smoothDb) magDb = smoothDb + 0.45 * minOf(magDb - smoothDb, 5.0)
+                        val target = 10.0.pow(magDb / 20.0).toFloat() * gain * missing
+                        addMag = max(0f, target - oMag) * mask * gate
+                        val cap = (2.5f * sqrt(oSmooth) + 0.01f * peak) * max(gain, 1f)
+                        if (addMag > cap) addMag = cap
+                        if (!firstFrame) {
+                            val alpha = if (addMag > prevAdd) 0.4f else 0.15f
+                            addMag = prevAdd + alpha * (addMag - prevAdd)
+                        }
+                    }
+                    val totalAdd = addMag + diffMag
+                    val (ux, uy) = if (oMag > peak * 0.0032f) {
+                        val pm = max(oMag, 1e-9f)
+                        (oRe / pm) to (oIm / pm)
+                    } else {
+                        doubledPhaseUnit(oReLow, oImLow)
+                    }
+                    return Triple(totalAdd * ux, totalAdd * uy, addMag)
+                }
+
+                val lowIdx = max(1, b / 2)
+                val lNbr = max(0, b - 3); val rNbr = minOf(BINS - 1, b + 3)
+                val (arL, aiL, amL) = processBin(
+                    oReL[b], oImL[b], oMagL[b], oSmoothL[b], prevOMagL[b],
+                    oReL[lowIdx], oImL[lowIdx],
+                    gMagL[b], gSmoothL[b], prevAddL[b],
+                    oMagL[lNbr], oMagL[rNbr],
+                )
+                val (arR, aiR, amR) = processBin(
+                    oReR[b], oImR[b], oMagR[b], oSmoothR[b], prevOMagR[b],
+                    oReR[lowIdx], oImR[lowIdx],
+                    gMagR[b], gSmoothR[b], prevAddR[b],
+                    oMagR[lNbr], oMagR[rNbr],
+                )
+                addReL[b] = arL; addImL[b] = aiL; prevAddL[b] = amL; prevOMagL[b] = oMagL[b]
+                addReR[b] = arR; addImR[b] = aiR; prevAddR[b] = amR; prevOMagR[b] = oMagR[b]
+            }
+            firstFrame = false
+            for (b in 1 until N_FFT / 2) {
+                addReL[N_FFT - b] = addReL[b]; addImL[N_FFT - b] = -addImL[b]
+                addReR[N_FFT - b] = addReR[b]; addImR[N_FFT - b] = -addImR[b]
+            }
+            addReL[0] = 0f; addImL[0] = 0f
+            addReR[0] = 0f; addImR[0] = 0f
+            fft(addReL, addImL, inverse = true)
+            fft(addReR, addImR, inverse = true)
+            val oStart = t * HOP
+            for (i in 0 until N_FFT) {
+                val w = window[i]
+                outL[oStart + i] += addReL[i] * w
+                outR[oStart + i] += addReR[i] * w
+                env[oStart + i] += w * w
+            }
+        }
+        val resL = FloatArray(origL.size) { i ->
+            val idx = i + N_FFT / 2
+            val top = if (idx < total && env[idx] > 1e-10f) outL[idx] / env[idx] else 0f
+            origL[i] + top
+        }
+        val resR = FloatArray(origR.size) { i ->
+            val idx = i + N_FFT / 2
+            val top = if (idx < total && env[idx] > 1e-10f) outR[idx] / env[idx] else 0f
+            origR[i] + top
+        }
+        return resL to resR
+    }
+
     fun addGeneratedTop(
         original: FloatArray,
         generated: FloatArray,
@@ -254,15 +544,22 @@ object LavaDsp {
             // Гейт тихих кадров: ниже −45 дБFS добавки нет, выше −30 — полная.
             val gate = ((20 * log10(max(frameRms, 1e-9)) + 45) / 15).coerceIn(0.0, 1.0).toFloat()
 
-            // Адаптив по срезу верха: если оригинал 14-20 кГц намного тише
-            // generated (MP3-128 срезает ~16 кГц), цель заполнения выше.
-            // На MP3-320 верх на месте — множитель ~1, лишней яркости нет.
+            // Адаптив по срезу верха: если оригинал срезан (MP3-128), цель выше; на полнополосном — Hi-Fi Refine.
+            val detectedCutoff = detectSpectralCutoffHz(oSmooth, binHz)
+            val isFullBand = detectedCutoff >= 19000.0
+            val maxMissing = if (isFullBand) 1.15 else 2.6
+            val maxBirdCut = if (isFullBand) 3.0 else 4.0
             var oTop = 0.0; var gTop = 0.0
+            var airSum = 0.0; var refSum = 0.0
             for (b in 0 until BINS) {
                 val f = b * binHz
                 if (f in 14000.0..20000.0) { oTop += oSmooth[b]; gTop += gSmooth[b] }
+                if (f in 11500.0..18000.0) airSum += oSmooth[b]
+                if (f in 2000.0..6000.0) refSum += oSmooth[b]
             }
-            val missing = if (oTop > 1e-18) sqrt(gTop / oTop).coerceIn(1.0, 2.8).toFloat() else 2.8f
+            val missing = if (oTop > 1e-18) sqrt(gTop / oTop).coerceIn(1.0, maxMissing).toFloat() else maxMissing.toFloat()
+            val airBright = if (refSum > 1e-18) (airSum / refSum).coerceIn(0.0, 1.5) else 0.0
+            val airScale = (1.0 - airBright * 0.55).coerceIn(0.25, 1.0)
 
             // Ноты кадра: локальные пики спектра. Обертоны помечаем заранее одним проходом.
             for (b in harmonicBins) harmonic[b] = false
@@ -280,16 +577,18 @@ object LavaDsp {
 
             for (b in 0 until BINS) {
                 val f = b * binHz
-                // --- DSP-различимость: разница спектров, фаза оригинала ---
-                // Бас-полка +3 дБ ниже 120 Гц (спад к 250), срез мути
-                // 250-450 Гц -2 дБ, presence +2.6 дБ колоколом 2.8 кГц.
-                // Build 257: середина/низ усилены под музыку, верха не тронуты.
+                // Сбалансированная студийная кривая различимости (build 264):
+                // суб-бас +1.8 дБ (<95 Гц), чистота 310 Гц (-1.2 дБ), разборчивость 3.2 кГц (+1.3 дБ), воздух +0.8 дБ.
                 var shapeDb = 0.0
-                if (f < 250) shapeDb += 3.0 * (1 - (log2(max(f, 20.0) / 120) + 0.5).coerceIn(0.0, 1.0))
-                if (f in 200.0..600.0) shapeDb -= 2.0 * (0.5 - 0.5 * cos(PI * ((log2(f / 350.0) + 0.8) / 1.6).coerceIn(0.0, 1.0)))
-                if (f in 1200.0..6500.0) {
-                    val x = log2(f / 2800.0)
-                    shapeDb += 2.6 * exp(-x * x / 0.5)
+                if (f < 210) shapeDb += 1.8 * (1 - (log2(max(f, 20.0) / 95) + 0.4).coerceIn(0.0, 1.0))
+                if (f in 180.0..540.0) shapeDb -= 1.2 * (0.5 - 0.5 * cos(PI * ((log2(f / 310.0) + 0.8) / 1.6).coerceIn(0.0, 1.0)))
+                if (f in 1400.0..7000.0) {
+                    val x = log2(f / 3200.0)
+                    shapeDb += 1.3 * exp(-x * x / 0.55)
+                }
+                if (f > 11500.0) {
+                    val tAir = ((log2(f / 11500.0)) / 0.75).coerceIn(0.0, 1.0)
+                    shapeDb += 0.8 * airScale * tAir
                 }
                 // Де-эссер: сибилянт-пик 5.5-8.5 кГц выше сглаженного на 6+ дБ
                 // прижимаем на треть превышения, голос не шипит и не звенит.
@@ -298,28 +597,22 @@ object LavaDsp {
                         10 * log10(max(oSmooth[b].toDouble(), 1e-18)) - 6
                     if (excessDb > 0) shapeDb -= minOf(excessDb * 0.33, 4.0)
                 }
-                // Транзиенты: магнитуда резко выросла к прошлому кадру —
-                // атака инструмента/голоса, +8% в 1-8 кГц для различимости.
+                // Транзиенты: атака инструмента/голоса, +6% в 1-8 кГц для различимости.
                 var transient = 1f
                 if (!firstFrame && f in 1000.0..8000.0 && prevOMag[b] > 1e-6f &&
-                    oMag[b] > prevOMag[b] * 1.5f) transient = 1f + 0.08f * shapeScale
+                    oMag[b] > prevOMag[b] * 1.5f) transient = 1f + 0.06f * shapeScale
                 // --- Спектральный динамический апскейл по полосам/нотам ---
-                // Артефакты сжатия («птички», пре-эхо) выглядят как изолированные мерцающие пики:
-                // бин сильно выше сглаженного спектра и прыгает кадр к кадру, а соседи тихие.
-                // Такие приглушаем до -3 дБ. Тихие, но чистые и стабильные бины и обертоны нот
-                // наоборот чуть усиливаем (+1.5 дБ): там тихо и чисто, усиливать безопасно.
                 if (!firstFrame && f in 800.0..15000.0 && oSmooth[b] > 0f && prevOMag[b] > 1e-7f) {
                     val excessDb = 20 * log10(max(oMag[b].toDouble(), 1e-9)) -
                         10 * log10(max(oSmooth[b].toDouble(), 1e-18))
                     val flickerDb = abs(20 * log10(max(oMag[b].toDouble(), 1e-9) / max(prevOMag[b].toDouble(), 1e-9)))
                     val isolated = oMag[b] > oMag[max(0, b - 3)] * 1.8f && oMag[b] > oMag[minOf(BINS - 1, b + 3)] * 1.8f
                     if (isolated && !harmonic[b] && ((excessDb > 8.0 && flickerDb > 7.0) || excessDb > 11.0)) {
-                        // Мерцающая птичка или просто изолированный свист артефакта.
-                        shapeDb -= minOf((excessDb - 8.0) * 0.35 + max(flickerDb - 7.0, 0.0) * 0.2, 3.0)
+                        shapeDb -= minOf((excessDb - 8.0) * 0.38 + max(flickerDb - 7.0, 0.0) * 0.22, maxBirdCut)
                     } else if (excessDb in -12.0..-3.0 && flickerDb < 3.0 && oMag[b] > peak * 0.004f) {
-                        shapeDb += if (harmonic[b]) 1.5 else 0.8 // тихо и чисто — можно усилить
+                        shapeDb += if (harmonic[b]) 1.4 else 0.7
                     } else if (harmonic[b] && excessDb in -3.0..4.0 && flickerDb < 4.0) {
-                        shapeDb += 0.7 // чистый обертон ноты — различимость инструмента
+                        shapeDb += 0.6
                     }
                 }
                 val shapedMag = oMag[b] * 10.0.pow(shapeDb * shapeScale / 20).toFloat() * transient
@@ -348,11 +641,16 @@ object LavaDsp {
                 prevAdd[b] = addMag
                 prevOMag[b] = oMag[b]
                 val totalAdd = addMag + diffMag
-                // Фаза оригинала, где он живой; где мёртв — фаза октавой ниже.
-                val phaseBin = if (oMag[b] > peak * 0.0032f) b else max(1, b / 2)
-                val pm = max(oMag[phaseBin], 1e-9f)
-                addRe[b] = totalAdd * oRe[phaseBin] / pm
-                addIm[b] = totalAdd * oIm[phaseBin] / pm
+                // Фаза оригинала, где он живой; где мёртв — удвоенная фаза `2φ` октавой ниже (когерентная гармоника 2f).
+                val (ux, uy) = if (oMag[b] > peak * 0.0032f) {
+                    val pm = max(oMag[b], 1e-9f)
+                    (oRe[b] / pm) to (oIm[b] / pm)
+                } else {
+                    val lowIdx = max(1, b / 2)
+                    doubledPhaseUnit(oRe[lowIdx], oIm[lowIdx])
+                }
+                addRe[b] = totalAdd * ux
+                addIm[b] = totalAdd * uy
             }
             firstFrame = false
             // Сопряжённая симметрия и обратный FFT добавки.
@@ -393,29 +691,52 @@ object LavaDsp {
     }
 
     fun widenAndBassHarmonics(
-        left: FloatArray, right: FloatArray, sampleRate: Int, strengthPercent: Int = 100,
+        left: FloatArray,
+        right: FloatArray,
+        sampleRate: Int,
+        strengthPercent: Int = 100,
+        preserveFloatHeadroom: Boolean = false,
     ): Pair<FloatArray, FloatArray> {
         val scale = (strengthPercent / 100f).coerceIn(0f, 1.5f)
         if (scale <= 0f) return left to right
-        val outL = left.copyOf(); val outR = right.copyOf()
+        val outL = FloatArray(left.size); val outR = FloatArray(right.size)
         // Коэффициенты однополюсных фильтров: alpha = 1-exp(-2πf/sr).
         fun alpha(freq: Double) = (1 - exp(-2 * PI * freq / sampleRate)).toFloat()
-        val aSide = alpha(300.0); val aBass = alpha(120.0); val aHarm = alpha(400.0)
-        var sideLp = 0f; var bassLp = 0f; var harmLp = 0f
+        val aSideSub = alpha(100.0)
+        val aSide = alpha(260.0)
+        val aBass = alpha(95.0)
+        val aHarmHp = alpha(65.0)
+        val aHarmLp = alpha(240.0)
+        var sideSubLp = 0f; var sideLp = 0f
+        var bassLp = 0f; var harmHpLp = 0f; var harmLp = 0f
         for (i in outL.indices) {
             val mid = (left[i] + right[i]) * 0.5f
             val side = (left[i] - right[i]) * 0.5f
+            // Bass-Mono (<100 Гц): стягиваем низ к центру для плотности; выше 260 Гц мягко расширяем сцену.
+            sideSubLp += aSideSub * (side - sideSubLp)
             sideLp += aSide * (side - sideLp)
             val sideHp = side - sideLp
+            val sideAdj = sideHp * (0.14f * scale) - sideSubLp * (0.65f * scale.coerceAtMost(1f))
+
+            // Психоакустическая 2-я (тёплая) + деликатная 3-я гармоника суб-баса в узкой полосе 75–240 Гц.
             bassLp += aBass * (mid - bassLp)
-            // tanh — мягкое насыщение: чётные/нечётные гармоники без жёсткого клипа.
-            val saturated = kotlin.math.tanh(2.2f * bassLp)
-            harmLp += aHarm * (saturated - harmLp)
-            val harmonics = (saturated - harmLp) * 0.16f * scale
-            val width = sideHp * 0.12f * scale
-            // Без постоянного ослабления 0.92f: пики безопасно ловит softLimit(0.95f).
-            outL[i] = softLimit(left[i] + width + harmonics)
-            outR[i] = softLimit(right[i] - width + harmonics)
+            val rawEven = bassLp * bassLp
+            val rawOdd = kotlin.math.tanh(1.6f * bassLp) - bassLp
+            val rawHarm = rawEven * 1.15f + rawOdd * 0.45f
+            harmHpLp += aHarmHp * (rawHarm - harmHpLp)
+            val harmClean = rawHarm - harmHpLp
+            harmLp += aHarmLp * (harmClean - harmLp)
+            val harmonics = harmLp * (0.18f * scale)
+
+            val yL = left[i] + sideAdj + harmonics
+            val yR = right[i] - sideAdj + harmonics
+            if (preserveFloatHeadroom) {
+                outL[i] = yL
+                outR[i] = yR
+            } else {
+                outL[i] = softLimit(yL)
+                outR[i] = softLimit(yR)
+            }
         }
         return outL to outR
     }

@@ -385,8 +385,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
                 }
             }
             if (isFloat) {
-                out.putFloat(l.coerceIn(-1f, 1f))
-                if (channels == 2) out.putFloat(r.coerceIn(-1f, 1f))
+                out.putFloat(if (l.isFinite()) l.coerceIn(-4f, 4f) else 0f)
+                if (channels == 2) out.putFloat(if (r.isFinite()) r.coerceIn(-4f, 4f) else 0f)
             } else {
                 out.putShort(kotlin.math.round(l.coerceIn(-1f, 1f) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
                 if (channels == 2) out.putShort(kotlin.math.round(r.coerceIn(-1f, 1f) * 32768f).toInt().coerceIn(-32768, 32767).toShort())
@@ -687,9 +687,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         val genRms = kotlin.math.sqrt((rms(genL) * rms(genL) + rms(genR) * rms(genR)) / 2)
         val norm = if (genRms > 1e-9) (origRms / genRms).coerceIn(0.5, 2.5).toFloat() else 1f
         for (i in genL.indices) { genL[i] *= norm; genR[i] *= norm }
-        val wetL = LavaDsp.addGeneratedTop(winL, genL, sampleRate, cutoffHz = cutoff, gain = gain, strengthPercent = strength)
-        val wetR = LavaDsp.addGeneratedTop(winR, genR, sampleRate, cutoffHz = cutoff, gain = gain, strengthPercent = strength)
-        // Ширина и гармоники баса — лёгкий DSP поверх, сила та же.
-        return LavaDsp.widenAndBassHarmonics(wetL, wetR, sampleRate, strength)
+        val (wetL, wetR) = LavaDsp.addGeneratedTopStereo(winL, winR, genL, genR, sampleRate, cutoffHz = cutoff, gain = gain, strengthPercent = strength)
+        // Ширина и гармоники баса — лёгкий DSP поверх; в float-тракте пики ловит финальный MasteringLimiterProcessor.
+        return LavaDsp.widenAndBassHarmonics(wetL, wetR, sampleRate, strength, preserveFloatHeadroom = isFloat)
     }
 }

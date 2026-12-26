@@ -23,6 +23,9 @@ object AudioFx {
 
     val PRESETS = listOf(
         Preset("Обычный", floatArrayOf(0f, 0f, 0f, 0f, 0f), 0, 0),
+        Preset("Hi-Fi Студия", floatArrayOf(2.5f, -0.5f, 0.5f, 1.5f, 2.5f), 150, 180),
+        Preset("Глубокий бас", floatArrayOf(5.5f, 2.0f, -0.5f, 1.0f, 2.5f), 550, 120),
+        Preset("Чистый воздух", floatArrayOf(1.5f, -1.0f, 1.0f, 2.0f, 4.0f), 100, 320),
         Preset("Бас", floatArrayOf(6f, 4f, 0f, 0f, 1f), 500, 0),
         Preset("Рэп", floatArrayOf(5f, 3f, -1f, 1f, 3f), 400, 150),
         Preset("Рок", floatArrayOf(4f, 2f, -2f, 2f, 4f), 200, 200),
@@ -199,10 +202,9 @@ object AudioFx {
         eq = null
         bass = null
         virt = null
-        // Выравнивание громкости: один компрессор на весь спектр и ограничитель, чтобы не было перегруза.
-        dyn = if (android.os.Build.VERSION.SDK_INT >= 28) runCatching {
-            createDynamics(audioSession)
-        }.onFailure { Log.w(TAG, "no dynamics", it) }.getOrNull() else null
+        // DynamicsProcessing создаём лениво только при включённом системном выравнивании,
+        // иначе AudioFlinger сбрасывает поток с прямого 32-bit float пути.
+        dyn = null
         apply(ctx)
     }
 
@@ -269,16 +271,24 @@ object AudioFx {
         bass?.let { b -> runCatching { b.enabled = on && bass(ctx) > 0; if (b.strengthSupported) b.setStrength(bass(ctx).toShort()) } }
         virt?.let { v -> runCatching { v.enabled = on && virt(ctx) > 0; if (v.strengthSupported) v.setStrength(virt(ctx).toShort()) } }
         if (android.os.Build.VERSION.SDK_INT >= 28) {
-            (dyn as? android.media.audiofx.DynamicsProcessing)?.let { dynamics ->
-                runCatching {
-                    val leveling = levelNow
-                    dynamics.setMbcBandAllChannelsTo(0, android.media.audiofx.DynamicsProcessing.MbcBand(
-                        leveling, 20_000f, 40f, 350f, 2.5f, -19f, 6f, -70f, 1f, 0f, 3f,
-                    ))
-                    val boost = boostNow
-                    dynamics.setInputGainAllChannelsTo(0f) // build 259: QuietBoost только в DspEq, был двойной (+6 дБ)
-                    dynamics.enabled = leveling // build 259
-                }.onFailure { Log.w(TAG, "dynamics apply", it) }
+            if (levelNow && session != 0) {
+                if (dyn == null) {
+                    dyn = runCatching { createDynamics(session) }
+                        .onFailure { Log.w(TAG, "no dynamics", it) }.getOrNull()
+                }
+                (dyn as? android.media.audiofx.DynamicsProcessing)?.let { dynamics ->
+                    runCatching {
+                        dynamics.setMbcBandAllChannelsTo(0, android.media.audiofx.DynamicsProcessing.MbcBand(
+                            true, 20_000f, 40f, 350f, 2.5f, -19f, 6f, -70f, 1f, 0f, 3f,
+                        ))
+                        dynamics.setInputGainAllChannelsTo(0f) // build 259: QuietBoost только в DspEq, был двойной (+6 дБ)
+                        dynamics.enabled = true
+                    }.onFailure { Log.w(TAG, "dynamics apply", it) }
+                }
+            } else if (dyn != null) {
+                // Выключено — освобождаем эффект, чтобы AudioFlinger держал прямой float-тракт.
+                runCatching { dyn?.release() }
+                dyn = null
             }
         }
         runCatching { Exciter.level = if (bypass) 0 else exciter(ctx) }

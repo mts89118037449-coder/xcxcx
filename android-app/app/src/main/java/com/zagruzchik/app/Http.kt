@@ -332,6 +332,13 @@ object Http {
         }
         // HLS-плейлист (например Hitplayer .m3u8)
         if (headAscii.startsWith("#extm3u")) return 192
+        // WAV / RIFF lossless (PCM 16-bit stereo 44.1 kHz ≈ 1411 kbps)
+        if (bytes.size >= 12 &&
+            bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() && bytes[3] == 'F'.code.toByte() &&
+            bytes[8] == 'W'.code.toByte() && bytes[9] == 'A'.code.toByte() && bytes[10] == 'V'.code.toByte() && bytes[11] == 'E'.code.toByte()
+        ) {
+            return 1411
+        }
         // FLAC lossless
         if (bytes.size >= 4 && bytes[0] == 'f'.code.toByte() && bytes[1] == 'L'.code.toByte() && bytes[2] == 'a'.code.toByte() && bytes[3] == 'C'.code.toByte()) {
             val est = estimateKbps(contentLength, durationSec)
@@ -417,8 +424,15 @@ object Http {
             val detected = detectAudioBitrate(head, totalBytes, durationSec)
             if (detected < 0) return@executeWithBypass null
             val frame = mp3FrameKbps(head)
-            val normType = if (type.isEmpty() && detected >= 1000) "audio/flac" else type
-            AudioProbe(normType, if (detected >= 1000) 1000 else detected, frame)
+            val isRiffWav = head.size >= 12 &&
+                head[0] == 'R'.code.toByte() && head[1] == 'I'.code.toByte() && head[2] == 'F'.code.toByte() && head[3] == 'F'.code.toByte() &&
+                head[8] == 'W'.code.toByte() && head[9] == 'A'.code.toByte() && head[10] == 'V'.code.toByte() && head[11] == 'E'.code.toByte()
+            val normType = when {
+                type.isEmpty() && isRiffWav -> "audio/wav"
+                type.isEmpty() && detected >= 1000 -> "audio/flac"
+                else -> type
+            }
+            AudioProbe(normType, if (detected >= 1400 && isRiffWav) 1411 else if (detected >= 1000) 1000 else detected, frame)
         }
     }.getOrNull()
 
