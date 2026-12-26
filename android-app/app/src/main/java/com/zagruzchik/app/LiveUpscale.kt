@@ -144,7 +144,7 @@ object LiveUpscale {
                 if (mode != m) return@Thread
                 ensureLoaded(m)
                 if (mode == m) status = "Работает"
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 if (mode == m) status = "Не загрузилась, играет оригинал"
             } finally {
                 if (preloading == m) preloading = null
@@ -345,7 +345,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
 
     /** Отдаёт кадры из кольца до позиции [until]: обработанные, где успели, иначе оригинал. */
     private fun emit(until: Long) {
-        val count = (until - outputPos).coerceAtLeast(0)
+        val count = (until - outputPos).coerceAtLeast(0L)
+        if (count == 0L) return
         val bytesPerSample = if (isFloat) 4 else 2
         val out = replaceOutputBuffer(maxOf(1, (count * bytesPerSample * channels).toInt()))
         val mode = LiveUpscale.mode
@@ -457,7 +458,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         } else {
             // Больше двух каналов нейросети не трогают: звук как есть.
             val out = replaceOutputBuffer(frames * bytesPerSample * channels)
-            out.put(inputBuffer); out.flip(); return
+            if (out !== inputBuffer) out.put(inputBuffer)
+            out.flip(); return
         }
         inputPos = pos
 
@@ -511,7 +513,7 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
             val wet = try {
                 LiveUpscale.ensureLoaded(mode)  // обычно уже загружена предзагрузкой
                 runLava(winL, winR) // режим здесь всегда LavaSR: OFF отсечён выше
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 LiveUpscale.setStatus("Не загрузилась, играет оригинал")
                 Thread.sleep(2000)  // повтор загрузки сам ограничит LiveUpscale (30 с)
                 null

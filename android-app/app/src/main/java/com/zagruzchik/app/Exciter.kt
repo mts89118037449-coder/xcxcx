@@ -66,11 +66,12 @@ class Exciter : BaseAudioProcessor() {
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val n = inputBuffer.remaining()
+        if (n == 0) return
         val out = replaceOutputBuffer(n)
         val lvl = level
         val mix = when (lvl) { 1 -> 0.20f; 2 -> 0.34f; else -> 0f }
         if (mix == 0f) {
-            out.put(inputBuffer)
+            if (out !== inputBuffer) out.put(inputBuffer)
             out.flip()
             return
         }

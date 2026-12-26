@@ -319,7 +319,7 @@ class DspEqProcessor : BaseAudioProcessor() {
         val out = replaceOutputBuffer(remaining)
 
         if (isBypassed()) {
-            out.put(inputBuffer)
+            if (out !== inputBuffer) out.put(inputBuffer)
             out.flip()
             return
         }

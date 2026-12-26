@@ -13,6 +13,30 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 262 (26.12.2026 — хотфикс краша аудиоцепочки Media3 `The source buffer is this buffer`)
+
+### Точная причина из журнала устройства (`AppLog`, Android 17 / `2511FPC34G`, build 261)
+Треки находились и стартовали (`Hitmotop 320`, `Muzofond 320`, `Muzmo`, `Muzok`, локальный кэш), но через ~90 мс любой трек падал с:
+```
+ERROR_CODE_FAILED_RUNTIME_CHECK — ExoPlaybackException: Unexpected runtime error ← IllegalArgumentException: The source buffer is this buffer
+```
+Механизм (подтверждён байткодом `BaseAudioProcessor` и `AudioProcessingPipeline` Media3 1.8.0):
+1. `LiveUpscale` (по умолчанию `Mode.LAVASR` с build 260) удерживает первые `140 мс`, поэтому `AudioProcessingPipeline.getOutput()` прогоняет `AudioProcessor.EMPTY_BUFFER` через цепочку.
+2. В `Exciter.queueInput()` не было проверки `if (n == 0) return`. `replaceOutputBuffer(0)` возвращал тот же самый `EMPTY_BUFFER`, а при дефолтном `Exciter.level == 0` выполнялся `EMPTY_BUFFER.put(EMPTY_BUFFER)` → `IllegalArgumentException: The source buffer is this buffer` → каскад автопролистывания.
+3. Попутно из журнала: при кратковременном обрыве DNS/сети (`UnknownHostException: EAI_NODATA`) `recordVpnFailure()` и `isBreakerFailure()` массово отправляли все 30 источников в cooldown и 7-дневную блокировку по артистам.
+
+### Что исправлено в build 262
+- **`Exciter.kt`:** добавлен ранний выход `if (n == 0) return` и защита `if (out !== inputBuffer) out.put(inputBuffer)`.
+- **`LiveUpscale.kt`:** ранний выход `if (count == 0L) return` в `emit()`, защита `out !== inputBuffer` для `channels > 2`, перехват `Throwable` (вместо `Exception`) в `startLoading()` и `workerLoop()`.
+- **`DspEqProcessor.kt` / `SoundRestore.kt`:** добавлена защита `if (out !== inputBuffer) out.put(inputBuffer)` во всех bypass-ветках.
+- **`MusicSearch.kt`:** `recordVpnFailure()` и `isBreakerFailure()` не ставят провалы/breaker'ы/блокировки артистов при отсутствии сети (`!PlayerRecovery.hasNetwork(ctx)`).
+- **`VpnSourceMemory.kt`:** обновлён одноразовый ключ сброса (`probe_fix_262_cleared`), чтобы снять cooldown'ы после build 261 при установке поверх.
+
+### Верификация build 262
+- **Gradle JVM тесты (9 наборов):** все зелёные, включая новый регрессионный `AudioPipeline262Test` (реальный `AudioProcessingPipeline` Media3 1.8.0 с 140-мс задержкой, `EMPTY_BUFFER`, `PCM_16BIT`/`PCM_FLOAT`, `Exciter.level = 0/1/2`).
+- **Python layout & smoke тесты:** **12/12 OK** (`PYTHONDONTWRITEBYTECODE=1`).
+- **APK:** `14.2-build.262` (`versionCode=262`, `arm64-v8a`, `136 МБ`), SHA-256 `43e414b0b947989ebe03197a2a31e546df9bc1a2d2e1f8081e08ecc67598b02c`, подписан тем же ключом AGY (`dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260/261 без удаления. Обе модели LavaSR ONNX внутри APK подтверждены.
+
 ## Build 261 (26.12.2026 — хотфикс воспроизведения и автопролистывания)
 
 ### Что сломалось в build 260 («песни просто переключались и не играли»)

@@ -384,11 +384,13 @@ object Streams {
     private val audiusBreakers = Array(2) { Breaker() }
     private val jamendoBreakers = Array(2) { Breaker() }
 
-    private fun isBreakerFailure(err: Throwable?): Boolean = err != null && (
-        (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
+    private fun isBreakerFailure(err: Throwable?): Boolean {
+        if (err == null) return false
+        if (runCatching { App.instance }.getOrNull()?.let { !PlayerRecovery.hasNetwork(it) } == true) return false
+        return (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
             err is java.io.IOException ||
             err.cause is java.io.IOException
-    )
+    }
 
     private const val FAIL_TTL_MS = 3 * 60 * 1000L // авто-переходы не долбят одну и ту же недоступную песню, но 3 минуты — не 20
     private val failed = java.util.concurrent.ConcurrentHashMap<Pair<String, Boolean>, Pair<Long, UserError>>()
@@ -797,6 +799,7 @@ object Streams {
 
     private fun recordVpnFailure(vpnOn: Boolean, source: String, artist: String = "") {
         val ctx = runCatching { App.instance }.getOrNull() ?: return
+        if (!PlayerRecovery.hasNetwork(ctx)) return
         runCatching { VpnSourceMemory.recordFailure(ctx, vpnOn, source) }
         // Три битых/пустых ответа подряд по артисту — источник для него в паузе (см. VpnSourceMemory).
         runCatching { VpnSourceMemory.recordArtistFailure(ctx, artist, source) }

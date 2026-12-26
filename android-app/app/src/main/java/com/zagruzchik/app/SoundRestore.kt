@@ -153,14 +153,16 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
         if (frames == 0) return
         if (channels > 2) {  // многоканал не трогаем
             val out = replaceOutputBuffer(inputBuffer.remaining())
-            out.put(inputBuffer); out.flip(); return
+            if (out !== inputBuffer) out.put(inputBuffer)
+            out.flip(); return
         }
         framesSincePoll += frames
         if (framesSincePoll > sampleRate * 2L) poll()
         val engine = dsp
         if (!active || engine == null) {
             val out = replaceOutputBuffer(inputBuffer.remaining())
-            out.put(inputBuffer); out.flip(); return
+            if (out !== inputBuffer) out.put(inputBuffer)
+            out.flip(); return
         }
         val left = FloatArray(frames); val right = FloatArray(frames)
         if (channels == 2) {
