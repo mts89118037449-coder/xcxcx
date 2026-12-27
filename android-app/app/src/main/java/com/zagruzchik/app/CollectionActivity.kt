@@ -162,10 +162,24 @@ class CollectionActivity : AppCompatActivity() {
         }
     }
 
-    private fun setHeadCover(url: String?) {
-        Images.into(findViewById(R.id.colImage), url, R.drawable.ph_cover)
+    private fun setHeadCover(url: String?, fallbackTrack: Track? = null) {
+        val img = findViewById<ImageView>(R.id.colImage)
         val blur = findViewById<ImageView>(R.id.colHeadBlur)
-        Images.into(blur, url, R.drawable.ph_cover)
+        if (!url.isNullOrBlank()) {
+            Images.into(img, url, R.drawable.ph_cover)
+            Images.into(blur, url, R.drawable.ph_cover)
+        } else if (fallbackTrack != null) {
+            Images.intoTrack(img, fallbackTrack, R.drawable.ph_cover) { bmp ->
+                if (!isDestroyed) {
+                    blur.setImageBitmap(bmp)
+                    applyCoverPalette(bmp)
+                }
+            }
+            Images.intoTrack(blur, fallbackTrack, R.drawable.ph_cover)
+        } else {
+            img.setImageResource(R.drawable.ph_cover)
+            blur.setImageResource(R.drawable.ph_cover)
+        }
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             blur.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(48f, 48f, android.graphics.Shader.TileMode.CLAMP))
         }
@@ -240,7 +254,7 @@ class CollectionActivity : AppCompatActivity() {
             minimumHeight = dp(48)
             setOnClickListener { QrSync.showSheet(this@CollectionActivity,{ this@CollectionActivity.auraSnack(it) },playlist=p) }
         }
-        setHeadCover(p.tracks.firstOrNull { it.cover != null }?.cover)
+        setHeadCover(p.tracks.firstOrNull { !it.cover.isNullOrBlank() }?.cover, p.tracks.firstOrNull())
         tracks = p.tracks
         showTracks(p.tracks, numbered = false)
         Streams.prefetchMany(p.tracks, 4)
@@ -372,11 +386,13 @@ class CollectionActivity : AppCompatActivity() {
             findViewById<TextView>(R.id.colHeroSub).text = "В вашей медиатеке · ${instantLocal.size}"
             section("В вашей медиатеке · ${instantLocal.size}")
             showFolded(instantLocal, 5)
-            // Если фото артиста ещё не передано, сразу подбираем палитру авроры по первой локальной обложке.
+            // Если фото артиста ещё не передано, подтягиваем его через общий каскад (Deezer → iTunes RU → локальный трек).
             if (isBlankArtistAvatar(intent.getStringExtra(X_IMAGE))) {
-                instantLocal.firstOrNull { !it.cover.isNullOrBlank() }?.cover?.let { coverUrl ->
-                    Images.load(coverUrl) { bmp ->
-                        if (!isDestroyed) applyCoverPalette(bmp)
+                Images.resolveArtistPhoto(name, instantLocal.firstOrNull()) { pic ->
+                    if (!isDestroyed && !pic.isNullOrBlank()) {
+                        Images.load(pic) { bmp ->
+                            if (!isDestroyed) showArtistHeroBitmap(bmp)
+                        }
                     }
                 }
             }
@@ -406,10 +422,19 @@ class CollectionActivity : AppCompatActivity() {
                 barTitleView?.text = p.artist.name
                 findViewById<TextView>(R.id.colHeroSub).text =
                     if (p.artist.fans > 0) "${fans(p.artist.fans)} слушателей" else "Исполнитель"
-                p.artist.picture?.takeIf { !isBlankArtistAvatar(it) }?.let { url ->
-                    Images.load(url) { bmp ->
+                val resolvedPic = p.artist.picture?.takeIf { !isBlankArtistAvatar(it) }
+                if (resolvedPic != null) {
+                    Images.load(resolvedPic) { bmp ->
                         if (isDestroyed) return@load
                         showArtistHeroBitmap(bmp)
+                    }
+                } else {
+                    Images.resolveArtistPhoto(p.artist.name, p.top.firstOrNull() ?: instantLocal.firstOrNull()) { pic ->
+                        if (!isDestroyed && !pic.isNullOrBlank()) {
+                            Images.load(pic) { bmp ->
+                                if (!isDestroyed) showArtistHeroBitmap(bmp)
+                            }
+                        }
                     }
                 }
 

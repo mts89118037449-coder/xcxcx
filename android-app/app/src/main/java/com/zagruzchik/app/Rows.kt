@@ -145,14 +145,17 @@ object Rows {
         }
         val playingNow = Playback.nowPlayingKey == Library.key(t)
         if (playingNow) {
+            val acc = AuraDesign.accent(act)
             row.background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0x287C3AED, 0x1CFF4F9A)
+                intArrayOf(
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x30),
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x0A),
+                ),
             ).apply {
-                cornerRadius = act.dp(16).toFloat()
-                setStroke(act.dp(1), 0x44A843C8)
+                cornerRadius = act.dp(14).toFloat()
             }
-            row.findViewById<TextView>(R.id.srTitle).setTextColor(0xFFE9DDFF.toInt())
+            row.findViewById<TextView>(R.id.srTitle).setTextColor(AuraDesign.readableAccent(act))
         }
         row.findViewById<EqBarsView>(R.id.srEq).apply { isVisible = playingNow; playing(playingNow) }
         row.findViewById<View>(R.id.srMore).apply {

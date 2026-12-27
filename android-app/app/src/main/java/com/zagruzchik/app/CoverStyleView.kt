@@ -39,7 +39,13 @@ enum class CoverStyle(
             return entries.firstOrNull { it.key == k } ?: CLEAN
         }
 
-        fun current(ctx: Context): CoverStyle = CD
+        fun current(ctx: Context): CoverStyle {
+            val saved = runCatching {
+                ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    .getString(KEY_STYLE, null)
+            }.getOrNull()
+            return fromKey(saved)
+        }
 
         fun set(ctx: Context, style: CoverStyle) {
             runCatching {

@@ -20,7 +20,7 @@ object Settings {
         WAVE("Волна", "Большая обложка, перемотка — звуковая волна"),
     }
 
-    fun playerStyle(ctx: Context) = runCatching { PlayerStyle.valueOf(prefs(ctx).getString("playerStyle", null)!!) }.getOrDefault(PlayerStyle.RING)
+    fun playerStyle(ctx: Context) = runCatching { PlayerStyle.valueOf(prefs(ctx).getString("playerStyle", null)!!) }.getOrDefault(PlayerStyle.WAVE)
     fun setPlayerStyle(ctx: Context, s: PlayerStyle) = prefs(ctx).edit().putString("playerStyle", s.name).apply()
 
     /** С чего начинать песню, которой ещё нет под рукой. */

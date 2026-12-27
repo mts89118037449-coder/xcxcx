@@ -83,16 +83,8 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
     private var shaderH = -1
     private var shaderAccent: Int? = null
 
-    private var wave:FloatArray?=null
-    private val wavePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap=Paint.Cap.ROUND }
-    private val waveX=FloatArray(120) { kotlin.math.sin(it*2*PI/120).toFloat() }
-    private val waveY=FloatArray(120) { -kotlin.math.cos(it*2*PI/120).toFloat() }
-    fun setWave(values:FloatArray?) {
-        wave=values?.takeIf { it.isNotEmpty() }?.let { samples ->
-            FloatArray(120) { samples[it*samples.size/120].coerceIn(0f,1f) }
-        }
-        invalidate()
-    }
+    /** Оставлено пустой заглушкой для совместимости: радиальные чёрточки по краям диска убраны (build 269). */
+    fun setWave(@Suppress("UNUSED_PARAMETER") values: FloatArray?) {}
     fun trackColor(c: Int) { track.color = c; invalidate() }
 
     override fun onDraw(canvas: Canvas) {
@@ -105,16 +97,6 @@ class RingProgressView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         canvas.drawOval(box, track)
         val cx = width / 2f; val cy = height / 2f
         val baseAccent = accent ?: AuraColors.c2(context)
-        wave?.let { samples ->
-            val edge=box.width()/2 - stroke*1.7f
-            wavePaint.strokeWidth=stroke*0.52f
-            val lit=androidx.core.graphics.ColorUtils.setAlphaComponent(baseAccent,215)
-            for(i in samples.indices) {
-                val inside=edge-stroke*(0.6f+samples[i]*2.7f)
-                wavePaint.color=if(i<progress*samples.size) lit else 0x55ffffff
-                canvas.drawLine(cx+waveX[i]*inside,cy+waveY[i]*inside,cx+waveX[i]*edge,cy+waveY[i]*edge,wavePaint)
-            }
-        }
         if (shaderW != width || shaderH != height || shaderAccent != accent) {
             shaderW = width; shaderH = height; shaderAccent = accent
             val g = accent?.let { shades(it) } ?: intArrayOf(AuraColors.c1(context), AuraColors.c2(context), AuraColors.c3(context))

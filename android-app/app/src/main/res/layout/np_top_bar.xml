@@ -68,6 +68,16 @@
     </FrameLayout>
 
     <ImageButton
+        android:id="@+id/npQueue"
+        style="@style/PlayerControl"
+        android:layout_width="@dimen/player_control_size"
+        android:layout_height="@dimen/player_control_size"
+        android:background="@drawable/bg_icon_ghost"
+        android:contentDescription="Очередь"
+        android:src="@drawable/ic_queue_music"
+        app:tint="#E6FFFFFF" />
+
+    <ImageButton
         android:id="@+id/npShare"
         style="@style/PlayerControl"
         android:background="@drawable/bg_icon_ghost"

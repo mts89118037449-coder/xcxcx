@@ -8,7 +8,7 @@
     android:gravity="center_vertical"
     android:minHeight="64dp"
     android:orientation="horizontal"
-    android:paddingHorizontal="4dp"
+    android:paddingHorizontal="2dp"
     android:paddingVertical="7dp">
 
     <TextView
@@ -23,8 +23,8 @@
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/srCover"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
         android:importantForAccessibility="no"
         android:scaleType="centerCrop"
         app:shapeAppearanceOverlay="@style/MiniCoverShape" />

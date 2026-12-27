@@ -37,32 +37,32 @@ internal object CoverMotion {
         }
     }
 
-    /** Вход на экран: содержимое проявляется снизу вверх, обложка прилетает из исходной точки. */
+    private val flowOut = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+    /** Вход на экран: плавный Poweramp-подъём снизу, обложка видна сразу с первого кадра (без прятания). */
     fun enter(a: Activity, v: ImageView) {
+        v.visibility = View.VISIBLE
         if (!animatorsOn()) return
-        // Раньше появлялась только обложка, а фон и кнопки возникали рывком.
         content(a)?.let { c ->
             c.animate().cancel()
             c.alpha = 0f
-            c.translationY = a.dp(10).toFloat()
-            c.animate().alpha(1f).translationY(0f).setDuration(Ui.SLOW)
-                .setInterpolator(Ui.curve())
-                .withEndAction { c.alpha = 1f; c.translationY = 0f }.start()
+            c.translationY = a.dp(64).toFloat()
+            c.scaleX = 0.965f
+            c.scaleY = 0.965f
+            c.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(260L)
+                .setInterpolator(flowOut)
+                .withEndAction {
+                    c.alpha = 1f
+                    c.translationY = 0f
+                    c.scaleX = 1f
+                    c.scaleY = 1f
+                }.start()
         }
-        if (!a.intent.hasExtra("discOrigin")) return
-        // Цель скрыта (например, hero артиста без фото): полёту некуда лететь, экран уже проявился мягко.
-        if (v.visibility == View.GONE) return
-        // Картинка обложки часто ещё не загрузилась к первому кадру, и полёт просто не стартовал.
-        // Прячем обложку и ждём картинку до ~300 мс; не дождались — показываем как есть.
-        v.visibility = View.INVISIBLE
-        var tries = 0
-        fun attempt() {
-            if (a.isFinishing || a.isDestroyed) { v.visibility = View.VISIBLE; return }
-            if (fly(a, v, false) {}) return
-            if (++tries >= 6) { v.visibility = View.VISIBLE; return }
-            v.postDelayed({ attempt() }, 50L)
-        }
-        a.window.decorView.doOnPreDraw { attempt() }
     }
 
     /**
@@ -83,13 +83,18 @@ internal object CoverMotion {
         return r.intersect(0, 0, decor.width, decor.height) && r.height() > v.height / 2
     }
 
-    /** Уход с экрана без полёта обложки (открывали не из мини-плеера): мягкое растворение. */
+    /** Уход с экрана без полёта обложки: плавное опускание вниз, открывая экран под плеером. */
     fun fadeOut(a: Activity, end: () -> Unit): Boolean {
         if (!animatorsOn()) return false
         val c = content(a) ?: return false
         c.animate().cancel()
-        c.animate().alpha(0f).translationY(a.dp(10).toFloat()).setDuration(Ui.NORMAL)
-            .setInterpolator(Ui.curve())
+        c.animate()
+            .alpha(0f)
+            .translationY(a.dp(72).toFloat())
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .setDuration(210L)
+            .setInterpolator(flowOut)
             .withEndAction { if (!a.isDestroyed) end() }.start()
         return true
     }

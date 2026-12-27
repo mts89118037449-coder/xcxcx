@@ -601,31 +601,29 @@ class LibraryPage(
             val hasNew = Match.norm(name) in fresh
             val imgSize = if (cols == 2) 112 else 90
             val ring = FrameLayout(a).apply {
-                // Мягкий тонкий акцент вместо толстого неоново-розового кольца.
+                // Чистый скруглённый квадрат без серой рамки; тонкий акцентный ободок только при новом релизе.
                 background = if (hasNew) AuraDesign.glassCard(
                     a,
                     radiusDp = 22,
                     fill = Color.TRANSPARENT,
-                    stroke = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0x99),
+                    stroke = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0xAA),
                     strokeWidthDp = 1.5f,
-                ) else AuraDesign.glassCard(
-                    a,
-                    radiusDp = 22,
-                    fill = Color.TRANSPARENT,
-                    stroke = 0x1AFFFFFF,
-                    strokeWidthDp = 1f,
-                )
+                ) else null
                 setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(2))
             }
+            val firstTrack = list.firstOrNull()
             val fallbackCover = list.firstNotNullOfOrNull { t ->
-                t.cover?.takeIf { it.isNotBlank() } ?: Images.trackArtwork(Library.key(t))?.takeIf { it.isNotBlank() }
+                t.cover?.takeIf { it.isNotBlank() && !Images.isLogoCover(it) } ?: Images.cachedArtworkUrl(t)
             }
             val img = com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder()
                     .setAllCornerSizes(a.dp(20).toFloat()).build()
-                if (fallbackCover != null) Images.into(this, fallbackCover, R.drawable.ph_artist)
-                else setImageResource(R.drawable.ph_artist)
+                when {
+                    fallbackCover != null -> Images.into(this, fallbackCover, R.drawable.ph_artist)
+                    firstTrack != null -> Images.intoTrack(this, firstTrack, R.drawable.ph_artist)
+                    else -> setImageResource(R.drawable.ph_artist)
+                }
             }
             ring.addView(img, FrameLayout.LayoutParams(a.dp(imgSize), a.dp(imgSize), Gravity.CENTER))
             cell.addView(ring, LinearLayout.LayoutParams(a.dp(imgSize + 4), a.dp(imgSize + 4)))
@@ -638,7 +636,11 @@ class LibraryPage(
                 text = songsWord(list.size); textSize = 12.5f; setTextColor(AuraDesign.TEXT_SECONDARY); gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
-            artistPicture(name) { pic -> Images.into(img, pic, R.drawable.ph_artist) }
+            Images.resolveArtistPhoto(name, firstTrack) { pic ->
+                if (!a.isFinishing && !a.isDestroyed && !pic.isNullOrBlank()) {
+                    Images.into(img, pic, R.drawable.ph_artist)
+                }
+            }
         }
     }
 
@@ -669,25 +671,25 @@ class LibraryPage(
         val saved = Library.albums.filter { matches(it.artist + " " + it.title) }
         val downloaded = Jobs.all.filter { it.status == Status.DONE && it.kind == Kind.MUSIC && it.files.size > 1 && matches(it.title) }
 
-        // Собираем альбомы/релизы из любимых треков: треки одного релиза делят общую обложку и артиста.
+        // Собираем альбомы/релизы из любимых треков: не теряем треки без обложки, подтянем через донора.
         val savedCovers = saved.mapNotNull { it.cover }.toHashSet()
-        data class DerivedAlbum(val artist: String, val cover: String, val tracks: List<Track>)
+        data class DerivedAlbum(val artist: String, val cover: String?, val tracks: List<Track>)
         val grouped = LinkedHashMap<String, MutableList<Track>>()
         val coverByGroup = HashMap<String, String>()
         val artistByGroup = HashMap<String, String>()
         for (t in Library.favorites) {
             if (t.artist.isBlank()) continue
-            val cov = t.cover?.takeIf { it.isNotBlank() } ?: Images.trackArtwork(Library.key(t))?.takeIf { it.isNotBlank() } ?: continue
-            if (cov in savedCovers) continue
+            val cov = t.cover?.takeIf { it.isNotBlank() && !Images.isLogoCover(it) } ?: Images.cachedArtworkUrl(t)
+            if (cov != null && cov in savedCovers) continue
             val mainArt = Library.mainArtist(t.artist).ifBlank { t.artist }
             if (!matches("$mainArt ${t.title}")) continue
-            val gk = Match.norm(mainArt) + "|" + cov
+            val gk = Match.norm(mainArt) + "|" + (cov ?: Match.base(t.title))
             grouped.getOrPut(gk) { mutableListOf() }.add(t)
-            coverByGroup.putIfAbsent(gk, cov)
+            if (cov != null) coverByGroup.putIfAbsent(gk, cov)
             artistByGroup.putIfAbsent(gk, mainArt)
         }
         val derived = grouped.entries
-            .map { (gk, list) -> DerivedAlbum(artistByGroup[gk].orEmpty(), coverByGroup[gk].orEmpty(), list.distinctBy { Library.key(it) }) }
+            .map { (gk, list) -> DerivedAlbum(artistByGroup[gk].orEmpty(), coverByGroup[gk], list.distinctBy { Library.key(it) }) }
             .sortedWith(compareByDescending<DerivedAlbum> { it.tracks.size > 1 }.thenByDescending { it.tracks.size })
             .take(80)
 
@@ -700,13 +702,17 @@ class LibraryPage(
             refresh(true)
         }
         val grid = GridLayout(a).apply { columnCount = if (stack3d) 1 else 2 }
-        fun add(title: String, sub: String, cover: String?, click: (View) -> Unit) {
+        fun add(title: String, sub: String, cover: String?, fallbackTrack: Track? = null, click: (View) -> Unit) {
             val cell = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(5), 0, a.dp(5), a.dp(18)); isClickable = true }
             cell.setOnClickListener { click(cell.getChildAt(0)) }
             val img = com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(16).toFloat()).build()
-                Images.into(this, cover, R.drawable.ph_cover)
+                when {
+                    !cover.isNullOrBlank() -> Images.into(this, cover, R.drawable.ph_cover)
+                    fallbackTrack != null -> Images.intoTrack(this, fallbackTrack, R.drawable.ph_cover)
+                    else -> setImageResource(R.drawable.ph_cover)
+                }
             }
             cell.addView(img, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, a.dp(162)))
             cell.addView(TextView(a).apply { text = title; textSize = 14f; typeface = font(R.font.onest_semibold); setTextColor(onSurface); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(0, a.dp(8), 0, 0) })
@@ -723,16 +729,17 @@ class LibraryPage(
                 if (stack3d && grid.childCount > 0) topMargin = -a.dp(96)
             })
         }
-        saved.forEach { al -> add(al.title + if (al.explicit) " 🅴" else "", listOfNotNull(al.artist, al.year).joinToString(" · "), al.cover) { img -> Rows.openAlbum(a, al, img) } }
+        saved.forEach { al -> add(al.title + if (al.explicit) " 🅴" else "", listOfNotNull(al.artist, al.year).joinToString(" · "), al.cover, Track(al.title, al.artist, cover = al.cover)) { img -> Rows.openAlbum(a, al, img) } }
         downloaded.forEach { j ->
-            add(j.title, "скачан · ${songsWord(j.files.size)}", j.coverUrl) {
+            add(j.title, "скачан · ${songsWord(j.files.size)}", j.coverUrl, Track(j.title, "", cover = j.coverUrl)) {
                 Playback.play(a, j.files.filter { it.mime.startsWith("audio") }.map { it to j.title }, 0)
             }
         }
         derived.forEach { d ->
+            val first = d.tracks.firstOrNull()
             val cardTitle = if (d.tracks.size == 1) d.tracks.first().title else d.artist
             val cardSub = if (d.tracks.size == 1) "${d.artist} · сингл" else songsWord(d.tracks.size)
-            add(cardTitle, cardSub, d.cover) {
+            add(cardTitle, cardSub, d.cover, first) {
                 Playback.playQueue(a, d.tracks.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
             }
         }
@@ -783,11 +790,16 @@ class LibraryPage(
                     true
                 }
             }
-            r.addView(com.google.android.material.imageview.ShapeableImageView(a).apply {
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(Ui.RADIUS_M).toFloat()).build()
-                Images.into(this, p.tracks.firstOrNull { it.cover != null }?.cover, R.drawable.ph_cover)
-            }, LinearLayout.LayoutParams(a.dp(60), a.dp(60)))
+            r.addView(FrameLayout(a).apply {
+                Images.intoMosaic(
+                    host = this,
+                    tracks = p.tracks,
+                    sizeDp = 56,
+                    cornerDp = 14,
+                    fallbackIcon = R.drawable.ic_music_note,
+                    accentColor = AuraDesign.accent(a),
+                )
+            }, LinearLayout.LayoutParams(a.dp(56), a.dp(56)))
             val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
             col.addView(TextView(a).apply { text = (if (key in pins) "★  " else "") + p.name; textSize = 16f; typeface = font(R.font.onest_semibold); setTextColor(onSurface); maxLines = 1 })
             col.addView(TextView(a).apply { text = "${songsWord(p.tracks.size)} · из ${p.source}"; textSize = 13f; setTextColor(muted) })
@@ -807,6 +819,7 @@ class LibraryPage(
         if (query.isBlank() && Library.playlists.isNotEmpty()) content.addView(TextView(a, null, 0, R.style.SectionTitle).apply { text = "Собираются сами" })
         val fav = Library.favorites
         val history = History.all.filter { it.kind == Kind.MUSIC }
+        val localTracks = Library.downloaded().map { it.first }
         fun q(l: List<Track>) = l.map { Playback.QItem(it, Library.localFor(it), it.url) }
         val lists = listOf(
             Triple("Умный микс", "Любимое", { Taste.smart(q(fav)) { it.track } }),
@@ -814,6 +827,13 @@ class LibraryPage(
             Triple("Недавно добавленные", "Последние ♥", { q(fav.take(30)) }),
             Triple("Новинки для вас", "Новые релизы", { q(News.tracks) }),
             Triple("Без интернета", "На телефоне", { Library.downloaded().map { (t, f) -> Playback.QItem(t, f) } }),
+        )
+        val previewLists = listOf(
+            fav.take(4),
+            history.map { it.track }.distinctBy { Library.key(it) }.take(4),
+            fav.take(4),
+            News.tracks.take(4),
+            localTracks.take(4),
         )
         val autoIcons = listOf(
             R.drawable.ic_shuffle,
@@ -834,18 +854,17 @@ class LibraryPage(
                     if (items.isEmpty()) snack("Пока пусто") else Playback.playQueue(a, items, 0)
                 }
             }
-            // Обложка подборки — градиент ауры и чёткая векторная иконка вместо растянутого логотипа.
+            // Живая обложка/мозаика 2×2 из реальных треков подборки (или радиальный тон от обложки при пустом списке).
             r.addView(FrameLayout(a).apply {
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.TL_BR,
-                    intArrayOf(AuraColors.at(a, i / 5f), AuraColors.at(a, (i + 2) / 6f)),
-                ).apply { cornerRadius = a.dp(14).toFloat() }
-                addView(ImageView(a).apply {
-                    setImageResource(autoIcons.getOrElse(i) { R.drawable.ic_music_note })
-                    imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, FrameLayout.LayoutParams(a.dp(24), a.dp(24), Gravity.CENTER))
-            }, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
+                Images.intoMosaic(
+                    host = this,
+                    tracks = previewLists.getOrElse(i) { emptyList() },
+                    sizeDp = 56,
+                    cornerDp = 14,
+                    fallbackIcon = autoIcons.getOrElse(i) { R.drawable.ic_music_note },
+                    accentColor = AuraDesign.coverTone(a, i),
+                )
+            }, LinearLayout.LayoutParams(a.dp(56), a.dp(56)))
             val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
             col.addView(TextView(a).apply { text = title; textSize = 16f; typeface = font(R.font.onest_semibold); setTextColor(AuraDesign.TEXT_PRIMARY) })
             col.addView(TextView(a).apply { text = sub; textSize = 13f; typeface = font(R.font.onest_regular); setTextColor(AuraDesign.TEXT_SECONDARY) })

@@ -58,14 +58,20 @@ object PlayerGestures {
         // Сворачивание за пальцем: доля пути 0..1 во время движения и итог при отпускании.
         onCollapseDrag: (Float) -> Unit = {},
         onCollapseRelease: (Boolean) -> Unit = {},
+        // Непрерывная карусель 1:1 по горизонтали и свайп вверх (очередь).
+        onHorizontalDrag: ((Float) -> Unit)? = null,
+        onHorizontalRelease: ((dx: Float, velocityX: Float) -> Unit)? = null,
+        onSwipeUp: (() -> Unit)? = null,
     ) {
         val ctx = target.context
+        val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
         val swipeThresholdPx = ctx.dp(SWIPE_DOWN_DP).toFloat()
         var downX = 0f
         var downY = 0f
         var downAt = 0L
-        var collapsing = false
+        var axis = 0 // 0=none, 1=collapse, 2=horizontal, 3=up
         var swipeTriggered = false
+        var vt: android.view.VelocityTracker? = null
 
         val detector = GestureDetector(
             ctx,
@@ -73,7 +79,7 @@ object PlayerGestures {
                 override fun onDown(e: MotionEvent): Boolean = true
 
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                    if (!swipeTriggered) {
+                    if (!swipeTriggered && axis == 0) {
                         target.performClick()
                     }
                     return true
@@ -104,46 +110,96 @@ object PlayerGestures {
         )
 
         target.setOnTouchListener { _, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                vt?.recycle()
+                vt = android.view.VelocityTracker.obtain()
+            }
+            vt?.addMovement(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX
                     downY = event.rawY
                     downAt = event.eventTime
-                    collapsing = false
+                    axis = 0
                     swipeTriggered = false
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    // Тянем вниз уверенно вертикально — плеер едет за пальцем, а не ждёт отпускания.
-                    if (dy > ctx.dp(24) && dy > kotlin.math.abs(dx) * 1.5f) {
-                        collapsing = true
-                        onCollapseDrag(GestureMath.collapseFraction(dy, ctx.dp(220).toFloat()))
-                        return@setOnTouchListener true
+                    if (axis == 0) {
+                        when {
+                            onHorizontalDrag != null && abs(dx) > slop && abs(dx) > abs(dy) * 1.25f -> {
+                                axis = 2
+                                target.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            dy > ctx.dp(18) && dy > abs(dx) * 1.4f -> {
+                                axis = 1
+                                target.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            onSwipeUp != null && -dy > ctx.dp(24) && -dy > abs(dx) * 1.4f -> {
+                                axis = 3
+                                target.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                        }
+                    }
+                    when (axis) {
+                        1 -> {
+                            onCollapseDrag(GestureMath.collapseFraction(dy.coerceAtLeast(0f), ctx.dp(220).toFloat()))
+                            return@setOnTouchListener true
+                        }
+                        2 -> {
+                            onHorizontalDrag?.invoke(dx)
+                            return@setOnTouchListener true
+                        }
+                        3 -> return@setOnTouchListener true
                     }
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    if (collapsing) { collapsing = false; onCollapseRelease(false); return@setOnTouchListener true }
+                    val prevAxis = axis
+                    axis = 0
+                    vt?.recycle(); vt = null
+                    when (prevAxis) {
+                        1 -> { onCollapseRelease(false); return@setOnTouchListener true }
+                        2 -> { onHorizontalRelease?.invoke(0f, 0f); return@setOnTouchListener true }
+                    }
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (collapsing) {
-                        collapsing = false
-                        swipeTriggered = true
-                        val dy = event.rawY - downY
-                        val dt = (event.eventTime - downAt).coerceAtLeast(1)
-                        val velocity = dy * 1000f / dt
-                        val fraction = GestureMath.collapseFraction(dy, ctx.dp(220).toFloat())
-                        target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onCollapseRelease(GestureMath.shouldCollapse(fraction, velocity))
-                        return@setOnTouchListener true
-                    }
+                    vt?.computeCurrentVelocity(1000)
+                    val vx = vt?.xVelocity ?: 0f
+                    val vy = vt?.yVelocity ?: 0f
+                    vt?.recycle(); vt = null
                     val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (!swipeTriggered && kotlin.math.abs(dx)>=ctx.dp(52) &&
-                        kotlin.math.abs(dx)>kotlin.math.abs(dy)*1.5f) {
-                        swipeTriggered=true
+                    val curAxis = axis
+                    axis = 0
+                    when (curAxis) {
+                        1 -> {
+                            swipeTriggered = true
+                            val dt = (event.eventTime - downAt).coerceAtLeast(1)
+                            val vel = if (vy != 0f) vy else dy * 1000f / dt
+                            val fraction = GestureMath.collapseFraction(dy.coerceAtLeast(0f), ctx.dp(220).toFloat())
+                            target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            onCollapseRelease(GestureMath.shouldCollapse(fraction, vel))
+                            return@setOnTouchListener true
+                        }
+                        2 -> {
+                            swipeTriggered = true
+                            onHorizontalRelease?.invoke(dx, vx)
+                            return@setOnTouchListener true
+                        }
+                        3 -> {
+                            if (-dy >= ctx.dp(64) || vy < -850f) {
+                                swipeTriggered = true
+                                target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onSwipeUp?.invoke()
+                                return@setOnTouchListener true
+                            }
+                        }
+                    }
+                    if (!swipeTriggered && abs(dx) >= ctx.dp(52) && abs(dx) > abs(dy) * 1.5f) {
+                        swipeTriggered = true
                         target.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onHorizontal(dx>0)
+                        if (onHorizontalRelease != null) onHorizontalRelease(dx, vx) else onHorizontal(dx > 0)
                         return@setOnTouchListener true
                     }
                     if (!swipeTriggered && isSwipeDown(dx, dy, swipeThresholdPx)) {

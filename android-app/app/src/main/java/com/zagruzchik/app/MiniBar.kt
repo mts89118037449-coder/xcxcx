@@ -90,6 +90,7 @@ object MiniBar {
         fillView: AuraMiniFillView? = null,
         getController: () -> MediaController?,
         restoreArtist: () -> Unit,
+        onSwipeUp: (() -> Unit)? = null,
     ) {
         val slop = android.view.ViewConfiguration.get(bar.context).scaledTouchSlop
         var downX = 0f
@@ -115,10 +116,12 @@ object MiniBar {
             true
         }
         var vertical=false
+        var pullingUp=false
         bar.setOnTouchListener { v, e ->
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
                     vertical=false
+                    pullingUp=false
                     downX = e.x
                     downY = e.y
                     scrubbing = false
@@ -126,11 +129,19 @@ object MiniBar {
                     false
                 }
                 android.view.MotionEvent.ACTION_MOVE -> {
+                    val dxRaw = e.x - downX
+                    val dyRaw = e.y - downY
                     if (!scrubbing) {
-                        val dx = kotlin.math.abs(e.x - downX)
-                        val dy = kotlin.math.abs(e.y - downY)
-                        if(dy>slop && dy>dx && !scrubbing) vertical=true
-                        if(vertical || dx>slop) v.cancelLongPress()
+                        val dx = kotlin.math.abs(dxRaw)
+                        val dy = kotlin.math.abs(dyRaw)
+                        if (dy > slop && dy > dx) vertical = true
+                        if (vertical || dx > slop) v.cancelLongPress()
+                        if (vertical && dyRaw < -slop && onSwipeUp != null) {
+                            pullingUp = true
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            v.translationY = dyRaw.coerceAtLeast(-v.context.dp(72).toFloat())
+                            return@setOnTouchListener true
+                        }
                         val c = getController()
                         if (!vertical && dx > slop && dx > dy && c != null && Playback.duration(c) > 0L) {
                             scrubbing = true
@@ -150,8 +161,18 @@ object MiniBar {
                     } else false
                 }
                 android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    val dyUp = e.y - downY
+                    if (pullingUp) {
+                        pullingUp = false
+                        v.isPressed = false
+                        v.animate().translationY(0f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP && dyUp < -v.context.dp(36)) {
+                            onSwipeUp?.invoke() ?: v.performClick()
+                        }
+                        return@setOnTouchListener true
+                    }
                     val gesture=if(activity!=null && e.actionMasked==android.view.MotionEvent.ACTION_UP)
-                        BarGeometry.gesture(e.x-downX,e.y-downY,e.eventTime-e.downTime,activity.dp(52).toFloat()) else 0
+                        BarGeometry.gesture(e.x-downX,dyUp,e.eventTime-e.downTime,activity.dp(52).toFloat()) else 0
                     if(gesture!=0 && activity!=null) {
                         v.isPressed=false
                         when(gesture) {
@@ -264,7 +285,7 @@ object MiniBar {
             setOnClickListener {
                 openPlayer(a,cover)
             }
-            attachScrub(this, progressLine, artist, ring, progressFill, { controller }) { update() }
+            attachScrub(this, progressLine, artist, ring, progressFill, { controller }, restoreArtist = { update() }, onSwipeUp = { openPlayer(a, cover) })
         }
         private var controller: MediaController? = null
         private var started = false

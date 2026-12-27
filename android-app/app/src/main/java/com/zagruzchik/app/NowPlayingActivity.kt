@@ -60,11 +60,14 @@ class NowPlayingActivity : AppCompatActivity() {
     private val npLyrNow by lazy { findViewById<TextView>(R.id.npLyrNow) }
     private val npLyrNext by lazy { findViewById<TextView>(R.id.npLyrNext) }
     private val npBackground by lazy { findViewById<View?>(R.id.npBackground) }
+    private val npDiscHole by lazy { findViewById<View?>(R.id.npDiscHole) }
     private val likeIdleTint by lazy {
         MaterialColors.getColor(this, M.attr.colorOnSurface, 0xFFF4F4F5.toInt())
     }
     private val surfaceColor by lazy { MaterialColors.getColor(cover, M.attr.colorSurface) }
-    private val discRotates by lazy { CoverStyle.current(this).rotatesDisc }
+    private var discRotates = false
+    private var currentCoverStyle: CoverStyle = CoverStyle.CLEAN
+    private var coverCarousel: CoverCarouselView? = null
     private val paletteExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var lastRenderedTitle: String? = null
     private var lastRenderedArtistKey: String? = null
@@ -203,20 +206,46 @@ class NowPlayingActivity : AppCompatActivity() {
         status = findViewById(R.id.npStatus)
         retry = findViewById(R.id.npRetry)
 
-        // Обложка — квадрат по меньшей стороне свободного места.
-        val box = findViewById<View>(R.id.npCoverBox)
+        // Обложка — физическая Poweramp-карусель (prev | current | next) внутри npCoverBox.
+        val box = findViewById<ViewGroup>(R.id.npCoverBox)
         val frame = findViewById<View>(R.id.npCoverFrame)
+        currentCoverStyle = CoverStyle.current(this)
+        discRotates = currentCoverStyle.rotatesDisc
         (frame as? android.widget.FrameLayout)?.let { f ->
             coverStyleOverlay = CoverStyleOverlayView(this).also { ov ->
-                ov.setStyle(CoverStyle.current(this))
+                ov.setStyle(currentCoverStyle)
                 f.addView(ov, android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                ))
+            }
+        }
+        updateDiscHoleVisibility()
+        if (!isTv) {
+            coverCarousel = CoverCarouselView(this).also { car ->
+                car.attachCenter(frame)
+                car.onDragProgress = { frac ->
+                    val fade = 1f - kotlin.math.abs(frac) * 0.25f
+                    title.alpha = fade
+                    artist.alpha = fade
+                    if (kotlin.math.abs(frac) > 0.02f) {
+                        playerAurora?.nudgeCamera(frac * 0.14f)
+                    }
+                }
+                box.addView(car, android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                 ))
             }
         }
         if (!isTv) {
             val layer = findViewById<View>(R.id.npAura).parent as ViewGroup
             if (layer is android.widget.FrameLayout) {
+                val rootCard = findViewById<View>(android.R.id.content)
+                var collapseCornerPx = 0f
+                rootCard.outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) {
+                        o.setRoundRect(0, 0, v.width, v.height, collapseCornerPx)
+                    }
+                }
                 PlayerGestures.attach(
                     overlayHost = layer,
                     target = frame,
@@ -228,32 +257,77 @@ class NowPlayingActivity : AppCompatActivity() {
                     },
                     onDoubleLike = { toggleLike() },
                     onSwipeDown = { finish() },
-                    onHorizontal = { right -> if(right) Playback.next(this) else Playback.previous(this) },
+                    onHorizontal = { right -> if (right) Playback.next(this) else Playback.previous(this) },
                     onCollapseDrag = { f ->
-                        // Весь экран едет за пальцем и слегка сжимается к мини-плееру.
-                        val root = findViewById<View>(android.R.id.content)
-                        root.translationY = f * dp(190)
-                        val scale = 1f - f * 0.07f
-                        root.scaleX = scale; root.scaleY = scale
-                        root.alpha = 1f - f * 0.25f
+                        // Весь экран едет за пальцем, скругляется и открывает живую страницу под плеером.
+                        rootCard.clipToOutline = f > 0.01f
+                        collapseCornerPx = f * dp(28)
+                        rootCard.invalidateOutline()
+                        rootCard.translationY = f * dp(260)
+                        val scale = 1f - f * 0.08f
+                        rootCard.scaleX = scale; rootCard.scaleY = scale
+                        rootCard.alpha = 1f - f * 0.32f
                     },
                     onCollapseRelease = { collapse ->
-                        val root = findViewById<View>(android.R.id.content)
-                        if (collapse) finish() else root.animate()
+                        if (collapse) finish() else rootCard.animate()
                             .translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
-                            .setDuration(Ui.NORMAL).setInterpolator(Ui.curve()).start()
+                            .setDuration(Ui.NORMAL).setInterpolator(Ui.curve())
+                            .withEndAction {
+                                collapseCornerPx = 0f
+                                rootCard.clipToOutline = false
+                                rootCard.invalidateOutline()
+                            }.start()
                     },
+                    onHorizontalDrag = { dx -> coverCarousel?.setRawDragX(dx) },
+                    onHorizontalRelease = { dx, vx ->
+                        val car = coverCarousel
+                        if (car == null) {
+                            if (dx < 0) Playback.next(this) else Playback.previous(this)
+                        } else {
+                            val stride = car.currentStridePx()
+                            val toNext = dx < 0f || (dx == 0f && vx < 0f)
+                            val hasTarget = if (toNext) car.hasNext else car.hasPrev
+                            if (CoverCarouselMath.shouldCommit(dx, stride, vx, hasTarget)) {
+                                performHapticFeedbackSafe(frame)
+                                car.animateCommit(toNext) {
+                                    if (toNext) Playback.next(this) else Playback.previous(this)
+                                }
+                            } else {
+                                car.animateSnapBack()
+                            }
+                        }
+                    },
+                    onSwipeUp = { QueueSheet.show(this) { msg -> auraSnack(msg) } },
                 )
             }
         }
         applyVisualMode()
-        if (!isTv) installPlayerSegments()
+        findViewById<View?>(R.id.npQueue)?.setOnClickListener {
+            QueueSheet.show(this) { msg -> auraSnack(msg) }
+        }
         box.addOnLayoutChangeListener { _, l, t, r, b, _, _, _, _ ->
-            val side = minOf(r - l, b - t).coerceAtLeast(0)
-            if (frame.layoutParams.width != side) frame.post {
+            val w = (r - l).coerceAtLeast(0)
+            val h = (b - t).coerceAtLeast(0)
+            val side = minOf(w, h).coerceAtLeast(0)
+            val car = coverCarousel
+            if (car != null) {
+                if (side > 0) car.post {
+                    car.updateGeometry(w, h)
+                    if (ring) {
+                        (cover.layoutParams as? android.widget.FrameLayout.LayoutParams)?.apply {
+                            val m = (side * 0.068f).toInt()
+                            setMargins(m, m, m, m)
+                            cover.layoutParams = this
+                        }
+                    }
+                }
+            } else if (frame.layoutParams.width != side) frame.post {
                 frame.layoutParams = frame.layoutParams.apply { width = side; height = side }
-                // В «кольце» диск плотно и аккуратно вписан внутрь светящегося кольца прогресса.
-                if (ring) (cover.layoutParams as android.widget.FrameLayout.LayoutParams).apply { val m = (side * 0.068f).toInt(); setMargins(m, m, m, m); cover.layoutParams = this }
+                if (ring) (cover.layoutParams as android.widget.FrameLayout.LayoutParams).apply {
+                    val m = (side * 0.068f).toInt()
+                    setMargins(m, m, m, m)
+                    cover.layoutParams = this
+                }
             }
         }
 
@@ -273,11 +347,13 @@ class NowPlayingActivity : AppCompatActivity() {
         findViewById<View>(R.id.npPrev).setOnClickListener { v ->
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             springTap(v)
+            coverCarousel?.animateProgrammaticStep(toNext = false)
             Playback.previous(this)
         }
         findViewById<View>(R.id.npNext).setOnClickListener { v ->
             v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
             springTap(v)
+            coverCarousel?.animateProgrammaticStep(toNext = true)
             Playback.next(this)
         }
         // Свайп по обложке: вправо — следующая песня из текущего списка, влево — предыдущая.
@@ -397,57 +473,13 @@ class NowPlayingActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Сегменты Плеер / Очередь / Текст под верхней панелью плеера. Обложка-якорь не исчезает:
-     * очередь и текст открываются шторками поверх, «Плеер» — текущее состояние.
-     * Важно: сегменты стоят В ПОТОКЕ layout сразу после верхней панели, а не overlay
-     * поверх экрана. В 249 overlay с topMargin=54dp закрывал плашку источника
-     * (верхняя панель 48dp + системный отступ) и перехватывал её нажатия.
-     */
-    private fun installPlayerSegments() {
-        // Верхняя панель — родитель кнопки «Свернуть»; её родитель — колонка контента.
-        val topBar = findViewById<View>(R.id.npClose).parent as? ViewGroup ?: return
-        val host = topBar.parent as? android.widget.LinearLayout ?: return
-        val insertAt = host.indexOfChild(topBar) + 1
-        val row = android.widget.LinearLayout(this).apply {
-            orientation = android.widget.LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = dp(22).toFloat()
-                setColor(0x66161624)
-                setStroke(dp(1), 0x33FFFFFF)
-            }
-            elevation = dp(2).toFloat()
-        }
-        fun segment(label: String, active: Boolean, click: () -> Unit) =
-            android.widget.TextView(this).apply {
-                text = label; textSize = 14f; gravity = android.view.Gravity.CENTER
-                setTextColor(if (active) android.graphics.Color.WHITE else 0xCCFFFFFF.toInt())
-                typeface = androidx.core.content.res.ResourcesCompat.getFont(
-                    this@NowPlayingActivity, R.font.onest_semibold)
-                setPadding(dp(16), dp(7), dp(16), dp(7))
-                if (active) background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
-                    setColor(0xFF7C3AED.toInt())
-                }
-                isClickable = true; isFocusable = true
-                contentDescription = "Раздел плеера: $label"
-                setOnClickListener { click() }
-            }
-        row.addView(segment("Плеер", true) { })
-        row.addView(segment("Очередь", false) { QueueSheet.show(this) { msg -> auraSnack(msg) } })
-        // Build 259 (Danil): верхнего пункта «Текст» нет совсем — текст
-        // и так выводится снизу (npLyricsPeek), дубль сверху не нужен.
-        // Своя строка в колонке: источник сверху полностью виден и нажимаем,
-        // на коротком экране колонка прокручивается, а не налезает сама на себя.
-        host.addView(row, insertAt, android.widget.LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-        ).apply {
-            gravity = android.view.Gravity.CENTER_HORIZONTAL
-            topMargin = dp(6)
-            bottomMargin = dp(2)
-        })
+    private fun performHapticFeedbackSafe(v: View) {
+        runCatching { v.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+    }
+
+    private fun updateDiscHoleVisibility() {
+        val showHole = ring && (currentCoverStyle == CoverStyle.CD || currentCoverStyle == CoverStyle.VINYL)
+        npDiscHole?.isVisible = showHole
     }
 
     private fun wantsToPlay(c: Player) = c.playWhenReady && c.playbackState != Player.STATE_ENDED
@@ -919,6 +951,10 @@ class NowPlayingActivity : AppCompatActivity() {
         playerAurora?.setPlaybackIntensity(visualPlaying)
         coverStyleOverlay?.setPlaying(visualPlaying)
         updateDiscSpin(playing && discRotates)
+        Playback.adjacentTracks().let { (pTrack, nTrack) ->
+            coverCarousel?.bindAdjacent(pTrack, nTrack)
+        }
+        updateDiscHoleVisibility()
         val playEnabled = !pending && c?.isCommandAvailable(Player.COMMAND_PLAY_PAUSE) == true
         if (play.isEnabled != playEnabled) play.isEnabled = playEnabled
         updateProgress()
@@ -933,20 +969,38 @@ class NowPlayingActivity : AppCompatActivity() {
         val trackKey = track?.let(Library::key)
         if (data == null && track != null && trackKey != null && requestedCatalogCover != trackKey) {
             requestedCatalogCover = trackKey
-            catalogCover = Images.trackArtwork("hd:$trackKey")
+            catalogCover = Images.cachedArtworkUrl(track)
             if (catalogCover == null) Images.resolveCover(track) { candidate ->
-                if (candidate == null || candidate == url || isDestroyed || isFinishing ||
-                    requestedCatalogCover != trackKey || currentTrack()?.let(Library::key) != trackKey) return@resolveCover
-                Images.loadCover(candidate) { bitmap ->
-                    if (bitmap != null && !isDestroyed && !isFinishing && requestedCatalogCover == trackKey &&
-                        currentTrack()?.let(Library::key) == trackKey) {
-                        catalogCover = candidate
-                        setCover(candidate, null)
+                if (isDestroyed || isFinishing || requestedCatalogCover != trackKey ||
+                    currentTrack()?.let(Library::key) != trackKey) return@resolveCover
+                val applyCandidate: (String) -> Unit = { chosen ->
+                    Images.loadCover(chosen) { bitmap ->
+                        if (bitmap != null && !isDestroyed && !isFinishing && requestedCatalogCover == trackKey &&
+                            currentTrack()?.let(Library::key) == trackKey) {
+                            catalogCover = chosen
+                            Images.rememberTrackArtwork(track, chosen)
+                            setCover(chosen, null)
+                        }
+                    }
+                }
+                if (candidate != null && candidate != url) {
+                    applyCandidate(candidate)
+                } else if (candidate == null) {
+                    kotlin.concurrent.thread(name = "cover-fallback") {
+                        val fb = runCatching { Catalog.coverFor(track) }.getOrNull() ?: return@thread
+                        runOnUiThread {
+                            if (!isDestroyed && !isFinishing && requestedCatalogCover == trackKey &&
+                                currentTrack()?.let(Library::key) == trackKey) {
+                                applyCandidate(fb)
+                            }
+                        }
                     }
                 }
             }
         }
-        val resolvedUrl = catalogCover.takeIf { requestedCatalogCover == trackKey } ?: url ?: Images.trackArtwork(trackKey).takeIf { allowRemembered }
+        val resolvedUrl = catalogCover.takeIf { requestedCatalogCover == trackKey }
+            ?: url?.takeUnless(Images::isLogoCover)
+            ?: track?.let(Images::cachedArtworkUrl).takeIf { allowRemembered }
         val key: Any? = (data?.let { it.size to it.contentHashCode() } ?: resolvedUrl)?.let { trackKey to it }
         if (key != null && key == coverKey) return
         coverKey = key
@@ -960,6 +1014,7 @@ class NowPlayingActivity : AppCompatActivity() {
             return
         }
         if (resolvedUrl == null) {
+            // Пока трек ещё грузится или уже показана обложка — не затираем её серой заглушкой.
             if (coverBitmap != null && showingPending()) return
             if (trackKey != null && emptyCoverTrack == trackKey) return
             emptyCoverTrack = trackKey
@@ -970,40 +1025,25 @@ class NowPlayingActivity : AppCompatActivity() {
             )).apply { val p = (cover.width.takeIf { it > 0 } ?: dp(240)) * 3 / 10; setLayerInset(1, p, p, p, p) })
             else cover.setImageResource(R.drawable.player_artwork)
             paintBackground(null)
-            // Картинки нет ни у песни, ни у записи — ищем обложку этой песни в каталоге; найдётся — появится сама.
-            if (track != null && trackKey != requestedCatalogCover) {
-                requestedCatalogCover = trackKey
-                catalogCover = null
-                kotlin.concurrent.thread(name = "cover") {
-                    val found = runCatching { Images.resolveCoverSync(track) ?: Catalog.coverFor(track) }.getOrNull() ?: return@thread
-                    runOnUiThread {
-                        if (isFinishing || isDestroyed || requestedCatalogCover != trackKey ||
-                            currentTrack()?.let(Library::key) != trackKey || coverKey != null) return@runOnUiThread
-                        catalogCover = found
-                        setCover(found, null)
-                    }
-                }
-            }
             return
         }
         val cached = Images.cached(resolvedUrl)
         if (cached != null) {
-            Images.rememberArtwork(trackKey, resolvedUrl)
+            if (track != null) Images.rememberTrackArtwork(track, resolvedUrl)
+            else Images.rememberArtwork(trackKey, resolvedUrl)
             applyCover(cached)
             return
         }
         Images.loadCover(resolvedUrl) { bitmap ->
             if (coverKey != key || isDestroyed) return@loadCover
             if (bitmap != null) {
-                Images.rememberArtwork(trackKey, resolvedUrl)
+                if (track != null) Images.rememberTrackArtwork(track, resolvedUrl)
+                else Images.rememberArtwork(trackKey, resolvedUrl)
                 applyCover(bitmap)
             } else if (catalogCover != null && url != null && url != resolvedUrl) {
                 catalogCover = null
                 setCover(url, null)
-            } else if (catalogCover == null && requestedCatalogCover == trackKey) {
-                coverKey = null
-                setCover(null, null, allowRemembered = false)
-            } else if (requestedCatalogCover != trackKey) {
+            } else {
                 coverKey = null
                 setCover(null, null, allowRemembered = false)
             }
@@ -1306,8 +1346,11 @@ class NowPlayingActivity : AppCompatActivity() {
                     }
                 },
                 onCoverStyleSelected = { style ->
+                    currentCoverStyle = style
+                    discRotates = style.rotatesDisc
                     coverStyleOverlay?.setStyle(style)
                     if (!style.rotatesDisc) cover.rotation = 0f
+                    updateDiscHoleVisibility()
                     render()
                     auraSnack("Стиль обложки: ${style.label}")
                 },

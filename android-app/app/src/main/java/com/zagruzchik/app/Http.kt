@@ -61,6 +61,8 @@ object Http {
         "api.vk.com",
         "music.yandex.ru",
         "api.music.yandex.net",
+        "avatars.yandex.net",
+        "avatars.mds.yandex.net",
         "rutube.ru",
     )
 

@@ -35,6 +35,7 @@ data class QuickTile(
     val subtitle: String,
     val coverUrl: String?,
     val accentColor: Int,
+    val coverTracks: List<Track> = emptyList(),
     val onClick: () -> Unit,
 )
 
@@ -1088,10 +1089,13 @@ object HomeViews {
 
     /**
      * Чистая безрамочная строка персонального микса («Подборки дня»):
-     * слева светящийся радиальный неоновый бейдж, по центру белый заголовок и приглушённая подпись,
+     * слева живая обложка/мозаика 2×2 (или неоновый бейдж, если треков нет), по центру заголовок и подпись,
      * справа матовая стеклянная круглая кнопка ▶.
      */
-    fun mixRow(a: Activity, mode: PersonalMixes.Mode, onClick: () -> Unit): View {
+    fun mixRow(a: Activity, mode: PersonalMixes.Mode, onClick: () -> Unit): View =
+        mixRow(a, mode, emptyList(), onClick)
+
+    fun mixRow(a: Activity, mode: PersonalMixes.Mode, previewTracks: List<Track>, onClick: () -> Unit): View {
         val row = LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -1108,8 +1112,22 @@ object HomeViews {
             )
         }
 
-        val badgeSize = a.dp(46)
-        val badge = buildNeonIconBadge(a, mixNeonIcon(mode), mixNeonColor(mode), sizeDp = 46, iconDp = 21)
+        val badgeSize = a.dp(48)
+        val badge = if (previewTracks.isNotEmpty()) {
+            FrameLayout(a).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                Images.intoMosaic(
+                    host = this,
+                    tracks = previewTracks,
+                    sizeDp = 48,
+                    cornerDp = 12,
+                    fallbackIcon = mixNeonIcon(mode),
+                    accentColor = mixNeonColor(mode),
+                )
+            }
+        } else {
+            buildNeonIconBadge(a, mixNeonIcon(mode), mixNeonColor(mode), sizeDp = 46, iconDp = 21)
+        }
         row.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
 
         val labels = LinearLayout(a).apply {
@@ -1223,8 +1241,52 @@ object HomeViews {
         }
 
         val neon = neonQuickColor(item.title, item.accentColor)
-        val badgeSize = a.dp(44)
-        val badge = buildNeonIconBadge(a, neonQuickIcon(item.title), neon, sizeDp = 44, iconDp = 20)
+        val badgeSize = a.dp(46)
+        val hasArtwork = item.coverTracks.isNotEmpty() || !item.coverUrl.isNullOrBlank()
+        val badge: View = if (hasArtwork) {
+            FrameLayout(a).apply {
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                val artHost = FrameLayout(a)
+                if (item.coverTracks.isNotEmpty()) {
+                    Images.intoMosaic(
+                        host = artHost,
+                        tracks = item.coverTracks,
+                        sizeDp = 46,
+                        cornerDp = 12,
+                        fallbackIcon = neonQuickIcon(item.title),
+                        accentColor = neon,
+                    )
+                } else {
+                    val img = ShapeableImageView(a).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        shapeAppearanceModel = ShapeAppearanceModel.builder()
+                            .setAllCornerSizes(a.dp(12).toFloat()).build()
+                    }
+                    Images.into(img, item.coverUrl, R.drawable.ph_cover)
+                    artHost.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                }
+                addView(artHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                // Маленький акцентный значок-индикатор в углу обложки.
+                addView(
+                    ImageView(a).apply {
+                        setImageResource(neonQuickIcon(item.title))
+                        setColorFilter(Color.WHITE)
+                        setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3))
+                        background = GradientDrawable().apply {
+                            shape = GradientDrawable.OVAL
+                            setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(neon, 0xE6))
+                        }
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    },
+                    FrameLayout.LayoutParams(a.dp(18), a.dp(18), Gravity.BOTTOM or Gravity.END).apply {
+                        marginEnd = -a.dp(1)
+                        bottomMargin = -a.dp(1)
+                    },
+                )
+            }
+        } else {
+            buildNeonIconBadge(a, neonQuickIcon(item.title), neon, sizeDp = 44, iconDp = 20)
+        }
         pill.addView(badge, LinearLayout.LayoutParams(badgeSize, badgeSize))
 
         val labels = LinearLayout(a).apply {

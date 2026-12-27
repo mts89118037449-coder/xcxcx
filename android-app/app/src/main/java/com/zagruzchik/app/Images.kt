@@ -197,19 +197,51 @@ object Images {
         return "art14:"+(isrc ?: Match.streamKey(t)+"|"+t.explicit)
     }
 
+    /** Единый поиск кэшированной обложки трека по всем ключам (hd:artworkKey, hd:Library.key, Library.key). */
+    fun cachedArtworkUrl(t: Track): String? {
+        val libKey = Library.key(t)
+        val artKey = artworkKey(t)
+        return listOf(
+            trackArtwork("hd:$artKey"),
+            trackArtwork("hd:$libKey"),
+            trackArtwork(libKey),
+        ).firstOrNull { !it.isNullOrBlank() && !isLogoCover(it) }
+    }
+
+    /** Сохраняет найденную обложку сразу под всеми рабочими ключами кэша. */
+    fun rememberTrackArtwork(t: Track, url: String) {
+        if (url.isBlank() || isLogoCover(url)) return
+        val libKey = Library.key(t)
+        val artKey = artworkKey(t)
+        rememberArtwork("hd:$artKey", url)
+        rememberArtwork("hd:$libKey", url)
+        rememberArtwork(libKey, url)
+    }
+
+    internal fun coverMatchScore(t: Track, candTitle: String, candArtist: String, candDurSec: Int): Int? =
+        CoverHelpers.coverMatchScore(t, candTitle, candArtist, candDurSec)
+
+    internal fun parseYandexCoverUri(trackJson: org.json.JSONObject): String? =
+        CoverHelpers.parseYandexCoverUri(trackJson)
+
+    private fun hasCyrillic(text: String): Boolean = text.any { it in '\u0400'..'\u04FF' }
+
     fun resolveCoverSync(t: Track): String? {
         if (t.title.isBlank()) return null
         val key = artworkKey(t)
-        trackArtwork("hd:$key")?.takeIf { it.isNotBlank() }?.let { return it }
+        cachedArtworkUrl(t)?.let { return it }
         val missedAt = coverMisses.get(key)
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) return null
         val q = listOf(t.artist, Match.base(t.title).ifEmpty { t.title }).filter { it.isNotBlank() }.joinToString(" ").trim()
         if (q.isEmpty()) return null
-        val found = findDeezerCover(t, q) ?: findItunesCover(t, q) ?: findYandexCover(t, q)
-            ?: ArchiveArtwork.find(t) ?: ArchiveArtwork.findBySearch(t)
+        // Для кириллицы сразу идём в iTunes RU и Яндекс Музыку (быстрее и полнее Deezer).
+        val found = if (hasCyrillic(q)) {
+            findItunesCover(t, q) ?: findYandexCover(t, q) ?: findDeezerCover(t, q)
+        } else {
+            findDeezerCover(t, q) ?: findItunesCover(t, q) ?: findYandexCover(t, q)
+        } ?: ArchiveArtwork.find(t) ?: ArchiveArtwork.findBySearch(t)
         if (!found.isNullOrBlank()) {
-            rememberArtwork("hd:$key", found)
-            rememberArtwork(Library.key(t), found)
+            rememberTrackArtwork(t, found)
             return found
         }
         coverMisses.put(key, android.os.SystemClock.elapsedRealtime())
@@ -226,7 +258,7 @@ object Images {
             val title = o.optString("title")
             val artist = o.optJSONObject("artist")?.optString("name").orEmpty()
             if (!TrackMatcher.sameVersion(t.title,title)) continue
-            val sc = Match.score(t, title, artist, o.optInt("duration")) ?: continue
+            val sc = coverMatchScore(t, title, artist, o.optInt("duration")) ?: continue
             val alb = o.optJSONObject("album")
             val u = alb?.optString("cover_xl")?.ifBlank { null }
                 ?: alb?.optString("cover_big")?.ifBlank { null }
@@ -247,7 +279,7 @@ object Images {
             val title = o.optString("trackName")
             val artist = o.optString("artistName")
             if (!TrackMatcher.sameVersion(t.title,title)) continue
-            val sc = Match.score(t, title, artist, (o.optLong("trackTimeMillis") / 1000L).toInt()) ?: continue
+            val sc = coverMatchScore(t, title, artist, (o.optLong("trackTimeMillis") / 1000L).toInt()) ?: continue
             val raw = o.optString("artworkUrl100")
             if (raw.isBlank()) continue
             val hd = raw.replace("100x100bb", "600x600bb")
@@ -269,11 +301,9 @@ object Images {
             val title = o.optString("title")
             val artist = o.optJSONArray("artists")?.optJSONObject(0)?.optString("name").orEmpty()
             if (!TrackMatcher.sameVersion(t.title, title)) continue
-            val sc = Match.score(t, title, artist, (o.optLong("durationMs") / 1000L).toInt()) ?: continue
-            val uri = o.optString("coverUri").ifBlank { null }
-                ?: o.optJSONObject("albums")?.optString("coverUri")?.ifBlank { null }
-                ?: continue
-            if (sc > bestScore) { bestScore = sc; bestUrl = "https://" + uri.replace("%%", "400x400") }
+            val sc = coverMatchScore(t, title, artist, (o.optLong("durationMs") / 1000L).toInt()) ?: continue
+            val u = parseYandexCoverUri(o) ?: continue
+            if (sc > bestScore) { bestScore = sc; bestUrl = u }
         }
         bestUrl
     }.getOrNull()
@@ -281,7 +311,7 @@ object Images {
     fun resolveCover(t: Track, onFound: (String?) -> Unit) {
         if (t.title.isBlank()) { onFound(null); return }
         val key = artworkKey(t)
-        trackArtwork("hd:$key")?.takeIf { it.isNotBlank() }?.let { onFound(it); return }
+        cachedArtworkUrl(t)?.let { onFound(it); return }
         val missedAt = coverMisses.get(key)
         if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) { onFound(null); return }
         synchronized(coverPending) {
@@ -293,6 +323,163 @@ object Images {
             val callbacks = synchronized(coverPending) { coverPending.remove(key).orEmpty() }
             main.post { callbacks.forEach { it(url) } }
         }
+    }
+
+    private fun isBlankDeezerArtist(url: String): Boolean =
+        url.contains("/artist//") || url.contains("d41d8cd98f00b204e9800998ecf8427e")
+
+    private fun findItunesArtistArtwork(name: String): String? = runCatching {
+        val mainName = Library.mainArtist(name).ifBlank { name }
+        val normMain = Match.fold(Match.norm(mainName))
+        val arr = org.json.JSONObject(Http.get(
+            "https://itunes.apple.com/search?media=music&entity=song&limit=5&country=RU&term=${Http.enc(mainName)}",
+            timeoutMs = 4500,
+        )).optJSONArray("results") ?: return@runCatching null
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val artist = o.optString("artistName")
+            val normCand = Match.fold(Match.norm(Library.mainArtist(artist).ifBlank { artist }))
+            if (normMain.isNotEmpty() && (normCand == normMain || normCand.contains(normMain) || normMain.contains(normCand))) {
+                val raw = o.optString("artworkUrl100")
+                if (raw.isNotBlank()) return@runCatching raw.replace("100x100bb", "600x600bb")
+            }
+        }
+        null
+    }.getOrNull()
+
+    /**
+     * Подбирает фото или обложку артиста с кэшем `artist_v2:<norm>`:
+     * Deezer artist picture -> iTunes RU 600×600 -> fallbackTrack.
+     */
+    fun resolveArtistPhoto(name: String, fallbackTrack: Track? = null, onFound: (String?) -> Unit) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) { onFound(null); return }
+        val key = "artist_v2:" + Match.norm(cleanName).ifEmpty { cleanName.lowercase() }
+        trackArtwork(key)?.takeIf { it.isNotBlank() && !isBlankDeezerArtist(it) && !isLogoCover(it) }?.let {
+            onFound(it); return
+        }
+        val missedAt = coverMisses.get(key)
+        if (missedAt != null && android.os.SystemClock.elapsedRealtime() - missedAt < 10 * 60_000L) {
+            onFound(fallbackTrack?.cover?.takeIf { it.isNotBlank() && !isLogoCover(it) })
+            return
+        }
+        synchronized(coverPending) {
+            coverPending[key]?.let { it += onFound; return }
+            coverPending[key] = mutableListOf(onFound)
+        }
+        coverPool.execute {
+            val url = runCatching {
+                Catalog.artistByName(cleanName)?.picture?.takeIf { it.isNotBlank() && !isBlankDeezerArtist(it) }
+                    ?: findItunesArtistArtwork(cleanName)
+                    ?: fallbackTrack?.let { it.cover?.takeIf { u -> u.isNotBlank() && !isLogoCover(u) } ?: resolveCoverSync(it) }
+            }.getOrNull()
+            if (!url.isNullOrBlank()) {
+                rememberArtwork(key, url)
+            } else {
+                coverMisses.put(key, android.os.SystemClock.elapsedRealtime())
+            }
+            val callbacks = synchronized(coverPending) { coverPending.remove(key).orEmpty() }
+            main.post { callbacks.forEach { it(url) } }
+        }
+    }
+
+    /**
+     * Рисует живую обложку/мозаику 2×2 в контейнере [host]:
+     * 0 треков -> радиальный акцент + иконка, 1..3 -> полная обложка трека, 4+ -> 2×2 коллаж с зазором 1dp.
+     */
+    fun intoMosaic(
+        host: android.widget.FrameLayout,
+        tracks: List<Track>,
+        sizeDp: Int,
+        cornerDp: Int,
+        fallbackIcon: Int,
+        accentColor: Int,
+    ) {
+        val ctx = host.context
+        host.removeAllViews()
+        host.clipToOutline = true
+        val radiusPx = ctx.dp(cornerDp).toFloat()
+        host.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: android.view.View, o: android.graphics.Outline) {
+                o.setRoundRect(0, 0, v.width, v.height, radiusPx)
+            }
+        }
+        val unique = tracks.distinctBy { Library.key(it) }.take(4)
+        if (unique.isEmpty()) {
+            val sz = ctx.dp(sizeDp).coerceAtLeast(1)
+            host.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = radiusPx
+                gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = sz * 0.72f
+                colors = intArrayOf(
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(accentColor, 0x88),
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(accentColor, 0x2A),
+                    0xFF141122.toInt(),
+                )
+            }
+            val iconPx = ctx.dp((sizeDp * 0.44f).toInt().coerceAtLeast(16))
+            host.addView(
+                ImageView(ctx).apply {
+                    setImageResource(fallbackIcon)
+                    setColorFilter(android.graphics.Color.WHITE)
+                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                android.widget.FrameLayout.LayoutParams(iconPx, iconPx, android.view.Gravity.CENTER),
+            )
+            return
+        }
+        host.background = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = radiusPx
+            setColor(0xFF141122.toInt())
+        }
+        if (unique.size < 4) {
+            val iv = ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            host.addView(iv, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            ))
+            intoTrack(iv, unique[0], R.drawable.ph_cover)
+            return
+        }
+        val gap = ctx.dp(1)
+        val col = android.widget.LinearLayout(ctx).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        for (r in 0..1) {
+            val row = android.widget.LinearLayout(ctx).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+            }
+            for (c in 0..1) {
+                val t = unique[r * 2 + c]
+                val iv = ImageView(ctx).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }
+                row.addView(iv, android.widget.LinearLayout.LayoutParams(
+                    0,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    1f,
+                ).apply {
+                    if (c == 1) marginStart = gap
+                })
+                intoTrack(iv, t, R.drawable.ph_cover)
+            }
+            col.addView(row, android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
+                1f,
+            ).apply {
+                if (r == 1) topMargin = gap
+            })
+        }
+        host.addView(col, android.widget.FrameLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
     }
 
     /** В список: картинка размером с вид; подставляется, только если строку не переиспользовали под другую песню. */
@@ -327,7 +514,7 @@ object Images {
     /** Обложка трека от донора, если у источника нет картинки, она с логотипом или не загрузилась. */
     fun intoTrack(view: ImageView, t: Track, placeholder: Int, onReady: (Bitmap) -> Unit = {}) {
         val artKey = Library.key(t)
-        val hd = trackArtwork("hd:$artKey")?.takeUnless { isLogoCover(it) }
+        val hd = cachedArtworkUrl(t)
         val original = t.cover?.takeIf { it.isNotBlank() && !isLogoCover(it) }
             ?: trackArtwork(artKey)?.takeUnless { isLogoCover(it) }
         val initial = hd ?: original
@@ -346,11 +533,11 @@ object Images {
         }
         into(view, initial, placeholder, onFailure = {
             if (hd == null) fallback() else {
-                artworkLinks.edit().remove(Http.sha1("hd:$artKey")).apply()
+                artworkLinks.edit().remove(Http.sha1("hd:$artKey")).remove(Http.sha1("hd:${artworkKey(t)}")).apply()
                 if (original != null && original != hd) into(view, original, placeholder, onFailure = { fallback() }, onReady = onReady) else fallback()
             }
         }) { bmp ->
-            rememberArtwork(artKey, initial)
+            rememberTrackArtwork(t, initial)
             onReady(bmp)
         }
     }
@@ -518,4 +705,38 @@ private fun coverHueDegrees(r: Int, g: Int, b: Int, mx: Int, chroma: Int): Float
         else -> (r - g).toFloat() / chroma + 4f
     } * 60f
     return if (h < 0f) h + 360f else h
+}
+
+/** Чистые JVM-хелперы обложек (без обращения к `Looper.getMainLooper()` в `object Images`). */
+internal object CoverHelpers {
+    private val MAIN_ARTIST_SPLIT = Regex("""\s*(,|&| feat\.? | ft\.? | x | и )\s*""", RegexOption.IGNORE_CASE)
+
+    private fun mainArtist(a: String): String = a.split(MAIN_ARTIST_SPLIT).firstOrNull()?.trim().orEmpty()
+
+    /**
+     * Мягкий скоринг кандидата ТОЛЬКО для подбора обложки (не влияет на строгий аудио-поиск):
+     * сперва строгий Match.score, а при несовпадении длительности/фитов допускаем совпавшее
+     * базовое название + ту же версию + совпавшего главного артиста.
+     */
+    fun coverMatchScore(t: Track, candTitle: String, candArtist: String, candDurSec: Int): Int? {
+        if (!TrackMatcher.sameVersion(t.title, candTitle)) return null
+        Match.score(t, candTitle, candArtist, candDurSec)?.let { return it }
+        val tBase = Match.fold(Match.base(t.title))
+        val cBase = Match.fold(Match.base(candTitle))
+        if (tBase.isEmpty() || tBase != cBase) return null
+        if (t.artist.isBlank()) return 1
+        val tMain = Match.fold(Match.norm(mainArtist(t.artist)))
+        val cMain = Match.fold(Match.norm(mainArtist(candArtist)))
+        if (tMain.isEmpty() || cMain.isEmpty()) return null
+        return if (tMain == cMain || cMain.contains(tMain) || tMain.contains(cMain)) 1 else null
+    }
+
+    /** Чистый парсер URL обложки из JSON-объекта трека Яндекс Музыки (учитывает albums как JSONArray). */
+    fun parseYandexCoverUri(trackJson: org.json.JSONObject): String? {
+        val raw = trackJson.optString("coverUri").ifBlank { null }
+            ?: trackJson.optJSONArray("albums")?.optJSONObject(0)?.optString("coverUri")?.ifBlank { null }
+            ?: return null
+        val clean = raw.removePrefix("https://").removePrefix("http://")
+        return "https://" + clean.replace("%%", "600x600")
+    }
 }

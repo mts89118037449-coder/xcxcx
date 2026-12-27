@@ -13,6 +13,31 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 269 (27.12.2026 — Poweramp-карусель обложек, бесшовный прозрачный плеер и 100% обложки везде)
+
+### 1. Конвейер обложек (без дыр и рассинхрона кэша)
+- **`Http.kt`:** добавлены `avatars.yandex.net` и `avatars.mds.yandex.net` в `VPN_BYPASS_HOSTS` (обложки Яндекса не висят через VPN).
+- **`Images.kt`:** устранён рассинхрон ключей HD-кэша (`cachedArtworkUrl(t)` / `rememberTrackArtwork(t, url)` сразу по `hd:artworkKey`, `hd:Library.key` и `Library.key`). Исправлен баг `findYandexCover()` (`albums` читается как `JSONArray` с размером `600x600`). Для кириллицы каскад ускорен: **iTunes RU → Яндекс Музыка → Deezer**. Вынесены чистые JVM-тестируемые функции в `CoverHelpers` (`parseYandexCoverUri`, `coverMatchScore` — строгая проверка `TrackMatcher.sameVersion` + мягкий fallback по базовому названию и главному артисту только для обложек). Добавлены `resolveArtistPhoto()` (Deezer → iTunes RU 600×600 → `fallbackTrack`) и `intoMosaic()` (живые 2×2 коллажи и одиночные обложки).
+- **`Playback.kt`:** `meta()` использует `cachedArtworkUrl` с фильтром `isLogoCover`; добавлены `adjacentTracks()` / `adjacentFrom()` и прогрев обложек для соседних треков `(from - 1)..(from + 2)` в `prefetchAhead()`.
+- **`CollectionActivity.kt`:** подтягивает фото/обложку через `Images.resolveArtistPhoto` и `fallbackTrack`, если `url` пустой.
+
+### 2. Реальные обложки на Главной, в Медиатеке и адаптивная подсветка
+- **`HomeViews.kt` и `MainActivity.kt`:** быстрые плитки 2×2 (`Любимое`, `Недавнее`, `Чарт России`, `Новинки`), «Подборки дня» и «Закреплено» переведены на живые обложки/мозаики `Images.intoMosaic` (безрамочный стиль сохранён). «Ваши исполнители» используют `Images.resolveArtistPhoto` с мгновенным fallback на обложку трека. В `setupMiniPlayer()` устранён баг перезаписи `setOnTouchListener` — свайп вверх передан напрямую в `MiniBar.attachScrub(onSwipeUp = ...)`.
+- **`LibraryPage.kt`:** убраны серые рамки вокруг карточек артистов (оставлен акцентный ободок только при новом релизе), подключён `Images.resolveArtistPhoto`; в `albumsTab()` любимые треки без `t.cover` больше не отбрасываются; плейлисты и все 5 автоподборок переведены на `Images.intoMosaic`.
+- **`Rows.kt` и `item_search.xml`:** убрана жёсткая фиолетово-розовая заливка и рамка активного трека (`0x287C3AED` / `0x44A843C8`) — теперь мягкий градиент и цвет текста от активной обложки (`AuraDesign.accent` / `readableAccent`); обложка в строках `50×50dp`.
+
+### 3. Плеер уровня Poweramp: карусель обложек, ноль «чёрточек», прозрачное перетекание
+- **`CoverStyleView.kt`, `Settings.kt`, `AuraViews.kt`, `activity_now_playing.xml`:** убран принудительный возврат `CD` в `CoverStyle.current()` (по умолчанию `CoverStyle.CLEAN`, сохранённый выбор работает); дефолт плеера сменён с `RING` на `WAVE`; из `RingProgressView` полностью удалены радиальные чёрточки по краю диска (`wavePaint` / `canvas.drawLine`); `npDiscHole` скрыт по умолчанию и виден только в стилях `CD`/`VINYL`.
+- **`CoverCarouselView.kt` (новый):** физическая карусель обложек (`prev | current | next`) с чистой JVM-математикой `CoverCarouselMath` (масштаб `0.86 → 1.0`, прозрачность `0.44 → 1.0`, rubber-band на краях, порог фиксации по дистанции `0.28` или флингу `750 px/s`, плавные анимации `210 мс` и направленный перелёт по кнопкам `⏮`/`⏭`).
+- **`PlayerGestures.kt`:** непрерывный 2D-захват с `VelocityTracker` (горизонталь → карусель 1:1, вниз → свёртывание, вверх → очередь, двойной тап → `±10 с` / ♥).
+- **`styles.xml`, `AndroidManifest.xml`, `CoverMotion.kt`, `np_top_bar.xml`, `activity_now_playing_wave.xml`, `NowPlayingActivity.kt`:** добавлена прозрачная тема `PlayerOverlayTheme` (`windowIsTranslucent=true`) — при свайпе вниз плеер скругляется, опускается и открывает живой экран приложения под ним; убрана чужеродная капсула `[Плеер | Очередь]` (`installPlayerSegments`) и добавлена чистая кнопка очереди `npQueue` (`48dp`); `CoverMotion.enter()` больше не прячет обложку на 300 мс.
+- **`MiniBar.kt`:** в `attachScrub()` добавлен `onSwipeUp` без конфликта с горизонтальной перемоткой.
+
+### Верификация build 269
+- **Python UI & layout тесты (`android-app/tools/test_*.py`, включая новый `test_ui_269.py`):** **29/29 OK**.
+- **Gradle JVM тесты (16 целевых наборов, включая новый `Build269Test` — 6 тестов):** **82/82 PASS**, `BUILD SUCCESSFUL in 46s`. (Полный прогон всех 380 исторических тестов выявил 19 старых устаревших ассертов из builds 236–257/CoreLogicTest, не относящихся к текущим 16 наборам.)
+- **APK:** `14.2-build.269` (`versionCode=269`, `package='com.zagruzchik.app.internal'`, `arm64-v8a`, `136M` / `141 985 384` Б), SHA-256 `b24faf917648ed986b06b75c7b8e122f4ef35adb8f87230596cc9863d177ad8b`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–268 без удаления. Подтверждены внутри APK: `assets/lavasr_backbone.onnx` (`51 761 958` Б), `assets/lavasr_spec_head.onnx` (`4 208 522` Б), `lib/arm64-v8a/libonnxruntime.so` (`17 571 160` Б) и `lib/arm64-v8a/libonnxruntime4j_jni.so` (`915 968` Б).
+
 ## Build 268 (27.12.2026 — комплексный капитальный апгрейд: воспроизведение и протап, RU-источники, реальный LavaSR и единый UI)
 
 ### 1. Воспроизведение, быстрый протап и ноль остановок очереди

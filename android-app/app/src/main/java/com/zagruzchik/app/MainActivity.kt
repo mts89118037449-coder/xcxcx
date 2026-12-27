@@ -985,6 +985,7 @@ class MainActivity : AppCompatActivity() {
                 subtitle = HomeViews.formatQuickSubtitle(favs.size, "Ваши треки"),
                 coverUrl = favs.firstOrNull()?.cover,
                 accentColor = 0xFFE04098.toInt(),
+                coverTracks = favs.take(4),
             ) {
                 if (favs.isNotEmpty()) Playback.playQueue(this, favs.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
                 else showPage(R.id.nav_library)
@@ -994,6 +995,7 @@ class MainActivity : AppCompatActivity() {
                 subtitle = recent.firstOrNull()?.track?.artist?.ifBlank { "История" } ?: "История",
                 coverUrl = recent.firstOrNull()?.track?.cover,
                 accentColor = 0xFF7C3AED.toInt(),
+                coverTracks = recent.take(4).map { it.track },
             ) {
                 if (recent.isNotEmpty()) Playback.playQueue(this, recent.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }, 0)
                 else showPage(R.id.nav_library)
@@ -1003,12 +1005,14 @@ class MainActivity : AppCompatActivity() {
                 subtitle = HomeViews.formatQuickSubtitle(c.size, "Топ дня"),
                 coverUrl = c.firstOrNull()?.cover,
                 accentColor = 0xFF3B82F6.toInt(),
+                coverTracks = c.take(4),
             ) { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) },
             QuickTile(
                 title = "Новинки",
                 subtitle = ReleaseRadar.homeSectionModel(this).subtitle,
                 coverUrl = releases.firstOrNull()?.album?.cover,
                 accentColor = 0xFF8B5CF6.toInt(),
+                coverTracks = releases.take(4).mapNotNull { it.album.cover?.let { cov -> Track(it.album.title, it.album.artist, cover = cov) } },
             ) { ReleaseRadar.showSheet(this, ::snack, true) },
         )
         val sections = linkedMapOf<String,List<View>>()
@@ -1039,11 +1043,15 @@ class MainActivity : AppCompatActivity() {
                     background = AuraDesign.rowRipple(activity, AuraDesign.RADIUS_ROW)
                     setOnClickListener { Rows.openPlaylist(activity, list.id, getChildAt(0)) }
                 }
-                row.addView(com.google.android.material.imageview.ShapeableImageView(activity).apply {
-                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-                    shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder()
-                        .setAllCornerSizes(dp(12).toFloat()).build()
-                    Images.into(this, list.tracks.firstOrNull()?.cover, R.drawable.ph_cover)
+                row.addView(android.widget.FrameLayout(activity).apply {
+                    Images.intoMosaic(
+                        host = this,
+                        tracks = list.tracks,
+                        sizeDp = 50,
+                        cornerDp = 12,
+                        fallbackIcon = R.drawable.ic_music_note,
+                        accentColor = AuraDesign.accent(activity),
+                    )
                 }, LinearLayout.LayoutParams(dp(50), dp(50)))
                 row.addView(TextView(activity).apply {
                     text = list.name
@@ -1114,7 +1122,13 @@ class MainActivity : AppCompatActivity() {
             PersonalMixes.Mode.LIKES,
         )
         mixModes.forEach { mode ->
-            mixList.addView(HomeViews.mixRow(this, mode) { PersonalMixes.play(this, mode) })
+            val preview = when (mode) {
+                PersonalMixes.Mode.MOOD -> favs.take(4).ifEmpty { c.take(4) }
+                PersonalMixes.Mode.REDISCOVER -> recent.drop(2).take(4).map { it.track }.ifEmpty { favs.take(4) }
+                PersonalMixes.Mode.DISCOVER -> c.take(4)
+                PersonalMixes.Mode.LIKES -> favs.shuffled().take(4)
+            }
+            mixList.addView(HomeViews.mixRow(this, mode, preview) { PersonalMixes.play(this, mode) })
         }
         home.addView(mixList)
         finishSection("mix")
@@ -1149,12 +1163,19 @@ class MainActivity : AppCompatActivity() {
         val mine = Taste.favoriteArtistsFast(12)
         if (mine.isNotEmpty()) {
             home.addView(sectionHeader("Ваши исполнители"))
+            val allKnown = favs + recent.map { it.track }
             val artistViews = mine.map { name ->
+                val normName = Match.norm(name)
+                val fallbackTrack = allKnown.firstOrNull {
+                    val m = Match.norm(Library.mainArtist(it.artist))
+                    m == normName || (normName.isNotEmpty() && m.contains(normName))
+                }
                 val card = Rows.card(this, home, name, null, null, true) { v -> Rows.openArtist(this, name, v.findViewById(R.id.cardImage)) }
-                pool {
-                    val a = runCatching { Catalog.artistByName(name) }.getOrNull()
-                    a?.picture?.let { pic ->
-                        runOnUiThread { if (!isDestroyed) Images.into(card.findViewById(R.id.cardImage), pic, R.drawable.ph_artist) }
+                val img = card.findViewById<android.widget.ImageView>(R.id.cardImage)
+                if (fallbackTrack != null) Images.intoTrack(img, fallbackTrack, R.drawable.ph_artist)
+                Images.resolveArtistPhoto(name, fallbackTrack) { pic ->
+                    if (!isDestroyed && !pic.isNullOrBlank()) {
+                        Images.into(img, pic, R.drawable.ph_artist)
                     }
                 }
                 card
@@ -1804,38 +1825,6 @@ class MainActivity : AppCompatActivity() {
             trackColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.line))
         }
         mini.setOnClickListener { MiniBar.openPlayer(this,findViewById(R.id.miniCover)) }
-        // Разворачивание за пальцем: тянем мини-плеер вверх — он едет следом,
-        // отпустили далеко или быстро — открылся полный плеер, иначе вернулся.
-        var miniDownY = 0f; var miniDownAt = 0L; var miniDragging = false
-        mini.setOnTouchListener { v, e ->
-            when (e.actionMasked) {
-                android.view.MotionEvent.ACTION_DOWN -> {
-                    miniDownY = e.rawY; miniDownAt = e.eventTime; miniDragging = false; false
-                }
-                android.view.MotionEvent.ACTION_MOVE -> {
-                    val dy = e.rawY - miniDownY
-                    if (dy < -dp(18)) {
-                        miniDragging = true
-                        v.translationY = dy.coerceAtLeast(-dp(120).toFloat())
-                        v.alpha = 1f + dy / dp(400)
-                        true
-                    } else false
-                }
-                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
-                    if (miniDragging) {
-                        val dy = e.rawY - miniDownY
-                        val velocity = dy * 1000f / (e.eventTime - miniDownAt).coerceAtLeast(1)
-                        v.animate().translationY(0f).alpha(1f).setDuration(Ui.FAST).start()
-                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP &&
-                            (dy < -dp(64) || velocity < -900f)) {
-                            MiniBar.openPlayer(this, findViewById(R.id.miniCover))
-                        }
-                        true
-                    } else false
-                }
-                else -> false
-            }
-        }
         findViewById<View>(R.id.miniPlay).setOnClickListener {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
@@ -1858,7 +1847,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.miniPrev).setOnClickListener { Playback.previous(this) }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }
-        // Перемотка пальцем прямо по мини-плееру: вся заливка окрашивается до пальца, куда отвёл — с того места и играет.
+        // Единый обработчик жестов: скраб влево-вправо + свайп вверх для открытия плеера (без перезаписи слушателя).
         MiniBar.attachScrub(
             bar = mini,
             progressLine = findViewById(R.id.miniProgressLine),
@@ -1867,6 +1856,7 @@ class MainActivity : AppCompatActivity() {
             fillView = findViewById(R.id.miniFill),
             getController = { controller },
             restoreArtist = { updateMini() },
+            onSwipeUp = { MiniBar.openPlayer(this, findViewById(R.id.miniCover)) },
         )
     }
 

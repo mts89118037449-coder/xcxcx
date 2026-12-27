@@ -1633,6 +1633,14 @@ object Playback {
         Streams.prefetchAhead(unresolved.filter { it.pageUrl == null }.map { it.track }, if(count>=10) 7 else if(count>=7) 5 else 3)
         next.mapNotNull { q -> q.pageUrl?.let { Triple(it, Describe.site(it), q.track.title) } }
             .forEach { (u, site, title) -> Ytdlp.inBackground { Streams.prefetchPage(u, site, title) } }
+        // Прогреваем обложки соседних треков для мгновенного отображения в карусели плеера.
+        val snap = queue
+        for (i in (from - 1)..(from + 2)) {
+            val t = snap.getOrNull(i)?.track ?: continue
+            if (t.cover.isNullOrBlank() && Images.cachedArtworkUrl(t) == null) {
+                Images.resolveCover(t) {}
+            }
+        }
     }
 
     /** Другая очередь (файлы, видео): старая больше не продолжается и не включает радио. */
@@ -1728,6 +1736,20 @@ object Playback {
             queue = queue + item
             prefetchAhead(queue.lastIndex)
         }
+    }
+
+    /** Чистая JVM-функции получения предыдущего и следующего трека из списка. */
+    internal fun adjacentFrom(list: List<Track>, currentIdx: Int): Pair<Track?, Track?> {
+        if (list.isEmpty() || currentIdx !in list.indices) return null to null
+        return list.getOrNull(currentIdx - 1) to list.getOrNull(currentIdx + 1)
+    }
+
+    /** Предыдущий и следующий треки относительно текущей позиции (для карусели обложек). */
+    fun adjacentTracks(): Pair<Track?, Track?> {
+        val snap = queue
+        if (snap.isEmpty()) return null to null
+        val idx = skipTarget ?: playingIndex().takeIf { it >= 0 } ?: (nextToAdd - 1)
+        return adjacentFrom(snap.map { it.track }, idx)
     }
 
     /** Текущий элемент очереди (или null, если очередь пуста). */
@@ -2110,8 +2132,11 @@ object Playback {
     ).build()
 
     private fun meta(q: QItem, source: String, spare: String? = null, extra: android.os.Bundle.() -> Unit = {}): MediaMetadata {
-        // Нет обложки у песни — берём картинку записи с площадки, откуда она играет.
-        val cover = q.track.cover ?: LinkCache.get(q.track)?.track?.cover ?: spare?.takeIf { it.startsWith("http") }
+        // Нет обложки у песни — берём кэшированную HD-обложку или картинку записи с площадки.
+        val cover = q.track.cover?.takeUnless(Images::isLogoCover)
+            ?: Images.cachedArtworkUrl(q.track)
+            ?: LinkCache.get(q.track)?.track?.cover?.takeUnless(Images::isLogoCover)
+            ?: spare?.takeIf { it.startsWith("http") && !Images.isLogoCover(it) }
         return MediaMetadata.Builder()
             .setTitle(q.track.title)
             .setArtist(q.track.artist.ifEmpty { null })
