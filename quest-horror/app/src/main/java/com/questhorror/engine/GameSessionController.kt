@@ -59,7 +59,8 @@ class GameSessionController(
     enum class Phase {
         IDLE, FOUND_PHONE_ENTRY, NARRATING, LISTENING, SILENCE_CHECK,
         PIN_CRACK, INCOMING_CALL, CHAT_DETECTIVE, AUDIO_PUZZLE, EARPIECE_SECRET,
-        SENSOR_TRIAL, BLITZ_INTERROGATION, SCARE, PAUSED, STOPPED, FINALE
+        SENSOR_TRIAL, BLITZ_INTERROGATION, SCARE, PAUSED, STOPPED, FINALE,
+        MECHANIC
     }
 
     data class GameUiState(
@@ -106,7 +107,29 @@ class GameSessionController(
         val blitzIndex: Int = 0,
         val blitzTotal: Int = 0,
         val requireWhisper: Boolean = false,
-        val batteryPercentDisplay: Int = 13
+        val batteryPercentDisplay: Int = 13,
+        // Пакет 2.1.0: видимый таймер (единый снимок для экрана/голоса/эмбиента).
+        val timerTitle: String = "",
+        val timerRemainingSec: Int = 0,
+        val timerTotalSec: Int = 0,
+        val timerFractionLeft: Float = 1f,
+        val timerPhase: QuestTimer.Phase = QuestTimer.Phase.CALM,
+        val timerFormatted: String = "",
+        // Честная реальность: слышимость, режим базы, датчики.
+        val hearingLabel: String = "",
+        val phoneBaseMode: Boolean = true,
+        val subtitlesAlways: Boolean = true,
+        val realityLabel: String = "",
+        val backstoryTitle: String = "",
+        val storyBeat: String = "",
+        // Механики 2.1.0.
+        val activeMechanic: com.questhorror.model.MechanicData? = null,
+        val fakeMessageSender: String = "",
+        val fakeMessageText: String = "",
+        val compassErrorDeg: Float = 0f,
+        val compassAvailable: Boolean = false,
+        val knockBeatsHeard: Int = 0,
+        val knockBeatsTotal: Int = 0
     )
 
     private val _uiState = MutableStateFlow(GameUiState())
@@ -116,6 +139,7 @@ class GameSessionController(
         private set
 
     private var sessionJob: Job? = null
+    private var sessionScope: CoroutineScope? = null
     private var randomScareJob: Job? = null
     private val paused = AtomicBoolean(false)
     private val stopped = AtomicBoolean(false)
@@ -127,6 +151,13 @@ class GameSessionController(
     private var earpieceManualDeferred: CompletableDeferred<Boolean>? = null
     private var sensorManualDeferred: CompletableDeferred<Boolean>? = null
     private var activeAudioPuzzleRef: AudioPuzzleData? = null
+    private var director: DirectorBrain? = null
+    private var timerJob: Job? = null
+    private var activeTimer: QuestTimer? = null
+    private var mechanicDeferred: CompletableDeferred<Boolean>? = null
+    private var lastPlayerPhrase: String = ""
+    private var lastPlayerPhraseName: String = ""
+    @Volatile var torchBlink: (suspend (String) -> Boolean)? = null
 
     fun start(state: GameState, scope: CoroutineScope) {
         emergencyStop(notify = false)
@@ -136,6 +167,11 @@ class GameSessionController(
         skipRitual.set(false)
         scareDirector.updateSettings(state.settings)
         audioScares.updateSettings(state.settings)
+        val brain = DirectorBrain(state.scenario.family, state.scenario.title, kotlin.random.Random(state.seed))
+        director = brain
+        val persona = brain.voicePersona()
+        narrator.setPersona(persona.pitch, persona.rate)
+        sensorMonitor.startRealityWatch()
         audioScares.updateFearLevel(state.fearLevel)
         narrator.updateVolumeLimit(state.settings.volumeLimitPercent)
 
@@ -151,9 +187,13 @@ class GameSessionController(
             ritualSecondsLeft = if (state.chapter == 0) ritualCountdownSeconds else 0,
             foundPhoneHook = state.scenario.script.foundPhoneHook,
             currentArtifactLabel = "",
-            batteryPercentDisplay = state.scenario.script.foundPhoneHook.batteryPercent
+            batteryPercentDisplay = state.scenario.script.foundPhoneHook.batteryPercent,
+            phoneBaseMode = state.settings.phoneBaseMode,
+            subtitlesAlways = state.settings.subtitlesAlways,
+            backstoryTitle = state.backstoryTitle
         )
 
+        sessionScope = scope
         audioScares.startAmbientForFamily(state.scenario.family)
         randomScareJob = scope.launch { runRandomScareLoop(state) }
         sessionJob = scope.launch { runSession(state) }
@@ -189,6 +229,9 @@ class GameSessionController(
         earpieceManualDeferred?.cancel(); earpieceManualDeferred = null
         sensorManualDeferred?.cancel(); sensorManualDeferred = null
         sensorMonitor.cancel()
+        sensorMonitor.stopRealityWatch()
+        stopTimer()
+        mechanicDeferred?.cancel(); mechanicDeferred = null
         voiceEngine.stopListening()
         narrator.stopImmediately()
         audioScares.emergencyStop()
@@ -246,6 +289,75 @@ class GameSessionController(
         _uiState.update { it.copy(partialHeard = text) }
     }
 
+    /** UI механик: фото сделано (яркость кадра и возраст снимка — честная проверка). */
+    fun submitPhotoResult(avgLuma: Float, photoAgeSec: Long) {
+        val task = currentState?.tasks?.getOrNull(currentState?.chapter ?: -1) ?: return
+        val expected = task.mechanic?.photoBrightness ?: "any"
+        mechanicDeferred?.complete(MechanicsBank.photoProofOk(expected, avgLuma, photoAgeSec))
+    }
+
+    /** UI механик: код с QR-карточки (скан или ручной ввод). */
+    fun submitQrCode(code: String) {
+        val task = currentState?.tasks?.getOrNull(currentState?.chapter ?: -1) ?: return
+        mechanicDeferred?.complete(code.filter { it.isDigit() } == (task.mechanic?.code ?: ""))
+    }
+
+    /** UI механик: подтверждение зеркала/компаса/фото-подмены кнопкой. */
+    fun confirmMechanic(ok: Boolean = true) {
+        mechanicDeferred?.complete(ok)
+    }
+
+    // --- Видимый таймер на монотонном дедлайне: экран, голос и эмбиент из одного снимка ---
+    private fun startTimer(title: String, totalSec: Int) {
+        val scope = sessionScope ?: return
+        stopTimer()
+        if (totalSec <= 0) return
+        val timer = QuestTimer(title, totalSec) { System.nanoTime() / 1_000_000L }
+        activeTimer = timer
+        timer.start()
+        timerJob = scope.launch {
+            var lastHeartbeatSec = -1
+            while (!stopped.get()) {
+                if (paused.get()) {
+                    if (!timer.isPaused) timer.pause()
+                } else if (timer.isPaused) {
+                    timer.resume()
+                }
+                val snap = with(QuestTimer.Companion) { timer.snapshot() }
+                _uiState.update {
+                    it.copy(
+                        timerTitle = snap.title,
+                        timerRemainingSec = snap.remainingSec,
+                        timerTotalSec = snap.totalSec,
+                        timerFractionLeft = snap.fractionLeft,
+                        timerPhase = snap.phase,
+                        timerFormatted = snap.formatted
+                    )
+                }
+                audioScares.setTimerTension(snap.ambientIntensity)
+                if (snap.phase == QuestTimer.Phase.FINAL_30 && snap.remainingSec != lastHeartbeatSec && !paused.get()) {
+                    lastHeartbeatSec = snap.remainingSec
+                    if (snap.remainingSec % 5 == 0 || snap.remainingSec <= 5) {
+                        audioScares.playHeartbeatPulse()
+                    }
+                }
+                if (snap.phase == QuestTimer.Phase.EXPIRED) break
+                delay(200L)
+            }
+            audioScares.setTimerTension(0f)
+        }
+    }
+
+    private fun stopTimer() {
+        timerJob?.cancel()
+        timerJob = null
+        activeTimer = null
+        audioScares.setTimerTension(0f)
+        _uiState.update {
+            it.copy(timerTitle = "", timerRemainingSec = 0, timerTotalSec = 0, timerFormatted = "")
+        }
+    }
+
     private suspend fun runSession(state: GameState) {
         if (state.chapter == 0 && ritualCountdownSeconds > 0) {
             audioScares.playSubtleCue("clock_tick")
@@ -280,6 +392,31 @@ class GameSessionController(
             if (!state.lastNightMemory.isNullOrBlank() && !checkCancelled()) {
                 say(state.lastNightMemory, whisper = true, fear = state.fearLevel)
                 delayQuietly(pauseBetweenLinesMs / 2)
+            }
+            // Телефон чувствует, что его взяли в руки при запуске квеста.
+            if (sensorMonitor.hasAccelerometer && !checkCancelled()) {
+                val pickedUp = sensorMonitor.awaitPickup(6_000L) { msg ->
+                    _uiState.update { it.copy(realityLabel = msg) }
+                }
+                if (!checkCancelled()) {
+                    if (pickedUp) {
+                        audioScares.vibrateShort()
+                        say("Я чувствую ваши руки… Хорошо. Теперь положите меня на видное место — и не выключайте экран.", whisper = true, fear = state.fearLevel)
+                    } else if (state.settings.phoneBaseMode) {
+                        say("Я лежу и жду. Подходите отвечать рядом со мной — из другой комнаты я вас не услышу.", whisper = true, fear = state.fearLevel)
+                    }
+                    _uiState.update { it.copy(realityLabel = "") }
+                }
+            }
+            // Предыстория под сценарий и квартиру, со звуковым сопровождением.
+            if (state.backstoryOpening.isNotBlank() && !checkCancelled()) {
+                val soundId = BackstoryGenerator.generate(
+                    state.scenario, state.tasks.map { it.point }.distinctBy { it.id },
+                    state.players.map { it.name }, kotlin.random.Random(state.seed)
+                ).openingSoundId
+                audioScares.playSubtleCue(soundId)
+                say(state.backstoryOpening, whisper = false, fear = state.fearLevel)
+                delayQuietly(pauseBetweenLinesMs)
             }
             val introLines = state.scenario.script.introLines.ifEmpty {
                 listOf("Вы сами оставили меня на видном месте. Я слышу всех вас: $names.")
@@ -339,10 +476,32 @@ class GameSessionController(
                 }
             }
 
+            // Связность: сцена вытекает из предыдущей и предыстории.
+            if (task.linkLine.isNotBlank() && !checkCancelled()) {
+                say(task.linkLine, whisper = true, fear = state.fearLevel)
+                delayQuietly(pauseBetweenLinesMs / 2)
+            }
+            if (task.act == DramaAct.CLIMAX && !checkCancelled()) {
+                director?.causalCallback()?.let { callback ->
+                    say(callback, whisper = false, fear = state.fearLevel + 1)
+                    delayQuietly(pauseBetweenLinesMs / 2)
+                }
+            }
             // Психологическая уловка Muse: припоминает прошлые ошибки по имени или слегка врёт в narrator_lies.
             maybeWhisperMemoryTaunt(state, targetPlayer)
 
             activeAudioPuzzleRef = task.audioPuzzle
+            _uiState.update {
+                val lux = sensorMonitor.currentLux()
+                it.copy(
+                    realityLabel = buildString {
+                        if (state.settings.phoneBaseMode) append("Телефон-база · ")
+                        if (sensorMonitor.isMoving()) append("телефон в руках · ") else append("телефон лежит · ")
+                        if (lux != null) append(if (lux < 25f) "темно (${lux.toInt()} лк)" else "светло (${lux.toInt()} лк)")
+                        else append("датчика света нет")
+                    }
+                )
+            }
             _uiState.update {
                 it.copy(
                     chapterIndex = state.chapter,
@@ -367,6 +526,8 @@ class GameSessionController(
                     sensorProgressText = "",
                     sensorRevealedText = "",
                     requireWhisper = task.requireWhisper,
+                    storyBeat = task.storyBeat,
+                    activeMechanic = task.mechanic,
                     batteryPercentDisplay = dynBattery
                 )
             }
@@ -381,6 +542,11 @@ class GameSessionController(
                 TaskType.EARPIECE_SECRET -> runEarpieceSecretTask(state, task, targetPlayer)
                 TaskType.SENSOR_TRIAL -> runSensorTrialTask(state, task)
                 TaskType.BLITZ_INTERROGATION -> runBlitzInterrogationTask(state, task, targetPlayer)
+                TaskType.PHOTO_PROOF, TaskType.PHOTO_SWAP, TaskType.MIRROR, TaskType.QR_HUNT,
+                TaskType.KNOCK_RHYTHM, TaskType.FLASH_CODE, TaskType.COMPASS,
+                TaskType.REVERSE_VOICE, TaskType.FAKE_MESSAGE,
+                TaskType.DIAL_CODE, TaskType.PHANTOM_GALLERY ->
+                    runMechanicTask(state, task, targetPlayer)
                 else -> runVoiceTask(state, task, targetPlayer)
             }
             activeAudioPuzzleRef = null
@@ -456,6 +622,7 @@ class GameSessionController(
         val secondHalf = (totalSec - firstHalf).coerceAtLeast(3)
 
         _uiState.update { it.copy(phase = Phase.SILENCE_CHECK, statusLabel = "Тишина ($totalSec сек)…") }
+        startTimer("Тишина", totalSec)
         val quiet1 = voiceEngine.monitorSilence(firstHalf) { rms -> updateMicRms(rms) }
         if (checkCancelled()) return
 
@@ -483,6 +650,7 @@ class GameSessionController(
             triggerScare(state, ScareDirector.Kind.SILENCE)
             say(task.wrongLine, whisper = false, fear = state.fearLevel)
         }
+        stopTimer()
         audioScares.startAmbientForFamily(state.scenario.family)
         delayQuietly(pauseBetweenLinesMs)
     }
@@ -508,6 +676,9 @@ class GameSessionController(
         var wrongCount = 0
         var emptyMicStreak = 0
         var unknownSpeakerRetries = 0
+        var weakHearingStreak = 0
+        val reactedIntents = mutableSetOf<PhraseInterpreter.Intent>()
+        var hintGiven = false
 
         while (attemptsLeft > 0) {
             waitIfPaused()
@@ -553,10 +724,23 @@ class GameSessionController(
             }
 
             if (heard.text.isBlank()) {
+                // Честная слышимость: не притворяемся, что расслышали.
+                val assessment = HearingQuality.assess(heard.peakRms, heard.text, weakHearingStreak)
+                weakHearingStreak++
+                _uiState.update { it.copy(hearingLabel = assessment.labelRu) }
                 attemptsLeft--
-                say("Я почти не слышу… Подойди ближе ко мне и повтори.", whisper = true, fear = state.fearLevel)
+                if (state.settings.phoneBaseMode && assessment.action == HearingQuality.Action.CALL_CLOSER) {
+                    audioScares.playCallPlayers { alpha -> _uiState.update { it.copy(flashAlpha = alpha) } }
+                    say(HearingQuality.callLine(weakHearingStreak - 1), whisper = false, fear = state.fearLevel)
+                } else if (assessment.action == HearingQuality.Action.OFFER_TAP_INPUT) {
+                    say("Я не разбираю слов. Подойдите к телефону — или введите ответ тапом на паузе.", whisper = false, fear = state.fearLevel)
+                } else {
+                    say("Я почти не слышу… Подойди ближе ко мне и повтори.", whisper = true, fear = state.fearLevel)
+                }
                 continue
             }
+            weakHearingStreak = 0
+            _uiState.update { it.copy(hearingLabel = HearingQuality.assess(heard.peakRms, heard.text).labelRu) }
 
             // Контроль шёпота: если задача требует шёпот, а игрок заговорил слишком громко.
             if (task.requireWhisper && heard.peakRms > 0.24f) {
@@ -611,6 +795,35 @@ class GameSessionController(
                 continue
             }
 
+            // Целые фразы: режиссёр реагирует на смысл, а не только на кодовое слово.
+            val interpretation = PhraseInterpreter.interpret(heard.text)
+            lastPlayerPhrase = heard.text
+            lastPlayerPhraseName = activeSpeaker.name
+            if (interpretation.intent == PhraseInterpreter.Intent.HINT_REQUEST && !hintGiven) {
+                hintGiven = true
+                director?.reactToPhrase(state.chapter, activeSpeaker, heard.text, interpretation)
+                say(task.whisperHint.ifBlank { "Ищи то, что кажется лишним." }, whisper = true, fear = state.fearLevel)
+                continue
+            }
+            if (interpretation.intent in setOf(
+                    PhraseInterpreter.Intent.JOKE, PhraseInterpreter.Intent.FEAR,
+                    PhraseInterpreter.Intent.REFUSAL, PhraseInterpreter.Intent.ARGUMENT,
+                    PhraseInterpreter.Intent.DECEPTION, PhraseInterpreter.Intent.DONT_KNOW
+                ) && interpretation.intent !in reactedIntents && interpretation.confidence >= 0.6f
+            ) {
+                reactedIntents += interpretation.intent
+                val reaction = director?.reactToPhrase(state.chapter, activeSpeaker, heard.text, interpretation)
+                if (reaction != null) {
+                    say(reaction, whisper = interpretation.intent == PhraseInterpreter.Intent.FEAR, fear = state.fearLevel)
+                    // Реакция не съедает попытку: игрок ещё должен ответить по заданию,
+                    // кроме отказа — он считается ходом.
+                    if (interpretation.intent == PhraseInterpreter.Intent.REFUSAL) {
+                        attemptsLeft--
+                    }
+                    continue
+                }
+            }
+
             // Обработка выбора вслух.
             if (task.type == TaskType.CHOICE && task.choiceOptions.isNotEmpty()) {
                 val chosen = AnswerMatcher.matchChoice(heard.text, task.choiceOptions)
@@ -640,11 +853,12 @@ class GameSessionController(
                 }
                 TaskType.SEQUENCE -> AnswerMatcher.matchSequence(heard.text, task.expectedSequence)
                 TaskType.RITUAL -> AnswerMatcher.match(heard.text, task.ritualKeywords, listOf("да", "ага", "угу", "все"))
-                else -> AnswerMatcher.match(heard.text, task.expectedAnswers, task.nearAnswers)
+                else -> PhraseInterpreter.matchMeaning(heard.text, task.expectedAnswers, task.nearAnswers)
             }
 
             when (result) {
                 AnswerMatcher.Result.CORRECT -> {
+                    director?.recordOutcome(state.chapter, activeSpeaker, true, heard.text)
                     activeSpeaker.trust += 2
                     state.history += "${activeSpeaker.name}: верно («${heard.text}»)"
                     say(task.correctLine, whisper = false, fear = state.fearLevel)
@@ -656,6 +870,7 @@ class GameSessionController(
                     say(task.nearLine, whisper = true, fear = state.fearLevel)
                 }
                 AnswerMatcher.Result.WRONG -> {
+                    director?.recordOutcome(state.chapter, activeSpeaker, false, heard.text)
                     wrongCount++
                     attemptsLeft--
                     activeSpeaker.mistakes += 1
@@ -729,7 +944,9 @@ class GameSessionController(
                 statusLabel = "Автосброс через 25 секунд…"
             )
         }
+        startTimer("Входящий звонок", 25)
         val accepted = withTimeoutOrNull(25_000L) { def.await() } ?: false
+        stopTimer()
         callChoiceDeferred = null
         if (checkCancelled()) return
 
@@ -949,6 +1166,7 @@ class GameSessionController(
         }
         say(sensor.instruction, whisper = false, fear = state.fearLevel)
         if (checkCancelled()) return
+        startTimer(sensor.kind.titleRu, task.timeLimitSec.coerceAtLeast(sensor.durationSec))
 
         val manual = CompletableDeferred<Boolean>()
         sensorManualDeferred = manual
@@ -975,6 +1193,7 @@ class GameSessionController(
             sJob.cancel()
         }
         sensorManualDeferred = null
+        stopTimer()
         if (checkCancelled()) return
 
         if (sensor.kind == SensorTrialKind.LIGHT_REVEAL && sensor.revealedText.isNotBlank()) {
@@ -990,6 +1209,173 @@ class GameSessionController(
             triggerScare(state, ScareDirector.Kind.SILENCE)
             say(sensor.failLine, whisper = false, fear = state.fearLevel)
         }
+    }
+
+
+    /**
+     * Сцены механик 2.1.0. Каждая честно проверяется офлайн и ограничена
+     * видимым таймером; у каждой есть запасной путь (голос/тап), чтобы игра
+     * не вставала, если камера/датчик/вспышка недоступны.
+     */
+    private suspend fun runMechanicTask(state: GameState, task: QuestTask, targetPlayer: Player?) {
+        val data = task.mechanic ?: com.questhorror.model.MechanicData()
+        _uiState.update {
+            it.copy(
+                phase = Phase.MECHANIC,
+                activeMechanic = data,
+                statusLabel = task.type.titleRu,
+                knockBeatsHeard = 0,
+                knockBeatsTotal = data.knockGapsMs.size + 1,
+                compassAvailable = sensorMonitor.hasCompass,
+                fakeMessageSender = "",
+                fakeMessageText = ""
+            )
+        }
+        say(task.prompt, whisper = false, fear = state.fearLevel)
+        if (task.type == TaskType.DIAL_CODE && data.code.length == 3 && !checkCancelled()) {
+            val digits = data.code.map { it.digitToInt() }
+            say(
+                "Подсказки квартиры: первая цифра — ${if (digits[0] % 2 == 0) "чётная" else "нечётная"}. " +
+                    "Сумма всех трёх — ${digits.sum()}. Последняя — ${if (digits[2] > digits[0]) "больше первой" else "не больше первой"}.",
+                whisper = true, fear = state.fearLevel
+            )
+        }
+        if (checkCancelled()) return
+        startTimer(task.type.titleRu, task.timeLimitSec)
+
+        var success = false
+        try {
+            success = when (task.type) {
+                TaskType.KNOCK_RHYTHM -> {
+                    audioScares.pauseAmbientForSilence()
+                    audioScares.playKnockPattern(data.knockGapsMs)
+                    say("Теперь вы. Стучите по столу рядом со мной.", whisper = true, fear = state.fearLevel)
+                    val gaps = sensorMonitor.listenKnocks(data.knockGapsMs.size + 1, 25_000L) { beats ->
+                        _uiState.update { it.copy(knockBeatsHeard = beats) }
+                    }
+                    audioScares.startAmbientForFamily(state.scenario.family)
+                    if (gaps.isEmpty()) {
+                        // Датчик не услышал стуки — честный голосовой запасной путь.
+                        say("Я не услышала стуков. Назовите вслух, сколько ударов было.", whisper = true, fear = state.fearLevel)
+                        val heard = awaitAnswer()
+                        AnswerMatcher.extractNumber(heard.text) == data.knockGapsMs.size + 1
+                    } else {
+                        MechanicsBank.matchKnockRhythm(data.knockGapsMs, gaps)
+                    }
+                }
+                TaskType.FLASH_CODE -> {
+                    val lux = sensorMonitor.currentLux()
+                    if (lux != null && lux > 80f) {
+                        say("Слишком светло: код вспышки не будет виден. Выключите свет — я подожду.", whisper = true, fear = state.fearLevel)
+                        delayQuietly(4000L)
+                    }
+                    val blinked = torchBlink?.invoke(data.code) ?: false
+                    if (!blinked) {
+                        // Нет вспышки — честно говорим и моргаем экраном (UI слушает flashAlpha).
+                        say("Вспышки у этого телефона нет. Смотрите на экран: я проморгаю код им.", whisper = true, fear = state.fearLevel)
+                        for ((on, ms) in MechanicsBank.flashSequence(data.code)) {
+                            _uiState.update { it.copy(flashAlpha = if (on) 0.85f else 0f) }
+                            delayQuietly(ms)
+                        }
+                        _uiState.update { it.copy(flashAlpha = 0f) }
+                    }
+                    say("Назовите код вслух, цифрами.", whisper = false, fear = state.fearLevel)
+                    val heard = awaitAnswer()
+                    val digits = heard.text.filter { it.isDigit() }.ifBlank {
+                        AnswerMatcher.extractNumber(heard.text)?.toString() ?: ""
+                    }
+                    digits == data.code || AnswerMatcher.matchDigitsCode(heard.text, data.code) == AnswerMatcher.Result.CORRECT
+                }
+                TaskType.REVERSE_VOICE -> {
+                    narrator.speakReversed(data.reversePhrase, fearLevel = state.fearLevel)
+                    delayQuietly(600L)
+                    say("Повторите эту фразу правильно.", whisper = true, fear = state.fearLevel)
+                    val heard = awaitAnswer()
+                    MechanicsBank.matchReverse(heard.text, data.reversePhrase) != AnswerMatcher.Result.WRONG
+                }
+                TaskType.FAKE_MESSAGE -> {
+                    val phrase = lastPlayerPhrase.ifBlank { "мы уже здесь" }
+                    val sender = if (lastPlayerPhraseName.isNotBlank()) lastPlayerPhraseName else "Неизвестный"
+                    _uiState.update {
+                        it.copy(
+                            fakeMessageSender = sender,
+                            fakeMessageText = "«$phrase» — ты правда так говорил? Я записала."
+                        )
+                    }
+                    audioScares.playRingPulse()
+                    say("Сообщение от «$sender». Но $sender стоит рядом с вами. Кто мог это написать?", whisper = false, fear = state.fearLevel)
+                    val heard = awaitAnswer()
+                    heard.text.isNotBlank()
+                }
+                TaskType.COMPASS -> {
+                    if (!sensorMonitor.hasCompass) {
+                        say("Компаса у этого телефона нет. Идите в «${task.point.room}» и скажите «здесь», когда дойдёте.", whisper = true, fear = state.fearLevel)
+                    }
+                    val def = CompletableDeferred<Boolean>()
+                    mechanicDeferred = def
+                    var reached = false
+                    val deadline = System.currentTimeMillis() + task.timeLimitSec.coerceAtLeast(60) * 1000L
+                    while (System.currentTimeMillis() < deadline && !checkCancelled() && !def.isCompleted) {
+                        val azimuth = sensorMonitor.currentAzimuthDeg()
+                        if (azimuth != null) {
+                            val err = MechanicsBank.compassErrorDeg(azimuth, data.compassBearingDeg, data.compassLies)
+                            _uiState.update { it.copy(compassErrorDeg = err, compassAvailable = true) }
+                            if (MechanicsBank.compassReached(azimuth, data.compassBearingDeg, data.compassLies)) {
+                                reached = true
+                                break
+                            }
+                        }
+                        delay(200L)
+                    }
+                    success = reached || (def.isCompleted && def.await())
+                    mechanicDeferred = null
+                    if (data.compassLies && success) {
+                        say("Стрелка врала. Вы всё равно дошли — квартира это оценила.", whisper = true, fear = state.fearLevel)
+                    }
+                    success
+                }
+                TaskType.PHOTO_PROOF, TaskType.PHOTO_SWAP, TaskType.QR_HUNT, TaskType.MIRROR,
+                TaskType.DIAL_CODE, TaskType.PHANTOM_GALLERY -> {
+                    val def = CompletableDeferred<Boolean>()
+                    mechanicDeferred = def
+                    val voiceJob = sessionScope?.launch {
+                        // Голосовой запасной путь: код вслух / «готово» от ведущего.
+                        val heard = awaitAnswer()
+                        if (!def.isCompleted) {
+                            val ok = when (task.type) {
+                                TaskType.QR_HUNT, TaskType.DIAL_CODE, TaskType.PHANTOM_GALLERY ->
+                                    heard.text.filter { it.isDigit() } == data.code
+                                TaskType.PHOTO_SWAP ->
+                                    PhraseInterpreter.matchMeaning(heard.text, data.swapExpected, emptyList()) == AnswerMatcher.Result.CORRECT
+                                else -> AnswerMatcher.normalize(heard.text).let {
+                                    it.contains("готов") || it.contains("сделал") || it.contains("сфотограф")
+                                }
+                            }
+                            def.complete(ok)
+                        }
+                    }
+                    val result = withTimeoutOrNull(task.timeLimitSec.coerceAtLeast(60) * 1000L) { def.await() } ?: false
+                    voiceJob?.cancel()
+                    mechanicDeferred = null
+                    result
+                }
+                else -> false
+            }
+        } finally {
+            stopTimer()
+            _uiState.update { it.copy(flashAlpha = 0f) }
+        }
+        if (checkCancelled()) return
+        director?.recordOutcome(state.chapter, targetPlayer, success, task.title)
+        if (success) {
+            state.players.forEach { it.trust += 1 }
+            say(task.correctLine, whisper = false, fear = state.fearLevel)
+        } else {
+            state.fearLevel = (state.fearLevel + 1).coerceAtMost(10)
+            triggerScare(state, ScareDirector.Kind.MISTAKE)
+            say(task.wrongLine, whisper = false, fear = state.fearLevel)
+        }
+        delayQuietly(pauseBetweenLinesMs)
     }
 
     private suspend fun runBlitzInterrogationTask(state: GameState, task: QuestTask, targetPlayer: Player?) {
@@ -1054,7 +1440,7 @@ class GameSessionController(
             val p = _uiState.value.phase
             if (p == Phase.SILENCE_CHECK || p == Phase.FOUND_PHONE_ENTRY ||
                 p == Phase.EARPIECE_SECRET || p == Phase.SENSOR_TRIAL ||
-                p == Phase.AUDIO_PUZZLE || p == Phase.INCOMING_CALL
+                p == Phase.AUDIO_PUZZLE || p == Phase.INCOMING_CALL || p == Phase.MECHANIC
             ) continue
             triggerScare(state, ScareDirector.Kind.RANDOM_TIME)
         }
@@ -1085,7 +1471,7 @@ class GameSessionController(
                 phase = if (it.isCompleted) Phase.FINALE
                 else if (it.phase == Phase.PIN_CRACK || it.phase == Phase.CHAT_DETECTIVE || it.phase == Phase.AUDIO_PUZZLE ||
                     it.phase == Phase.EARPIECE_SECRET || it.phase == Phase.SENSOR_TRIAL || it.phase == Phase.INCOMING_CALL ||
-                    it.phase == Phase.BLITZ_INTERROGATION
+                    it.phase == Phase.BLITZ_INTERROGATION || it.phase == Phase.MECHANIC
                 ) it.phase else Phase.NARRATING,
                 lastLine = text,
                 statusLabel = if (it.isCompleted) "Партия завершена"

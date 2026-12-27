@@ -3,6 +3,8 @@ package com.questhorror.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,9 @@ fun GameScreen(
     onReplayAudioPuzzle: () -> Unit = {},
     onConfirmEarpieceManual: () -> Unit = {},
     onConfirmSensorManual: () -> Unit = {},
+    onPhotoResult: (Float, Long) -> Unit = { _, _ -> },
+    onQrCode: (String) -> Unit = {},
+    onConfirmMechanic: (Boolean) -> Unit = {},
     onPause: () -> Unit,
     onResume: () -> Unit,
     onEmergencyStop: () -> Unit,
@@ -151,9 +156,14 @@ fun GameScreen(
             }
 
             // Центр: тёмный экран блокировки найденного телефона или зрачок Muse.
+            // weight + прокрутка: на маленьком экране и в ландшафте центр сжимается
+            // и скроллится, а таймер/субтитры/док никогда не перекрывают друг друга.
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
             ) {
                 if (ui.phase == GameSessionController.Phase.FOUND_PHONE_ENTRY) {
                     Text(
@@ -235,6 +245,13 @@ fun GameScreen(
                     EarpieceSecretOverlay(ui = ui, onConfirmEarpieceManual = onConfirmEarpieceManual)
                 } else if (ui.phase == GameSessionController.Phase.SENSOR_TRIAL) {
                     SensorTrialOverlay(ui = ui, onConfirmSensorManual = onConfirmSensorManual)
+                } else if (ui.phase == GameSessionController.Phase.MECHANIC) {
+                    MechanicOverlay(
+                        ui = ui,
+                        onPhotoResult = onPhotoResult,
+                        onQrCode = onQrCode,
+                        onConfirmMechanic = onConfirmMechanic
+                    )
                 } else {
                     MuseEclipseCanvas(
                         rms = ui.micRms,
@@ -292,20 +309,49 @@ fun GameScreen(
                         )
                     }
 
-                    if (showTextHint && ui.lastLine.isNotBlank()) {
+                    if ((ui.subtitlesAlways || showTextHint) && ui.lastLine.isNotBlank()) {
                         Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = ui.lastLine,
-                            color = HorrorColors.Bone.copy(alpha = 0.66f),
+                            color = HorrorColors.Bone.copy(alpha = 0.92f),
                             fontFamily = FontFamily.Serif,
-                            fontSize = 14.sp,
+                            fontSize = 19.sp,
                             textAlign = TextAlign.Center,
-                            lineHeight = 22.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                            lineHeight = 27.sp,
+                            modifier = Modifier
+                                .background(HorrorColors.Obsidian.copy(alpha = 0.72f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         )
                     }
                 }
             }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                QuestTimerRing(ui = ui)
+                if (ui.hearingLabel.isNotBlank() || ui.realityLabel.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = listOf(ui.hearingLabel, ui.realityLabel)
+                            .filter { it.isNotBlank() }.joinToString(" · "),
+                        color = HorrorColors.Ash.copy(alpha = 0.85f),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (ui.backstoryTitle.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "«${ui.backstoryTitle}»",
+                        color = HorrorColors.Ash.copy(alpha = 0.55f),
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
+            // Док приложений найденного телефона: текущее приложение подсвечено режиссёром.
+            PhoneDock(ui = ui)
 
             // Едва заметные кнопки у нижнего края.
             Row(
@@ -429,5 +475,93 @@ fun GameScreen(
                 }
             )
         }
+    }
+}
+
+/**
+ * ОС найденного телефона: статус-строка и док приложений.
+ * Подсветка следует за состоянием режиссёра (фаза/тип сцены), а не живёт своей жизнью:
+ * набор номера, галерея, сообщения и камера — носители задач, а не декорация.
+ */
+@Composable
+private fun PhoneDock(ui: GameSessionController.GameUiState) {
+    val activeApp = when {
+        ui.phase == GameSessionController.Phase.INCOMING_CALL ||
+            ui.currentTaskType == com.questhorror.model.TaskType.DIAL_CODE -> "Телефон"
+        ui.phase == GameSessionController.Phase.CHAT_DETECTIVE ||
+            ui.currentTaskType == com.questhorror.model.TaskType.FAKE_MESSAGE -> "Сообщения"
+        ui.currentTaskType == com.questhorror.model.TaskType.PHANTOM_GALLERY -> "Галерея"
+        ui.currentTaskType in setOf(
+            com.questhorror.model.TaskType.PHOTO_PROOF,
+            com.questhorror.model.TaskType.PHOTO_SWAP,
+            com.questhorror.model.TaskType.QR_HUNT,
+            com.questhorror.model.TaskType.MIRROR
+        ) -> "Камера"
+        ui.phase == GameSessionController.Phase.PIN_CRACK -> "Заметки"
+        ui.phase == GameSessionController.Phase.AUDIO_PUZZLE -> "Диктофон"
+        else -> "Muse"
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = ui.foundPhoneHook.lockTime,
+                color = HorrorColors.Ash.copy(alpha = 0.8f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp
+            )
+            Text(
+                text = "НЕТ СЕТИ · ${ui.batteryPercentDisplay}%",
+                color = if (ui.batteryPercentDisplay <= 5) HorrorColors.BloodBright
+                else HorrorColors.Ash.copy(alpha = 0.8f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(HorrorColors.Obsidian.copy(alpha = 0.85f))
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            listOf("Телефон", "Сообщения", "Галерея", "Камера", "Muse").forEach { app ->
+                val active = app == activeApp
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .background(
+                                if (active) HorrorColors.Blood.copy(alpha = 0.85f)
+                                else HorrorColors.Panel
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = app.take(1),
+                            color = HorrorColors.Bone,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 18.sp
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = app,
+                        color = if (active) HorrorColors.Bone else HorrorColors.Ash.copy(alpha = 0.7f),
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .size(width = 120.dp, height = 4.dp)
+                .background(HorrorColors.Ash.copy(alpha = 0.5f))
+        )
     }
 }

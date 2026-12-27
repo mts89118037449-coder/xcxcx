@@ -22,7 +22,7 @@ class QuestGeneratorTest {
     )
 
     @Test
-    fun generatesAll60ScenariosFullNight16ScenesWithoutDuplicates() {
+    fun generatesAll120ScenariosFullNight16ScenesWithoutDuplicates() {
         val scenarios = loadRepoScenarios()
         val points = LocalStorage.defaultSafePoints()
         var deductionGenerated = 0
@@ -70,14 +70,17 @@ class QuestGeneratorTest {
     }
 
     @Test
-    fun antiRepeatExcludesPreviouslyUsedIdsAndLongMarathonHas22Scenes() {
+    fun antiRepeatExcludesPreviouslyUsedIdsAndLongNightFitsRandomBudget() {
         val scenarios = loadRepoScenarios()
         val points = LocalStorage.defaultSafePoints()
         val p1 = listOf(Player("1", "Данил"), Player("2", "Аня"))
         val firstRun = QuestGenerator(seed = 11L).generate(
             scenarios, p1, points, PartySettings(duration = QuestDuration.LONG, scenarioId = "extra_player")
         )
-        assertEquals(22, firstRun.tasks.size)
+        // Случайные 60–90 минут: число сцен следует из бюджета seed, а не фиксировано.
+        val expectedScenes = com.questhorror.engine.DurationPlanner.sceneCountFor(QuestDuration.LONG, 11L)
+        assertEquals(expectedScenes, firstRun.tasks.size)
+        assertTrue(com.questhorror.engine.DurationPlanner.fitsBudget(firstRun.tasks.map { it.type }, QuestDuration.LONG, 11L))
         val usedFirst = firstRun.usedContentIds.toSet()
         assertEquals(usedFirst.size, firstRun.usedContentIds.size)
 

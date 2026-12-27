@@ -24,6 +24,12 @@ import kotlin.coroutines.resume
 
 interface NarratorEngine {
     suspend fun speak(text: String, whisper: Boolean = false, fearLevel: Int = 0, earpiece: Boolean = false)
+    /** Персона голоса под сценарий (высота/темп от режиссёра). */
+    fun setPersona(pitch: Float, rate: Float) {}
+    /** Фраза наоборот: реальный реверс синтезированной записи, пониженный тон. */
+    suspend fun speakReversed(text: String, fearLevel: Int = 0) {
+        speak(text.reversed(), whisper = true, fearLevel = fearLevel)
+    }
     suspend fun prefetch(text: String, whisper: Boolean = false, fearLevel: Int = 0) {}
     fun stopImmediately()
     fun updateVolumeLimit(percent: Int)
@@ -43,6 +49,8 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
     private val stopped = AtomicBoolean(false)
     @Volatile private var volumeLimitPercent: Int = 85
     @Volatile private var activeTrack: AudioTrack? = null
+    @Volatile private var personaPitch: Float = 1f
+    @Volatile private var personaRate: Float = 1f
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private val focusRequest: AudioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -171,6 +179,25 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
         }
     }
 
+    override fun setPersona(pitch: Float, rate: Float) {
+        personaPitch = pitch.coerceIn(0.7f, 1.3f)
+        personaRate = rate.coerceIn(0.7f, 1.2f)
+        synchronized(pcmCache) { pcmCache.clear() }
+    }
+
+    override suspend fun speakReversed(text: String, fearLevel: Int) {
+        if (text.isBlank()) return
+        stopped.set(false)
+        val clip = renderClip(text, whisper = false, fearLevel = fearLevel)
+        if (clip == null) {
+            speak(text.reversed(), whisper = true, fearLevel = fearLevel)
+            return
+        }
+        // Настоящий реверс записи + понижение тона скоростью воспроизведения.
+        val reversed = clip.samples.reversedArray()
+        playPcm(reversed, (clip.sampleRate * 0.82f).toInt().coerceAtLeast(8000), earpiece = false)
+    }
+
     private suspend fun renderClip(text: String, whisper: Boolean, fearLevel: Int): MuseVoiceDsp.WavPcm? {
         val engine = tts ?: return null
         val tempWav = File(context.cacheDir, "muse_${UUID.randomUUID()}.wav")
@@ -196,8 +223,8 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
     private suspend fun synthesizeToWav(engine: TextToSpeech, text: String, outFile: File, whisper: Boolean): Boolean =
         suspendCancellableCoroutine { cont ->
             val utteranceId = "utt_${UUID.randomUUID()}"
-            engine.setPitch(if (whisper) 0.98f else 0.94f)
-            engine.setSpeechRate(if (whisper) 0.82f else 0.87f)
+            engine.setPitch((if (whisper) 0.98f else 0.94f) * personaPitch)
+            engine.setSpeechRate((if (whisper) 0.82f else 0.87f) * personaRate)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
                 override fun onDone(id: String?) { if (id == utteranceId && cont.isActive) cont.resume(true) }
@@ -214,8 +241,8 @@ class MuseNarrator(private val context: Context) : NarratorEngine {
     private suspend fun speakDirectFallback(engine: TextToSpeech, text: String, whisper: Boolean) =
         suspendCancellableCoroutine<Unit> { cont ->
             val utteranceId = "fb_${UUID.randomUUID()}"
-            engine.setPitch(if (whisper) 0.97f else 0.92f)
-            engine.setSpeechRate(if (whisper) 0.82f else 0.87f)
+            engine.setPitch((if (whisper) 0.97f else 0.92f) * personaPitch)
+            engine.setSpeechRate((if (whisper) 0.82f else 0.87f) * personaRate)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(id: String?) {}
                 override fun onDone(id: String?) { if (id == utteranceId && cont.isActive) cont.resume(Unit) }

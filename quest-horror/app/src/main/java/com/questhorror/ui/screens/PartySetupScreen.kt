@@ -163,6 +163,12 @@ fun PartySetupScreen(
                 ToggleLine("Вибрация при скримерах", settings.vibrationEnabled) {
                     onSettingsChange(settings.copy(vibrationEnabled = it))
                 }
+                ToggleLine("Телефон-база (лежит в одном месте, зовёт игроков)", settings.phoneBaseMode) {
+                    onSettingsChange(settings.copy(phoneBaseMode = it))
+                }
+                ToggleLine("Субтитры реплик всегда на экране", settings.subtitlesAlways) {
+                    onSettingsChange(settings.copy(subtitlesAlways = it))
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(

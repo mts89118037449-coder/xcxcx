@@ -52,9 +52,13 @@ class AdditionalCoverageTest {
         Role.entries.forEach { assertTrue(it.titleRu.isNotBlank()); assertTrue(it.shortNote.isNotBlank()) }
     }
     @Test fun durationsMapToCorrectTaskCounts() {
-        assertEquals(10, QuestDuration.SHORT.taskCount)
+        // Режимы Danil 2.1.0: 15 / 30 / 60 / случайные 60–90 минут.
+        assertEquals(4, QuestDuration.SHORT.taskCount)
+        assertEquals(8, QuestDuration.HALF_HOUR.taskCount)
         assertEquals(16, QuestDuration.NORMAL.taskCount)
-        assertEquals(22, QuestDuration.LONG.taskCount)
+        assertEquals(15, QuestDuration.SHORT.targetMinutes)
+        assertEquals(30, QuestDuration.HALF_HOUR.targetMinutes)
+        assertEquals(60, QuestDuration.NORMAL.targetMinutes)
     }
     @Test fun finaleCalculatorHandlesAllThreeOutcomePaths() {
         val sc = loadScenarios().first { it.id == "extra_player" }
@@ -98,7 +102,7 @@ class AdditionalCoverageTest {
         assertTrue(ObjectRiddleBank.doesNotSpoil(r, pt.place))
     }
     @Test fun allTaskTypesAreSupportedInEnum() {
-        assertEquals(16, TaskType.entries.size)
+        assertEquals(27, TaskType.entries.size)
     }
 
     @Test fun deductionRiddleBankHas80UniqueRiddlesAndAllMatchCanonicalAnswers() {

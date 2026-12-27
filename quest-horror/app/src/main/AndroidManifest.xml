@@ -9,12 +9,19 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Переключение на разговорный динамик в режиме «Шёпот на ухо» -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <!-- Камера: фото-доказательство, фото с подменой, QR-карточки, зеркало (запрашивается перед механикой) -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Вспышка-фонарик для фонарик-кода и зова игроков -->
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
 
     <!-- Все датчики и микрофон помечены как необязательные, чтобы установщик не отсекал устройства -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.proximity" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.light" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+    <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
 
     <!-- Обязательно для Android 11–15: обнаружение системного TTS и SpeechRecognizer -->
     <queries>
@@ -35,7 +42,7 @@
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"
-            android:screenOrientation="portrait">
+            android:screenOrientation="fullSensor">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

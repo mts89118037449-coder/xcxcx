@@ -28,6 +28,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.questhorror.data.LocalStorage
+import com.questhorror.device.DeviceTorch
+import com.questhorror.engine.MechanicsBank
 import com.questhorror.data.ScenarioRepository
 import com.questhorror.engine.GameSessionController
 import com.questhorror.engine.QuestGenerator
@@ -71,6 +73,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var audioScares: HorrorAudioController
     private lateinit var sensorMonitor: HorrorSensorController
     private lateinit var controller: GameSessionController
+    private lateinit var torch: DeviceTorch
 
     private val micPermissionFlow = MutableStateFlow(false)
     private var pendingMicAction: (() -> Unit)? = null
@@ -88,6 +91,7 @@ class MainActivity : ComponentActivity() {
         narrator = MuseNarrator(this)
         audioScares = HorrorAudioController(this)
         sensorMonitor = HorrorSensorController(this)
+        torch = DeviceTorch(this)
         refreshMicPermission()
 
         controller = GameSessionController(
@@ -104,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 storage.addPartyRecord(record)
             }
         )
+        controller.torchBlink = { code -> torch.blinkCode(code, MechanicsBank.flashSequence(code)) }
         voiceEngine.onRmsChanged = { controller.updateMicRms(it) }
         voiceEngine.onPartialText = { controller.updatePartialText(it) }
 
@@ -375,6 +380,9 @@ class MainActivity : ComponentActivity() {
                             onReplayAudioPuzzle = { controller.replayAudioPuzzle(scope) },
                             onConfirmEarpieceManual = { controller.confirmEarpieceManual() },
                             onConfirmSensorManual = { controller.confirmSensorManual() },
+                            onPhotoResult = { luma, age -> controller.submitPhotoResult(luma, age) },
+                            onQrCode = { code -> controller.submitQrCode(code) },
+                            onConfirmMechanic = { ok -> controller.confirmMechanic(ok) },
                             onPause = { controller.pause() },
                             onResume = { controller.resume() },
                             onEmergencyStop = { controller.emergencyStop(notify = true) },

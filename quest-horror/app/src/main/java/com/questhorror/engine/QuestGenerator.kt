@@ -61,7 +61,8 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
         require(players.isNotEmpty()) { "Нет игроков" }
         require(points.isNotEmpty()) { "Ведущий не отметил точки квартиры" }
 
-        val targetCount = (taskCountOverride ?: settings.duration.taskCount).coerceAtLeast(1)
+        // Длительность реально укладывается в бюджет минут (15/30/60/случайные 60–90).
+        val targetCount = (taskCountOverride ?: DurationPlanner.sceneCountFor(settings.duration, seed)).coerceAtLeast(1)
 
         val scenario = when {
             settings.scenarioId != null -> scenarios.firstOrNull { it.id == settings.scenarioId } ?: scenarios.random(random)
@@ -99,7 +100,11 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
             val chosenType = if (plannedSequence != null) {
                 plannedSequence[index]
             } else {
-                val allowedTypes = scenario.taskTypes.filter { isSafeForPoint(it, point) }
+                val mechanicPool = listOf(
+                    TaskType.PHOTO_PROOF, TaskType.KNOCK_RHYTHM, TaskType.FLASH_CODE,
+                    TaskType.MIRROR, TaskType.REVERSE_VOICE, TaskType.QR_HUNT
+                )
+                val allowedTypes = (scenario.taskTypes + mechanicPool).filter { isSafeForPoint(it, point) }
                     .ifEmpty { listOf(TaskType.RIDDLE, TaskType.FIND, TaskType.SILENCE) }
                 pickTypeForStepCompact(
                     index = index,
@@ -145,12 +150,44 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
             tasks += task
         }
 
+        // Связность: каждая сцена вытекает из предыстории и предыдущей сцены.
+        val backstory = BackstoryGenerator.generate(scenario, points, players.map { it.name }, random)
+        val linkedTasks = tasks.mapIndexed { index, task ->
+            val beat = when {
+                index == 0 -> "завязка: " + backstory.title
+                index == tasks.lastIndex -> "развязка истории «" + backstory.title + "»"
+                task.act == DramaAct.FALSE_FINALE -> "ложный финал: квартира притворяется тихой"
+                task.act == DramaAct.CLIMAX -> "кульминация: следствие всех прошлых ходов"
+                else -> "следствие предыдущей сцены в «" + tasks[index - 1].point.room + "»"
+            }
+            val link = when {
+                index == 0 -> ""
+                index % 4 == 3 && backstory.layers.isNotEmpty() ->
+                    backstory.layers[(index / 4).coerceAtMost(backstory.layers.lastIndex)]
+                else -> "После «" + tasks[index - 1].title + "» квартира изменилась. Теперь — «" + task.point.room + "»."
+            }
+            task.copy(
+                storyBeat = beat,
+                linkLine = link,
+                timeLimitSec = if (task.timeLimitSec > 0) task.timeLimitSec else when (task.type) {
+                    TaskType.SILENCE -> task.silenceDurationSec.coerceAtLeast(6)
+                    TaskType.INCOMING_CALL -> 25
+                    TaskType.SENSOR_TRIAL -> (task.sensorData?.durationSec ?: 20) + 15
+                    TaskType.EARPIECE_SECRET -> 60
+                    else -> 0
+                }
+            )
+        }
+
         return GameState(
             seed = seed,
             scenario = scenario,
             players = players,
-            tasks = tasks,
+            tasks = linkedTasks,
             settings = settings,
+            backstoryTitle = backstory.title,
+            backstoryOpening = backstory.opening,
+            backstoryLayers = backstory.layers.toMutableList(),
             fearLevel = when {
                 settings.teenSafeMode -> 0
                 settings.scareLevel == ScareLevel.HARD -> 2
@@ -166,7 +203,10 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
         TaskType.PIN_CRACK, TaskType.CHAT_DETECTIVE, TaskType.RIDDLE -> InteractionChannel.SCREEN_LOGIC
         TaskType.FIND, TaskType.BRING, TaskType.RITUAL -> InteractionChannel.ROOM_MOVE
         TaskType.AUDIO_PUZZLE, TaskType.COUNT, TaskType.SILENCE, TaskType.SEQUENCE -> InteractionChannel.AUDIO_MIC
-        TaskType.INCOMING_CALL, TaskType.SENSOR_TRIAL -> InteractionChannel.PHONE_LIVE
+        TaskType.INCOMING_CALL, TaskType.SENSOR_TRIAL, TaskType.MIRROR, TaskType.FLASH_CODE,
+        TaskType.COMPASS, TaskType.FAKE_MESSAGE, TaskType.DIAL_CODE, TaskType.PHANTOM_GALLERY -> InteractionChannel.PHONE_LIVE
+        TaskType.PHOTO_PROOF, TaskType.PHOTO_SWAP, TaskType.QR_HUNT -> InteractionChannel.ROOM_MOVE
+        TaskType.KNOCK_RHYTHM, TaskType.REVERSE_VOICE -> InteractionChannel.AUDIO_MIC
         TaskType.EARPIECE_SECRET, TaskType.BLITZ_INTERROGATION, TaskType.CHOICE, TaskType.PERSONAL -> InteractionChannel.SOCIAL_VOICE
     }
 
@@ -178,9 +218,9 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
             total <= 10 -> mutableListOf(
                 TaskType.PIN_CRACK,
                 TaskType.FIND,
-                TaskType.AUDIO_PUZZLE,
+                TaskType.PHOTO_PROOF,
                 TaskType.EARPIECE_SECRET,
-                TaskType.CHAT_DETECTIVE,
+                TaskType.KNOCK_RHYTHM,
                 TaskType.SENSOR_TRIAL,
                 TaskType.INCOMING_CALL,
                 TaskType.SILENCE,
@@ -197,12 +237,12 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
                 TaskType.CHAT_DETECTIVE,
                 TaskType.SENSOR_TRIAL,
                 TaskType.PERSONAL,
-                TaskType.COUNT,
+                TaskType.PHOTO_SWAP,
                 TaskType.BLITZ_INTERROGATION,
                 TaskType.SILENCE,
-                TaskType.CHAT_DETECTIVE,
-                TaskType.PIN_CRACK,
-                TaskType.AUDIO_PUZZLE,
+                TaskType.QR_HUNT,
+                TaskType.DIAL_CODE,
+                TaskType.REVERSE_VOICE,
                 TaskType.CHOICE
             )
             else -> mutableListOf(
@@ -221,11 +261,11 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
                 TaskType.BLITZ_INTERROGATION,
                 TaskType.AUDIO_PUZZLE,
                 TaskType.SILENCE,
-                TaskType.CHAT_DETECTIVE,
+                TaskType.COMPASS,
                 TaskType.INCOMING_CALL,
-                TaskType.PIN_CRACK,
+                TaskType.PHANTOM_GALLERY,
                 TaskType.SENSOR_TRIAL,
-                TaskType.SEQUENCE,
+                TaskType.FAKE_MESSAGE,
                 TaskType.RIDDLE,
                 TaskType.CHOICE
             )
@@ -346,10 +386,13 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
         if (type in listOf(
                 TaskType.SILENCE, TaskType.CHOICE, TaskType.PIN_CRACK,
                 TaskType.INCOMING_CALL, TaskType.CHAT_DETECTIVE,
-                TaskType.AUDIO_PUZZLE, TaskType.SENSOR_TRIAL
+                TaskType.AUDIO_PUZZLE, TaskType.SENSOR_TRIAL, TaskType.PHOTO_PROOF,
+                TaskType.PHOTO_SWAP, TaskType.QR_HUNT, TaskType.KNOCK_RHYTHM,
+                TaskType.FLASH_CODE, TaskType.COMPASS, TaskType.FAKE_MESSAGE
             )
         ) return null
-        if (type == TaskType.PERSONAL || type == TaskType.EARPIECE_SECRET || type == TaskType.BLITZ_INTERROGATION) {
+        if (type == TaskType.PERSONAL || type == TaskType.EARPIECE_SECRET || type == TaskType.BLITZ_INTERROGATION ||
+            type == TaskType.MIRROR || type == TaskType.REVERSE_VOICE) {
             val prioritized = players.filter { it.role == Role.SUSPECT || it.role == Role.MARKED || it.role == Role.LIAR }
             return if (prioritized.isNotEmpty()) prioritized.random(random)
             else players[stepIndex % players.size]
@@ -518,6 +561,46 @@ class QuestGenerator(private val seed: Long = System.currentTimeMillis()) {
                     phoneArtifactLabel = "ДЕТЕКТОР ПАУЗ · $pName",
                     contentId = bid,
                     blitzQuestions = questions
+                )
+            }
+            TaskType.PHOTO_PROOF, TaskType.PHOTO_SWAP, TaskType.MIRROR, TaskType.QR_HUNT,
+            TaskType.KNOCK_RHYTHM, TaskType.FLASH_CODE, TaskType.COMPASS,
+            TaskType.REVERSE_VOICE, TaskType.FAKE_MESSAGE,
+            TaskType.DIAL_CODE, TaskType.PHANTOM_GALLERY -> {
+                val data = MechanicsBank.buildData(type, point, random)
+                val pName = targetPlayer?.name ?: otherPlayer.name
+                return QuestTask(
+                    point = point,
+                    type = type,
+                    targetPlayerId = targetPlayer?.id,
+                    expectedAnswers = when (type) {
+                        TaskType.QR_HUNT, TaskType.FLASH_CODE, TaskType.DIAL_CODE,
+                        TaskType.PHANTOM_GALLERY -> listOf(data.code)
+                        TaskType.PHOTO_SWAP -> data.swapExpected
+                        TaskType.REVERSE_VOICE -> listOf(data.reversePhrase)
+                        TaskType.COMPASS -> listOf("здесь", "тут", "на месте", "пришли")
+                        else -> emptyList()
+                    },
+                    nearAnswers = emptyList(),
+                    act = act,
+                    title = type.titleRu + ": " + point.room,
+                    prompt = MechanicsBank.promptFor(type, point, data, pName),
+                    whisperHint = when (type) {
+                        TaskType.QR_HUNT -> "Код можно назвать вслух, если камера не видит карточку."
+                        TaskType.FLASH_CODE -> "Считайте вспышки группами: цифра, пауза, цифра."
+                                                TaskType.COMPASS -> "Стрелка иногда врёт. Проверяйте её здравым смыслом."
+                        TaskType.DIAL_CODE -> "Цифры связаны с комнатой «${point.room}»: считайте, смотрите, слушайте."
+                        TaskType.PHANTOM_GALLERY -> "Листайте галерею до конца. Последнее фото — не ваше." 
+                        TaskType.PHOTO_SWAP -> "Сравнивайте снимок с комнатой деталь за деталью."
+                        else -> "Следуйте инструкции на экране."
+                    },
+                    correctLine = "Хорошо. Квартира это заметила — и запомнила вас ещё лучше.",
+                    nearLine = "Близко… Посмотрите ещё раз, внимательнее.",
+                    wrongLine = "Нет. Это было не то. Я запомню.",
+                    phoneArtifactLabel = "МЕХАНИКА · " + type.titleRu.uppercase(),
+                    contentId = "mech_${type.name.lowercase()}_${point.id}_$stepIndex",
+                    timeLimitSec = MechanicsBank.timeLimitFor(type),
+                    mechanic = data
                 )
             }
             else -> Unit

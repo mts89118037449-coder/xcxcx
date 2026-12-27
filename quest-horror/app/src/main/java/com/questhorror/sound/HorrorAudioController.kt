@@ -32,6 +32,16 @@ interface AudioScareController {
     fun stopAmbient() {}
     fun emergencyStop()
     fun updateSettings(settings: PartySettings)
+    /** Накал эмбиента под таймер 0..1 (жуткий фон при ограниченном времени). */
+    fun setTimerTension(intensity: Float) {}
+    /** Зов игроков к телефону-базе: громкий звук + вибрация + вспышка экрана. */
+    suspend fun playCallPlayers(onFlash: (Float) -> Unit = {}) {}
+    /** Простучать заданный ритм (паузы между ударами, мс). */
+    suspend fun playKnockPattern(gapsMs: List<Long>) {}
+    /** Один удар сердца (последние 30 секунд таймера). */
+    suspend fun playHeartbeatPulse() {}
+    /** Короткая вибрация-подтверждение (тап/подъём телефона). */
+    fun vibrateShort() {}
 }
 
 /**
@@ -50,6 +60,7 @@ class HorrorAudioController(context: Context) : AudioScareController {
     @Volatile private var ambientDuckFactor = 1.0f
     @Volatile private var ambientFearBoost = 0f
     @Volatile private var ambientPausedForSilence = false
+    @Volatile private var timerTension = 0f
 
     private val soundPool: SoundPool = SoundPool.Builder()
         .setMaxStreams(8)
@@ -200,7 +211,7 @@ class HorrorAudioController(context: Context) : AudioScareController {
         } else {
             val master = settings.volumeLimitPercent.coerceIn(40, 100) / 100f
             val teen = if (settings.teenSafeMode) 0.72f else 1.0f
-            ((0.18f + ambientFearBoost) * master * teen * ambientDuckFactor).coerceIn(0f, 0.38f)
+            ((0.18f + ambientFearBoost + timerTension * 0.22f) * master * teen * ambientDuckFactor).coerceIn(0f, 0.52f)
         }
         runCatching { mp.setVolume(vol, vol) }
     }
@@ -349,8 +360,56 @@ class HorrorAudioController(context: Context) : AudioScareController {
         }
     }
 
+    override fun setTimerTension(intensity: Float) {
+        timerTension = intensity.coerceIn(0f, 1f)
+        applyAmbientVolume()
+    }
+
+    override suspend fun playCallPlayers(onFlash: (Float) -> Unit) {
+        if (stopped.get()) return
+        if (soundIds.isEmpty()) warmUp()
+        val master = settings.volumeLimitPercent.coerceIn(40, 100) / 100f
+        repeat(3) {
+            if (stopped.get()) return
+            playAsset("wall_knock", (0.9f * master).coerceAtMost(0.95f))
+            if (settings.vibrationEnabled) triggerVibration(7)
+            if (settings.flashEnabled && !settings.teenSafeMode) onFlash(0.35f)
+            delay(420L)
+            onFlash(0f)
+            delay(380L)
+        }
+    }
+
+    override suspend fun playKnockPattern(gapsMs: List<Long>) {
+        if (stopped.get()) return
+        if (soundIds.isEmpty()) warmUp()
+        val master = settings.volumeLimitPercent.coerceIn(40, 100) / 100f
+        val vol = (0.85f * master).coerceIn(0.4f, 0.95f)
+        delay(400L)
+        playAsset("single_knock", vol)
+        for (gap in gapsMs) {
+            if (stopped.get()) return
+            delay(gap.coerceIn(150L, 2500L))
+            playAsset("single_knock", vol)
+        }
+        delay(400L)
+    }
+
+    override suspend fun playHeartbeatPulse() {
+        if (stopped.get()) return
+        if (soundIds.isEmpty()) warmUp()
+        val master = settings.volumeLimitPercent.coerceIn(40, 100) / 100f
+        playAsset("heartbeat", (0.8f * master).coerceAtMost(0.9f))
+        if (settings.vibrationEnabled) triggerVibration(4)
+    }
+
+    override fun vibrateShort() {
+        if (settings.vibrationEnabled) triggerVibration(3)
+    }
+
     override fun emergencyStop() {
         stopped.set(true)
+        timerTension = 0f
         runCatching { vibrator?.cancel() }
         runCatching { soundPool.autoPause() }
         stopAmbient()

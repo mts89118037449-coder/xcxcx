@@ -32,7 +32,8 @@ object ScenarioRepository {
             val obj = array.getJSONObject(i)
             result += parseScenario(obj)
         }
-        return result
+        // Каталог 2.1.0: 60 авторских + 60 генерируемых = 120 сценариев (>100 по ТЗ Danil).
+        return ScenarioExpansion.expand(result)
     }
 
     private fun parseScenario(obj: JSONObject): Scenario {

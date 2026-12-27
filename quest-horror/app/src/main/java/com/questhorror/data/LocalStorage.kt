@@ -320,6 +320,8 @@ class LocalStorage(context: Context) {
             .put("flashEnabled", s.flashEnabled)
             .put("vibrationEnabled", s.vibrationEnabled)
             .put("scenarioId", s.scenarioId ?: "")
+            .put("phoneBaseMode", s.phoneBaseMode)
+            .put("subtitlesAlways", s.subtitlesAlways)
             .apply { s.customSeed?.let { put("customSeed", it) } }
 
     private fun parseSettings(obj: JSONObject): PartySettings = PartySettings(
@@ -332,7 +334,9 @@ class LocalStorage(context: Context) {
         flashEnabled = obj.optBoolean("flashEnabled", true),
         vibrationEnabled = obj.optBoolean("vibrationEnabled", true),
         scenarioId = obj.optString("scenarioId", "extra_player").takeIf { it.isNotBlank() },
-        customSeed = if (obj.has("customSeed")) obj.optLong("customSeed") else null
+        customSeed = if (obj.has("customSeed")) obj.optLong("customSeed") else null,
+        phoneBaseMode = obj.optBoolean("phoneBaseMode", true),
+        subtitlesAlways = obj.optBoolean("subtitlesAlways", true)
     )
 
     private fun JSONObject?.toStringMap(): Map<String, String> {

@@ -16,16 +16,16 @@ class ScenariosCatalogTest {
     )
 
     @Test
-    fun containsExactly60UniqueScenariosAcross10Families() {
+    fun contains120UniqueScenariosAcross10Families() {
         val list = loadAll()
-        assertEquals(60, list.size)
-        assertEquals(60, list.map { it.id }.toSet().size)
+        assertEquals(120, list.size)
+        assertEquals(120, list.map { it.id }.toSet().size)
         val byFamily = list.groupBy { it.family }
         assertEquals(10, byFamily.size)
         assertTrue("Должно быть семейство found_phone", byFamily.containsKey("found_phone"))
         assertTrue("Должно быть семейство night_apartment", byFamily.containsKey("night_apartment"))
         assertTrue("Должен сохраниться extra_player", list.any { it.id == "extra_player" })
-        byFamily.forEach { (fam, items) -> assertEquals("В семействе $fam должно быть 6 сценариев", 6, items.size) }
+        byFamily.forEach { (fam, items) -> assertEquals("В семействе $fam должно быть 12 сценариев", 12, items.size) }
     }
 
     @Test
@@ -44,8 +44,8 @@ class ScenariosCatalogTest {
             assertTrue("Дубль notificationTitle в ${s.id}", titles.add(h.notificationTitle))
             assertTrue("Дубль messagePreview в ${s.id}", previews.add(h.messagePreview))
         }
-        assertEquals(60, titles.size)
-        assertEquals(60, previews.size)
+        assertEquals(120, titles.size)
+        assertEquals(120, previews.size)
     }
 
     @Test

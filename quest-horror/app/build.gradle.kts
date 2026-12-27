@@ -12,8 +12,8 @@ android {
         applicationId = "com.questhorror"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 21
+        versionName = "2.1.0"
 
         // Собираем компактный arm64 APK под современные Android-телефоны.
         ndk {
@@ -61,6 +61,7 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Один форк и скромный heap настраиваются ниже через tasks.withType<Test>. 
     }
 
     compileOptions {
@@ -89,8 +90,15 @@ dependencies {
     // Офлайн-распознавание русской речи (Vosk + JNA).
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.google.zxing:core:3.5.3")
 
     // JVM unit-тесты без эмулятора.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+}
+
+
+tasks.withType<Test> {
+    maxParallelForks = 1
+    maxHeapSize = "640m"
 }

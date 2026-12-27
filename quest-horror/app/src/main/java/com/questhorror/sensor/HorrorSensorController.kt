@@ -24,6 +24,22 @@ interface SensorMonitor {
     suspend fun awaitLightFlash(timeoutMs: Long = 22_000L, deltaLux: Float = 25f, onStatus: (String) -> Unit = {}): Boolean
     suspend fun monitorStillSurface(durationSec: Int, onStatus: (String) -> Unit = {}): Boolean
     fun cancel()
+
+    // --- Пакет 2.1.0: реальность устройства для адаптивного интерфейса ---
+    val hasCompass: Boolean get() = false
+    /** Текущий азимут 0..360 или null, если компаса нет. */
+    fun currentAzimuthDeg(): Float? = null
+    /** Текущая освещённость в люксах или null, если датчика нет. */
+    fun currentLux(): Float? = null
+    /** Телефон в движении (взяли в руки / несут) по акселерометру. */
+    fun isMoving(): Boolean = false
+    /** Запуск фонового наблюдения за реальностью (компас/свет/движение). */
+    fun startRealityWatch() {}
+    fun stopRealityWatch() {}
+    /** Ждать, пока телефон возьмут в руки (подъём со стола). */
+    suspend fun awaitPickup(timeoutMs: Long = 30_000L, onStatus: (String) -> Unit = {}): Boolean = false
+    /** Слушать стуки по столу рядом с телефоном; возвращает паузы между ударами, мс. */
+    suspend fun listenKnocks(expectedBeats: Int, timeoutMs: Long = 20_000L, onBeat: (Int) -> Unit = {}): List<Long> = emptyList()
 }
 
 /** Заглушка для JVM unit-тестов и устройств без нужных датчиков. */
@@ -53,6 +69,14 @@ class HorrorSensorController(context: Context) : SensorMonitor {
     private val accelSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     private val cancelled = AtomicBoolean(false)
+    private val rotationSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+    private val magneticSensor: Sensor? = sensorManager?.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
+    @Volatile private var azimuthDeg: Float? = null
+    @Volatile private var luxNow: Float? = null
+    @Volatile private var motionNow: Boolean = false
+    private var realityListener: SensorEventListener? = null
+    private var gravity: FloatArray? = null
+    private var geomagnetic: FloatArray? = null
 
     override val hasProximity: Boolean get() = proximitySensor != null
     override val hasLight: Boolean get() = lightSensor != null
@@ -262,6 +286,122 @@ class HorrorSensorController(context: Context) : SensorMonitor {
                 delay(120L)
             }
             !cancelled.get()
+        } finally {
+            runCatching { sm.unregisterListener(listener) }
+        }
+    }
+
+    override val hasCompass: Boolean get() = rotationSensor != null || (accelSensor != null && magneticSensor != null)
+    override fun currentAzimuthDeg(): Float? = azimuthDeg
+    override fun currentLux(): Float? = luxNow
+    override fun isMoving(): Boolean = motionNow
+
+    override fun startRealityWatch() {
+        val sm = sensorManager ?: return
+        if (realityListener != null) return
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                when (event.sensor.type) {
+                    Sensor.TYPE_ROTATION_VECTOR -> {
+                        val matrix = FloatArray(9)
+                        SensorManager.getRotationMatrixFromVector(matrix, event.values)
+                        val orientation = FloatArray(3)
+                        SensorManager.getOrientation(matrix, orientation)
+                        azimuthDeg = (Math.toDegrees(orientation[0].toDouble()).toFloat() + 360f) % 360f
+                    }
+                    Sensor.TYPE_ACCELEROMETER -> {
+                        gravity = event.values.clone()
+                        val m = sqrt(event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2])
+                        motionNow = abs(m - 9.81f) > 1.6f
+                        updateAzimuthFromGravityMagnetic()
+                    }
+                    Sensor.TYPE_MAGNETIC_FIELD -> {
+                        geomagnetic = event.values.clone()
+                        updateAzimuthFromGravityMagnetic()
+                    }
+                    Sensor.TYPE_LIGHT -> luxNow = event.values.firstOrNull()
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        realityListener = listener
+        listOfNotNull(rotationSensor, accelSensor, magneticSensor, lightSensor).forEach { sensor ->
+            runCatching { sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI) }
+        }
+    }
+
+    private fun updateAzimuthFromGravityMagnetic() {
+        if (rotationSensor != null) return
+        val g = gravity ?: return
+        val m = geomagnetic ?: return
+        val r = FloatArray(9)
+        val i = FloatArray(9)
+        if (SensorManager.getRotationMatrix(r, i, g, m)) {
+            val orientation = FloatArray(3)
+            SensorManager.getOrientation(r, orientation)
+            azimuthDeg = (Math.toDegrees(orientation[0].toDouble()).toFloat() + 360f) % 360f
+        }
+    }
+
+    override fun stopRealityWatch() {
+        val listener = realityListener ?: return
+        realityListener = null
+        runCatching { sensorManager?.unregisterListener(listener) }
+    }
+
+    override suspend fun awaitPickup(timeoutMs: Long, onStatus: (String) -> Unit): Boolean {
+        if (accelSensor == null) return false
+        startRealityWatch()
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var stillMs = 0L
+        while (System.currentTimeMillis() < deadline && !cancelled.get()) {
+            if (motionNow) {
+                stillMs += 120L
+                if (stillMs >= 480L) return true
+            } else {
+                stillMs = 0L
+            }
+            val left = ((deadline - System.currentTimeMillis()) / 1000L).toInt().coerceAtLeast(1)
+            onStatus("Возьмите телефон в руки… $left с")
+            delay(120L)
+        }
+        return false
+    }
+
+    override suspend fun listenKnocks(expectedBeats: Int, timeoutMs: Long, onBeat: (Int) -> Unit): List<Long> {
+        val sm = sensorManager ?: return emptyList()
+        val sensor = accelSensor ?: return emptyList()
+        cancelled.set(false)
+        val magnitudeRef = AtomicReference(9.81f)
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (event.values.size >= 3) {
+                    val x = event.values[0]; val y = event.values[1]; val z = event.values[2]
+                    magnitudeRef.set(sqrt(x * x + y * y + z * z))
+                }
+            }
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        val beatTimes = mutableListOf<Long>()
+        return try {
+            sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+            val deadline = System.currentTimeMillis() + timeoutMs
+            var lastBeatMs = 0L
+            var armed = true
+            while (System.currentTimeMillis() < deadline && !cancelled.get() && beatTimes.size < expectedBeats) {
+                val deviation = abs(magnitudeRef.get() - 9.81f)
+                val now = System.currentTimeMillis()
+                if (armed && deviation > 2.2f && now - lastBeatMs > 220L) {
+                    beatTimes += now
+                    lastBeatMs = now
+                    armed = false
+                    onBeat(beatTimes.size)
+                } else if (deviation < 0.9f) {
+                    armed = true
+                }
+                delay(25L)
+            }
+            beatTimes.zipWithNext { a, b -> b - a }
         } finally {
             runCatching { sm.unregisterListener(listener) }
         }

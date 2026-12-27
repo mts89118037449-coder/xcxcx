@@ -71,8 +71,45 @@ enum class TaskType(val titleRu: String) {
     AUDIO_PUZZLE("Диктофон-улика"),
     EARPIECE_SECRET("Шёпот на ухо"),
     SENSOR_TRIAL("Испытание датчиком"),
-    BLITZ_INTERROGATION("Детектор пауз")
+    BLITZ_INTERROGATION("Детектор пауз"),
+    // Механики пакета 2.1.0 (офлайн, внутри приложения).
+    PHOTO_PROOF("Фото-доказательство"),
+    PHOTO_SWAP("Фото с подменой"),
+    MIRROR("Зеркало"),
+    QR_HUNT("Код-карточка"),
+    KNOCK_RHYTHM("Стук и ритм"),
+    FLASH_CODE("Фонарик-код"),
+    COMPASS("Лживый компас"),
+    REVERSE_VOICE("Голос наоборот"),
+    FAKE_MESSAGE("Чужое сообщение"),
+    // Телефон как участник квеста: приложения найденного телефона несут задачи.
+    DIAL_CODE("Набрать номер"),
+    PHANTOM_GALLERY("Фантомная галерея")
 }
+
+/** Данные механик 2.1.0: всё, что нужно сцене, одним объектом (честные локальные проверки). */
+data class MechanicData(
+    /** Код для QR-карточки / фонарика / стука (цифры или буквы). */
+    val code: String = "",
+    /** Ритм стуков: паузы между ударами в мс. */
+    val knockGapsMs: List<Long> = emptyList(),
+    /** Ожидаемая яркость фото: "dark" / "bright" / "any". */
+    val photoBrightness: String = "any",
+    /** Что подменили на фото (для вопроса «что изменилось»). */
+    val swapWhat: String = "",
+    val swapExpected: List<String> = emptyList(),
+    /** Целевой азимут компаса в градусах и врёт ли стрелка. */
+    val compassBearingDeg: Int = 0,
+    val compassLies: Boolean = false,
+    /** Фраза для «голоса наоборот» и ожидаемый повтор. */
+    val reversePhrase: String = "",
+    /** Ложное сообщение: отправитель и текст (с реальной фразой игрока). */
+    val fakeSender: String = "",
+    val fakeText: String = "",
+    /** Фантомная галерея: подпись-улика и индекс фото-пугалки. */
+    val galleryClue: String = "",
+    val galleryScareIndex: Int = 0
+)
 
 /** Вид испытания физическим датчиком телефона. */
 enum class SensorTrialKind(val titleRu: String) {
@@ -154,10 +191,12 @@ data class SensorTrialData(
 )
 
 /** Длительность партии (число сцен): формат полной ночи — 65–110+ минут. */
-enum class QuestDuration(val taskCount: Int, val titleRu: String, val subtitle: String) {
-    SHORT(10, "Короткая", "10 сцен · ~35–40 минут"),
-    NORMAL(16, "Полная ночь", "16 сцен · ~65–75 минут"),
-    LONG(22, "Марафон", "22 сцены · ~95–110 минут")
+enum class QuestDuration(val taskCount: Int, val titleRu: String, val subtitle: String, val targetMinutes: Int) {
+    SHORT(4, "Короткая", "15 минут", 15),
+    HALF_HOUR(8, "Полчаса", "30 минут", 30),
+    NORMAL(16, "Полная ночь", "около часа", 60),
+    /** Случайная длина от часа до полутора: точная цель выбирается по seed партии (60..90). */
+    LONG(20, "Долгая ночь", "случайно: от часа до 90 минут", 75)
 }
 
 /** Уровень страшности и частоты скримеров. */
@@ -176,7 +215,11 @@ data class PartySettings(
     val flashEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val scenarioId: String? = "extra_player",
-    val customSeed: Long? = null
+    val customSeed: Long? = null,
+    /** Телефон-база: лежит в одном месте, игроки подходят отвечать; игра не встаёт без голосов. */
+    val phoneBaseMode: Boolean = true,
+    /** Субтитры реплик видны всегда (синхронно с озвучкой), а не только по тапу. */
+    val subtitlesAlways: Boolean = true
 )
 
 /** Акты драматургии, по которым режиссёр выстраивает партию. */
@@ -291,7 +334,15 @@ data class QuestTask(
     val sensorData: SensorTrialData? = null,
     val blitzQuestions: List<BlitzQuestion> = emptyList(),
     /** true = Muse требует отвечать шёпотом и реагирует, если RMS слишком высокий. */
-    val requireWhisper: Boolean = false
+    val requireWhisper: Boolean = false,
+    /** Ограничение времени сцены в секундах; 0 = без таймера. Таймер всегда виден на экране. */
+    val timeLimitSec: Int = 0,
+    /** Сюжетный бит сцены: как она вытекает из предыстории и предыдущей сцены. */
+    val storyBeat: String = "",
+    /** Связующая реплика перед сценой (ссылка на прошлый исход/точку/слой истории). */
+    val linkLine: String = "",
+    /** Данные механик 2.1.0, если сцена их использует. */
+    val mechanic: MechanicData? = null
 )
 
 /** Итоговый результат и финал конкретного игрока. */
@@ -344,5 +395,9 @@ data class GameState(
     val history: MutableList<String> = mutableListOf(),
     val usedContentIds: MutableList<String> = mutableListOf(),
     val collectedPinDigits: MutableList<String> = mutableListOf(),
-    val lastNightMemory: String? = null
+    val lastNightMemory: String? = null,
+    /** Сгенерированная предыстория партии (завязка + слои раскрытия). */
+    var backstoryTitle: String = "",
+    var backstoryOpening: String = "",
+    val backstoryLayers: MutableList<String> = mutableListOf()
 )
