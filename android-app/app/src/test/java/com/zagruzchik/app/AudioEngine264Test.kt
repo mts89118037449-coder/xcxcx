@@ -291,7 +291,7 @@ class AudioEngine264Test {
         assertEquals(0L, Streams.effectiveGraceMs(600L, s320))
         assertEquals(0L, Streams.effectiveGraceMs(600L, sFlac))
         assertEquals(600L, Streams.effectiveGraceMs(600L, s192))
-        assertEquals(1150L, Streams.effectiveGraceMs(600L, s128))
+        assertEquals(1450L, Streams.effectiveGraceMs(600L, s128))
         assertEquals(600L, Streams.effectiveGraceMs(600L, null))
 
         val wavHeader = "RIFF\u0024\u0000\u0000\u0000WAVEfmt ".toByteArray(Charsets.ISO_8859_1)

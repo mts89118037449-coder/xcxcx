@@ -85,11 +85,18 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
         val midY = hf * 0.50f
         val startX = wf * 0.34f
 
+        val c1 = AuraDesign.accent(context)
+        val c2 = AuraDesign.accent2(context)
+        val cLight = androidx.core.graphics.ColorUtils.blendARGB(c1, Color.WHITE, 0.42f)
         glowPaint.shader = RadialGradient(
             wf * 0.58f,
             midY,
             wf * 0.44f,
-            intArrayOf(0x488B5CF6, 0x34EC4899, 0x00000000),
+            intArrayOf(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(c1, 0x48),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(c2, 0x30),
+                0x00000000,
+            ),
             floatArrayOf(0f, 0.52f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -99,7 +106,12 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf,
             0f,
-            intArrayOf(0x007C3AED, 0x5C8B5CF6, 0x70EC4899, 0x00C084FC),
+            intArrayOf(
+                0x00000000,
+                androidx.core.graphics.ColorUtils.setAlphaComponent(c1, 0x5C),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(c2, 0x6C),
+                0x00000000,
+            ),
             floatArrayOf(0f, 0.25f, 0.68f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -109,7 +121,12 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf,
             0f,
-            intArrayOf(0x008B5CF6, 0xD8C084FC.toInt(), Ui.PINK, 0x00E879F9),
+            intArrayOf(
+                0x00000000,
+                androidx.core.graphics.ColorUtils.setAlphaComponent(cLight, 0xD8),
+                c2,
+                0x00000000,
+            ),
             floatArrayOf(0f, 0.24f, 0.66f, 1f),
             Shader.TileMode.CLAMP,
         )
@@ -119,10 +136,17 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
             0f,
             wf * 0.80f,
             0f,
-            intArrayOf(0x308B5CF6, 0xE6C084FC.toInt(), Ui.PINK, 0x408B5CF6),
+            intArrayOf(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(c1, 0x30),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(cLight, 0xE6),
+                c2,
+                androidx.core.graphics.ColorUtils.setAlphaComponent(c1, 0x40),
+            ),
             floatArrayOf(0f, 0.35f, 0.72f, 1f),
             Shader.TileMode.CLAMP,
         )
+        waveSecondaryPaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(cLight, 0x52)
+        barGlowPaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(c2, 0x32)
 
         leftScrimPaint.shader = null
 
@@ -313,33 +337,35 @@ class LibraryPage(
     private fun buildTabs() {
         if (tabChips.isEmpty()) {
             bar.removeAllViews()
-            val strip = HorizontalScrollView(a).apply {
-                isHorizontalScrollBarEnabled = false
-                overScrollMode = View.OVER_SCROLL_NEVER
-                clipToPadding = false
-            }
-            val row = LinearLayout(a).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, a.dp(2), a.dp(4), a.dp(4))
-            }
-            strip.addView(row)
-            bar.addView(strip, LinearLayout.LayoutParams(-1, -2))
-            allTabs().forEachIndexed { idx, t ->
-                val label = TextView(a).apply {
-                    text = t.label
-                    textSize = 13.5f
-                    gravity = Gravity.CENTER
-                    includeFontPadding = false
-                    typeface = font(R.font.onest_semibold)
-                    setPadding(a.dp(16), 0, a.dp(16), 0)
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener { switchTab(t) }
+            // Build 268: 2 равных ряда (3 + 3 пилюли) без горизонтального скролла —
+            // ни одна вкладка больше не обрезается по правому краю («Плейли»).
+            val rows = allTabs().chunked(3)
+            rows.forEachIndexed { rowIdx, rowTabs ->
+                val row = LinearLayout(a).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
                 }
-                tabChips[t] = label
-                row.addView(label, LinearLayout.LayoutParams(-2, a.dp(40)).apply {
-                    if (idx > 0) marginStart = a.dp(8)
+                rowTabs.forEachIndexed { colIdx, t ->
+                    val label = TextView(a).apply {
+                        text = t.label
+                        textSize = 13f
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        includeFontPadding = false
+                        typeface = font(R.font.onest_semibold)
+                        setPadding(a.dp(8), 0, a.dp(8), 0)
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { switchTab(t) }
+                    }
+                    tabChips[t] = label
+                    row.addView(label, LinearLayout.LayoutParams(0, a.dp(40), 1f).apply {
+                        if (colIdx > 0) marginStart = a.dp(8)
+                    })
+                }
+                bar.addView(row, LinearLayout.LayoutParams(-1, -2).apply {
+                    if (rowIdx > 0) topMargin = a.dp(8)
                 })
             }
         }
@@ -351,11 +377,10 @@ class LibraryPage(
             label.background = AuraDesign.rippleCard(
                 ctx = a,
                 radiusDp = AuraDesign.RADIUS_PILL,
-                fill = if (active) androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0x55) else AuraDesign.SURFACE_GLASS,
-                stroke = if (active) 0xAAC4B5FD.toInt() else AuraDesign.STROKE_SUBTLE,
+                fill = if (active) androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0x52) else 0x18FFFFFF,
+                stroke = if (active) androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.readableAccent(a), 0x88) else Color.TRANSPARENT,
             )
             label.alpha = 1f
-            if (active) label.post { label.requestRectangleOnScreen(android.graphics.Rect(0, 0, label.width, label.height)) }
         }
     }
 
@@ -560,39 +585,57 @@ class LibraryPage(
         val groups = Library.groupTracksByArtist(all)
         if (groups.isEmpty()) return empty("Здесь появятся исполнители песен,\nкоторые вы любите и скачиваете.")
         content.addView(TextView(a).apply { text = artistsWord(groups.size); textSize = 13f; setTextColor(muted); setPadding(0, 0, 0, a.dp(12)) })
-        val grid = GridLayout(a).apply { columnCount = 3 }
+        val cols = if (groups.size <= 2) 2 else 3
+        val grid = GridLayout(a).apply { columnCount = cols }
         val fresh = News.releases.map { Match.norm(it.album.artist) }.toSet()
+        val accent = AuraDesign.accent(a)
         content.addView(grid)
         paged(groups.size) { gi ->
             val (name, list) = groups[gi]
             val cell = LinearLayout(a).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                setPadding(0, 0, 0, a.dp(16)); isClickable = true
+                setPadding(a.dp(4), a.dp(4), a.dp(4), a.dp(18)); isClickable = true
+                background = AuraDesign.rowRipple(a, AuraDesign.RADIUS_CARD)
                 setOnClickListener { Rows.openArtist(a, name) }
             }
+            val hasNew = Match.norm(name) in fresh
+            val imgSize = if (cols == 2) 112 else 90
             val ring = FrameLayout(a).apply {
-                // Кольцо ауры — у исполнителей с новинками (строго квадрат и по центру).
-                background = if (Match.norm(name) in fresh) GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(AuraColors.c1(a), AuraColors.c2(a), AuraColors.c3(a))).apply { shape = GradientDrawable.OVAL } else null
-                setPadding(a.dp(3), a.dp(3), a.dp(3), a.dp(3))
+                // Мягкий тонкий акцент вместо толстого неоново-розового кольца.
+                background = if (hasNew) AuraDesign.glassCard(
+                    a,
+                    radiusDp = 22,
+                    fill = Color.TRANSPARENT,
+                    stroke = androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 0x99),
+                    strokeWidthDp = 1.5f,
+                ) else AuraDesign.glassCard(
+                    a,
+                    radiusDp = 22,
+                    fill = Color.TRANSPARENT,
+                    stroke = 0x1AFFFFFF,
+                    strokeWidthDp = 1f,
+                )
+                setPadding(a.dp(2), a.dp(2), a.dp(2), a.dp(2))
             }
             val fallbackCover = list.firstNotNullOfOrNull { t ->
                 t.cover?.takeIf { it.isNotBlank() } ?: Images.trackArtwork(Library.key(t))?.takeIf { it.isNotBlank() }
             }
             val img = com.google.android.material.imageview.ShapeableImageView(a).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder().setAllCornerSizes(com.google.android.material.shape.ShapeAppearanceModel.PILL).build()
+                shapeAppearanceModel = com.google.android.material.shape.ShapeAppearanceModel.builder()
+                    .setAllCornerSizes(a.dp(20).toFloat()).build()
                 if (fallbackCover != null) Images.into(this, fallbackCover, R.drawable.ph_artist)
                 else setImageResource(R.drawable.ph_artist)
             }
-            ring.addView(img, FrameLayout.LayoutParams(a.dp(88), a.dp(88), Gravity.CENTER))
-            cell.addView(ring, LinearLayout.LayoutParams(a.dp(94), a.dp(94)))
+            ring.addView(img, FrameLayout.LayoutParams(a.dp(imgSize), a.dp(imgSize), Gravity.CENTER))
+            cell.addView(ring, LinearLayout.LayoutParams(a.dp(imgSize + 4), a.dp(imgSize + 4)))
             cell.addView(TextView(a).apply {
-                text = name; textSize = 14f; typeface = font(R.font.onest_semibold); setTextColor(onSurface)
+                text = name; textSize = 14.5f; typeface = font(R.font.onest_semibold); setTextColor(AuraDesign.TEXT_PRIMARY)
                 gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(a.dp(4), a.dp(8), a.dp(4), 0)
+                setPadding(a.dp(4), a.dp(10), a.dp(4), 0)
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             cell.addView(TextView(a).apply {
-                text = songsWord(list.size); textSize = 12f; setTextColor(muted); gravity = Gravity.CENTER
+                text = songsWord(list.size); textSize = 12.5f; setTextColor(AuraDesign.TEXT_SECONDARY); gravity = Gravity.CENTER
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
             artistPicture(name) { pic -> Images.into(img, pic, R.drawable.ph_artist) }

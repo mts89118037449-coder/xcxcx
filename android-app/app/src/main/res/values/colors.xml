@@ -19,7 +19,7 @@
     <color name="aura_hint">#D8D2E8</color>
     <color name="aura_secondary">#D2CCE0</color>
     <color name="aura_tertiary">#B0A9C4</color>
-    <color name="aura_surface_glass">#CC131022</color>
-    <color name="aura_surface_elevated">#E01A162D</color>
-    <color name="aura_stroke_subtle">#26FFFFFF</color>
+    <color name="aura_surface_glass">#D9110E1E</color>
+    <color name="aura_surface_elevated">#E618142B</color>
+    <color name="aura_stroke_subtle">#22FFFFFF</color>
 </resources>

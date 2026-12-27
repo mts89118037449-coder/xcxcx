@@ -647,21 +647,24 @@ class CoreLogicTest {
         assertTrue(Http.shouldBypassVpn("https://api.music.yandex.net/tracks/1"))
         assertTrue(Http.shouldBypassVpn("https://rutube.ru/video/123"))
 
-        // Зарубежные источники и зеркала Hitmotop -> через VPN (false)
+        // Зарубежные источники -> через VPN (false); CDN/зеркала Hitmotop и Muzok/Muzsky -> bypass (build 268)
         assertTrue(!Http.shouldBypassVpn("https://www.youtube.com/watch?v=123"))
         assertTrue(!Http.shouldBypassVpn("https://soundcloud.com/artist/track"))
-        assertTrue(!Http.shouldBypassVpn("https://rus.hitmotop.com/get/music/1.mp3"))
-        assertTrue(!Http.shouldBypassVpn("https://eu.hitmotop.com/get/music/1.mp3"))
+        assertTrue(Http.shouldBypassVpn("https://rus.hitmotop.com/get/music/1.mp3"))
+        assertTrue(Http.shouldBypassVpn("https://eu.hitmotop.com/get/music/1.mp3"))
+        assertTrue(Http.shouldBypassVpn("https://cdn15.deliciousoranges.com/s1/1.mp3"))
+        assertTrue(Http.shouldBypassVpn("https://cdn.muzok.net/?h=abc"))
+        assertTrue(Http.shouldBypassVpn("https://st.muzstorage.org/a/1.mp3"))
         assertTrue(!Http.shouldBypassVpn("https://saavn.sumit.co/api/search/songs"))
         assertTrue(!Http.shouldBypassVpn("https://notvk.com/test"))
 
-        // Hitmotop: порядок доменов зависит от VPN
+        // Hitmotop: ru.hitmos.site идёт первым в обоих режимах (прямой split-routing обход VPN)
         assertEquals(
             listOf("https://ru.hitmos.site", "https://rus.hitmotop.com", "https://eu.hitmotop.com"),
             HitmotopSource.orderedBases(vpnOn = false),
         )
         assertEquals(
-            listOf("https://rus.hitmotop.com", "https://eu.hitmotop.com", "https://ru.hitmos.site"),
+            listOf("https://ru.hitmos.site", "https://rus.hitmotop.com", "https://eu.hitmotop.com"),
             HitmotopSource.orderedBases(vpnOn = true),
         )
         assertEquals("https://rus.hitmotop.com/", Http.refererFor("https://rus.hitmotop.com/get/music/1.mp3"))

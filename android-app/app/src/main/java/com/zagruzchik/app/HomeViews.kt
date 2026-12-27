@@ -1007,14 +1007,18 @@ object HomeViews {
         return "● $flow"
     }
 
-    /** Чистая JVM-тестируемая палитра неонового свечения для быстрых плиток 2×2. */
+    /** Единая палитра быстрых плиток 2×2 от цвета активной обложки (без случайного «светофора»). */
     internal fun neonQuickColor(title: String, fallback: Int): Int {
+        val cover = CosmicAuroraHeaderView.primaryCoverColor()
+        val cover2 = CosmicAuroraHeaderView.secondaryCoverColor()
         val t = title.trim().lowercase()
+        val c1 = if (cover != 0) cover else fallback
+        val c2 = if (cover2 != 0) cover2 else fallback
         return when {
-            "любим" in t -> Ui.PINK
-            "недавн" in t -> 0xFFF59E0B.toInt()
-            "чарт" in t -> 0xFFEF4444.toInt()
-            "новинк" in t -> 0xFFFBBF24.toInt()
+            "любим" in t -> c1
+            "недавн" in t -> androidx.core.graphics.ColorUtils.blendARGB(c1, Color.WHITE, 0.28f)
+            "чарт" in t -> c2
+            "новинк" in t -> androidx.core.graphics.ColorUtils.blendARGB(c1, c2, 0.52f)
             else -> fallback
         }
     }
@@ -1030,11 +1034,15 @@ object HomeViews {
         }
     }
 
-    private fun mixNeonColor(mode: PersonalMixes.Mode): Int = when (mode) {
-        PersonalMixes.Mode.MOOD -> 0xFFC084FC.toInt()
-        PersonalMixes.Mode.REDISCOVER -> 0xFF22D3EE.toInt()
-        PersonalMixes.Mode.DISCOVER -> 0xFF2DD4BF.toInt()
-        PersonalMixes.Mode.LIKES -> Ui.PINK
+    private fun mixNeonColor(mode: PersonalMixes.Mode): Int {
+        val c1 = CosmicAuroraHeaderView.primaryCoverColor().takeIf { it != 0 } ?: AuraDesign.FALLBACK_ACCENT
+        val c2 = CosmicAuroraHeaderView.secondaryCoverColor().takeIf { it != 0 } ?: AuraDesign.FALLBACK_ACCENT_2
+        return when (mode) {
+            PersonalMixes.Mode.MOOD -> c1
+            PersonalMixes.Mode.REDISCOVER -> androidx.core.graphics.ColorUtils.blendARGB(c1, Color.WHITE, 0.30f)
+            PersonalMixes.Mode.DISCOVER -> androidx.core.graphics.ColorUtils.blendARGB(c1, c2, 0.50f)
+            PersonalMixes.Mode.LIKES -> c2
+        }
     }
 
     private fun mixNeonIcon(mode: PersonalMixes.Mode): Int = when (mode) {
@@ -1306,13 +1314,12 @@ object HomeViews {
             }
         }
 
-        // Матовая стеклянная пилюля текущего потока («● Вечерний поток»)
-        val flowPill = text(a, "", 13f, false, 0xF8F5F0FF.toInt()).apply {
+        // Матовая стеклянная пилюля текущего потока без лишней жёсткой обводки
+        val flowPill = text(a, "", 13f, false, AuraDesign.TEXT_PRIMARY).apply {
             text = buildFlowText()
             background = GradientDrawable().apply {
                 cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
-                setColor(0x28FFFFFF)
-                setStroke(a.dp(1), 0x38FFFFFF)
+                setColor(0x22FFFFFF)
             }
             setPadding(a.dp(13), a.dp(7), a.dp(14), a.dp(7))
             maxLines = 1

@@ -75,13 +75,13 @@ object TasteMapSheet {
         val recentFavorites: List<Track>,
     )
 
-    // Cosmic Neon Aura palette
-    private const val COLOR_TEXT_PRIMARY = Ui.TEXT
-    private const val COLOR_TEXT_MUTED = Ui.MUTED
-    private const val COLOR_GRAD_START = 0xFF7C3AED.toInt()
-    private const val COLOR_GRAD_END = Ui.PINK
-    private const val COLOR_CARD_BG = 0x16FFFFFF
-    private const val COLOR_CARD_STROKE = 0x26FFFFFF
+    // Единая палитра AuraDesign (без legacy Ui.*)
+    private const val COLOR_TEXT_PRIMARY = AuraDesign.TEXT_PRIMARY
+    private const val COLOR_TEXT_MUTED = AuraDesign.TEXT_SECONDARY
+    private const val COLOR_GRAD_START = AuraDesign.FALLBACK_ACCENT
+    private const val COLOR_GRAD_END = AuraDesign.FALLBACK_ACCENT_2
+    private const val COLOR_CARD_BG = AuraDesign.SURFACE_GLASS
+    private const val COLOR_CARD_STROKE = AuraDesign.STROKE_SUBTLE
 
     private val artistSplitRegex = Regex("""\s*(?:,|&|\bx\b|\bfeat\.?\b|\bft\.?\b)\s*""", RegexOption.IGNORE_CASE)
     private val normStripRegex = Regex("""[^\p{L}\p{N}\s]+""")
@@ -645,7 +645,9 @@ object TasteMapSheet {
                 background = AuraDesign.glassCard(a, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_ELEVATED, AuraDesign.STROKE_SUBTLE, 1f)
             }
             radarCard.addView(
-                TasteRadarView(a, dna.genres, dna.archetype, fontBold, fontMed),
+                TasteRadarView(a, dna.genres.mapIndexed { idx, g ->
+                    g.copy(colorStart = AuraDesign.coverTone(a, idx), colorEnd = AuraDesign.coverTone(a, idx + 1))
+                }, dna.archetype, fontBold, fontMed),
                 LinearLayout.LayoutParams(a.dp(248), a.dp(248)),
             )
             radarCard.addView(TextView(a).apply {
@@ -663,8 +665,8 @@ object TasteMapSheet {
             val bpmVal = if (dna.avgBpm > 0) "${dna.avgBpm}" else "~${estimatedBpmFromGenres(dna.genres)}"
             val bentoItems = listOf(
                 Triple(String.format(Locale.US, "%.1f ч", dna.totalHours), "Прослушано", AuraDesign.readableAccent(a)),
-                Triple(bpmVal, "Средний BPM", ColorUtils.blendARGB(accent2, Color.WHITE, 0.35f)),
-                Triple("${dna.diversityPercent}%", "Разнообразие", 0xFF7DD3FC.toInt()),
+                Triple(bpmVal, "Средний BPM", AuraDesign.ensureReadableOnBg(ColorUtils.blendARGB(accent2, Color.WHITE, 0.40f))),
+                Triple("${dna.diversityPercent}%", "Разнообразие", AuraDesign.ensureReadableOnBg(ColorUtils.blendARGB(AuraDesign.coverTone(a, 3), Color.WHITE, 0.45f))),
             )
             bentoItems.forEachIndexed { idx, (value, label, col) ->
                 val tile = LinearLayout(a).apply {
@@ -758,8 +760,10 @@ object TasteMapSheet {
                         background = AuraDesign.glassCard(a, 6, 0x20FFFFFF, Color.TRANSPARENT, 0f)
                     }
                     val frac = (g.percent / 100f).coerceIn(if (g.percent > 0) 0.08f else 0.02f, 1f)
+                    val gStart = AuraDesign.coverTone(a, idx)
+                    val gEnd = AuraDesign.coverTone(a, idx + 1)
                     trackBg.addView(View(a).apply {
-                        background = neonGradientBg(a.dp(6).toFloat(), g.colorStart, g.colorEnd)
+                        background = neonGradientBg(a.dp(6).toFloat(), gStart, gEnd)
                     }, LinearLayout.LayoutParams(0, a.dp(6), frac))
                     if (frac < 1f) trackBg.addView(View(a), LinearLayout.LayoutParams(0, a.dp(6), 1f - frac))
                     addView(trackBg, LinearLayout.LayoutParams(-1, a.dp(6)).apply { topMargin = a.dp(8) })

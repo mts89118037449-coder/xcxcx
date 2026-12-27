@@ -240,7 +240,7 @@ object MiniBar {
         private val view = FrameLayout(a).apply {
             setBackgroundResource(R.drawable.bg_mini_player)
             clipToOutline = true
-            elevation = a.dp(6).toFloat()
+            elevation = 0f
             isClickable = true; isFocusable = true
             visibility = View.GONE
             contentDescription = "Сейчас играет — открыть плеер"
@@ -448,6 +448,7 @@ object MiniBar {
             if (!has && view.isVisible) view.postDelayed(hide,180)
             view.removeCallbacks(tick)
             if (!has || c == null) return
+            nav.refreshAccent()
             nav.invalidate()
             val m = c.mediaMetadata
             val name=m.title ?: "Без названия"

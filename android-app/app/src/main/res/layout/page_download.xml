@@ -105,7 +105,7 @@
                 app:icon="@drawable/ic_content_paste"
                 app:iconPadding="8dp"
                 app:iconSize="16dp"
-                app:iconTint="#E879F9"
+                app:iconTint="#D2CCE0"
                 app:strokeColor="@color/aura_stroke_subtle"
                 app:strokeWidth="1dp" />
 
@@ -123,7 +123,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:indeterminate="true"
-                    app:indicatorColor="#C084FC"
+                    app:indicatorColor="#D2CCE0"
                     app:trackColor="#1AFFFFFF"
                     app:trackCornerRadius="4dp"
                     app:trackThickness="4dp" />
@@ -956,53 +956,6 @@
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
 
-                <!-- Скрытый справочный текст, чтобы экран аккуратно заканчивался на 8 инструментах -->
-                <com.google.android.material.card.MaterialCardView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="18dp"
-                    android:visibility="gone"
-                    app:cardBackgroundColor="#0AFFFFFF"
-                    app:cardCornerRadius="16dp"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/onest_semibold"
-                            android:text="Быстрее — через «Поделиться»"
-                            android:textColor="#F4F4F5"
-                            android:textSize="13sp" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:fontFamily="@font/onest_regular"
-                            android:lineSpacingExtra="2dp"
-                            android:text="В YouTube, TikTok, VK, Spotify, Яндекс Музыке и других приложениях нажмите «Поделиться» → «SoundAura»."
-                            android:textColor="#D2CCE0"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="14dp"
-                    android:fontFamily="@font/onest_regular"
-                    android:lineSpacingExtra="3dp"
-                    android:text="Видео: YouTube, TikTok, VK, X, Instagram, Snapchat, Яндекс, Дзен, Rutube, файлы Discord.\nМузыка: Spotify, Яндекс Музыка, Apple Music, Deezer, VK, SoundCloud.\nИ ещё ~1800 сайтов."
-                    android:textColor="#D2CCE0"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

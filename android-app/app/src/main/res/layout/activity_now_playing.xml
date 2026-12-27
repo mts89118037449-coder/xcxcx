@@ -12,17 +12,19 @@
         android:layout_height="match_parent"
         android:importantForAccessibility="no" />
 
-    <!-- Свет от обложки: её цвет, размытый, сверху -->
+    <!-- Единый бесшовный фон спирали; скрытые резервные слои сохраняют совместимость findViewById -->
     <View
         android:id="@+id/npBackground"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
     <View
         android:id="@+id/npAura"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:importantForAccessibility="no" />
+        android:importantForAccessibility="no"
+        android:visibility="invisible" />
 
     <LinearLayout
         android:id="@+id/npRootContent"
@@ -51,8 +53,9 @@
                 <FrameLayout
                     android:id="@+id/npCoverBox"
                     android:layout_width="match_parent"
-                    android:layout_height="64dp"
-                    android:layout_weight="1">
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:minHeight="240dp">
 
                     <FrameLayout
                         android:id="@+id/npCoverFrame"
@@ -158,20 +161,24 @@
 
                 <TextView
                     android:id="@+id/npSource"
-                    android:layout_width="match_parent"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_glass_pill"
                     android:ellipsize="end"
+                    android:fontFamily="@font/onest_medium"
                     android:gravity="center"
                     android:maxLines="1"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="3dp"
                     android:shadowColor="#F006040D"
                     android:shadowDx="0"
                     android:shadowDy="1"
-                    android:shadowRadius="5"
-                    android:textColor="#D2CCE0"
-                    android:textSize="13.5sp"
-                    android:visibility="gone" />
+                    android:shadowRadius="4"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="#E8E4F3"
+                    android:textSize="12.5sp"
+                    android:visibility="invisible" />
             </LinearLayout>
         </ScrollView>
 

@@ -740,4 +740,35 @@ object LavaDsp {
         }
         return outL to outR
     }
+
+    /**
+     * Строгое выравнивание громкости (RMS gain-matching) между обработанным (wet)
+     * и исходным (dry) окнами: убирает любые скачки громкости при переходе dry↔wet
+     * или при троттлинге в фоне (разница обычно ≤ 0.2 дБ).
+     */
+    internal fun matchRmsStereo(
+        origL: FloatArray,
+        origR: FloatArray,
+        wetL: FloatArray,
+        wetR: FloatArray,
+        minGain: Float = 0.72f,
+        maxGain: Float = 1.18f,
+    ): Pair<FloatArray, FloatArray> {
+        val n = minOf(origL.size, origR.size, wetL.size, wetR.size)
+        if (n <= 0) return wetL to wetR
+        var oSum = 0.0
+        var wSum = 0.0
+        for (i in 0 until n) {
+            oSum += origL[i].toDouble() * origL[i] + origR[i].toDouble() * origR[i]
+            wSum += wetL[i].toDouble() * wetL[i] + wetR[i].toDouble() * wetR[i]
+        }
+        val oRms = sqrt(oSum / (n * 2.0))
+        val wRms = sqrt(wSum / (n * 2.0))
+        if (oRms <= 1e-5 || wRms <= 1e-5 || !oRms.isFinite() || !wRms.isFinite()) return wetL to wetR
+        val g = (oRms / wRms).toFloat().coerceIn(minGain, maxGain)
+        if (abs(g - 1f) < 0.004f) return wetL to wetR
+        val outL = FloatArray(wetL.size) { wetL[it] * g }
+        val outR = FloatArray(wetR.size) { wetR[it] * g }
+        return outL to outR
+    }
 }

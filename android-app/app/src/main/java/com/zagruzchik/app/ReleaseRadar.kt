@@ -863,9 +863,9 @@ object ReleaseRadar {
                 })
                 val badgeFill = when (entry.reason) {
                     ReleaseReason.FOLLOWED_ARTIST -> ColorUtils.setAlphaComponent(accent, 0x45)
-                    ReleaseReason.YOUR_ARTIST -> ColorUtils.setAlphaComponent(AuraDesign.FALLBACK_ACCENT_2, 0x35)
-                    ReleaseReason.SIMILAR_TASTE -> 0x3038BDF8
-                    ReleaseReason.RU_CHART_NEW -> 0x26FFFFFF
+                    ReleaseReason.YOUR_ARTIST -> ColorUtils.setAlphaComponent(AuraDesign.accent2(a), 0x3A)
+                    ReleaseReason.SIMILAR_TASTE -> ColorUtils.setAlphaComponent(AuraDesign.coverTone(a, 2), 0x30)
+                    ReleaseReason.RU_CHART_NEW -> 0x22FFFFFF
                 }
                 col.addView(TextView(a).apply {
                     text = entry.reasonLabel
@@ -898,7 +898,10 @@ object ReleaseRadar {
                 cutoffIso = if (showLatestArchive) "" else cutoffIso(LOOKBACK_DAYS),
             )
             val summary = buildHomeSummary(tracked.size, personalEntries.size, chartEntries.size)
-            statusBanner.text = if (loading) "Проверяем свежие релизы без VPN…" else summary.subtitle
+            val smallLibNote = if (tracked.size < 5) {
+                " · Пока в библиотеке немного артистов, поэтому ниже добавили свежий чарт РФ."
+            } else ""
+            statusBanner.text = if (loading) "Проверяем свежие релизы без VPN…" else summary.subtitle + smallLibNote
 
             listHost.removeAllViews()
             if (loading && personalEntries.isEmpty() && chartEntries.isEmpty()) {

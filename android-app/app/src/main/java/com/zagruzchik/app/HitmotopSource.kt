@@ -17,10 +17,12 @@ object HitmotopSource {
         "https://rus.hitmotop.com",
         "https://eu.hitmotop.com",
     )
+    // На Android при включённом VPN ru.hitmos.site идёт напрямую через Split-Routing (Http.VPN_BYPASS_HOSTS),
+    // поэтому ставим его первым в обоих режимах (rus.hitmotop.com / eu.hitmotop.com иногда закрывают TLS).
     private val VPN_BASES = listOf(
+        PRIMARY_BASE,
         "https://rus.hitmotop.com",
         "https://eu.hitmotop.com",
-        PRIMARY_BASE,
     )
     private val ITEM_RE = Regex("""data-musmeta='(\{[^']+\})'([\s\S]{0,1500}?)<div class="track__fulltime">([^<]+)</div>""")
     private val PREVIEW_URL_RE = Regex("""(?:preview|/sample|_sample|-sample|[/_-](?:30s|30sec|clip|excerpt)(?:[._/?&#-]|$))""", RegexOption.IGNORE_CASE)

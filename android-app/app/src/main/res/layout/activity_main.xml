@@ -63,19 +63,26 @@
                 android:visibility="gone" />
         </FrameLayout>
 
-        <!-- Мини-проигрыватель: тёмная карточка, слева — свечение в цвет обложки,
-             снизу — тонкая полоса прогресса ауры -->
-        <FrameLayout
-            android:id="@+id/miniPlayer"
+        <!-- Цельный нижний док без швов и обрезов: мини-плеер + нижнее меню на едином градиенте -->
+        <LinearLayout
+            android:id="@+id/bottomDock"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_marginHorizontal="@dimen/section_nav_edge"
-            android:layout_marginBottom="6dp"
-            android:background="@drawable/bg_mini_player"
-            android:clickable="true"
-            android:elevation="8dp"
-            android:focusable="true"
-            android:visibility="gone">
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_bottom_dock"
+            android:orientation="vertical"
+            android:paddingTop="6dp">
+
+            <FrameLayout
+                android:id="@+id/miniPlayer"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_marginHorizontal="@dimen/section_nav_edge"
+                android:layout_marginBottom="4dp"
+                android:background="@drawable/bg_mini_player"
+                android:clickable="true"
+                android:elevation="0dp"
+                android:focusable="true"
+                android:visibility="gone">
 
             <View
                 android:id="@+id/miniGlow"
@@ -201,13 +208,14 @@
                 android:layout_gravity="bottom" />
         </FrameLayout>
 
-        <!-- Нижнее меню: полноширинная панель, фон доходит до самого низа за жестовой полосой -->
-        <com.zagruzchik.app.PillNav
-            android:id="@+id/bottomNav"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="@dimen/section_nav_height"
-            android:layout_marginHorizontal="0dp"
-            android:layout_marginBottom="0dp" />
+            <!-- Нижнее меню: полноширинная панель, фон доходит до самого низа за жестовой полосой -->
+            <com.zagruzchik.app.PillNav
+                android:id="@+id/bottomNav"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="0dp"
+                android:layout_marginBottom="0dp"
+                android:minHeight="@dimen/section_nav_height" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

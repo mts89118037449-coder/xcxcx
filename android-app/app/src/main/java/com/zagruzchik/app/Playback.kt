@@ -102,8 +102,10 @@ object Playback {
         }
     }
 
-    // Своя нить на каждое «Слушать»: новая песня не ждёт, пока доищется предыдущая.
-    private val worker = java.util.concurrent.Executors.newCachedThreadPool()
+    // Ограниченный пул для запуска треков (демон-потоки): быстрый протап не плодит сотни нитей.
+    private val worker = java.util.concurrent.Executors.newFixedThreadPool(4) { r ->
+        Thread(r, "sa-playback").apply { isDaemon = true }
+    }
     private val prefetcher = java.util.concurrent.Executors.newFixedThreadPool(4)
     /** Ссылка → какая это песня (чтобы не узнавать дважды). */
     private val linkTracks = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.Future<Track>>()
@@ -170,12 +172,12 @@ object Playback {
     )
 
     /** Поток для песни: с конкретной страницы (результат SoundCloud/YouTube) или поиском по названию. */
-    private fun resolve(q: QItem, force: Boolean = false): StreamInfo = q.directUrl?.let { StreamInfo(it, it, q.directSource ?: "интернета", q.track.cover, q.track.title) } ?: q.pageUrl?.let { page ->
+    private fun resolve(q: QItem, force: Boolean = false, preferHighQuality: Boolean = false): StreamInfo = q.directUrl?.let { StreamInfo(it, it, q.directSource ?: "интернета", q.track.cover, q.track.title) } ?: q.pageUrl?.let { page ->
         Streams.page(page, Describe.site(page), q.track.title) ?: throw UserError(
             if (PublicTelegram.canonical(page) != null) "В публичной версии поста Telegram нет доступного аудио."
             else "Источник не отдаёт аудио в этой сети."
         )
-    } ?: Streams.resolve(q.track, force)
+    } ?: Streams.resolve(q.track, force, preferHighQuality)
 
     // A cancelled resolver can remain inside a blocking network call. Keep one
     // spare worker for the new generation, still serializing fills via fillTicket.
@@ -586,14 +588,38 @@ object Playback {
         }
     }
 
+    internal const val MAX_AUTO_SKIPS = 8
+    internal const val RAPID_SKIP_DEBOUNCE_MS = 240L
+    @Volatile private var lastSkipTapMs = 0L
+
+    /** Склейка быстрых нажатий «Далее / Назад»: готовый трек при паузе ≥ 240 мс стартует сразу, серия тапов — ждёт остановки. */
+    internal fun skipDelayMs(trackReady: Boolean, msSinceLastSkip: Long): Long =
+        if (trackReady && msSinceLastSkip >= RAPID_SKIP_DEBOUNCE_MS) 0L else RAPID_SKIP_DEBOUNCE_MS
+
     /**
      * Трек не заиграл сам — не стоим в тишине: переходим к следующему из очереди
-     * (с честной подписью), а если следующего нет — честная ошибка. Потолок попыток — [skips].
+     * (или подтягиваем новую волну Ауры / радио), а при 3 сбоях подряд сбрасываем cooldown'ы источников.
      */
     private fun advanceAfterFailure(app: Context, gen: Int, failed: Track, msg: String): Boolean {
         if (gen != queueGen) return false
+        if (skips >= MAX_AUTO_SKIPS) return false
+        if (skips == 2) {
+            // Серия из 3 сбоев подряд — сбрасываем временные блокировки, чтобы источники ожили.
+            VpnSourceMemory.clearAllCooldowns(app)
+            Streams.resetBreakers()
+        }
         val target = maxOf(nextToAdd, startIndex + 1)
-        if (target !in queue.indices || skips >= 5) return false
+        if (target !in queue.indices) {
+            val canExtend = auraGen == gen || Settings.radio(app)
+            if (!canExtend) return false
+            skips++
+            requestedIndex = queue.size
+            AppLog.add("НЕ ЗАИГРАЛА «${failed.label}» — дозапрашиваю продолжение очереди (попытка $skips/$MAX_AUTO_SKIPS)")
+            Pending.set(failed, loading = true, error = null)
+            if (auraGen == gen) maybeRefillAura(app, gen, force = true) else radio(app, gen)
+            startWatchdog(app, gen, attempt = 0, delayMs = 9_000L)
+            return true
+        }
         AppLog.add("НЕ ЗАИГРАЛА «${failed.label}» — включаю следующую: «${queue[target].track.label}»")
         Pending.set(failed, loading = false, error = "Включаю следующую — эта не заиграла.\n$msg")
         main.postDelayed({
@@ -601,7 +627,7 @@ object Playback {
             skips++
             playQueue(app, queue, target, openScreen = false, auto = true,
                 retainHistory = retainHistoryGen == gen, keepAura = true)
-        }, 800L)
+        }, 500L)
         return true
     }
 
@@ -1044,7 +1070,11 @@ object Playback {
                 mediaItem?.mediaMetadata?.let { m ->
                     AuraWidgetProvider.updateAll(app,m.title?.toString(),m.artist?.toString(),c.isPlaying,m.artworkUri?.toString())
                 }
-                if (c.playbackState == androidx.media3.common.Player.STATE_READY) fill(app, queueGen)
+                if (c.playbackState == androidx.media3.common.Player.STATE_READY) {
+                    fill(app, queueGen)
+                } else if (!BtScenarios.manualPause && !Cast.isPlayingRemotely && skipTarget == null) {
+                    startWatchdog(app, queueGen, attempt = 0, delayMs = 10_000L)
+                }
             }
             // Фрагмент не открылся — показываем «готовлю», полная версия включится сама, как только найдётся.
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -1330,11 +1360,27 @@ object Playback {
                 } else if (state == androidx.media3.common.Player.STATE_READY && bufferingAt > 0) {
                     val ms = System.currentTimeMillis() - bufferingAt; bufferingAt = 0
                     if (ms > 700 && c.currentPosition > 1500) AppLog.add("ПОДГРУЗКА закончилась: ждали ${ms / 100 / 10.0} с")
-                } else if (state == androidx.media3.common.Player.STATE_ENDED) AppLog.add("ОЧЕРЕДЬ ПРОИГРЫВАТЕЛЯ КОНЧИЛАСЬ (следующая не была готова)")
-                if (state == androidx.media3.common.Player.STATE_ENDED) { learn(skipped = false, naturalEnd = true); current = null }
-                if (state == androidx.media3.common.Player.STATE_ENDED &&
-                    c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(X_PREVIEW) == true && waitingFull != null
-                ) Pending.set(waitingFull, loading = true, error = null)
+                } else if (state == androidx.media3.common.Player.STATE_ENDED) {
+                    AppLog.add("ОЧЕРЕДЬ ПРОИГРЫВАТЕЛЯ КОНЧИЛАСЬ (следующая не была готова)")
+                    learn(skipped = false, naturalEnd = true); current = null
+                    if (c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(X_PREVIEW) == true && waitingFull != null) {
+                        Pending.set(waitingFull, loading = true, error = null)
+                    } else if (!BtScenarios.manualPause && !Cast.isPlayingRemotely && skipTarget == null) {
+                        if (c.hasNextMediaItem()) {
+                            c.seekToNextMediaItem()
+                            c.prepare()
+                            c.play()
+                        } else {
+                            AppLog.add("АВТОПОДХВАТ ПОСЛЕ КОНЦА ОЧЕРЕДИ: запускаю дозагрузку продолжения")
+                            requestedIndex = nextToAdd
+                            if (filling && fillingTrack?.isDone != false && radioTask?.isDone != false) {
+                                filling = false
+                            }
+                            fill(app, queueGen)
+                            startWatchdog(app, queueGen, attempt = 0, delayMs = 8_000L)
+                        }
+                    }
+                }
             }
         })
     }
@@ -1421,6 +1467,7 @@ object Playback {
 
     private fun cancelPendingQueueWork() {
         cancelPendingSkip()
+        Streams.cancelActiveForeground()
         radioTask?.cancel(true)
         radioTask = null
         previewRefresh?.cancel(true)
@@ -1443,6 +1490,9 @@ object Playback {
     fun next(ctx: Context) {
         val app = ctx.applicationContext
         controller(app) { c ->
+            val nowMs = android.os.SystemClock.elapsedRealtime()
+            val dt = if (lastSkipTapMs > 0L) nowMs - lastSkipTapMs else RAPID_SKIP_DEBOUNCE_MS
+            lastSkipTapMs = nowMs
             if (skipTarget == null && activeQueueGen == queueGen && requestedIndex == null && c.hasNextMediaItem()) {
                 c.seekToNextMediaItem()
                 c.play() // скип вправо = сразу играть, флоу не теряем
@@ -1453,8 +1503,15 @@ object Playback {
             if (target != null) {
                 val gen = queueGen
                 skipDispatch?.let(main::removeCallbacks)
+                resolvingStart?.cancel(true)
+                resolvingStart = null
+                Streams.cancelActiveForeground()
                 skipTarget = target
                 Streams.busy()
+                val q = queue[target]
+                val ready = hasStart(q) || hasLink(q)
+                // Мгновенно (0 мс) показываем целевой трек на экране плеера и мини-плеере при каждом тапе.
+                Pending.set(q.track, loading = !ready, error = null)
                 val dispatch = Runnable {
                     if (gen == queueGen && skipTarget == target && target in queue.indices) {
                         playQueue(app, queue, target, openScreen = false, auto = false,
@@ -1462,15 +1519,14 @@ object Playback {
                     } else cancelPendingSkip()
                 }
                 skipDispatch = dispatch
-                val q = queue[target]
-                val ready = hasStart(q) || hasLink(q)
                 // Прошлая песня не играет секунды после нажатия: не готова следующая — сразу пауза.
                 if (!ready) runCatching { c.pause() }
-                if (ready) main.post(dispatch) else main.postDelayed(dispatch, 65L)
-            } else if (radioGen == queueGen || auraGen == queueGen) {
+                val delay = skipDelayMs(ready, dt)
+                if (delay <= 0L) main.post(dispatch) else main.postDelayed(dispatch, delay)
+            } else if (radioGen == queueGen || auraGen == queueGen || Settings.radio(app)) {
                 requestedIndex = nextToAdd
-                if (auraGen == queueGen) maybeRefillAura(app, queueGen, force = true)
-                startWatchdog(app, queueGen) // волна не пришла — сторож форсит ещё раз, а не тишина
+                if (auraGen == queueGen) maybeRefillAura(app, queueGen, force = true) else radio(app, queueGen)
+                startWatchdog(app, queueGen, attempt = 0, delayMs = 8_000L) // волна не пришла — сторож форсит ещё раз, а не тишина
             }
         }
     }
@@ -1490,6 +1546,28 @@ object Playback {
     fun previous(ctx: Context, restartCurrent: Boolean) {
         val app = ctx.applicationContext
         controller(app) { c ->
+            val currentPending = skipTarget
+            if (currentPending != null && currentPending > 0 && currentPending - 1 in queue.indices) {
+                val nowMs = android.os.SystemClock.elapsedRealtime()
+                lastSkipTapMs = nowMs
+                val gen = queueGen
+                val target = currentPending - 1
+                skipDispatch?.let(main::removeCallbacks)
+                Streams.cancelActiveForeground()
+                skipTarget = target
+                val q = queue[target]
+                val ready = hasStart(q) || hasLink(q)
+                Pending.set(q.track, loading = !ready, error = null)
+                val dispatch = Runnable {
+                    if (gen == queueGen && skipTarget == target && target in queue.indices) {
+                        playQueue(app, queue, target, openScreen = false, auto = false,
+                            retainHistory = retainHistoryGen == gen, pushHistory = false, keepAura = true)
+                    } else cancelPendingSkip()
+                }
+                skipDispatch = dispatch
+                main.postDelayed(dispatch, if (ready) 80L else RAPID_SKIP_DEBOUNCE_MS)
+                return@controller
+            }
             val back = pendingBack(skipTarget,startIndex,activeQueueGen==queueGen)
             cancelPendingSkip()
             requestedIndex = null
@@ -1867,7 +1945,7 @@ object Playback {
             ?: MediaCache.fileFor(q.track)?.let { cachedItem(q, it) }
             ?: (if (q.pageUrl == null && q.directUrl == null) HeadCache.entry(q.track)?.takeIf(HeadCache::ready)?.let { headItem(q, it) } else null)
             ?: runCatching {
-                Ytdlp.inBackground { resolve(q) }.also { stream ->
+                Ytdlp.inBackground { resolve(q, preferHighQuality = true) }.also { stream ->
                     cacheIn?.let {
                         SeekableStreamDataSource.prefetch(it, stream.url)
                         cacheAndUpgrade(it, q, stream)
@@ -1911,15 +1989,21 @@ object Playback {
                 if (item != null) {
                     c.addMediaItem(item)
                     val elapsedTap = if (tapAt > 0L) System.currentTimeMillis() - tapAt else Long.MAX_VALUE
-                    // Автопереход на добавленный трек — ТОЛЬКО если прошлый реально доиграл (STATE_ENDED),
-                    // но никогда на STATE_IDLE и не в первые 2 с после нажатия на новую песню!
+                    // Автопереход на добавленный трек — если прошлый доиграл (STATE_ENDED),
+                    // но никогда на STATE_IDLE и не в первые 1.5 с после нажатия на новую песню.
                     val stalled = skipTarget == null && shouldAutoAdvanceOnFill(c.playbackState, c.currentMediaItemIndex, c.mediaItemCount, elapsedTap)
                     val selected = requestedIndex?.let { index >= it } == true
                     if (selected) requestedIndex = null
-                    if (selected || stalled) c.seekToDefaultPosition(c.mediaItemCount - 1)
-                    if (stalled) c.prepare()
+                    if (selected || stalled) {
+                        c.seekToDefaultPosition(c.mediaItemCount - 1)
+                        if (c.playbackState == androidx.media3.common.Player.STATE_IDLE ||
+                            c.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                            c.prepare()
+                        }
+                        if (!BtScenarios.manualPause) c.play()
+                    }
                 }
-                if (nextToAdd >= queue.size) requestedIndex = null
+                if (nextToAdd >= queue.size && !isAura && !Settings.radio(app)) requestedIndex = null
                 fill(app, gen)
             }
         }
@@ -1933,8 +2017,8 @@ object Playback {
     ): Boolean =
         playbackState == androidx.media3.common.Player.STATE_ENDED &&
             newMediaItemCount >= 2 &&
-            currentIndex == newMediaItemCount - 2 &&
-            elapsedSinceTapMs >= 2_000L
+            currentIndex < newMediaItemCount - 1 &&
+            elapsedSinceTapMs >= 1_500L
 
     /**
      * Очередь заканчивается — продолжаем музыкой по вкусу, а не радио последней песни.

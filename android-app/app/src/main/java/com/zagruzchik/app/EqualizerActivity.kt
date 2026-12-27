@@ -61,7 +61,7 @@ class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
             val mx = (x(i) + x(i + 1)) / 2
             path.cubicTo(mx, y(gains[i]), mx, y(gains[i + 1]), x(i + 1), y(gains[i + 1]))
         }
-        val c1 = AuraColors.c1(context); val c2 = AuraColors.c2(context); val c3 = AuraColors.c3(context)
+        val c1 = AuraDesign.accent(context); val c2 = AuraDesign.coverTone(context, 3); val c3 = AuraDesign.accent2(context)
         val alpha = if (active) 255 else 90
         line.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(c1, c2, c3), null, Shader.TileMode.CLAMP)
         line.alpha = alpha
@@ -71,7 +71,7 @@ class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
         c.drawPath(area, fill)
         c.drawPath(path, line)
         for (i in 0..4) {
-            dot.color = if (i == drag) AuraColors.at(context, i / 4f) else Color.WHITE
+            dot.color = if (i == drag) AuraDesign.readableAccent(context) else Color.WHITE
             dot.alpha = alpha
             c.drawCircle(x(i), y(gains[i]), context.dp(if (i == drag) 11 else 8).toFloat(), dot)
         }
@@ -196,6 +196,36 @@ class EqualizerActivity : AppCompatActivity() {
 
         presetName = TextView(this).apply { textSize = 14f; setTextColor(muted); setPadding(0, dp(14), 0, dp(4)) }
         root.addView(presetName)
+
+        // Живой статус аудиотракта (LavaSR / SoundRestore / Limiter) в единой системе AuraDesign.
+        val chainCard = AuraDesign.groupContainer(this).apply {
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+        }
+        val chainTitle = TextView(this).apply {
+            text = "Аудиотракт 32-bit float · MasteringLimiter -0.3 dBFS"
+            textSize = 13.5f
+            setTextColor(AuraDesign.TEXT_PRIMARY)
+            typeface = fontSemibold
+        }
+        val chainSub = TextView(this).apply {
+            val lavaTxt = when {
+                LiveUpscale.isCurrentSourceLossless -> "LavaSR: обход (lossless)"
+                LiveUpscale.isActivelyUpscaling -> "LavaSR: активен (${LiveUpscale.processedWindows} окон)"
+                LiveUpscale.mode == LiveUpscale.Mode.OFF -> "LavaSR: выключен"
+                else -> "LavaSR: ${LiveUpscale.statusForUi()}"
+            }
+            text = "$lavaTxt · SoundRestore: ${SoundRestore.mode.label}"
+            textSize = 12.5f
+            setTextColor(AuraDesign.readableAccent(this@EqualizerActivity))
+            typeface = fontMedium
+            setPadding(0, dp(2), 0, 0)
+        }
+        chainCard.addView(chainTitle)
+        chainCard.addView(chainSub)
+        root.addView(chainCard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(4)
+        })
 
         curve = EqCurveView(this).apply {
             background = AuraDesign.glassCard(this@EqualizerActivity, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)

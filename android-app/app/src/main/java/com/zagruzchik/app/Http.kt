@@ -36,6 +36,9 @@ object Http {
         "ligaudio.ru",
         "lightaudio.ru",
         "ru.hitmos.site",
+        "hitmotop.com",
+        "hitmcdn.com",
+        "deliciousoranges.com",
         "mp3uk.net",
         "mp3krol.com",
         "sunproxy.net",
@@ -45,10 +48,14 @@ object Http {
         "mzmdl.com",
         "lmusic.kz",
         "muzsky.net",
+        "dl.muzsky.net",
         "muzstorage.org",
+        "st.muzstorage.org",
         "muzrecord.com",
         "muzok.net",
+        "cdn.muzok.net",
         "zaycev.net",
+        "zaycev.fm",
         "vk.com",
         "vk.ru",
         "api.vk.com",
@@ -196,6 +203,39 @@ object Http {
             .build()
     }
 
+    private val activeThreadCalls = java.util.concurrent.ConcurrentHashMap<Long, MutableSet<okhttp3.Call>>()
+
+    /** Регистрирует активный HTTP-вызов за текущим потоком, чтобы его можно было мгновенно оборвать при быстром протапе. */
+    internal fun registerCall(call: okhttp3.Call) {
+        val tid = Thread.currentThread().id
+        val set = activeThreadCalls.computeIfAbsent(tid) { java.util.concurrent.ConcurrentHashMap.newKeySet() }
+        set += call
+    }
+
+    internal fun unregisterCall(call: okhttp3.Call) {
+        val tid = Thread.currentThread().id
+        activeThreadCalls[tid]?.let { set ->
+            set -= call
+            if (set.isEmpty()) activeThreadCalls.remove(tid, set)
+        }
+    }
+
+    /** Немедленно отменяет все активные OkHttp-вызовы, привязанные к потоку [threadId]. */
+    internal fun cancelThreadCalls(threadId: Long) {
+        activeThreadCalls.remove(threadId)?.forEach { call ->
+            runCatching { call.cancel() }
+        }
+    }
+
+    private fun <T> withTrackedCall(call: okhttp3.Call, block: (okhttp3.Call) -> T): T {
+        registerCall(call)
+        return try {
+            block(call)
+        } finally {
+            unregisterCall(call)
+        }
+    }
+
     private fun <T> executeWithBypass(
         url: String,
         timeoutMs: Int,
@@ -205,17 +245,22 @@ object Http {
     ): T {
         val directNet = activeDirectNetwork(url)
         if (directNet != null) {
+            val primaryCall = directClientFor(directNet, timeoutMs).newCall(req)
             try {
-                directClientFor(directNet, timeoutMs).newCall(req).execute().use { resp ->
-                    noteVpnBypassResult(true)
-                    return use(resp)
+                return withTrackedCall(primaryCall) { c ->
+                    c.execute().use { resp ->
+                        noteVpnBypassResult(true)
+                        use(resp)
+                    }
                 }
             } catch (e: java.io.IOException) {
+                if (primaryCall.isCanceled() || Thread.currentThread().isInterrupted) throw e
                 noteVpnBypassResult(false, e)
             }
         }
-        fallbackClient.newCall(req).execute().use { resp ->
-            return use(resp)
+        val fbCall = fallbackClient.newCall(req)
+        return withTrackedCall(fbCall) { c ->
+            c.execute().use { resp -> use(resp) }
         }
     }
 
@@ -242,7 +287,7 @@ object Http {
         return when {
             "rus.hitmotop" in lower -> "https://rus.hitmotop.com/"
             "eu.hitmotop" in lower -> "https://eu.hitmotop.com/"
-            "hitmos.site" in lower || "hitmotop" in lower || "hitmcdn" in lower -> "https://ru.hitmos.site/"
+            "hitmos.site" in lower || "hitmotop" in lower || "hitmcdn" in lower || "deliciousoranges" in lower -> "https://ru.hitmos.site/"
             "muzofond" in lower -> "https://muzofond.fm/"
             "lightaudio" in lower || "ligaudio" in lower -> "https://web.ligaudio.ru/"
             "mp3uk.net" in lower -> "https://mp3uk.net/"
@@ -250,9 +295,9 @@ object Http {
             "hotplayer.ru" in lower || "hitplayer.ru" in lower -> "https://box.hitplayer.ru/"
             "muzmo.cc" in lower || "mzmdl.com" in lower -> "https://rux.muzmo.cc/"
             "lmusic.kz" in lower -> "https://lmusic.kz/"
-            "muzsky" in lower || "muzstorage" in lower -> "https://muzsky.net/"
+            "muzsky" in lower || "muzstorage" in lower || "dl.muzsky.net" in lower || "st.muzstorage.org" in lower -> "https://muzsky.net/"
             "muzrecord.com" in lower -> "https://muzrecord.com/"
-            "muzok.net" in lower -> "https://muzok.net/"
+            "muzok.net" in lower || "cdn.muzok.net" in lower -> "https://muzok.net/"
             else -> null
         }
     }

@@ -318,17 +318,18 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
     private val items = mutableListOf<Item>()
     private val views = mutableMapOf<Int, LinearLayout>()
     private val badges = mutableMapOf<Int, TextView>()
-    private val hairlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x1FFFFFFF
-        strokeWidth = (ctx.resources.displayMetrics.density * 0.75f).coerceAtLeast(1f)
+    private val activePillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pillRect = android.graphics.RectF()
+    private var lastAccent = 0
+
+    /** Обновляет цвета активной вкладки и капсулы после смены палитры обложки. */
+    fun refreshAccent() {
+        val next = AuraDesign.accent(context)
+        if (next != lastAccent) {
+            lastAccent = next
+            paint()
+        }
     }
-    private val activeGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val activeAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xAAC4B5FD.toInt()
-    }
-    private var glowTint = 0
-    private var glowCy = -1f
-    private var glowR = -1f
 
     var selectedItemId: Int = 0
         set(v) {
@@ -368,8 +369,12 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         gravity = Gravity.CENTER_VERTICAL
         setWillNotDraw(false)
         setPadding(0, ctx.dp(6), 0, ctx.dp(6))
-        setBackgroundColor(AuraDesign.BG_DOCK)
-        elevation = ctx.dp(10).toFloat()
+        // Бесшовный вертикальный градиент дока: растворяется вверх и уходит за жестовую полосу.
+        background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(0x0007060F, 0xD8080710.toInt(), 0xFA07060F.toInt()),
+        )
+        elevation = 0f
         // Страховка: если родительский экран работает в edge-to-edge, сам фон PillNav
         // уходит за жестовую полосу, без обреза и чёрного зазора снизу.
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
@@ -515,47 +520,32 @@ class PillNav @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = nul
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        // Subtle top hairline
-        canvas.drawLine(0f, hairlinePaint.strokeWidth / 2f, w, hairlinePaint.strokeWidth / 2f, hairlinePaint)
-
-        // Soft radial lavender top-glow behind the active tab icon
+        // Мягкая центрированная капсула за активной вкладкой (без верхней полосы и обрезанного круга).
         val activeIndex = items.indexOfFirst { it.id == selectedItemId }
         if (activeIndex >= 0 && items.isNotEmpty()) {
             val slotW = w / items.size
-            val cx = slotW * ((if(marker>=0f) marker else activeIndex.toFloat()) + 0.5f)
-            val contentH = (h - navBottomInsetPx).coerceAtLeast(context.dp(48).toFloat())
-            val cy = contentH * 0.38f
-            val r = maxOf(slotW * 0.56f, context.dp(34).toFloat())
-            val tint=CosmicAuroraHeaderView.sharedCoverColors?.firstOrNull() ?: 0xff8b5cf6.toInt()
-            if (cy != glowCy || r != glowR || glowTint!=tint) {
-                glowTint=tint
-                val glow=androidx.core.graphics.ColorUtils.blendARGB(0xff8b5cf6.toInt(),tint,0.46f)
-                activeAccentPaint.color=androidx.core.graphics.ColorUtils.blendARGB(glow,Color.WHITE,0.48f)
-                glowCy = cy; glowR = r
-                activeGlowPaint.shader = RadialGradient(
-                    0f, cy, r,
-                    intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(glow,82),androidx.core.graphics.ColorUtils.setAlphaComponent(glow,36),androidx.core.graphics.ColorUtils.setAlphaComponent(glow,0)),
-                    floatArrayOf(0f, 0.48f, 1f),
-                    Shader.TileMode.CLAMP
-                )
-            }
-            canvas.save()
-            canvas.translate(cx,0f)
-            canvas.drawCircle(0f,cy,r,activeGlowPaint)
-            canvas.restore()
-
-            // Crisp soft top indicator shimmer centered over active tab
-            val barHalf = (slotW * 0.22f).coerceAtMost(context.dp(18).toFloat())
-            val barH = context.dp(2).toFloat()
-            canvas.drawRoundRect(cx - barHalf, 0f, cx + barHalf, barH, barH, barH, activeAccentPaint)
+            val cx = slotW * ((if (marker >= 0f) marker else activeIndex.toFloat()) + 0.5f)
+            val contentTop = paddingTop.toFloat()
+            val contentH = (h - navBottomInsetPx - paddingTop).coerceAtLeast(context.dp(44).toFloat())
+            val cy = contentTop + contentH * 0.42f
+            val pillW = (slotW * 0.62f).coerceAtMost(context.dp(56).toFloat())
+            val pillH = context.dp(34).toFloat().coerceAtMost(contentH - context.dp(6))
+            val tint = AuraDesign.accent(context)
+            lastAccent = tint
+            activePillPaint.color = androidx.core.graphics.ColorUtils.setAlphaComponent(tint, 0x30)
+            pillRect.set(cx - pillW / 2f, (cy - pillH / 2f).coerceAtLeast(contentTop), cx + pillW / 2f, cy + pillH / 2f)
+            canvas.drawRoundRect(pillRect, pillH / 2f, pillH / 2f, activePillPaint)
         }
     }
 }
 
-/** Тонкая полоска прогресса (2dp) в градиенте ауры для мини-плеера. */
+/** Тонкая полоска прогресса (2dp) в градиенте текущей обложки для мини-плеера. */
 class AuraProgressLine @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
-    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1AFFFFFF }
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x16FFFFFF }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var shaderW = -1
+    private var shaderAccent = 0
+    private var shaderAccent2 = 0
     var progress: Float = 0f
         set(v) {
             val clamped = v.coerceIn(0f, 1f)
@@ -565,34 +555,41 @@ class AuraProgressLine @JvmOverloads constructor(ctx: Context, attrs: AttributeS
             }
         }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        if (w > 0) {
-            fillPaint.shader = LinearGradient(
-                0f, 0f, w.toFloat(), 0f,
-                intArrayOf(AuraColors.c1(context), AuraColors.c2(context), AuraColors.c3(context)),
-                null,
-                Shader.TileMode.CLAMP
-            )
-        }
+    private fun ensureShader(w: Int) {
+        val c1 = AuraDesign.accent(context)
+        val c2 = AuraDesign.accent2(context)
+        if (w <= 0 || (shaderW == w && shaderAccent == c1 && shaderAccent2 == c2)) return
+        shaderW = w
+        shaderAccent = c1
+        shaderAccent2 = c2
+        fillPaint.shader = LinearGradient(
+            0f, 0f, w.toFloat(), 0f,
+            intArrayOf(c1, androidx.core.graphics.ColorUtils.blendARGB(c1, c2, 0.5f), c2),
+            null,
+            Shader.TileMode.CLAMP,
+        )
     }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        ensureShader(width)
         c.drawRect(0f, 0f, w, h, trackPaint)
         if (progress > 0f) {
-            c.drawRect(0f, 0f, w * progress, h, fillPaint)
+            val r = h / 2f
+            c.drawRoundRect(0f, 0f, w * progress, h, r, r, fillPaint)
         }
     }
 }
 
-/** Полноразмерная стеклянная заливка прогресса по всей высоте мини-плеера (усиливается при перемотке пальцем). */
+/** Мягкая фоновая заливка прогресса мини-плеера (резкая вертикальная грань — только при перемотке пальцем). */
 class AuraMiniFillView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var shaderW = -1
     private var shaderScrub = false
+    private var shaderAccent = 0
 
     var progress: Float = 0f
         set(v) {
@@ -613,17 +610,20 @@ class AuraMiniFillView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         }
 
     private fun ensureShader(w: Int) {
-        if (w <= 0 || (shaderW == w && shaderScrub == scrubbing)) return
+        val c1Base = AuraDesign.accent(context)
+        if (w <= 0 || (shaderW == w && shaderScrub == scrubbing && shaderAccent == c1Base)) return
         shaderW = w
         shaderScrub = scrubbing
-        val a1 = if (scrubbing) 0x52 else 0x24
-        val a2 = if (scrubbing) 0x48 else 0x1E
-        val a3 = if (scrubbing) 0x58 else 0x28
-        val c1 = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraColors.c1(context), a1)
-        val c2 = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraColors.c2(context), a2)
-        val c3 = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraColors.c3(context), a3)
+        shaderAccent = c1Base
+        val c2Base = AuraDesign.accent2(context)
+        val a1 = if (scrubbing) 0x44 else 0x16
+        val a2 = if (scrubbing) 0x38 else 0x12
+        val a3 = if (scrubbing) 0x46 else 0x18
+        val c1 = androidx.core.graphics.ColorUtils.setAlphaComponent(c1Base, a1)
+        val c2 = androidx.core.graphics.ColorUtils.setAlphaComponent(androidx.core.graphics.ColorUtils.blendARGB(c1Base, c2Base, 0.5f), a2)
+        val c3 = androidx.core.graphics.ColorUtils.setAlphaComponent(c2Base, a3)
         fillPaint.shader = LinearGradient(0f, 0f, w.toFloat(), 0f, intArrayOf(c1, c2, c3), null, Shader.TileMode.CLAMP)
-        edgePaint.color = if (scrubbing) 0xCCFFFFFF.toInt() else 0x48C084FC
+        edgePaint.color = 0xCCFFFFFF.toInt()
     }
 
     override fun onDraw(c: Canvas) {
@@ -633,8 +633,11 @@ class AuraMiniFillView @JvmOverloads constructor(ctx: Context, attrs: AttributeS
         ensureShader(w)
         val x = w * progress
         c.drawRect(0f, 0f, x, h, fillPaint)
-        val edgeW = context.dp(if (scrubbing) 2 else 1).toFloat()
-        c.drawRect((x - edgeW).coerceAtLeast(0f), 0f, x, h, edgePaint)
+        // Жёсткую вертикальную линию рисуем ТОЛЬКО во время ручной перемотки пальцем.
+        if (scrubbing) {
+            val edgeW = context.dp(2).toFloat()
+            c.drawRect((x - edgeW).coerceAtLeast(0f), 0f, x, h, edgePaint)
+        }
     }
 }
 

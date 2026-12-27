@@ -301,10 +301,48 @@ object Streams {
         }
     }
 
+    /** Область отмены одного поиска: позволяет мгновенно оборвать дочерние потоки и OkHttp-сокеты при быстром протапе. */
+    internal class SearchScope {
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val futures = java.util.concurrent.CopyOnWriteArrayList<java.util.concurrent.Future<*>>()
+        private val threadIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+        fun <T> track(f: java.util.concurrent.Future<T>?): java.util.concurrent.Future<T>? = f?.also {
+            if (cancelled.get()) it.cancel(true) else futures += it
+        }
+        fun enterThread() { threadIds += Thread.currentThread().id }
+        fun exitThread() { threadIds -= Thread.currentThread().id }
+        fun cancel() {
+            if (!cancelled.compareAndSet(false, true)) return
+            futures.forEach { it.cancel(true) }
+            threadIds.forEach { Http.cancelThreadCalls(it) }
+        }
+    }
+
+    @Volatile private var activeFgScope: SearchScope? = null
+
+    /** Отменяет текущий активный поиск по нажатию (вызывается при новом нажатии / быстром протапе). */
+    fun cancelActiveForeground() {
+        activeFgScope?.cancel()
+    }
+
+    /** Возвращает true, если сбой вызван отменой поиска/протапом, а не реальной поломкой источника. */
+    internal fun isCancellationError(err: Throwable?, scopeCancelled: Boolean = false): Boolean {
+        if (scopeCancelled || Thread.currentThread().isInterrupted) return true
+        var cur: Throwable? = err
+        var depth = 0
+        while (cur != null && depth++ < 6) {
+            if (cur is InterruptedException || cur is java.util.concurrent.CancellationException ||
+                cur is java.io.InterruptedIOException) return true
+            if (cur is java.io.IOException && cur.message?.contains("Canceled", ignoreCase = true) == true) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
     /** Готовый поток (ждёт, если он уже готовится). Вызывать не из главного потока.
      * [force] — человек нажал сам: недавняя неудача не в счёт, ищем заново (площадки флапают —
      * журнал 24.11: Zaycev дал 320 kbps через 5 секунд после таймаута, а антикэш не пускал). */
-    fun resolve(t: Track, force: Boolean = false): StreamInfo {
+    fun resolve(t: Track, force: Boolean = false, preferHighQuality: Boolean = false): StreamInfo {
         val k = key(t)
         cached(k)?.let { return it }
         // Отменяем устаревшие фоновые заготовки других песен, чтобы не забивали пул при быстром переключении.
@@ -337,10 +375,23 @@ object Streams {
             } catch (_: java.util.concurrent.CancellationException) {
             }
         }
-        fgStart()
-        return try { find(t).also { done[k] = System.currentTimeMillis() to it } }
-        catch (e: UserError) { failed[failureKey] = System.currentTimeMillis() to e; throw e }
-        finally { fgEnd() }
+        val scope = if (force) {
+            // При новом ручном запуске сразу рвём старые HTTP-сокеты предыдущего протапанного трека.
+            activeFgScope?.cancel()
+            SearchScope().also { activeFgScope = it }
+        } else SearchScope()
+        if (force) fgStart()
+        return try { find(t, preferHighQuality = preferHighQuality, scope = scope).also { done[k] = System.currentTimeMillis() to it } }
+        catch (e: UserError) {
+            if (!scope.cancelled.get()) failed[failureKey] = System.currentTimeMillis() to e
+            throw e
+        } finally {
+            scope.cancel()
+            if (force) {
+                if (activeFgScope === scope) activeFgScope = null
+                fgEnd()
+            }
+        }
     }
 
     /** Сколько поисков идёт по нажатию: пока они есть, фоновая подготовка ждёт. */
@@ -350,7 +401,8 @@ object Streams {
      * забивал yt-dlp («площадка не ответила за 8 с» у всех), и нажатая песня и окно источников ничего не получали.
      */
     @Volatile private var quietUntil = 0L
-    fun busy() { quietUntil = System.currentTimeMillis() + 20_000 }
+    // Сокращено с 20 с до 3 с: предзагрузка следующих треков очереди не голодает после каждого протапа.
+    fun busy() { quietUntil = System.currentTimeMillis() + 3_000L }
     fun waitForeground(quiet: Boolean = true) { var n = 0; while ((foreground.get() > 0 || quiet && System.currentTimeMillis() < quietUntil) && n++ < 900) Thread.sleep(200) }
     /**
      * Фоновые поиски — строго по одному. Каждый поиск — это десяток соединений сразу (все площадки); после нескольких
@@ -387,8 +439,19 @@ object Streams {
     private val audiusBreakers = Array(2) { Breaker() }
     private val jamendoBreakers = Array(2) { Breaker() }
 
-    private fun isBreakerFailure(err: Throwable?): Boolean {
-        if (err == null) return false
+    /** Сбрасывает все временные предохранители источников после серии неудач подряд. */
+    fun resetBreakers() {
+        for (arr in listOf(
+            ytBreakers, ytmBreakers, ytPhoneBreakers, scPhoneBreakers, yandexBreakers,
+            muzofondBreakers, lightAudioBreakers, lmusicBreakers, muzmoBreakers,
+            muzskyBreakers, hitplayerBreakers, jioSaavnBreakers, audiusBreakers, jamendoBreakers,
+        )) {
+            arr.forEach { it.until = 0L; it.fails.set(0) }
+        }
+    }
+
+    private fun isBreakerFailure(err: Throwable?, scopeCancelled: Boolean = false): Boolean {
+        if (err == null || isCancellationError(err, scopeCancelled)) return false
         if (runCatching { App.instance }.getOrNull()?.let { !PlayerRecovery.hasNetwork(it) } == true) return false
         return (err is Http.HttpError && (err.code == 403 || err.code == 429 || err.code >= 500)) ||
             err is java.io.IOException ||
@@ -637,17 +700,28 @@ object Streams {
     private val detours = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     fun detoured(t: Track): Boolean = key(t) in detours
 
-    private fun find(t: Track, light: Boolean = false): StreamInfo {
+    private fun find(
+        t: Track,
+        light: Boolean = false,
+        preferHighQuality: Boolean = false,
+        scope: SearchScope = SearchScope(),
+    ): StreamInfo {
         // Пока искали, человек мог выбрать другой источник — тогда найденное уже не годится, берём заново.
         repeat(2) {
             val pin = pinned(t)
-            val s = findOnce(t, light, pin)
+            val s = findOnce(t, light, pin, preferHighQuality, scope)
             if (pinned(t) == pin) return s
         }
-        return findOnce(t, light, pinned(t))
+        return findOnce(t, light, pinned(t), preferHighQuality, scope)
     }
 
-    private fun findOnce(t: Track, light: Boolean, pin: String?): StreamInfo {
+    private fun findOnce(
+        t: Track,
+        light: Boolean,
+        pin: String?,
+        preferHighQuality: Boolean = false,
+        scope: SearchScope = SearchScope(),
+    ): StreamInfo {
         val k = key(t)
         // Источник, выбранный человеком для этой песни (или своя ссылка), — всегда первым.
         if (pin != null) {
@@ -667,13 +741,16 @@ object Streams {
         val known = knownRaw(k)?.takeUnless { it.startsWith("none:") || it == pin }
         val bg = Ytdlp.isBackground
         val remembered = known?.let { where ->
-            searchPool.submit<StreamInfo?> { Ytdlp.withBackground(bg) { fromKnown(t, where) } }
+            scope.track(searchPool.submit<StreamInfo?> {
+                scope.enterThread()
+                try { Ytdlp.withBackground(bg) { fromKnown(t, where) } } finally { scope.exitThread() }
+            })
         }
         val log = java.util.concurrent.ConcurrentLinkedQueue<String>()
         live[k] = log
         val picked = java.util.concurrent.ConcurrentHashMap<String, String>()
         try {
-            return search(t, log, picked, light, remembered = remembered).also { s ->
+            return search(t, log, picked, light, remembered = remembered, preferHighQuality = preferHighQuality, scope = scope).also { s ->
                 SourceTelemetry.recordStreamFound(s.source)
                 val where = picked[s.source.substringBefore(" ·")] ?: s.pageUrl.takeIf { it != s.url && it.startsWith("http") }
                 if (liveMismatch(t.title, s.title, s.source)) {
@@ -804,11 +881,18 @@ object Streams {
         runCatching { VpnSourceMemory.recordArtistSuccess(ctx, artist, source) }
     }
 
-    private fun recordVpnFailure(vpnOn: Boolean, source: String, artist: String = "") {
+    private fun recordVpnFailure(
+        vpnOn: Boolean,
+        source: String,
+        artist: String = "",
+        err: Throwable? = null,
+        scopeCancelled: Boolean = false,
+    ) {
+        if (isCancellationError(err, scopeCancelled)) return
         val ctx = runCatching { App.instance }.getOrNull() ?: return
         if (!PlayerRecovery.hasNetwork(ctx)) return
         runCatching { VpnSourceMemory.recordFailure(ctx, vpnOn, source) }
-        // Три битых/пустых ответа подряд по артисту — источник для него в паузе (см. VpnSourceMemory).
+        // Четыре битых/пустых ответа подряд по артисту — источник для него уходит на короткую паузу (см. VpnSourceMemory).
         runCatching { VpnSourceMemory.recordArtistFailure(ctx, artist, source) }
     }
 
@@ -975,8 +1059,8 @@ object Streams {
      * Если первый поток < 256 kbps — даём короткую фору [extraGraceMs] (350 мс) более
      * качественному кандидату и сразу отдаём лучший, отменяя хвосты.
      */
-    internal fun probeBest(urls: List<String>, durationSec: Int): Pair<Int, Int>? =
-        probeBestWith(urls) { u -> Http.probeAudio(u, durationSec) }
+    internal fun probeBest(urls: List<String>, durationSec: Int, extraGraceMs: Long = 350L): Pair<Int, Int>? =
+        probeBestWith(urls, extraGraceMs = extraGraceMs) { u -> Http.probeAudio(u, durationSec) }
 
     internal fun probeBestWith(
         urls: List<String>,
@@ -1037,8 +1121,16 @@ object Streams {
         return pool.sortedByDescending { it.second }.map { it.first }
     }
 
-    private fun search(t: Track, log: java.util.Queue<String>, picked: MutableMap<String, String>, light: Boolean = false,
-                       collect: ((Option) -> Unit)? = null, remembered: java.util.concurrent.Future<StreamInfo?>? = null): StreamInfo {
+    private fun search(
+        t: Track,
+        log: java.util.Queue<String>,
+        picked: MutableMap<String, String>,
+        light: Boolean = false,
+        collect: ((Option) -> Unit)? = null,
+        remembered: java.util.concurrent.Future<StreamInfo?>? = null,
+        preferHighQuality: Boolean = false,
+        scope: SearchScope = SearchScope(),
+    ): StreamInfo {
         val sources = listOf(
             "SoundCloud" to "scsearch8:${t.query}",
             "YouTube" to "ytsearch8:${t.query}",
@@ -1069,11 +1161,17 @@ object Streams {
         val audiusBreaker = audiusBreakers[networkIndex]
         val jamendoBreaker = jamendoBreakers[networkIndex]
         runCatching { VpnSourceMemory.warmUp(appCtx) }
+        val probeGraceMs = if (preferHighQuality) 800L else 350L
+        fun <T> submitScoped(block: () -> T): java.util.concurrent.Future<T> =
+            scope.track(searchPool.submit<T> {
+                scope.enterThread()
+                try { block() } finally { scope.exitThread() }
+            })!!
         // Умный автоподбор: успехи/неудачи источников запоминаются по артисту этого поиска.
         fun recordVpnSuccess(vpnOn: Boolean, source: String, elapsedMs: Long) =
             this@Streams.recordVpnSuccess(vpnOn, source, elapsedMs, t.artist)
-        fun recordVpnFailure(vpnOn: Boolean, source: String) =
-            this@Streams.recordVpnFailure(vpnOn, source, t.artist)
+        fun recordVpnFailure(vpnOn: Boolean, source: String, err: Throwable? = null) =
+            this@Streams.recordVpnFailure(vpnOn, source, t.artist, err, scope.cancelled.get())
         val cooledLaunchers = java.util.Collections.synchronizedList(mutableListOf<Pair<String, () -> java.util.concurrent.Future<StreamInfo?>?>>())
         fun launchIfHealthy(sourceKey: String, launcher: () -> java.util.concurrent.Future<StreamInfo?>?): java.util.concurrent.Future<StreamInfo?>? {
             // Серые источники — только если пользователь сам включил их в настройках
@@ -1083,7 +1181,7 @@ object Streams {
                 return null
             }
             // Второй проход вместо первого: источник в паузе по здоровью сети, мёртв без VPN
-            // или три раза дал битый результат по этому артисту. Не удаляем — пробуем позже,
+            // или четыре раза дал битый результат по этому артисту. Не удаляем — пробуем позже,
             // если рабочие источники не ответили. В режиме «все источники» показываем всё сразу.
             val defer = collect == null && (isVpnCoolingDown(vpnOn, sourceKey) ||
                 (!vpnOn && sourceKey in needsVpnInRussia) ||
@@ -1093,7 +1191,7 @@ object Streams {
                 cooledLaunchers += sourceKey to launcher
                 return null
             }
-            return launcher()
+            return scope.track(launcher())
         }
 
         val problems = java.util.concurrent.ConcurrentLinkedQueue<String>()
@@ -1120,15 +1218,17 @@ object Streams {
                             if (res != null) {
                                 yandexBreaker.ok()
                                 recordVpnSuccess(vpnOn, "Yandex", System.currentTimeMillis() - t0)
-                            } else if (problems.any { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) }) {
+                            } else if (!scope.cancelled.get() && problems.any { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) }) {
                                 yandexBreaker.trip(5 * 60_000L)
                                 recordVpnFailure(vpnOn, "Yandex")
                             }
                             res
                         }
                     } catch (e: Exception) {
-                        if (e.message?.let { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) } == true) yandexBreaker.trip(5 * 60_000L)
-                        recordVpnFailure(vpnOn, "Yandex")
+                        if (!isCancellationError(e, scope.cancelled.get())) {
+                            if (e.message?.let { it.contains("yandexmusic", ignoreCase = true) || it.contains("NoneType", ignoreCase = true) } == true) yandexBreaker.trip(5 * 60_000L)
+                            recordVpnFailure(vpnOn, "Yandex", e)
+                        }
                         log += yandexName + why(e)
                         null
                     } finally {
@@ -1137,11 +1237,11 @@ object Streams {
                 }
             }
         }
-        fun launchZaycev() = searchPool.submit<StreamInfo?> {
+        fun launchZaycev() = submitScoped {
             val t0 = System.currentTimeMillis()
             val got = runCatching { ZaycevSource.search(t.query) }
             val err = got.exceptionOrNull()
-            if (isBreakerFailure(err)) recordVpnFailure(vpnOn, "Zaycev")
+            if (isBreakerFailure(err, scope.cancelled.get())) recordVpnFailure(vpnOn, "Zaycev", err)
             val raw = got.getOrDefault(emptyList())
             val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Zaycev [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err) +
@@ -1164,11 +1264,11 @@ object Streams {
         }
         val zaycev = launchIfHealthy("Zaycev", ::launchZaycev)
 
-        fun launchHitmotop() = searchPool.submit<StreamInfo?> {
+        fun launchHitmotop() = submitScoped {
             val t0 = System.currentTimeMillis()
             // Зеркала параллельно, берём самое быстрое с подходящим результатом.
             val mirrorJobs = HitmotopSource.bases().map { base ->
-                base to searchPool.submit<Pair<List<HitmotopSource.Found>, Throwable?>> {
+                base to submitScoped {
                     val got = runCatching { HitmotopSource.searchByBase(t.query, base) }
                     got.getOrDefault(emptyList()) to got.exceptionOrNull()
                 }
@@ -1178,7 +1278,7 @@ object Streams {
             var anyCleanResponse = false
             val deadline = System.currentTimeMillis() + 7500L
             val pendingMirrors = mirrorJobs.toMutableList()
-            while (pendingMirrors.isNotEmpty() && System.currentTimeMillis() < deadline) {
+            while (pendingMirrors.isNotEmpty() && System.currentTimeMillis() < deadline && !scope.cancelled.get()) {
                 val done = pendingMirrors.firstOrNull { it.second.isDone }
                 if (done == null) { Thread.sleep(20); continue }
                 pendingMirrors.remove(done)
@@ -1191,10 +1291,11 @@ object Streams {
                 }
             }
             mirrorJobs.forEach { if (!it.second.isDone) it.second.cancel(true) }
+            if (scope.cancelled.get() || Thread.currentThread().isInterrupted) return@submitScoped null
             val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             if (ok.isNotEmpty()) foundOn += "Hitmotop"
             val cands = ok.filter { !isBlacklisted(it.url) }.take(3)
-            val best = probeBest(cands.map { it.url }, t.durationSec)
+            val best = probeBest(cands.map { it.url }, t.durationSec, extraGraceMs = probeGraceMs)
             val pickedStream = best?.let { (i, kbps) ->
                 val found = cands[i]
                 picked["Hitmotop"] = "direct:${found.url}"
@@ -1203,27 +1304,31 @@ object Streams {
             }
             val dt = System.currentTimeMillis() - t0
             if (pickedStream != null) recordVpnSuccess(vpnOn, "Hitmotop", dt)
-            else if (ok.isNotEmpty() || (raw.isEmpty() && !anyCleanResponse && isBreakerFailure(lastErr))) recordVpnFailure(vpnOn, "Hitmotop")
+            else if (!scope.cancelled.get() && !Thread.currentThread().isInterrupted &&
+                (ok.isNotEmpty() || (raw.isEmpty() && !anyCleanResponse && isBreakerFailure(lastErr, scope.cancelled.get())))) {
+                recordVpnFailure(vpnOn, "Hitmotop", lastErr)
+            }
             log += "Hitmotop [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(lastErr)
             pickedStream.also { log += "Hitmotop звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
         val hitmotop = launchIfHealthy("Hitmotop", ::launchHitmotop)
 
-        fun launchMuzofond() = searchPool.submit<StreamInfo?> {
-            if (bg && muzofondBreaker.open) { log += "Muzofond: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submit null }
+        fun launchMuzofond() = submitScoped {
+            if (bg && muzofondBreaker.open) { log += "Muzofond: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submitScoped null }
             val t0 = System.currentTimeMillis()
             val got = runCatching { MuzofondSource.search(t.query) }
             val err = got.exceptionOrNull()
-            if (isBreakerFailure(err)) {
+            if (isBreakerFailure(err, scope.cancelled.get())) {
                 muzofondBreaker.fail()
-                recordVpnFailure(vpnOn, "Muzofond")
+                recordVpnFailure(vpnOn, "Muzofond", err)
             }
+            if (scope.cancelled.get() || Thread.currentThread().isInterrupted) return@submitScoped null
             val raw = got.getOrDefault(emptyList())
             val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "Muzofond [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += "Muzofond"
             val cands = ok.filter { !isBlacklisted(it.url) }.take(3)
-            val stream = probeBest(cands.map { it.url }, t.durationSec)?.let { (i, kbps) ->
+            val stream = probeBest(cands.map { it.url }, t.durationSec, extraGraceMs = probeGraceMs)?.let { (i, kbps) ->
                 val c = cands[i]
                 picked["Muzofond"] = "direct:${c.url}"
                 if (kbps > 0) VpnSourceMemory.recordArtistQuality(appCtx, t.artist, "Muzofond", kbps)
@@ -1232,7 +1337,7 @@ object Streams {
             val dt = System.currentTimeMillis() - t0
             if (err == null) muzofondBreaker.ok()
             if (stream != null) recordVpnSuccess(vpnOn, "Muzofond", dt)
-            else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, "Muzofond") // нашлось, но не играет
+            else if (ok.isNotEmpty() && !scope.cancelled.get() && !Thread.currentThread().isInterrupted) recordVpnFailure(vpnOn, "Muzofond") // нашлось, но не играет
             stream.also { log += "Muzofond звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
         val muzofond = launchIfHealthy("Muzofond", ::launchMuzofond)
@@ -1243,30 +1348,31 @@ object Streams {
             breaker: Breaker?,
             fetch: () -> List<Triple<Triple<String, String, Int>, String, String?>>,
             isHls: Boolean = false,
-        ) = searchPool.submit<StreamInfo?> {
-            if (bg && breaker?.open == true) { log += "$name: пропущен (пауза 3 мин)"; return@submit null }
+        ) = submitScoped {
+            if (bg && breaker?.open == true) { log += "$name: пропущен (пауза 3 мин)"; return@submitScoped null }
             val t0 = System.currentTimeMillis()
             val got = runCatching(fetch)
             val err = got.exceptionOrNull()
-            if (isBreakerFailure(err)) {
+            if (isBreakerFailure(err, scope.cancelled.get())) {
                 breaker?.fail()
-                recordVpnFailure(vpnOn, name)
+                recordVpnFailure(vpnOn, name, err)
             } else if (err == null) {
                 breaker?.ok()
             }
+            if (scope.cancelled.get() || Thread.currentThread().isInterrupted) return@submitScoped null
             val raw = got.getOrDefault(emptyList())
             val ok = rankWithMatcher(t, raw) { it.first }
             log += "$name [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
             if (ok.isNotEmpty()) foundOn += name
             val cands = ok.filter { !isBlacklisted(it.second) }.take(3)
             val stream = if (cands.isEmpty()) null else if (isHls) {
-                probeBest(cands.map { it.second }, t.durationSec)?.let { (i, _) ->
+                probeBest(cands.map { it.second }, t.durationSec, extraGraceMs = probeGraceMs)?.let { (i, _) ->
                     val c = cands[i]
                     picked[name] = "direct:${c.second}"
                     StreamInfo(c.second, c.second, "$name · HLS", t.cover ?: c.third, c.first.first)
                 }
             } else {
-                probeBest(cands.map { it.second }, t.durationSec)?.let { (i, kbps) ->
+                probeBest(cands.map { it.second }, t.durationSec, extraGraceMs = probeGraceMs)?.let { (i, kbps) ->
                     val c = cands[i]
                     picked[name] = "direct:${c.second}"
                     if (kbps > 0) VpnSourceMemory.recordArtistQuality(appCtx, t.artist, name, kbps)
@@ -1276,7 +1382,7 @@ object Streams {
             }
             val dt = System.currentTimeMillis() - t0
             if (stream != null) recordVpnSuccess(vpnOn, name, dt)
-            else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, name)
+            else if (ok.isNotEmpty() && !scope.cancelled.get() && !Thread.currentThread().isInterrupted) recordVpnFailure(vpnOn, name)
             stream.also { log += "$name звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
 
@@ -1323,15 +1429,16 @@ object Streams {
             })
         }
 
-        fun launchLightAudio() = searchPool.submit<StreamInfo?> {
-            if (bg && lightAudioBreaker.open) { log += "LightAudio: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submit null }
+        fun launchLightAudio() = submitScoped {
+            if (bg && lightAudioBreaker.open) { log += "LightAudio: пропущен — не отвечает с этого телефона (пауза 3 мин)"; return@submitScoped null }
             val t0 = System.currentTimeMillis()
             val got = runCatching { LightAudioSource.search(t.query) }
             val err = got.exceptionOrNull()
-            if (isBreakerFailure(err)) {
+            if (isBreakerFailure(err, scope.cancelled.get())) {
                 lightAudioBreaker.fail()
-                recordVpnFailure(vpnOn, "LightAudio")
+                recordVpnFailure(vpnOn, "LightAudio", err)
             }
+            if (scope.cancelled.get() || Thread.currentThread().isInterrupted) return@submitScoped null
             val raw = got.getOrDefault(emptyList())
             val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
             log += "LightAudio [${t.query.take(40)}]: результатов ${raw.size}, подошло ${ok.size}" + why(err)
@@ -1340,7 +1447,7 @@ object Streams {
             // файла, по нему и длительности — битрейт. 320 берём сразу (qualityFirstBonus),
             // из первых трёх кандидатов выбираем лучший; битая ссылка отсекается здесь же.
             val cands = ok.filter { !isBlacklisted(it.url) }.take(3)
-            val best = probeBest(cands.map { it.url }, t.durationSec)
+            val best = probeBest(cands.map { it.url }, t.durationSec, extraGraceMs = probeGraceMs)
                 ?.let { (i, kbps) -> cands[i] to kbps }
             val stream = best?.let { (c, kbps) ->
                 picked["LightAudio"] = "direct:${c.url}"
@@ -1351,7 +1458,7 @@ object Streams {
             val dt = System.currentTimeMillis() - t0
             if (err == null) lightAudioBreaker.ok()
             if (stream != null) recordVpnSuccess(vpnOn, "LightAudio", dt)
-            else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, "LightAudio") // нашлось, но не играет
+            else if (ok.isNotEmpty() && !scope.cancelled.get() && !Thread.currentThread().isInterrupted) recordVpnFailure(vpnOn, "LightAudio") // нашлось, но не играет
             stream.also { log += "LightAudio звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с" }
         }
         val lightaudio = launchIfHealthy("LightAudio", ::launchLightAudio)
@@ -1450,11 +1557,12 @@ object Streams {
          * [minScore] ниже у радио: станция называется жанром, а не песней.
          */
         fun launchOpenSource(name: String, minScore: Int = 55, fetch: () -> List<MusicSearch.Option>) =
-            searchPool.submit<StreamInfo?> {
+            submitScoped {
                 val t0 = System.currentTimeMillis()
                 val got = runCatching { fetch() }
                 val err = got.exceptionOrNull()
-                if (isBreakerFailure(err)) recordVpnFailure(vpnOn, name)
+                if (isBreakerFailure(err, scope.cancelled.get())) recordVpnFailure(vpnOn, name, err)
+                if (scope.cancelled.get() || Thread.currentThread().isInterrupted) return@submitScoped null
                 val raw = got.getOrDefault(emptyList())
                 val ok = rankWithMatcher(t, raw) { Triple(it.title, it.artist, it.durationSec) }
                     .filter { TrackMatcher.matchScore(t, it.title, it.artist, it.durationSec) >= minScore }
@@ -1480,53 +1588,58 @@ object Streams {
                 }.also {
                     val dt = System.currentTimeMillis() - t0
                     if (it != null) recordVpnSuccess(vpnOn, name, dt)
-                    else if (ok.isNotEmpty()) recordVpnFailure(vpnOn, name) // нашлось, но не играет — битый файл
+                    else if (ok.isNotEmpty() && !scope.cancelled.get() && !Thread.currentThread().isInterrupted) recordVpnFailure(vpnOn, name) // нашлось, но не играет — битый файл
                     log += "$name звук: ${if (it != null) "готов" else "нет"} за ${dt / 100 / 10.0} с"
                 }
             }
 
-        // --- Новые источники без VPN: отложены во Волну 2 (не забивают радио на старте быстрой РФ-гонки). ---
-        fun launchOpenWave2(): List<java.util.concurrent.Future<StreamInfo?>> = listOfNotNull(
-            launchMp3uk(),
-            launchMp3krol(),
-            launchMuzrecord(),
-            startAudius(),
-            startJamendo(),
-            launchIfHealthy(IncompetechSource.NAME) {
-                launchOpenSource(IncompetechSource.NAME) { IncompetechSource.search(t.query) }
-            },
-            launchIfHealthy(PeerTubeSource.NAME) {
-                launchOpenSource(PeerTubeSource.NAME) { PeerTubeSource.search(t.query) }
-            },
-            launchIfHealthy(NewgroundsSource.NAME) {
-                launchOpenSource(NewgroundsSource.NAME) { NewgroundsSource.search(t.query) }
-            },
-            launchIfHealthy(OcRemixSource.NAME) {
-                launchOpenSource(OcRemixSource.NAME) { OcRemixSource.search(t.query) }
-            },
-            launchIfHealthy(LibraryOfCongressSource.NAME) {
-                launchOpenSource(LibraryOfCongressSource.NAME) { LibraryOfCongressSource.search(t.query) }
-            },
-            launchIfHealthy(RadioBrowserSource.NAME) {
-                launchOpenSource(RadioBrowserSource.NAME, minScore = 40) { RadioBrowserSource.search(t.query) }
-            },
-            launchIfHealthy(SomaFmSource.NAME) {
-                launchOpenSource(SomaFmSource.NAME, minScore = 40) { SomaFmSource.search(t.query) }
-            },
-            if (!vpnOn) null else launchIfHealthy(EuropeanaSource.NAME) {
-                launchOpenSource(EuropeanaSource.NAME) {
-                    EuropeanaSource.search(t.query, appCtx?.let { Settings.europeanaApiKey(it) }.orEmpty())
-                }
-            },
-            if (!vpnOn) null else launchIfHealthy(PixabayMusicSource.NAME) {
-                launchOpenSource(PixabayMusicSource.NAME) {
-                    PixabayMusicSource.search(t.query, appCtx?.let { Settings.pixabayApiKey(it) }.orEmpty())
-                }
-            },
-            if (!vpnOn) null else launchIfHealthy(NtsMixtapesSource.NAME) {
-                launchOpenSource(NtsMixtapesSource.NAME, minScore = 40) { NtsMixtapesSource.search(t.query) }
-            },
-        )
+        // --- Волна 2: только живые музыкальные источники (без мёртвых 403/архивов/радиостанций в обычном поиске песен). ---
+        fun launchOpenWave2(): List<java.util.concurrent.Future<StreamInfo?>> {
+            val includeAll = collect != null
+            val europeanaKey = appCtx?.let { Settings.europeanaApiKey(it) }.orEmpty()
+            val pixabayKey = appCtx?.let { Settings.pixabayApiKey(it) }.orEmpty()
+            return listOfNotNull(
+                launchMp3uk(),
+                launchMp3krol(),
+                launchMuzrecord(),
+                startAudius(),
+                startJamendo(),
+                if (!includeAll) null else launchIfHealthy(IncompetechSource.NAME) {
+                    launchOpenSource(IncompetechSource.NAME) { IncompetechSource.search(t.query) }
+                },
+                if (!includeAll) null else launchIfHealthy(PeerTubeSource.NAME) {
+                    launchOpenSource(PeerTubeSource.NAME) { PeerTubeSource.search(t.query) }
+                },
+                if (!includeAll) null else launchIfHealthy(NewgroundsSource.NAME) {
+                    launchOpenSource(NewgroundsSource.NAME) { NewgroundsSource.search(t.query) }
+                },
+                if (!includeAll) null else launchIfHealthy(OcRemixSource.NAME) {
+                    launchOpenSource(OcRemixSource.NAME) { OcRemixSource.search(t.query) }
+                },
+                if (!includeAll) null else launchIfHealthy(LibraryOfCongressSource.NAME) {
+                    launchOpenSource(LibraryOfCongressSource.NAME) { LibraryOfCongressSource.search(t.query) }
+                },
+                if (!includeAll) null else launchIfHealthy(RadioBrowserSource.NAME) {
+                    launchOpenSource(RadioBrowserSource.NAME, minScore = 40) { RadioBrowserSource.search(t.query) }
+                },
+                if (!includeAll) null else launchIfHealthy(SomaFmSource.NAME) {
+                    launchOpenSource(SomaFmSource.NAME, minScore = 40) { SomaFmSource.search(t.query) }
+                },
+                if (!vpnOn || europeanaKey.isBlank()) null else launchIfHealthy(EuropeanaSource.NAME) {
+                    launchOpenSource(EuropeanaSource.NAME) {
+                        EuropeanaSource.search(t.query, europeanaKey)
+                    }
+                },
+                if (!vpnOn || pixabayKey.isBlank()) null else launchIfHealthy(PixabayMusicSource.NAME) {
+                    launchOpenSource(PixabayMusicSource.NAME) {
+                        PixabayMusicSource.search(t.query, pixabayKey)
+                    }
+                },
+                if (!vpnOn || !includeAll) null else launchIfHealthy(NtsMixtapesSource.NAME) {
+                    launchOpenSource(NtsMixtapesSource.NAME, minScore = 40) { NtsMixtapesSource.search(t.query) }
+                },
+            )
+        }
 
         // --- Опциональные источники (ночь 249): выключены, пока Danil сам не задаст
         // ключ, тумблер или свой сервер в «Ключах источников». Превью не берём. ---
@@ -1892,8 +2005,13 @@ object Streams {
         // в launchIfHealthy и пробуется вторым проходом, если остальные не ответили.
         val fallback = namedFallback.values.filterNotNull()
         val hasWave1Flac = telegram != null || openSubsonic != null || mirlo != null || internetArchive != null || dogmazic != null
-        // Фора, чтобы Hitmotop и Muzofond успели ответить, прежде чем возьмём быстрый слабый источник.
-        val graceMs = if (preferSoundCloud) 450L else 600L
+        // Фора, чтобы Hitmotop/Muzofond/Zaycev 320 успели ответить, прежде чем возьмём слабый 128 kbps поток.
+        // Для фоновой предзагрузки следующего трека (preferHighQuality) спокойно ждём лучший битрейт / FLAC.
+        val graceMs = when {
+            preferHighQuality -> 1_800L
+            preferSoundCloud -> 450L
+            else -> 650L
+        }
         awaitStream(
             started = started,
             graceMs = graceMs,
@@ -1907,7 +2025,7 @@ object Streams {
         )?.let { return it }
 
         // Второй проход: если все здоровые источники не дали поток, пробуем отложенные в VPN-паузе.
-        if (!light && cooledLaunchers.isNotEmpty()) {
+        if (!light && !scope.cancelled.get() && cooledLaunchers.isNotEmpty()) {
             val toRetry = synchronized(cooledLaunchers) { cooledLaunchers.toList() }
             log += "Активные источники не ответили — пробую отложенные: ${toRetry.map { it.first }.distinct().joinToString(", ")}"
             val retryJobs = toRetry.mapNotNull { (_, launch) -> runCatching { launch() }.getOrNull() }
@@ -1991,7 +2109,7 @@ object Streams {
             return 0L
         }
         if (kbpsOf(bestStream.source) in 1..128) {
-            return maxOf(baseGraceMs, 1150L)
+            return maxOf(baseGraceMs, 1450L)
         }
         return baseGraceMs
     }

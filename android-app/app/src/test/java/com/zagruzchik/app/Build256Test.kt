@@ -10,8 +10,8 @@ class Build256Test {
 
     @Test fun singleFullscreenBackgroundFilmInside() {
         assertTrue(shader.contains("uniform float u_film;"))
-        assertTrue(shader.contains("float toneStrength = mix(0.035, 0.085, uv.y);"))
-        assertTrue(shader.contains("float filmAmt = u_film * 0.20"))
+        assertTrue(shader.contains("float toneStrength = mix(0.03, 0.075, uv.y);"))
+        assertTrue(shader.contains("float filmAmt = u_film * 0.22"))
     }
 
     @Test fun stable60AndLiveSpeed() {

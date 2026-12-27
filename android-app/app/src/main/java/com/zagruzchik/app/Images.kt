@@ -384,11 +384,10 @@ object Images {
                 android.graphics.Color.blue(pixel) * 11) / 100
             android.graphics.Color.rgb(gray, gray, gray)
         }
-        // Build 259: самый насыщенный цвет (малый акцент-надпись) — в первый
-        // слот, самый сильный луч; иначе он тонет в весе 0.24-0.30.
+        // Самый насыщенный цвет (даже малый акцент-надпись или галстук) — в первый слот, самый сильный луч.
         fun chroma(c: Int): Int { val r=(c ushr 16) and 0xFF; val g=(c ushr 8) and 0xFF; val b=c and 0xFF; return maxOf(r,g,b)-minOf(r,g,b) }
-        val ordered = colors.sortedByDescending { if (chroma(it) >= 90) chroma(it) else -1 }
-        val accent = ordered.firstOrNull()?.takeIf { chroma(it) >= 90 }
+        val ordered = colors.sortedByDescending { if (chroma(it) >= 62) chroma(it) else -1 }
+        val accent = ordered.firstOrNull()?.takeIf { chroma(it) >= 62 }
         fun mixGray(c: Int, k: Float): Int {
             val r = (c ushr 16) and 0xFF; val g = (c ushr 8) and 0xFF; val b = c and 0xFF
             val gray = (r * 30 + g * 59 + b * 11) / 100
@@ -461,7 +460,7 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
             continue
         }
         colorfulCount++
-        if (chroma >= 75) vividCount++
+        if (chroma >= 62) vividCount++
         val hue = coverHueDegrees(cr, cg, cb, mx, chroma)
         val idx = ((hue / 30f).toInt() % bins + bins) % bins
         // Линейная площадь + мягкий бонус за насыщенность (макс ×1.45, а не ×6 как при chroma²).
@@ -472,9 +471,8 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
         bSum[idx] += cb * weight
         totalW += weight
     }
-    // Если цветных точек меньше 5% (и ярких неоновых меньше 1.5%) — обложка ч/б или серая:
-    // не раздуваем 3 пикселя кожи/шума на весь экран в бежевый дым, оставляем чистый серебристый.
-    if (totalW <= 0f || (colorfulCount < px.size * 0.02f && vividCount < px.size * 0.006f)) return emptyList() // build 259: малый акцент любого оттенка не выбрасываем
+    // Малый насыщенный акцент (≥ 0.25% площади на тёмной/ч/б обложке) сохраняем в палитру, а не сбрасываем в фиолетовый.
+    if (totalW <= 0f || (colorfulCount < px.size * 0.015f && vividCount < maxOf(2f, px.size * 0.0025f))) return emptyList()
 
     val used = BooleanArray(bins)
     val clusters = mutableListOf<Pair<Int, Float>>()
@@ -484,7 +482,7 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
         for (i in 0 until bins) {
             if (!used[i] && w[i] > bestW) { bestW = w[i]; best = i }
         }
-        if (best < 0 || bestW / totalW < 0.015f) return@repeat // build 259
+        if (best < 0 || bestW / totalW < 0.008f) return@repeat // сохраняем малый выразительный акцент
         var cw = 0f; var cr = 0f; var cg = 0f; var cb = 0f
         for (d in -1..1) {
             val j = (best + d + bins) % bins

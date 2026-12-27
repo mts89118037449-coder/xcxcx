@@ -29,7 +29,10 @@ object MuzokSource {
             if (out.size >= limit) break
             val cover = RuAudioFilter.absUrl(unescapeHtml(m.groupValues[1]), base)
             val fullName = unescapeHtml(m.groupValues[2]).trim()
-            val url = RuAudioFilter.absUrl(unescapeHtml(m.groupValues[3]), base) ?: continue
+            val rawMp3 = unescapeHtml(m.groupValues[3]).trim()
+            // На части карточек Muzok сервер отдаёт битый base64-токен с обратным слэшем (HTTP 500/400) — пропускаем его сразу.
+            if ('\\' in rawMp3) continue
+            val url = RuAudioFilter.absUrl(rawMp3, base) ?: continue
             if (!RuAudioFilter.isFullTrack(url, 0)) continue
             val (artist, title) = if (" - " in fullName) {
                 fullName.substringBefore(" - ").trim() to fullName.substringAfter(" - ").trim()

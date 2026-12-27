@@ -1675,85 +1675,66 @@ class CosmicAuroraHeaderView @JvmOverloads constructor(
                 float2 pRibbon = p - float2(u_cam.x, u_cam.y - scrollBreath);
                 // Build 252: на главной спираль круче изгибается (наклон и частота выше),
                 // в плеере прежний характер.
-                float diag = pRibbon.y - pRibbon.x * mix(0.58, 0.52, u_player_mode);
-                float midSway = u_mid * (0.14 + 0.20 * u_player_mode);
-                float w1 = sin(p.x * mix(3.1, 2.9, u_player_mode) + t * 1.8 + u_cam.y * 1.25 + q.x * 2.2) * (mix(0.31, 0.27, u_player_mode) + u_bass * (0.16 + 0.14 * u_player_mode) + midSway * 0.45 + u_touch_force * 0.16);
-                // Пульсация толщины: на басе лента заметно шире, а не дым вокруг неё.
-                float wave1 = exp(-abs(diag - w1 + 0.08) * (mix(7.5, 8.0, u_player_mode) - u_bass * mix(3.0, 3.2, u_player_mode) - u_touch_force * 1.6));
+                float diag = pRibbon.y - pRibbon.x * mix(0.62, 0.56, u_player_mode);
+                float midSway = u_mid * (0.12 + 0.18 * u_player_mode);
+                // Build 268: чёткая скрученная спираль с тёмным воздухом между витками (вдвое меньше fbm-размазывания).
+                float w1 = sin(p.x * mix(3.4, 3.0, u_player_mode) + t * 1.65 + u_cam.y * 1.15 + q.x * 1.05) * (mix(0.30, 0.26, u_player_mode) + u_bass * (0.14 + 0.12 * u_player_mode) + midSway * 0.4 + u_touch_force * 0.14);
+                float wave1 = exp(-abs(diag - w1 + 0.09) * (mix(10.5, 10.0, u_player_mode) - u_bass * mix(2.6, 2.8, u_player_mode) - u_touch_force * 1.4));
 
-                float w2 = cos(p.x * mix(4.0, 3.7, u_player_mode) - t * 1.5 - u_cam.y * 1.05 + r.y * 2.5) * (mix(0.27, 0.24, u_player_mode) + midSway + u_touch_force * 0.14);
-                float wave2 = exp(-abs(diag - w2 - 0.14) * (mix(8.5, 9.0, u_player_mode) - u_high * mix(3.2, 3.4, u_player_mode) - u_touch_force * 1.8));
-                // Третья, тонкая яркая жила между лентами: читаемый изгиб спирали, а не туман.
-                // Build 253: жила теперь и в плеере — спираль фирменная фишка везде.
-                float w3 = sin(p.x * 5.2 - t * 2.2 + r.x * 3.0) * 0.22;
-                float wave3 = exp(-abs(diag - w3 - 0.02) * 11.0) * mix(1.0, 0.7, u_player_mode);
+                float w2 = cos(p.x * mix(4.2, 3.8, u_player_mode) - t * 1.45 - u_cam.y * 0.95 + r.y * 1.15) * (mix(0.26, 0.23, u_player_mode) + midSway + u_touch_force * 0.12);
+                float wave2 = exp(-abs(diag - w2 - 0.15) * (mix(11.5, 11.0, u_player_mode) - u_high * mix(2.8, 3.0, u_player_mode) - u_touch_force * 1.5));
 
-                // build 257: ещё два тонких луча — палитре из шести цветов
-                // есть где развернуться, а не три ленты одним цветом.
-                float w4 = cos(p.x * 6.1 + t * 1.7 + r.y * 2.0) * 0.19;
-                float wave4 = exp(-abs(diag - w4 + 0.20) * 13.0);
-                float w5 = sin(p.x * 4.4 - t * 1.25 + q.y * 2.6) * 0.25;
-                float wave5 = exp(-abs(diag - w5 - 0.24) * 9.0);
+                float w3 = sin(p.x * 5.6 - t * 2.0 + r.x * 1.35) * 0.20;
+                float wave3 = exp(-abs(diag - w3 - 0.02) * 13.5) * mix(1.0, 0.72, u_player_mode);
 
-                float ribbons = clamp(wave1 * 0.95 + wave2 * 0.85 + wave3 * 0.55, 0.0, 1.70);
+                float w4 = cos(p.x * 6.5 + t * 1.55 + r.y * 1.1) * 0.17;
+                float wave4 = exp(-abs(diag - w4 + 0.22) * 14.5);
+                float w5 = sin(p.x * 4.8 - t * 1.15 + q.y * 1.25) * 0.23;
+                float wave5 = exp(-abs(diag - w5 - 0.26) * 11.5);
+
+                float ribbons = clamp(wave1 * 0.95 + wave2 * 0.85 + wave3 * 0.52, 0.0, 1.55);
 
                 // Color composition
-                float3 baseBg = float3(0.031, 0.027, 0.055);
+                float3 baseBg = float3(0.027, 0.024, 0.059);
                 float scrollHue = 0.5 + 0.5 * sin(u_cam.y * 0.42);
                 float3 smokeCol = mix(u_col1, u_col2, clamp(length(q) * 0.85 * (0.75 + 0.45 * scrollHue), 0.0, 1.0));
                 smokeCol = mix(smokeCol, u_col3, clamp(r.x * r.y * 1.15 + u_high * 0.25 + (1.0 - scrollHue) * 0.18, 0.0, 1.0));
 
                 float3 col = baseBg;
-                // Дым — только след (build 254), цвета дыма приглушены тем же потолком.
-                col += smokeCol * smoke * (mix(0.01, 0.016, u_player_mode) + u_bass * mix(0.006, 0.02, u_player_mode) + u_touch_force * mix(0.01, 0.02, u_player_mode) + g * mix(0.008, 0.016, u_player_mode));
-                // Пульсация самой спирали в такт музыке + лёгкое дыхание.
-                float pulse = 1.0 + u_bass * 0.38 + u_mid * 0.18 + u_high * 0.10 + 0.05 * sin(t * 2.6);
-                float rayGain = pulse * (mix(1.08, 0.95, u_player_mode) + u_mid * (0.34 + 0.28 * u_player_mode) + u_high * (0.26 + 0.12 * u_player_mode) + u_touch_force * 0.48 + g * 0.18);
-                // build 258: возврат силуэта build 256. В 257 лучи
-                // накладывались mix-слоями с альфой до 0.92 по широким
-                // exp-волнам — экран заливали плоские цветные пятна,
-                // силуэт спирали пропадал («каша», отзыв Danil).
-                // Теперь как в 256: аддитивные ленты на тёмном фоне,
-                // между лучами остаётся темнота и изгиб читается.
-                // Многоцветность 257 сохранена: у каждой ленты свой
-                // цвет палитры, белый луч не красим в фиолетовый.
-                // pow заостряет ядро ленты, хвост остаётся мягким.
-                float g1 = pow(wave1, 3.0); // build 259: ядро уже, лучи не сливаются без белого/жёлтого
-                float g2 = pow(wave2, 3.0);
-                float g3 = pow(wave3, 1.35);
-                float g4 = pow(wave4, 1.6);
-                float g5 = pow(wave5, 1.6);
-                col += u_col1 * g1 * 1.15 * rayGain;
-                col += u_col2 * g2 * 1.0 * rayGain;
-                col += u_col3 * g3 * 0.55 * rayGain;
-                // Дополнительные цвета — тонкие акценты, не заливка.
-                col += u_col4 * g4 * 0.30 * rayGain;
-                col += u_col5 * g5 * 0.24 * rayGain;
-                col += u_col6 * g4 * u_note * 0.35;
-                // Build 259: синтетическое светлое ядро оттенка самой обложки —
-                // граница луча видна и без белых/жёлтых тонов на обложке.
-                col += mix(u_col1, vec3(1.0), 0.35) * pow(wave1, 7.0) * 0.5 * rayGain;
-                col += mix(u_col2, vec3(1.0), 0.35) * pow(wave2, 7.0) * 0.5 * rayGain;
-                // Свечение-ореол как в 256, слабый.
-                float sheen = pow(clamp(ribbons * 0.55, 0.0, 1.0), 2.2);
-                col += mix(u_col3, u_col2, 0.45) * sheen * (mix(0.05, 0.07, u_player_mode) + u_high * mix(0.06, 0.10, u_player_mode) + u_note * mix(0.15, 0.25, u_player_mode));
-                col = col / (1.0 + col * mix(0.16, 0.42, u_player_mode));
+                // Дым сведён к тончайшему следу — видна именно спираль.
+                col += smokeCol * smoke * (mix(0.005, 0.010, u_player_mode) + u_bass * mix(0.004, 0.014, u_player_mode) + u_touch_force * mix(0.008, 0.016, u_player_mode));
+                float pulse = 1.0 + u_bass * 0.34 + u_mid * 0.16 + u_high * 0.08 + 0.04 * sin(t * 2.4);
+                float rayGain = pulse * (mix(1.04, 0.92, u_player_mode) + u_mid * (0.28 + 0.24 * u_player_mode) + u_high * (0.22 + 0.10 * u_player_mode) + u_touch_force * 0.42 + g * 0.16);
+                float g1 = pow(wave1, 2.8);
+                float g2 = pow(wave2, 2.8);
+                float g3 = pow(wave3, 1.55);
+                float g4 = pow(wave4, 1.8);
+                float g5 = pow(wave5, 1.8);
+                col += rayColor(u_col1) * g1 * 1.18 * rayGain;
+                col += rayColor(u_col2) * g2 * 0.98 * rayGain;
+                col += rayColor(u_col3) * g3 * 0.50 * rayGain;
+                col += rayColor(u_col4) * g4 * 0.28 * rayGain;
+                col += rayColor(u_col5) * g5 * 0.22 * rayGain;
+                col += rayColor(u_col6) * g4 * u_note * 0.30;
+                // Насыщенное ядро без молочно-белого пересвета.
+                col += mix(rayColor(u_col1), vec3(1.0), 0.22) * pow(wave1, 8.0) * 0.35 * rayGain;
+                col += mix(rayColor(u_col2), vec3(1.0), 0.22) * pow(wave2, 8.0) * 0.32 * rayGain;
+                float sheen = pow(clamp(ribbons * 0.50, 0.0, 1.0), 2.5);
+                col += mix(u_col3, u_col2, 0.45) * sheen * (mix(0.03, 0.05, u_player_mode) + u_high * mix(0.04, 0.08, u_player_mode) + u_note * mix(0.12, 0.20, u_player_mode));
+                col = col / (1.0 + col * mix(0.20, 0.44, u_player_mode));
 
-                // Build 256: бесшовный бесконечный фон. Тёмный тон палитры —
-                // непрерывная функция высоты экрана внутри того же шейдера:
-                // сверху тон чуть заметнее, книзу сходит. Спираль растворяется
-                // в него длинным smoothstep по всему экрану, отдельной
-                // подложки и плёнки-прямоугольника нет — границе взяться неоткуда.
                 float3 avgCol = (u_col1 + u_col2 + u_col3 + u_col4 + u_col5 + u_col6) / 6.0;
                 float lumaAvg = dot(avgCol, float3(0.2126, 0.7152, 0.0722));
                 float3 desat = mix(avgCol, float3(lumaAvg), 0.35);
-                float toneStrength = mix(0.035, 0.085, uv.y);
+                float toneStrength = mix(0.03, 0.075, uv.y);
                 float3 tailCol = baseBg * (1.0 - toneStrength) + desat * toneStrength;
-                float fade = smoothstep(mix(0.30, 0.0, u_player_mode), mix(0.82, 0.45, u_player_mode), uv.y);
+                float fade = smoothstep(mix(0.32, 0.0, u_player_mode), mix(0.84, 0.45, u_player_mode), uv.y);
                 col = mix(tailCol, min(col, float3(1.0)), fade);
-                // Плёнка читаемости внутри фона: сверху нет, книзу плавно
-                // набирает силу по вкладке (u_film), края у неё нет.
-                float filmAmt = u_film * 0.20 * smoothstep(0.85, 0.25, uv.y);
+                // Бесшовная мягкая виньетка читаемости под заголовками сверху слева (без рамок и полос).
+                float2 titleAnchor = float2(0.18, 0.88);
+                float titleMask = exp(-dot((uv - titleAnchor) * float2(1.4, 2.2), (uv - titleAnchor) * float2(1.4, 2.2)) * 3.2);
+                col = mix(col, baseBg, titleMask * 0.42 * (1.0 - u_player_mode));
+                float filmAmt = u_film * 0.22 * smoothstep(0.85, 0.25, uv.y);
                 col = mix(col, baseBg, filmAmt);
 
                 // Compress only bright peaks. One multiplier keeps the artwork hue intact.
@@ -1930,21 +1911,33 @@ class CosmicGradientPillView @JvmOverloads constructor(
         isFocusable = false
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        super.onSizeChanged(w, h, oldw, oldh)
-        if (w <= 0 || h <= 0) return
+    private var shaderW = -1
+    private var shaderAccent = 0
+
+    private fun ensureShader(w: Int, h: Int) {
+        val c1 = AuraDesign.accent(context)
+        if (w <= 0 || h <= 0 || (shaderW == w && shaderAccent == c1)) return
+        shaderW = w
+        shaderAccent = c1
+        val c2 = AuraDesign.accent2(context)
         fillPaint.shader = LinearGradient(
             0f, 0f, w.toFloat(), h * 0.4f,
-            intArrayOf(0xFF7C3AED.toInt(), 0xFFA21CAF.toInt(), 0xFFC026D3.toInt()),
+            intArrayOf(c1, ColorUtils.blendARGB(c1, c2, 0.55f), c2),
             floatArrayOf(0f, 0.55f, 1f),
             Shader.TileMode.CLAMP
         )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        ensureShader(w, h)
     }
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        ensureShader(width, height)
         val r = (h / 2f).coerceAtMost(24f * density)
         rect.set(0f, 0f, w, h)
         canvas.drawRoundRect(rect, r, r, fillPaint)

@@ -15,15 +15,15 @@ class Build254Test {
     }
 
     @Test fun smokeNearMinimumSpiralEverything() {
-        assertTrue(shader.contains("mix(0.01, 0.016, u_player_mode)"))
-        assertTrue(shader.contains("mix(1.08, 0.95, u_player_mode)"))
-        assertTrue(shader.contains("float pulse = 1.0 + u_bass * 0.38"))
+        assertTrue(shader.contains("mix(0.005, 0.010, u_player_mode)"))
+        assertTrue(shader.contains("mix(1.04, 0.92, u_player_mode)"))
+        assertTrue(shader.contains("float pulse = 1.0 + u_bass * 0.34"))
         assertEquals(2, FramePacing.octaves()) // build 256
     }
 
     @Test fun coloredTailEverywhereNoBlackBottom() {
         // Главная и плеер растворяются в цветной хвост палитры.
-        assertTrue(shader.contains("smoothstep(mix(0.30, 0.0, u_player_mode), mix(0.82, 0.45, u_player_mode), uv.y)")) // build 256: единый фон
+        assertTrue(shader.contains("smoothstep(mix(0.32, 0.0, u_player_mode), mix(0.84, 0.45, u_player_mode), uv.y)")) // build 268: единый фон
         assertTrue(shader.contains("tailCol"))
     }
 

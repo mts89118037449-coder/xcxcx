@@ -59,7 +59,7 @@
                     android:padding="12dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_ringtone"
-                    app:tint="#FFD184" />
+                    app:tint="#F8F7FC" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -100,7 +100,7 @@
                 android:padding="12dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_headphones"
-                app:tint="?attr/colorPrimary" />
+                app:tint="#F8F7FC" />
         </LinearLayout>
 
         <View

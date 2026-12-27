@@ -95,21 +95,25 @@ object SettingsHub {
 
     /**
      * Единый стеклянный бейдж в гармонии с палитрой активной обложки (без случайной радуги):
-     * лёгкий акцент по семантике для выхода/предупреждения, всё остальное — тона Ауры.
+     * семантический красный только для выхода, всё остальное — тона текущей обложки.
      */
     internal fun neonColorFor(icon: Int, title: String): Int {
         val t = title.trim().lowercase()
+        val c1 = CosmicAuroraHeaderView.primaryCoverColor().takeIf { it != 0 } ?: AuraDesign.FALLBACK_ACCENT
+        val c2 = CosmicAuroraHeaderView.secondaryCoverColor().takeIf { it != 0 } ?: AuraDesign.FALLBACK_ACCENT_2
         return when {
             "выйти" in t || icon == R.drawable.ic_logout -> 0xFFF43F5E.toInt()
             "звук" in t || "эквалайзер" in t || "воспроизведение" in t ||
-                icon == R.drawable.ic_equalizer || icon == R.drawable.ic_play_arrow -> Ui.VIOLET
+                icon == R.drawable.ic_equalizer || icon == R.drawable.ic_play_arrow -> c1
             "умные" in t || "вкус" in t || "любим" in t ||
-                icon == R.drawable.ic_favorite || icon == R.drawable.ic_favorite_border -> Ui.PINK
+                icon == R.drawable.ic_favorite || icon == R.drawable.ic_favorite_border -> c2
             "сеть" in t || "источник" in t || "аккаунт" in t || "telegram" in t || "телеграм" in t || "вк" in t || "vk" in t ||
-                icon == R.drawable.ic_link || icon == R.drawable.ic_person_outline -> Ui.LAVENDER
+                icon == R.drawable.ic_link || icon == R.drawable.ic_person_outline ->
+                ColorUtils.blendARGB(c1, Color.WHITE, 0.30f)
             "офлайн" in t || "память" in t || "запас" in t || "резервн" in t ||
-                icon == R.drawable.ic_download || icon == R.drawable.ic_folder_open -> 0xFF9F8CFF.toInt()
-            else -> Ui.VIOLET
+                icon == R.drawable.ic_download || icon == R.drawable.ic_folder_open ->
+                ColorUtils.blendARGB(c1, c2, 0.45f)
+            else -> c1
         }
     }
 
@@ -148,7 +152,7 @@ object SettingsHub {
     ): View {
         val onSurface = AuraDesign.TEXT_PRIMARY
         val muted = AuraDesign.TEXT_SECONDARY
-        val valueColor = AuraDesign.ACCENT_LAVENDER
+        val valueColor = AuraDesign.readableAccent(a)
         val fontSemi = ResourcesCompat.getFont(a, R.font.onest_semibold)
         val fontMed = ResourcesCompat.getFont(a, R.font.onest_medium)
         val fontReg = ResourcesCompat.getFont(a, R.font.onest_regular)

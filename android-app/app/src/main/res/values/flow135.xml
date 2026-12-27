@@ -1,17 +1,17 @@
 <resources>
     <style name="AuraSearchField" parent="Widget.Material3.TextInputLayout.OutlinedBox">
-        <item name="boxBackgroundColor">#EB131022</item>
-        <item name="boxCornerRadiusBottomEnd">22dp</item>
-        <item name="boxCornerRadiusBottomStart">22dp</item>
-        <item name="boxCornerRadiusTopEnd">22dp</item>
-        <item name="boxCornerRadiusTopStart">22dp</item>
-        <item name="boxStrokeColor">#66C4B5FD</item>
+        <item name="boxBackgroundColor">#C812101F</item>
+        <item name="boxCornerRadiusBottomEnd">24dp</item>
+        <item name="boxCornerRadiusBottomStart">24dp</item>
+        <item name="boxCornerRadiusTopEnd">24dp</item>
+        <item name="boxCornerRadiusTopStart">24dp</item>
+        <item name="boxStrokeColor">#22FFFFFF</item>
         <item name="boxStrokeWidth">1dp</item>
-        <item name="boxStrokeWidthFocused">1.5dp</item>
+        <item name="boxStrokeWidthFocused">1dp</item>
         <item name="endIconMode">clear_text</item>
         <item name="endIconTint">#D8D2E8</item>
         <item name="hintEnabled">false</item>
         <item name="startIconDrawable">@drawable/ic_search</item>
-        <item name="startIconTint">#C4B5FD</item>
+        <item name="startIconTint">#D2CCE0</item>
     </style>
 </resources>

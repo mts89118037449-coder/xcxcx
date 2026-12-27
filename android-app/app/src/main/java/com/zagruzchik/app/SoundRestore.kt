@@ -95,8 +95,12 @@ object SoundRestore {
         eco: Boolean,
         bypassSoftCeil: Boolean,
         hiResBt: Boolean = false,
+        lavaActive: Boolean = false,
     ): SoundRestoreDsp.Params {
-        val strength = (if (mode == Mode.MAX) 1.5f else 0.85f) * (if (eco) 0.5f else 1f)
+        val baseStrength = (if (mode == Mode.MAX) 1.5f else 0.85f) * (if (eco) 0.5f else 1f)
+        // Если LavaSR активно достраивает ВЧ, в режиме «Авто» слегка приглушаем SoundRestore,
+        // чтобы не накладывать двойную яркость и сибилянты поверх нейросети.
+        val strength = if (lavaActive && mode == Mode.AUTO) baseStrength * 0.55f else baseStrength
         val headphones = output == Output.WIRED_HEADPHONES ||
             (output == Output.BLUETOOTH && !btSpeaker)
         return SoundRestoreDsp.Params(
@@ -162,6 +166,7 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
         engine.params = SoundRestore.paramsFor(
             SoundRestore.mode, output, name.startsWith("speaker:"), eco,
             bypassSoftCeil = isFloat, hiResBt = hiResBt,
+            lavaActive = LiveUpscale.isActivelyUpscaling,
         )
         // Отпечаток текущего трека из скрытых тегов (BeatSink -> Tags), если уже слушали.
         engine.portrait = Playback.nowPlayingKey?.let { key ->

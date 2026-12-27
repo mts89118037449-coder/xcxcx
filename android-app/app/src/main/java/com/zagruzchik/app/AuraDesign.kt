@@ -34,15 +34,15 @@ object AuraDesign {
 
     // Базовые фоновые поверхности (глубокий обсидиан, без грязной серости и резких швов).
     const val BG_DEEP: Int = 0xFF07060F.toInt()
-    const val BG_DOCK: Int = 0xEE0B0916.toInt()
-    const val SURFACE_GLASS: Int = 0xCC131022.toInt()
-    const val SURFACE_ELEVATED: Int = 0xE01A162D.toInt()
+    const val BG_DOCK: Int = 0xF207060F.toInt()
+    const val SURFACE_GLASS: Int = 0xD9110E1E.toInt()
+    const val SURFACE_ELEVATED: Int = 0xE618142B.toInt()
     const val SURFACE_SHEET: Int = 0xF5110E1E.toInt()
-    const val SURFACE_PILL: Int = 0x26FFFFFF
+    const val SURFACE_PILL: Int = 0x24FFFFFF
     const val SURFACE_PILL_ACTIVE: Int = 0x3DFFFFFF
 
     // Тонкие разделители и мягкие обводки стеклянных групп.
-    const val STROKE_SUBTLE: Int = 0x26FFFFFF
+    const val STROKE_SUBTLE: Int = 0x22FFFFFF
     const val STROKE_SOFT: Int = 0x1AFFFFFF
     const val STROKE_ACCENT: Int = 0x66C4B5FD
     const val DIVIDER: Int = 0x18FFFFFF
@@ -94,18 +94,64 @@ object AuraDesign {
             ?.takeIf { it != 0 }
             ?: runCatching { AuraColors.c3(ctx) }.getOrDefault(FALLBACK_ACCENT_2)
 
-    /** Вычисляет коэффициент контрастности WCAG 2.x между передним и фоновым цветом. */
+    private fun channelLuminance(channel: Int): Double {
+        val c = (channel and 0xFF) / 255.0
+        return if (c <= 0.03928) c / 12.92 else Math.pow((c + 0.055) / 1.055, 2.4)
+    }
+
+    private fun pureLuminance(argb: Int): Double =
+        0.2126 * channelLuminance(argb ushr 16) +
+            0.7152 * channelLuminance(argb ushr 8) +
+            0.0722 * channelLuminance(argb)
+
+    private fun pureBlendArgb(c1: Int, c2: Int, ratio: Float): Int {
+        val r = ratio.coerceIn(0f, 1f)
+        val ir = 1f - r
+        val a = (((c1 ushr 24) and 0xFF) * ir + ((c2 ushr 24) and 0xFF) * r).toInt().coerceIn(0, 255)
+        val cr = (((c1 ushr 16) and 0xFF) * ir + ((c2 ushr 16) and 0xFF) * r).toInt().coerceIn(0, 255)
+        val cg = (((c1 ushr 8) and 0xFF) * ir + ((c2 ushr 8) and 0xFF) * r).toInt().coerceIn(0, 255)
+        val cb = ((c1 and 0xFF) * ir + (c2 and 0xFF) * r).toInt().coerceIn(0, 255)
+        return (a shl 24) or (cr shl 16) or (cg shl 8) or cb
+    }
+
+    /** Вычисляет коэффициент контрастности WCAG 2.x между передним и фоновым цветом (чистая JVM без Android Color). */
     internal fun contrastRatio(fg: Int, bg: Int): Double {
-        val l1 = ColorUtils.calculateLuminance(fg)
-        val l2 = ColorUtils.calculateLuminance(bg)
+        val l1 = pureLuminance(fg)
+        val l2 = pureLuminance(bg)
         val hi = maxOf(l1, l2)
         val lo = minOf(l1, l2)
         return (hi + 0.05) / (lo + 0.05)
     }
 
-    /** Светлая, гарантированно читаемая версия акцента для текста/значений на тёмном стекле. */
+    /**
+     * Гармонизированный тон из палитры текущей обложки (без случайного «светофора»).
+     * slot 0 — главный акцент, 1 — второй акцент, 2 — мягкий светлый оттенок, 3 — глубокая смесь акцентов.
+     */
+    fun coverTone(ctx: Context, slot: Int): Int {
+        val c1 = accent(ctx)
+        val c2 = accent2(ctx)
+        return when (((slot % 4) + 4) % 4) {
+            0 -> c1
+            1 -> c2
+            2 -> pureBlendArgb(c1, 0xFFFFFFFF.toInt(), 0.36f)
+            else -> pureBlendArgb(c1, c2, 0.50f)
+        }
+    }
+
+    /** Поднимает светлоту цвета до гарантированного контраста WCAG AAA (≥ 7:1) на [bg]. */
+    internal fun ensureReadableOnBg(color: Int, bg: Int = BG_DEEP, minRatio: Double = 7.0): Int {
+        val cur = color or (0xFF shl 24)
+        if (contrastRatio(cur, bg) >= minRatio) return cur
+        for (step in 1..12) {
+            val blended = pureBlendArgb(cur, 0xFFFFFFFF.toInt(), step / 12f)
+            if (contrastRatio(blended, bg) >= minRatio) return blended
+        }
+        return TEXT_PRIMARY
+    }
+
+    /** Светлая, гарантированно читаемая (WCAG AAA ≥ 7:1) версия акцента обложки для текста/значений. */
     fun readableAccent(ctx: Context): Int =
-        ColorUtils.blendARGB(accent(ctx), Color.WHITE, 0.52f)
+        ensureReadableOnBg(pureBlendArgb(accent(ctx), 0xFFFFFFFF.toInt(), 0.38f), BG_DEEP, 7.0)
 
     /** Основной Drawable стеклянной карточки/группы с мягкой обводкой. */
     fun glassCard(

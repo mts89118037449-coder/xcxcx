@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Единый цельный нижний док: плавно растворяется вверх и уходит за жестовую полосу без швов -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient
+        android:angle="270"
+        android:centerColor="#E6090812"
+        android:endColor="#FA07060F"
+        android:startColor="#0007060F"
+        android:type="linear" />
+</shape>

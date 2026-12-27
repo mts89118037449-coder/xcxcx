@@ -433,8 +433,15 @@ object PlayerMenuSheet {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
             })
+            val liveChainStatus = {
+                when {
+                    LiveUpscale.isCurrentSourceLossless -> "Lossless · оригинал без обработки"
+                    LiveUpscale.isActivelyUpscaling -> "Активен · ${LiveUpscale.processedWindows} окон (${LiveUpscale.lastInferMs} мс)"
+                    else -> LiveUpscale.statusForUi()
+                }
+            }
             val statusView = TextView(a).apply {
-                text = LiveUpscale.statusForUi()
+                text = liveChainStatus()
                 textSize = 13f
                 setTextColor(AuraDesign.TEXT_SECONDARY)
                 typeface = fontReg
@@ -474,7 +481,7 @@ object PlayerMenuSheet {
                         AuraDesign.glassCard(a, 11, ColorUtils.setAlphaComponent(accent, 0x60), ColorUtils.setAlphaComponent(AuraDesign.ACCENT_LAVENDER, 0xAA), 1f)
                     } else null
                 }
-                statusView.text = LiveUpscale.statusForUi()
+                statusView.text = liveChainStatus()
                 spinner.visibility = if (LiveUpscale.isLoading()) View.VISIBLE else View.GONE
             }
 

@@ -1943,6 +1943,7 @@ class MainActivity : AppCompatActivity() {
         if (b == null) { glow.background = null; return }
         fun applyPalette(palette: IntArray) {
             CosmicAuroraHeaderView.setActiveCoverColors(palette)
+            nav.refreshAccent()
             val c = androidx.core.graphics.ColorUtils.setAlphaComponent(palette[0], 0x80)
             glow.background = android.graphics.drawable.GradientDrawable().apply {
                 gradientType = android.graphics.drawable.GradientDrawable.RADIAL_GRADIENT

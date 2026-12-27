@@ -13,14 +13,14 @@ object VpnSourceMemory {
     private const val KEY_STATS = "stats_v1"
     private const val KEY_ARTIST_FAILS = "artist_fails_v1"
     private const val KEY_ARTIST_QUALITY = "artist_quality_v1"
-    private const val KEY_PROBE_FIX_262 = "probe_fix_262_cleared"
-    // Умный автоподбор: источник три раза подряд дал битый/пустой результат по артисту —
-    // для этого артиста он уходит во второй проход на неделю. Интерфейс об этом молчит.
-    internal const val ARTIST_FAIL_LIMIT = 3
-    internal const val ARTIST_BLOCK_MS = 7L * 24 * 60 * 60 * 1000
+    private const val KEY_PROBE_FIX_268 = "probe_fix_268_cleared"
+    // Умный автоподбор: источник четыре раза подряд дал битый/пустой результат по артисту —
+    // для этого артиста он временно уходит во второй проход на 20 минут (без недельного бана).
+    internal const val ARTIST_FAIL_LIMIT = 4
+    internal const val ARTIST_BLOCK_MS = 20L * 60_000L
 
-    internal const val COOLDOWN_2_FAILS_MS = 90_000L
-    internal const val COOLDOWN_3_PLUS_FAILS_MS = 3L * 60_000L
+    internal const val COOLDOWN_2_FAILS_MS = 45_000L
+    internal const val COOLDOWN_3_PLUS_FAILS_MS = 90_000L
 
     data class SourceHealth(
         val okCount: Int = 0,
@@ -60,17 +60,17 @@ object VpnSourceMemory {
         loaded = true
         runCatching {
             val prefs = ctx.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            // Одноразовый сброс отравленной статистики build 260/261 (700-мс зонды, краши Exciter и обрывы DNS).
-            val cleared262 = !prefs.getBoolean(KEY_PROBE_FIX_262, false)
-            if (cleared262) {
+            // Одноразовый сброс отравленной статистики builds 260–267 (отмены быстрого протапа банили все РФ-источники).
+            val cleared268 = !prefs.getBoolean(KEY_PROBE_FIX_268, false)
+            if (cleared268) {
                 prefs.edit()
                     .remove(KEY_STATS)
                     .remove(KEY_ARTIST_FAILS)
-                    .putBoolean(KEY_PROBE_FIX_262, true)
+                    .putBoolean(KEY_PROBE_FIX_268, true)
                     .apply()
             }
-            val raw = if (cleared262) null else prefs.getString(KEY_STATS, null)
-            val rawArtist = if (cleared262) null else prefs.getString(KEY_ARTIST_FAILS, null)
+            val raw = if (cleared268) null else prefs.getString(KEY_STATS, null)
+            val rawArtist = if (cleared268) null else prefs.getString(KEY_ARTIST_FAILS, null)
             if (rawArtist != null) {
                 val aroot = JSONObject(rawArtist)
                 val akeys = aroot.keys()
@@ -190,6 +190,22 @@ object VpnSourceMemory {
                 consecutiveFails = fails,
                 cooldownUntilMs = cooldownUntil,
             )
+            persistLocked(ctx)
+        }
+    }
+
+    /** Сбрасывает все временные cooldown'ы источников и паузы по артистам (например, при серии сбоев подряд). */
+    fun clearAllCooldowns(ctx: Context?) {
+        synchronized(lock) {
+            ensureLoadedLocked(ctx)
+            val cleared = stats.mapValues { (_, h) ->
+                if (h.cooldownUntilMs != 0L || h.consecutiveFails != 0) {
+                    h.copy(consecutiveFails = 0, cooldownUntilMs = 0L)
+                } else h
+            }
+            stats.clear()
+            stats.putAll(cleared)
+            artistFails.clear()
             persistLocked(ctx)
         }
     }

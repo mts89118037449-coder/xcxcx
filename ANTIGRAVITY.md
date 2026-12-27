@@ -13,6 +13,39 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 268 (27.12.2026 — комплексный капитальный апгрейд: воспроизведение и протап, RU-источники, реальный LavaSR и единый UI)
+
+### 1. Воспроизведение, быстрый протап и ноль остановок очереди
+- **`Http.kt`:** добавлен потоковый реестр активных OkHttp-вызовов (`registerCall`, `unregisterCall`, `cancelThreadCalls`, `withTrackedCall`) внутри `executeWithBypass`, чтобы быстрое переключение мгновенно обрывало старый HTTP-сокет. Добавлены недостающие RU CDN-хосты для Split-Routing и `refererFor` (`hitmotop.com`, `hitmcdn.com`, `deliciousoranges.com`, `cdn.muzok.net`, `dl.muzsky.net`, `st.muzstorage.org`, `zaycev.fm`).
+- **`MusicSearch.kt`:** добавлена область поиска `SearchScope` с отменой устаревшего `activeFgScope` при новом `force = true`; `isCancellationError()` запрещает отравлять `VpnSourceMemory` и circuit breaker при отменённых запросах протапа; тихое окно `busy()` сокращено `20 с → 3 с`; добавлен `resetBreakers()`; в `preferHighQuality` увеличены окна ожидания лучшего битрейта; из обычного поиска песен исключены мёртвые/403/радио-источники (`Incompetech`, `PeerTube`, `Newgrounds`, `OC ReMix`, `Library of Congress`, `RadioBrowser`, `SomaFM`, `NTS`, безключевые `Europeana`/`PixabayMusic`).
+- **`Playback.kt`:** ограниченный пул из 4 daemon-потоков вместо безграничного `newCachedThreadPool`; коалесцирование быстрого протапа (`RAPID_SKIP_DEBOUNCE_MS = 240L`, `skipDelayMs()`), мгновенный превью-отклик `Pending.set()` и `Streams.cancelActiveForeground()` на каждом быстром Next/Prev (симметрично в `previous()`). Исправлено автопродолжение на `STATE_ENDED` (`fill()` вызывает `prepare()` + `play()`, `shouldAutoAdvanceOnFill()` допускает `currentIndex < newMediaItemCount - 1` и `elapsed >= 1500 мс`, `MAX_AUTO_SKIPS = 8` со сбросом cooldown'ов и breaker'ов на втором пропуске). Предзагрузка `queueItem` запрашивает `preferHighQuality = true`.
+
+### 2. Российские источники без VPN и `VpnSourceMemory`
+- **Живая проверка RU-источников:** подтверждена работа `Hitmotop` (редирект на `cdn*.deliciousoranges.com`, `206 audio/mpeg`) и `Muzsky` (`st/archive.muzstorage.org`, `206 audio/mpeg`); найдена причина отказов `Muzok` — часть HTML-карточек содержит обратный слеш `\` внутри `mp3source`, что давало HTTP 400/500.
+- **`MuzokSource.kt`:** фильтрация битых URL с `\`.
+- **`HitmotopSource.kt`:** `ru.hitmos.site` поставлен первым и в `DIRECT_BASES`, и в `VPN_BASES` (идёт напрямую через Split-Routing).
+- **`VpnSourceMemory.kt`:** одноразовый сброс отравленной статистики (`KEY_PROBE_FIX_268`), смягчены пороги (`ARTIST_FAIL_LIMIT = 4`, `ARTIST_BLOCK_MS = 20 мин`, `COOLDOWN_2_FAILS_MS = 45 с`, `COOLDOWN_3_PLUS_FAILS_MS = 90 с`), добавлен `clearAllCooldowns(ctx)`.
+
+### 3. Реальное качество звука (LavaSR ONNX и кооперативный `SoundRestore`)
+- **`LiveUpscale.kt`:** устранена математическая блокировка (dry-дедлок): `delayFrames()` увеличен с `140 мс` до `680 мс` при `steadyHop (350 мс) + context (125 мс) = 475 мс`, что даёт `+205 мс` запаса под инференс; добавлены `THREAD_PRIORITY_AUDIO`, живые метрики (`processedWindows`, `wetFramesEmitted`, `dryFramesEmitted`, `lastInferMs`, `isActivelyUpscaling`), 60 мс raised-cosine вход wet, `testRunHook` и nullable `ctx: Context?` для честного JVM-прогона через Media3 `AudioProcessingPipeline`.
+- **`LavaDsp.kt`:** добавлена `matchRmsStereo()` для строгого равенства громкости wet/dry.
+- **`SoundRestore.kt`:** добавлен кооперативный флаг `lavaActive` в `paramsFor()`, чтобы в `Mode.AUTO` при активном LavaSR не перенасыщать звук двойной обработкой.
+- **`PlayerMenuSheet.kt`, `EqualizerActivity.kt`:** добавлена честная индикация живого статуса LavaSR (число окон / обход для lossless / активный аудиотракт 32-bit float + `MasteringLimiter -0.3 dBFS`).
+
+### 4. Единая дизайн-система и интерфейс без швов
+- **`Images.kt`:** снижен порог насыщенности и площади акцента, чтобы малый яркий элемент (например, красный на тёмной обложке) попадал в основной слот палитры.
+- **`CosmicAuroraHeaderView.kt`:** собранная спираль из чётких нитей поверх чистого фона с минимальным дымом и мягкой виньеткой читаемости под заголовком; динамические акценты пилюль от обложки.
+- **`AuraDesign.kt`, `colors.xml`, `flow135.xml`, `controls.xml`:** чистая JVM-проверяемая `contrastRatio()` + `ensureReadableOnBg()` (WCAG AAA ≥ 7:1), `coverTone(ctx, slot)`, уточнённые токены тёмного стекла; `transport_primary = 68dp`, `player_control_gap = 14dp`.
+- **`activity_main.xml`, `bg_bottom_dock.xml`, `bg_mini_player.xml`, `AuraViews.kt`, `MiniBar.kt`, `MainActivity.kt`:** единый нижний док `@+id/bottomDock` на бесшовном вертикальном градиенте, убраны верхняя линия `hairlinePaint` и обводка мини-плеера, `PillNav` обновляет акцент от обложки (`refreshAccent()`), `AuraMiniFillView` показывает вертикальную метку только при перемотке.
+- **`page_music.xml`, `HomeViews.kt`, `LibraryPage.kt`:** акценты Главной и миксов привязаны к обложке; в Медиатеке горизонтальный скролл вкладок заменён на сетку **3+3** без обрезания подписей (`chunked(3)`), выровнены карточки артистов и баннер волны.
+- **`activity_now_playing_wave.xml`, `activity_now_playing.xml`:** единый бесшовный фон спирали (`npBackground` `gone`, `npAura` `invisible`), `npCoverBox` `minHeight="240dp"`, `npSource` оформлен пилюлей (`invisible` до показа ошибки/TV).
+- **`SettingsHub.kt`, `page_settings.xml`, `page_download.xml`, `ReleaseRadar.kt`, `TasteMapSheet.kt`:** цвета и бейджи переведены на `AuraDesign.coverTone`/`ensureReadableOnBg`, скругление карточек Настроек `22dp`, убраны скрытые мёртвые блоки в Загрузках и устаревшие жёсткие цвета в Карте вкуса, добавлено пояснение работы «Новинок» на маленькой библиотеке.
+
+### Верификация build 268
+- **Python UI & layout тесты (`android-app/tools/test_*.py`, включая `test_ui_268.py`):** **24/24 OK**.
+- **Gradle JVM тесты (15 наборов, включая `Build268Test` — 7 тестов):** **76/76 PASS**, `BUILD SUCCESSFUL in 42s`.
+- **APK:** `14.2-build.268` (`versionCode=268`, `package='com.zagruzchik.app.internal'`, `arm64-v8a`, `136M` / `141 967 540` Б), SHA-256 `9cf324aa00f217d9adc079b44f7aad5ab4fbc6c6feaeb35b510bd45320024cfe`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–267 без удаления. Подтверждены внутри APK: `assets/lavasr_backbone.onnx` (`51 761 958` Б), `assets/lavasr_spec_head.onnx` (`4 208 522` Б), `lib/arm64-v8a/libonnxruntime.so` (`17 571 160` Б) и `lib/arm64-v8a/libonnxruntime4j_jni.so` (`915 968` Б).
+
 ## Build 267 (27.12.2026 — фикс падения громкости при сворачивании на HyperOS / Android 17)
 
 ### Что найдено по журналу build 266

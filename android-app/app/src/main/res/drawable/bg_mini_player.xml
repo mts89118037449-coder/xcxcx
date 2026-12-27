@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Мини-плеер: единое тёмное стекло AuraDesign -->
+<!-- Мини-плеер: бесшовное тёмное стекло без жёсткой обводки -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <corners android:radius="20dp" />
-    <solid android:color="#EB131022" />
-    <stroke
-        android:width="1dp"
-        android:color="#26FFFFFF" />
+    <corners android:radius="18dp" />
+    <solid android:color="#E8100E1B" />
 </shape>

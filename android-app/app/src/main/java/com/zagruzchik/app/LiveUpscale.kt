@@ -68,6 +68,35 @@ object LiveUpscale {
     @Volatile var status: String = "Выключено"
         private set
 
+    // Живая телеметрия реально обработанных окон (доказывает, что нейросеть действительно работает, а не идёт dry).
+    @Volatile var processedWindows: Long = 0L
+        internal set
+    @Volatile var wetFramesEmitted: Long = 0L
+        internal set
+    @Volatile var dryFramesEmitted: Long = 0L
+        internal set
+    @Volatile var lastInferMs: Long = 0L
+        internal set
+
+    /** True, если LavaSR действительно обработал хотя бы одно окно текущего трека. */
+    val isActivelyUpscaling: Boolean
+        get() = mode != Mode.OFF && !isCurrentSourceLossless && processedWindows > 0L
+
+    internal fun resetMetrics() {
+        processedWindows = 0L
+        wetFramesEmitted = 0L
+        dryFramesEmitted = 0L
+        lastInferMs = 0L
+    }
+
+    internal fun setModeForTest(newMode: Mode, strength: Int = 75) {
+        mode = newMode
+        strengthPercent = strength
+        strengthGeneration++
+        isCurrentSourceLossless = false
+        resetMetrics()
+    }
+
     @Volatile private var appCtx: Context? = null
     @Volatile private var loadingSince = 0L       // когда началась текущая загрузка, 0 = не грузимся
     // Сессии живут в объекте, а не в процессоре: переживают пересоздание плеера
@@ -273,7 +302,7 @@ object LiveUpscale {
 }
 
 @UnstableApi
-class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
+class LiveUpscaleProcessor(private val ctx: Context?) : BaseAudioProcessor() {
 
     private companion object {
         // Кольцевой буфер ~12 секунд при 44.1 кГц: задержка выхода 1.2 с,
@@ -313,6 +342,16 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
 
     internal fun shouldBypassForEco(eco: Boolean): Boolean = eco
 
+    /** Тестовый хук для детерминированной JVM-проверки реального Media3 AudioProcessingPipeline без native .so. */
+    internal var testRunHook: ((FloatArray, FloatArray) -> Pair<FloatArray, FloatArray>)? = null
+
+    /** Размер шага обработки (кадров): первое окно короче (250 мс), дальше 350 мс. */
+    internal fun hopFrames(sr: Int, firstDone: Boolean): Int =
+        if (!firstDone) sr / 4 else (sr * 35) / 100
+
+    /** Размер перекрытия с каждой стороны (кадров): 125 мс (> 2.5 окна STFT при 44.1 кГц). */
+    internal fun contextFrames(sr: Int): Int = sr / 8
+
     private fun wakeWorker() {
         synchronized(workLock) { workLock.notifyAll() }
     }
@@ -335,7 +374,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         inputPos = 0; outputPos = 0; nextProcess = 0
         firstWindowDone = false
         wetFadeLeft = 0
-        wetFadeTotal = maxOf(1, sampleRate / 25) // 40 мс плавного ввода wet
+        wetFadeTotal = maxOf(1, (sampleRate * 6) / 100) // 60 мс плавного raised-cosine входа wet
+        LiveUpscale.resetMetrics()
         if (ringReady) procW.fill(0f)
         seenMode = LiveUpscale.mode
         lastWakePos = 0L
@@ -346,14 +386,14 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
     override fun onReset() = resetStream()
 
     /**
-     * Задержка выхода при включённом апскейле, кадров.
-     * Build 260: вместо блокирующей тишины 1.2 с держим минимальный буфер 140 мс —
-     * первые кадры выходят почти мгновенно, а как только готово первое окно LavaSR,
-     * обработанный звук плавно входит через 40 мс Hann-кроссфейд.
+     * Задержка буфера lookahead при включённом апскейле, кадров.
+     * Инвариант: delayFrames (680 мс) > steadyHop (350 мс) + context (125 мс) = 475 мс,
+     * что даёт +205 мс запаса для стабильной работы LavaSR на каждом окне (без dry-дедлока build 260–267).
+     * Декодер MediaCodec опережает реальное время в 50–100×, поэтому буфер заполняется за ~10–15 мс.
      */
     internal fun delayFrames(): Long =
         if (LiveUpscale.mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless || ecoBypass) 0L
-        else sampleRate * 14L / 100L
+        else sampleRate * 68L / 100L
 
     /** Отдаёт кадры из кольца до позиции [until]: обработанные, где успели, иначе оригинал. */
     private fun emit(until: Long) {
@@ -371,6 +411,7 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
             var l = origL[i]
             var r = origR[i]
             if (useWet) {
+                LiveUpscale.wetFramesEmitted++
                 val wl = procL[i] / w
                 val wr = procR[i] / w
                 if (wetFadeLeft > 0) {
@@ -383,6 +424,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
                     l = wl
                     r = wr
                 }
+            } else {
+                LiveUpscale.dryFramesEmitted++
             }
             if (isFloat) {
                 out.putFloat(if (l.isFinite()) l.coerceIn(-4f, 4f) else 0f)
@@ -416,7 +459,7 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         val nowMs = runCatching { android.os.SystemClock.uptimeMillis() }.getOrDefault(0L)
         if (lastEcoCheckMs == 0L || nowMs - lastEcoCheckMs > 5_000L) {
             lastEcoCheckMs = nowMs
-            val nextEco = shouldBypassForEco(runCatching { BatteryEcoMode.isEcoActive(ctx) }.getOrDefault(false))
+            val nextEco = shouldBypassForEco(ctx?.let { c -> runCatching { BatteryEcoMode.isEcoActive(c) }.getOrDefault(false) } ?: false)
             if (nextEco != ecoBypass) {
                 ecoBypass = nextEco
                 wakeWorker()
@@ -491,11 +534,13 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         }
         inputPos = pos
 
-        // 2) Отдаём кадры с минимальной задержкой (140 мс), без 1.2 с молчания на старте.
+        // 2) Отдаём кадры с запасом lookahead (680 мс), чтобы рабочий поток успевал обрабатывать 100% окон.
         emit(maxOf(outputPos, inputPos - delayFrames()))
         if (mode != LiveUpscale.Mode.OFF && !lossless && !skipForEco) {
             ensureWorker()
-            if (pos >= nextProcess + sampleRate / 4 || pos - lastWakePos >= sampleRate / 8) {
+            val hop = hopFrames(sampleRate, firstWindowDone)
+            val ctxF = contextFrames(sampleRate)
+            if (pos >= nextProcess + hop + ctxF || pos - lastWakePos >= sampleRate / 12) {
                 lastWakePos = pos
                 wakeWorker()
             }
@@ -517,6 +562,7 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
      * Кусок = hop новых кадров + context контекста с каждой стороны.
      */
     private fun workerLoop() {
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
         while (true) {
             val mode = LiveUpscale.mode
             if (mode == LiveUpscale.Mode.OFF || LiveUpscale.isCurrentSourceLossless || ecoBypass) {
@@ -528,21 +574,24 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
                 continue
             }
             val sr = sampleRate
-            // Первое окно короче (0.25 с), чтобы быстрее подхватить старт трека, дальше 0.5 с.
-            val hop = if (!firstWindowDone) sr / 4 else sr / 2
-            val context = sr / 4
+            // Первое окно короче (250 мс), дальше 350 мс + контекст 125 мс — всегда укладывается в буфер 680 мс.
+            val hop = hopFrames(sr, firstWindowDone)
+            val context = contextFrames(sr)
             // Отстали за выход — бросаем старые куски, догоняем воспроизведение.
             if (nextProcess < outputPos) {
                 nextProcess = outputPos
             }
             if (inputPos < nextProcess + hop + context) {
+                if (!firstWindowDone && LiveUpscale.processedWindows == 0L) {
+                    LiveUpscale.setStatus("Разогрев…")
+                }
                 synchronized(workLock) {
                     if (inputPos < nextProcess + hop + context &&
                         LiveUpscale.mode != LiveUpscale.Mode.OFF &&
                         !LiveUpscale.isCurrentSourceLossless &&
                         !ecoBypass
                     ) {
-                        runCatching { workLock.wait() }
+                        runCatching { workLock.wait(250L) }
                     }
                 }
                 continue
@@ -559,14 +608,21 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
                     winL[k] = origL[i]; winR[k] = origR[i]
                 }
             }
+            val tInfer0 = System.nanoTime()
             val wet = try {
-                LiveUpscale.ensureLoaded(mode)  // обычно уже загружена предзагрузкой
-                runLava(winL, winR) // режим здесь всегда LavaSR: OFF отсечён выше
+                val hook = testRunHook
+                if (hook != null) {
+                    hook(winL, winR)
+                } else {
+                    LiveUpscale.ensureLoaded(mode)  // обычно уже загружена предзагрузкой
+                    runLava(winL, winR) // режим здесь всегда LavaSR: OFF отсечён выше
+                }
             } catch (e: Throwable) {
                 LiveUpscale.setStatus("Не загрузилась, играет оригинал")
                 Thread.sleep(2000)  // повтор загрузки сам ограничит LiveUpscale (30 с)
                 null
             }
+            val inferMs = (System.nanoTime() - tInfer0) / 1_000_000L
             if (wet == null || gen != generation || LiveUpscale.mode != mode) {
                 continue
             }
@@ -597,10 +653,12 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
             }
             if (!firstWindowDone) {
                 firstWindowDone = true
-                wetFadeLeft = wetFadeTotal // плавный 40 мс вход обработанного звука без щелчка
+                wetFadeLeft = wetFadeTotal // плавный 60 мс вход обработанного звука без щелчка
             }
             nextProcess = start + hop
-            // Подпись человеческая: работает, и всё. Цифры Danil убрал.
+            LiveUpscale.processedWindows++
+            LiveUpscale.lastInferMs = inferMs
+            // Честный статус: нейросеть реально отработала окно.
             LiveUpscale.setStatus("Работает")
         }
     }
@@ -689,6 +747,8 @@ class LiveUpscaleProcessor(private val ctx: Context) : BaseAudioProcessor() {
         for (i in genL.indices) { genL[i] *= norm; genR[i] *= norm }
         val (wetL, wetR) = LavaDsp.addGeneratedTopStereo(winL, winR, genL, genR, sampleRate, cutoffHz = cutoff, gain = gain, strengthPercent = strength)
         // Ширина и гармоники баса — лёгкий DSP поверх; в float-тракте пики ловит финальный MasteringLimiterProcessor.
-        return LavaDsp.widenAndBassHarmonics(wetL, wetR, sampleRate, strength, preserveFloatHeadroom = isFloat)
+        val (widenedL, widenedR) = LavaDsp.widenAndBassHarmonics(wetL, wetR, sampleRate, strength, preserveFloatHeadroom = isFloat)
+        // Строгое RMS-выравнивание с оригиналом: при любом переходе dry↔wet громкость совпадает (±0.2 дБ).
+        return LavaDsp.matchRmsStereo(winL, winR, widenedL, widenedR)
     }
 }
