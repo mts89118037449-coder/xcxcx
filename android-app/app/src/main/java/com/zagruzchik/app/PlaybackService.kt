@@ -32,8 +32,23 @@ class PlaybackService : MediaLibraryService() {
         const val ACTION_ENSURE_FOREGROUND = "com.zagruzchik.app.ENSURE_PLAYBACK_FOREGROUND"
         @Volatile var isForegroundRunning: Boolean = false
             private set
+        @Volatile private var activeService: PlaybackService? = null
+
+        /** Вызывается при уходе Activity на паузу, пока действует привилегия WIU для FGS (Android 17). */
+        fun onAppWillPause() {
+            val svc = activeService ?: return
+            svc.mainHandler.post { svc.ensureForegroundWhilePlaying() }
+        }
+
+        /** Реагирует на переход всего приложения между экраном и фоном, пишет снимок в AppLog. */
+        fun onAppVisibilityChanged(foreground: Boolean) {
+            val svc = activeService ?: return
+            svc.mainHandler.post { svc.handleAppVisibilityChanged(foreground) }
+        }
     }
 
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var bgAuditTask: Runnable? = null
     private var session: MediaLibrarySession? = null
     private var local: ExoPlayer? = null
     private var cast: androidx.media3.cast.CastPlayer? = null
@@ -47,6 +62,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        activeService = this
         Notifications.createChannels(this)
         setMediaNotificationProvider(
             androidx.media3.session.DefaultMediaNotificationProvider.Builder(this)
@@ -171,7 +187,12 @@ class PlaybackService : MediaLibraryService() {
             // CPU + Wi-Fi wake lock только на время воспроизведения/буферизации.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setAudioAttributes(
-                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    // Отключаем динамическую пространственную обработку Android/HyperOS для стабильной громкости стерео.
+                    .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)
+                    .build(),
                 false, // аудиофокус ведёт AudioFocusGuard (setAcceptsDelayedFocusGain + защита от залипшего ducking)
             )
             .setHandleAudioBecomingNoisy(true) // пауза, если выдернули наушники
@@ -247,6 +268,9 @@ class PlaybackService : MediaLibraryService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 SoundDesk.playing = isPlaying
                 SoundModes.setPlaying(isPlaying)
+                if (isPlaying && App.isForeground) {
+                    ensureForegroundWhilePlaying()
+                }
                 pushDiscordPresence()
             }
             override fun onEvents(player: Player, events: Player.Events) {
@@ -340,13 +364,90 @@ class PlaybackService : MediaLibraryService() {
             androidx.core.app.ServiceCompat.startForeground(
                 this,
                 Notifications.PLAYBACK_ID,
-                Notifications.playbackPlaceholder(this),
+                Notifications.playbackPlaceholder(this, session),
                 type,
             )
             isForegroundRunning = true
         }.onFailure { err ->
             isForegroundRunning = false
             AppLog.add("ОШИБКА FGS startForeground: ${err.javaClass.simpleName}: ${err.message}")
+        }
+    }
+
+    private fun ensureForegroundWhilePlaying() {
+        val p = local ?: return
+        if (!p.playWhenReady || p.mediaItemCount <= 0 ||
+            p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_ENDED
+        ) return
+        val ongoing = runCatching { isPlaybackOngoing() }.getOrDefault(false)
+        if (!ongoing || !isForegroundRunning) {
+            promoteForegroundNow()
+            session?.let { s -> runCatching { super.onUpdateNotification(s, true) } }
+        }
+    }
+
+    private fun captureAuditSnapshot(): BackgroundAudioAudit.Snapshot {
+        val p = local
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val streamVol = runCatching { am?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: -1 }.getOrDefault(-1)
+        val streamMax = runCatching { am?.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) ?: -1 }.getOrDefault(-1)
+        val activeCfgs = if (android.os.Build.VERSION.SDK_INT >= 26) {
+            runCatching { am?.activePlaybackConfigurations?.size ?: -1 }.getOrDefault(-1)
+        } else -1
+        val audioMode = runCatching { am?.mode ?: -1 }.getOrDefault(-1)
+        val spatActive = if (android.os.Build.VERSION.SDK_INT >= 32) {
+            runCatching { am?.spatializer?.let { it.isAvailable && it.isEnabled } == true }.getOrDefault(false)
+        } else false
+        return BackgroundAudioAudit.Snapshot(
+            fgsRunning = isForegroundRunning,
+            playbackOngoing = runCatching { isPlaybackOngoing() }.getOrDefault(false),
+            playerVolume = p?.volume ?: -1f,
+            streamVolume = streamVol,
+            streamMax = streamMax,
+            hasFocus = focusGuard?.isHoldingFocus() == true,
+            ducked = AudioFocusGuard.isDucked,
+            audioSessionId = p?.audioSessionId ?: 0,
+            effectSessionOpen = AudioFx.isControlSessionOpen(),
+            activeConfigs = activeCfgs,
+            audioMode = audioMode,
+            spatializerActive = spatActive,
+        )
+    }
+
+    private fun handleAppVisibilityChanged(foreground: Boolean) {
+        bgAuditTask?.let { mainHandler.removeCallbacks(it) }
+        bgAuditTask = null
+        val p = local ?: return
+        if (!p.playWhenReady && !p.isPlaying) return
+        if (!foreground) {
+            focusGuard?.ensureFocusForPlayback()
+            if (!SleepTimer.isActive() && !AudioFocusGuard.isDucked && p.volume < 0.99f) {
+                p.volume = 1f
+            }
+            AudioFx.ensureControlSession(this)
+            val snap0 = captureAuditSnapshot()
+            AppLog.add("ФОН (свёрнуто): ${BackgroundAudioAudit.format(snap0)}")
+            val task = Runnable {
+                bgAuditTask = null
+                val cur = local ?: return@Runnable
+                if (App.isForeground || (!cur.playWhenReady && !cur.isPlaying)) return@Runnable
+                if (!SleepTimer.isActive() && !AudioFocusGuard.isDucked && cur.volume < 0.99f) {
+                    AppLog.add("ФОН (+1.5с): автовосстановление громкости плеера ${"%.2f".format(java.util.Locale.US, cur.volume)} -> 1.00")
+                    cur.volume = 1f
+                }
+                val snap1 = captureAuditSnapshot()
+                BackgroundAudioAudit.diffSummary(snap0, snap1)?.let { diff ->
+                    AppLog.add("ФОН (+1.5с ИЗМЕНЕНИЕ): $diff")
+                }
+            }
+            bgAuditTask = task
+            mainHandler.postDelayed(task, 1_500L)
+        } else {
+            ensureForegroundWhilePlaying()
+            if (!SleepTimer.isActive() && !AudioFocusGuard.isDucked && p.volume < 0.99f) {
+                AppLog.add("ФОН (возврат): автовосстановление громкости плеера ${"%.2f".format(java.util.Locale.US, p.volume)} -> 1.00")
+                p.volume = 1f
+            }
         }
     }
 
@@ -363,7 +464,17 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
-        isForegroundRunning = startInForegroundRequired
+        val p = local
+        val playing = p != null && p.playWhenReady && p.isPlaying
+        if (!startInForegroundRequired && playing) {
+            AppLog.add("FGS: уведомление снято с foreground во время игры (fg=${App.isForeground})")
+            if (App.isForeground) {
+                isForegroundRunning = true
+                super.onUpdateNotification(session, true)
+                return
+            }
+        }
+        isForegroundRunning = startInForegroundRequired || runCatching { isPlaybackOngoing() }.getOrDefault(false)
         super.onUpdateNotification(session, startInForegroundRequired)
     }
 
@@ -440,6 +551,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        bgAuditTask?.let { mainHandler.removeCallbacks(it) }
+        bgAuditTask = null
+        if (activeService === this) activeService = null
         ReplayGain.albumDb = null
         ReplayGain.trackDb = null
         Cast.isPlayingRemotely = false

@@ -13,6 +13,38 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 267 (27.12.2026 — фикс падения громкости при сворачивании на HyperOS / Android 17)
+
+### Что найдено по журналу build 266
+В журнале пользователя (`SoundAura 14.2-build.266 · Android 17 · 2511FPC34G`, Bluetooth) при сворачивании приложения не было **ни одной** записи `ФОКУС:` и **ни одной** `ОШИБКА FGS`. Разбор байткода Media3 1.8.0 и поведения AOSP выявил 4 причины:
+1. `AudioFocusRequest.Builder` использовал `setWillPauseWhenDucked(false)`: на Android 8–17 / HyperOS `FocusRequester` + `PlaybackActivityMonitor.duckPlayers()` молча вешает системный `VolumeShaper` (`0.2×`, −14 дБ) прямо на `AudioTrack` без вызова `OnAudioFocusChangeListener`.
+2. В `AudioAttributes` не был выставлен `SPATIALIZATION_BEHAVIOR_NEVER`, а `AudioFx` не отправлял `ACTION_OPEN/CLOSE_AUDIO_EFFECT_CONTROL_SESSION` — системные эффекты (MiSound / Dolby Atmos / Spatializer) могли менять профиль звука между экраном и фоном.
+3. У placeholder-уведомления плеера не было `MediaStyle` / `CATEGORY_TRANSPORT`; `MediaNotificationManager.onNotificationUpdated()` может вызвать `stopForeground(false)` мимо `PlaybackService.onUpdateNotification()`; промоушен FGS не делался заранее в `onActivityPaused` (пока у Activity активна WIU-привилегия Android 17).
+4. Не было телеметрии `ФОН (свёрнуто)` / `+1.5с` при переходе приложения в фон.
+
+### Что исправлено
+1. **`AudioFocusGuard.kt`:**
+   - В `AudioFocusPolicy` включён `USE_APP_MANAGED_DUCKING = true` (передаётся в `setWillPauseWhenDucked(true)`, чтобы отключить скрытое системное `VolumeShaper`-приглушение и всегда получать `CAN_DUCK` в слушателе); уровень `DUCK_VOLUME` смягчён `0.35f → 0.55f`.
+   - Добавлен событийный возврат громкости через `AudioManager.AudioPlaybackCallback` (API 26+, изолирован в `@RequiresApi(26)` с полем `Any?` для безопасности на API 24–25) и `shouldAutoRestoreOnPlaybackIdle()` (`IDLE_DUCK_RESTORE_MS = 450 мс`).
+   - Добавлены методы `isHoldingFocus()` и `ensureFocusForPlayback()`, расширено логирование `ФОКУС:` (`others=...`, одноразовое `получен`).
+   - Добавлен чистый JVM-тестируемый объект `BackgroundAudioAudit` (`Snapshot`, `format()`, `diffSummary()`).
+2. **`AudioFx.kt`:**
+   - Добавлена стандартная отправка `AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` / `ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION` с `CONTENT_TYPE_MUSIC` (плюс чистый хелпер `shouldOpenControlSession()`, `isControlSessionOpen()` и `ensureControlSession()`), чтобы MiSound / Dolby Atmos удерживали музыкальную сессию в фоне.
+3. **`DownloadService.kt`:**
+   - В `Notifications.playbackPlaceholder(ctx, session)` добавлены `CATEGORY_TRANSPORT`, `VISIBILITY_PUBLIC` и `MediaStyleNotificationHelper.MediaStyle(session)` при переданной сессии.
+4. **`PlaybackService.kt`, `Playback.kt`, `App.kt`:**
+   - В `AudioAttributes.Builder` добавлен `.setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_NEVER)`.
+   - Добавлен `ensureForegroundWhilePlaying()` с проверкой `isPlaybackOngoing()`, ранний вызов в `App.onActivityPaused` (`onAppWillPause()`) и усиленный `onUpdateNotification` / `Playback.ensureForegroundService`.
+   - При переходе приложения в фон/назад (`App.onActivityStarted` / `onActivityStopped` → `PlaybackService.onAppVisibilityChanged`) проверяются фокус, громкость `player.volume` и контрольная сессия эффектов; в `AppLog` пишутся строки `ФОН (свёрнуто): ...` и при изменении параметров через 1,5 с — `ФОН (+1.5с ИЗМЕНЕНИЕ): ...`.
+
+### Follow-up (намеренно не трогалось в build 267)
+- `LiveUpscale.kt`: сейчас `delayFrames()` = `140 мс`, а первое/обычное окно обработки `hop + context` = `500–750 мс` — на фоне под CPU-троттлингом HyperOS поток `live-upscale` может выпадать из wet в dry; оставлено отдельным шагом, чтобы не смешивать проверку системного снижения громкости.
+
+### Верификация build 267
+- **Python layout & smoke тесты (`android-app/tools`):** **19/19 OK**.
+- **Gradle JVM тесты (14 наборов, 69/69):** все зелёные (`Build267Test` — 5, `Build266Test` — 9, `UiDesign265Test` — 4, `AudioEngine264Test` — 5, `Build263OptimizationTest` — 7, `AudioPipeline262Test` — 3, `PlaybackAndProbe261Test` — 5, `RuSources260Test` — 8, `AudioQuality260Test` — 5, `SecureStoreTest` — 6, `NewReleasesAndTaste260Test` — 5, `Build254Test` — 4, `Build256Test` — 2, `CoreLogicTest.httpShouldBypassVpnRouting` — 1).
+- **APK:** `14.2-build.267` (`versionCode=267`, `arm64-v8a`, `136M`), SHA-256 `c5a6f5e05ddb82a5c6ed1bf8360ac71cc8d73e85d75b9bb4ae5295f3a8066686`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–266 без удаления. Обе модели LavaSR ONNX внутри APK подтверждены (`51 761 958` Б и `4 208 522` Б).
+
 ## Build 266 (26.12.2026 — дедупликация артистов, безрамочная Главная, фикс фонового звука и аудиофокуса)
 
 ### Что исправлено

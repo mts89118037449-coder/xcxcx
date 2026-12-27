@@ -37,7 +37,8 @@ object Notifications {
     }
 
     /** Временное тихое уведомление плеера для мгновенного входа в Foreground Service (ID 1001). */
-    fun playbackPlaceholder(ctx: Context): Notification {
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun playbackPlaceholder(ctx: Context, session: androidx.media3.session.MediaSession? = null): Notification {
         val open = PendingIntent.getActivity(
             ctx, 1,
             Intent(ctx, NowPlayingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -47,10 +48,17 @@ object Notifications {
             .setSmallIcon(R.drawable.ic_headphones)
             .setContentTitle("SoundAura")
             .setContentText("Воспроизведение…")
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_TRANSPORT)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setSilent(true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .apply {
+                if (session != null) {
+                    setStyle(androidx.media3.session.MediaStyleNotificationHelper.MediaStyle(session))
+                }
+            }
             .build()
     }
 

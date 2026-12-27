@@ -840,7 +840,8 @@ object Playback {
     @Volatile var startInfo: String? = null; private set
 
     private fun ensureForegroundService(ctx: Context) {
-        if (App.isForeground && !PlaybackService.isForegroundRunning) {
+        if (!App.isForeground) return
+        if (!PlaybackService.isForegroundRunning) {
             val app = ctx.applicationContext
             runCatching {
                 ContextCompat.startForegroundService(
@@ -849,6 +850,7 @@ object Playback {
                 )
             }
         }
+        PlaybackService.onAppWillPause()
     }
 
     private fun start(app: Context, gen: Int, item: MediaItem, fill: Boolean = true) {

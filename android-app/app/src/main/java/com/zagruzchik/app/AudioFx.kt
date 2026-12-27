@@ -48,8 +48,14 @@ object AudioFx {
     private var virt: Virtualizer? = null
     private var dyn: android.media.audiofx.AudioEffect? = null
     private var session = 0
+    @Volatile private var controlSessionId = 0
     private var app: Context? = null
     private var deviceCallbackRegistered = false
+
+    internal fun shouldOpenControlSession(audioSessionId: Int, bypass: Boolean): Boolean =
+        audioSessionId > 0 && !bypass
+
+    fun isControlSessionOpen(): Boolean = controlSessionId > 0
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("app", Context.MODE_PRIVATE)
 
@@ -217,7 +223,56 @@ object AudioFx {
         }
     }
 
+    @Synchronized fun ensureControlSession(ctx: Context) {
+        syncControlSession(ctx, session, bypass(ctx))
+    }
+
+    private fun syncControlSession(ctx: Context, audioSessionId: Int, bypass: Boolean) {
+        val appCtx = ctx.applicationContext
+        if (shouldOpenControlSession(audioSessionId, bypass)) {
+            if (controlSessionId != 0 && controlSessionId != audioSessionId) {
+                val oldId = controlSessionId
+                controlSessionId = 0
+                runCatching {
+                    appCtx.sendBroadcast(
+                        android.content.Intent(android.media.audiofx.AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                            putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, oldId)
+                            putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, appCtx.packageName)
+                        }
+                    )
+                }
+            }
+            if (controlSessionId != audioSessionId) {
+                controlSessionId = audioSessionId
+                runCatching {
+                    appCtx.sendBroadcast(
+                        android.content.Intent(android.media.audiofx.AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                            putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, audioSessionId)
+                            putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, appCtx.packageName)
+                            putExtra(
+                                android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE,
+                                android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC,
+                            )
+                        }
+                    )
+                }
+            }
+        } else if (controlSessionId != 0) {
+            val oldId = controlSessionId
+            controlSessionId = 0
+            runCatching {
+                appCtx.sendBroadcast(
+                    android.content.Intent(android.media.audiofx.AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).apply {
+                        putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, oldId)
+                        putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, appCtx.packageName)
+                    }
+                )
+            }
+        }
+    }
+
     @Synchronized fun release() {
+        app?.let { syncControlSession(it, 0, true) }
         runCatching { eq?.release() }; runCatching { bass?.release() }; runCatching { virt?.release() }; runCatching { dyn?.release() }
         eq = null; bass = null; virt = null; dyn = null; session = 0
     }
@@ -293,5 +348,7 @@ object AudioFx {
         }
         runCatching { Exciter.level = if (bypass) 0 else exciter(ctx) }
         onSkipSilence?.invoke(!bypass && skipSilence(ctx))
+        // Сообщаем системным эффектам (MiSound / Dolby Atmos) о привязке музыкальной аудиосессии.
+        syncControlSession(ctx, session, bypass)
     }
 }
