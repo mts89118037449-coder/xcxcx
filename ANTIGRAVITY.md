@@ -13,6 +13,37 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 271 (29.12.2026 — разбор реального кода после теста 270 на POCO X8 Pro: deadlock холодного старта, коллизия волны и текста в плеере, цвета настроек, стабильная громкость при смене фокуса)
+
+### 1. Холодный старт и «с 5-го раза из любимого»
+- **Корневая причина:** взаимная блокировка `ThreadPoolExecutor` в `AppExecutors.network` (`corePoolSize = 4` с `LinkedBlockingQueue(128)`): дочерние задачи `Hitmotop` (`mirrorJobs`), `probeBestWith()` и `sounds()` отправлялись в тот же пул `searchPool` и ждали потоков, занятых родительскими задачами. Дополнительно: `HeadCache.init()` делал второй асинхронный `pool.execute`, `MediaCache`/`HeadCache` стартовали после `News.init`, `Playback.connect()` имел всего 1 повтор через 200 мс, а `Playback.playQueue()` всегда запускал отдельную `NowPlayingActivity` вместо единой сцены `MainActivity.openPlayerStage()`.
+- **Исправление:**
+  - `AppExecutors.kt`: `io` → `4/8`, `network` → `16/24`, выделен отдельный пул `AppExecutors.probe` (`16/32`) для дочерних зондов и зеркал.
+  - `MusicSearch.kt`: `probeBestWith()`, `launchHitmotop()` (`submitProbe` для зеркал) и `sounds()` переведены на `probePool`.
+  - `HeadCache.kt` и `App.kt`: `HeadCache.init()` читает `index.json` синхронно внутри фонового `AppExecutors.io`-задания, вынесенного раньше `News.init` / `Telegram.start` / `AuraDay.prepare`.
+  - `PlaybackQueuePolicy.kt` и `Playback.kt`: прогрессивные повторы `MediaController` (`150/300/500/800/1200 мс`); при `ctx is MainActivity` вызывается `ctx.openPlayerStage(animated = true)`. Длина `Playback.kt` сохранена в лимите (`< 2200`).
+
+### 2. Плеер: волна под текстом, просвечивающая Главная и полноэкранная 2D-камера
+- **Корневая причина:** `ScrollView` и `npRootContent` в `activity_now_playing_wave.xml` / `activity_now_playing.xml` имели `clipChildren="false"`, из-за чего `WaveSeekView` вылезал за границы скролла прямо под `npLyricsPeek`; `npSource` был `invisible` (пустая щель ~28 dp); `MainActivity` сжимал `playerStageHost` отступом `bottomMargin = nav.height` (~84 dp), а `CameraFlowMath.mainLayerAlpha(1f) = 0.12f` оставлял призрачный текст Главной позади плеера.
+- **Исправление:**
+  - `activity_now_playing_wave.xml`, `activity_now_playing.xml`: `clipChildren="true"` и `clipToPadding="true"` на `npRootContent` и `<ScrollView>`; `npSource` → `visibility="gone"`; горизонтальные отступы перенесены на внутренние блоки, чтобы `npCoverBox` шёл от края до края экрана без вертикальной обрезки `CoverCarouselView`.
+  - `CoverCarouselView.kt` и `AuraViews.kt`: гармоничные поля 24 dp у центральной обложки (`maxW = w - 48dp`) для Poweramp-выступа соседних обложек; `WaveSeekView.onDraw` учитывает `paddingTop`/`paddingBottom` (у волны добавлен воздух сверху и снизу).
+  - `np_lyrics.xml` и `PlayerStageController.kt`: компактный адаптивный блок текста без фиксированных `22+46+34sp`, мягкая подложка `0xB8110E1E` без рамки, нижний system-bar inset при `sharedAurora != null`, `npLyrPrev` с `minHeight="24dp"` под аккуратную кнопку перевода `40×24dp`.
+  - `AuroraShaderSource.kt`, `CosmicAuroraHeaderView.kt`, `MainActivity.kt`: добавлен мягкий градиент читаемости нижней зоны плеера (`smoothstep(0.48, 0.06, uv.y) * 0.64 * u_player_mode`), `mainLayerAlpha(1f) = 0f`, убран `syncPlayerStageBottomMargin()`, `pagesContainer` и `bottomDockView` переводятся в `View.INVISIBLE` при открытом плеере, добавлен throttle `onSwipeUpProgress` и «Чарт РФ» в быстрой плитке. Дополнительно в `TrackListAdapter.kt` добавлено переиспользование `Header` при прокрутке.
+
+### 3. Цвета пунктов настроек
+- **Корневая причина:** `SettingsHub.neonColorFor()` перекрашивал почти все строки в одинаковые `c1`/`c2` текущей обложки, а `MainSettingsController.settingRow()` полностью игнорировал переданный `badgeColor`.
+- **Исправление:** в `SettingsHub.kt` восстановлена различимая семантическая палитра категорий и добавлен `colorOverride` в `applyNeonBadge()` с усиленным контрастом бейджей (`fill=0x3E`, `stroke=0x72`); в `MainSettingsController.kt` все 16 строк главной страницы настроек получили свои оттенки и передают `colorOverride = badgeColor`.
+
+### 4. Громкость при смене фокуса (HyperOS / Android 17)
+- **Корневая причина:** на Android 14–17 (HyperOS) `activePlaybackConfigurations` содержит paused-плееры других приложений, из-за чего `otherActiveAudioCount()` оставался `>= 1`, а `player.volume` мог навсегда залипать на `0.55f` (watchdog и `checkStuckDuckNow` отказывались возвращать громкость); широковещательное `ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION` позволяло MiSound/Dolby менять громкость в фоне.
+- **Исправление:** в `Settings.kt` добавлены `duckOnFocus` (по умолчанию `false` — стабильная громкость без приглушения) и `systemAudioEffects` (по умолчанию `false`); в `AudioFocusGuard.kt` `DUCK_VOLUME = 0.78f`, `STUCK_DUCK_CHECK_MS = 2_000L`, жёсткий потолок `MAX_DUCK_DURATION_MS = 2_500L` (снимает приглушение даже при stale `activePlaybackConfigurations`), мгновенное восстановление в `checkStuckDuckNow()` и страховка `1f` в `applyVolume()` / `ensureFocusForPlayback()`; в `AudioFx.kt` контрольная сессия открывается только при явном включении. Обе опции вынесены в `SettingsHub.openPlaybackCategory()`.
+
+### Верификация build 271
+- **Python тесты (`android-app/tools/test_*.py`):** **42/42 OK** (`0.144s`), включая новый `tools/test_build_271.py`.
+- **Gradle JVM тесты (ПОЛНЫЙ нефильтрованный `:app:testDebugUnitTest`):** **63 набора, 401/401 тестов PASS, 0 fail, 0 err, 0 skip** (`1m 57s`), включая новый `Build271Test` (тест вложенных зондов `network` → `probe` без deadlock, прогрессивный backoff, стабильная громкость и разнообразие цветов настроек).
+- **APK:** `14.2-build.271` (`versionCode=271`, `package='com.zagruzchik.app.internal'`, `arm64-v8a`, `136M`), SHA-256 `b995ad1db0095b521215ad1131e2c6fd17d77b00607ce0596d3b6872ea1252ff`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–270 без удаления. Внутри APK подтверждены `assets/lavasr_backbone.onnx` (`51 761 958` Б), `assets/lavasr_spec_head.onnx` (`4 208 522` Б), `lib/arm64-v8a/libonnxruntime.so` (`17 571 160` Б), `lib/arm64-v8a/libonnxruntime4j_jni.so` (`915 968` Б).
+
 ## Build 270 (29.12.2026 — капитальный 8-этапный апгрейд: единая 2D-камера, FSM, LavaResampler 48↔44.1, 10-полосный EQ, 120 Гц/память, самообучающиеся алгоритмы, декомпозиция, 100% зелёные тесты и SecureStore)
 
 ### 1. Единое пространство и непрерывная 2D-камера (Этап 1)

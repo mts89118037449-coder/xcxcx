@@ -255,7 +255,6 @@ class MainActivity : AppCompatActivity() {
         attachScrollParallax(pages[R.id.nav_download])
         attachScrollParallax(pages[R.id.nav_settings])
         nav.setItems(navItems(), intent?.getIntExtra(EXTRA_PAGE,savedInstanceState?.getInt("page") ?: R.id.nav_music) ?: R.id.nav_music)
-        nav.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncPlayerStageBottomMargin() }
         nav.listener = { id ->
             if (isPlayerStageOpen()) closePlayerStage(animated = true)
             applyPage(id)
@@ -446,23 +445,13 @@ class MainActivity : AppCompatActivity() {
     private var playerStageAnim: android.animation.ValueAnimator? = null
     private val playerStageHost by lazy { findViewById<android.widget.FrameLayout>(R.id.playerStageHost) }
     private val pagesContainer by lazy { findViewById<View>(R.id.pages) }
+    private val bottomDockView by lazy { findViewById<View>(R.id.bottomDock) }
     private val cameraEase = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
 
     fun isPlayerStageOpen(): Boolean = playerStageProgress > 0.02f
 
-    private fun syncPlayerStageBottomMargin() {
-        val h = nav.height
-        if (h <= 0) return
-        val lp = playerStageHost.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
-        if (lp.bottomMargin != h) {
-            lp.bottomMargin = h
-            playerStageHost.layoutParams = lp
-        }
-    }
-
     private fun ensurePlayerStage(): PlayerStageController {
         playerStage?.let { return it }
-        syncPlayerStageBottomMargin()
         return PlayerStageController(
             activity = this,
             host = playerStageHost,
@@ -487,7 +476,6 @@ class MainActivity : AppCompatActivity() {
 
     fun openPlayerStage(animated: Boolean = true) {
         val stage = ensurePlayerStage()
-        syncPlayerStageBottomMargin()
         stage.onStageShown()
         animatePlayerCameraTo(1f, animated)
     }
@@ -534,13 +522,17 @@ class MainActivity : AppCompatActivity() {
         pagesContainer.scaleX = scale
         pagesContainer.scaleY = scale
         pagesContainer.alpha = CameraFlowMath.mainLayerAlpha(p)
+        // Прячем нижний слой INVISIBLE (без пересчёта layout), чтобы текст Главной не просвечивал за плеером.
+        pagesContainer.visibility = if (p >= 0.99f) View.INVISIBLE else View.VISIBLE
+        bottomDockView.alpha = (1f - p * 2.2f).coerceIn(0f, 1f)
+        bottomDockView.translationY = p * dp(28)
+        bottomDockView.visibility = if (p >= 0.98f) View.INVISIBLE else View.VISIBLE
         if (mini.isVisible) {
             mini.alpha = (1f - p * 2.5f).coerceIn(0f, 1f)
             mini.translationY = -p * dp(24)
         }
         if (p > 0.001f) {
             if (playerStageHost.visibility != View.VISIBLE) {
-                syncPlayerStageBottomMargin()
                 playerStageHost.visibility = View.VISIBLE
             }
             playerStageHost.translationY = (1f - p) * dp(110)
@@ -554,10 +546,14 @@ class MainActivity : AppCompatActivity() {
             playerStageHost.scaleX = 1f
             playerStageHost.scaleY = 1f
             playerStageHost.alpha = 1f
+            pagesContainer.visibility = View.VISIBLE
             pagesContainer.translationY = 0f
             pagesContainer.scaleX = 1f
             pagesContainer.scaleY = 1f
             pagesContainer.alpha = 1f
+            bottomDockView.visibility = View.VISIBLE
+            bottomDockView.alpha = 1f
+            bottomDockView.translationY = 0f
             mini.alpha = 1f
             mini.translationY = 0f
         }
@@ -1192,7 +1188,7 @@ class MainActivity : AppCompatActivity() {
                 else showPage(R.id.nav_library)
             },
             QuickTile(
-                title = "Чарт России",
+                title = "Чарт РФ",
                 subtitle = HomeViews.formatQuickSubtitle(c.size, "Топ дня"),
                 coverUrl = c.firstOrNull()?.cover,
                 accentColor = AuraDesign.coverTone(this, 1),
@@ -2050,7 +2046,7 @@ class MainActivity : AppCompatActivity() {
             restoreArtist = { updateMini() },
             onSwipeUp = { MiniBar.openPlayer(this, findViewById(R.id.miniCover)) },
             onSwipeUpProgress = { frac ->
-                ensurePlayerStage().onStageShown()
+                if (!isPlayerStageOpen()) ensurePlayerStage().onStageShown()
                 applyPlayerCameraProgress(frac)
             },
             onSwipeUpRelease = { commit ->

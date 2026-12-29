@@ -61,19 +61,23 @@ object HeadCache {
         }
     }
 
+    @Volatile private var inited = false
+
+    @Synchronized
     fun init(ctx: Context) {
+        if (inited) return
         dir = File(ctx.filesDir, "heads").apply { mkdirs() }
-        pool.execute {
-            runCatching {
-                val arr = org.json.JSONArray(File(dir, "index.json").readText())
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    val e = Entry(o.getString("id"), o.getString("key"), o.getString("title"), o.optString("artist"), o.optInt("duration"),
-                        o.getString("where"), o.optString("label"), o.getLong("total"), o.getLong("head"), o.optString("ext", "mp3"), o.optLong("used"))
-                    if (e.file.length() == e.headLen) { byKey.putIfAbsent(e.key, e); byId.putIfAbsent(e.id, e) }
-                }
+        // Читаем индекс синхронно внутри фонового init (AppExecutors.io), чтобы первый тап сразу видел кэш.
+        runCatching {
+            val arr = org.json.JSONArray(File(dir, "index.json").readText())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val e = Entry(o.getString("id"), o.getString("key"), o.getString("title"), o.optString("artist"), o.optInt("duration"),
+                    o.getString("where"), o.optString("label"), o.getLong("total"), o.getLong("head"), o.optString("ext", "mp3"), o.optLong("used"))
+                if (e.file.length() == e.headLen) { byKey.putIfAbsent(e.key, e); byId.putIfAbsent(e.id, e) }
             }
         }
+        inited = true
     }
 
     val count get() = byKey.size

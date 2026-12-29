@@ -50,6 +50,7 @@ object Streams {
             override fun offer(e: Runnable) = offerFirst(e) // LIFO
         })
     private val searchPool = AppExecutors.network
+    private val probePool = AppExecutors.probe
     /** Подготовка, начатая списком (экраном): при новом экране ещё не начатые — отменяем. */
     private val batch = java.util.Collections.synchronizedList(mutableListOf<Pair<String, java.util.concurrent.Future<StreamInfo>>>())
 
@@ -814,7 +815,7 @@ object Streams {
         probe: (String) -> Int,
     ): Pair<Int, Int>? {
         if (urls.isEmpty()) return null
-        val completion = ExecutorCompletionService<Pair<Int, Int>>(searchPool)
+        val completion = ExecutorCompletionService<Pair<Int, Int>>(probePool)
         val jobs = urls.mapIndexed { i, u ->
             completion.submit(Callable { i to probe(u) })
         }
@@ -1009,11 +1010,16 @@ object Streams {
         }
         val zaycev = launchIfHealthy("Zaycev", ::launchZaycev)
 
+        fun <T> submitProbe(block: () -> T): java.util.concurrent.Future<T> =
+            scope.track(probePool.submit<T> {
+                scope.enterThread()
+                try { block() } finally { scope.exitThread() }
+            })!!
         fun launchHitmotop() = submitScoped {
             val t0 = System.currentTimeMillis()
-            // Зеркала параллельно, берём самое быстрое с подходящим результатом.
+            // Зеркала параллельно на отдельном пуле probePool — без блокировки searchPool.
             val mirrorJobs = HitmotopSource.bases().map { base ->
-                base to submitScoped {
+                base to submitProbe {
                     val got = runCatching { HitmotopSource.searchByBase(t.query, base) }
                     got.getOrDefault(emptyList()) to got.exceptionOrNull()
                 }
@@ -1560,7 +1566,7 @@ object Streams {
             val fresh = candidates.filter { it.url !in drmSeen && it.url !in unavailableSeen && !isBlacklisted(it.url) }
             if (fresh.size < candidates.size) log += "$name: платных/недоступных знаем заранее — ${candidates.size - fresh.size} пропущено, не тратя время"
             return fresh.take(4).chunked(2).firstNotNullOfOrNull { pair ->
-                val completed = java.util.concurrent.ExecutorCompletionService<StreamInfo?>(searchPool)
+                val completed = java.util.concurrent.ExecutorCompletionService<StreamInfo?>(probePool)
                 val tasks = pair.map { c -> completed.submit(java.util.concurrent.Callable { Ytdlp.withBackground(bg) {
                     val t0 = System.currentTimeMillis()
                     if (Service.of(c.url).let { it != Service.YOUTUBE && it != Service.YOUTUBE_MUSIC && it != Service.SOUNDCLOUD }) App.awaitReady() // YouTube и SoundCloud берёт и телефон — движок не ждём

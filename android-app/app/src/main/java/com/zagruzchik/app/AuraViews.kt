@@ -211,10 +211,12 @@ class WaveSeekView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? 
         val position = progress * count
         val played = position.toInt()
         val fraction = position - played
+        val availH = (height - paddingTop - paddingBottom).coerceAtLeast(1)
+        val cy = paddingTop + availH / 2f
         for (i in 0 until count) {
-            val h = height * heights[i]
+            val h = availH * heights[i]
             val x = i * (w + gap)
-            rect.set(x, (height - h) / 2, x + w, (height + h) / 2)
+            rect.set(x, cy - h / 2f, x + w, cy + h / 2f)
             bar.color = when {
                 i <= played -> {
                     val t = (i / maxOf(1f, position - 1f)).coerceAtMost(1f)

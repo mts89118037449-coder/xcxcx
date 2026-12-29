@@ -6,6 +6,9 @@ package com.zagruzchik.app
  */
 internal object PlaybackQueuePolicy {
     internal const val RAPID_SKIP_DEBOUNCE_MS = 240L
+    internal val CONNECT_RETRY_DELAYS_MS = longArrayOf(150L, 300L, 500L, 800L, 1200L)
+
+    fun connectRetryDelayMs(attempt: Int): Long? = CONNECT_RETRY_DELAYS_MS.getOrNull(attempt)
 
     fun shouldRecoverStall(playRequested: Boolean, waitingForFull: Boolean, bufferedAhead: Long): Boolean =
         playRequested && !waitingForFull && bufferedAhead < 1_000L

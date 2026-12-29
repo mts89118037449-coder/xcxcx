@@ -30,8 +30,8 @@ object AppExecutors {
 
     /** Дисковые операции, чтение/запись JSON, обслуживание кэша. */
     val io: ExecutorService = ThreadPoolExecutor(
-        2,
-        6,
+        4,
+        8,
         30L,
         TimeUnit.SECONDS,
         LinkedBlockingQueue(128),
@@ -41,12 +41,23 @@ object AppExecutors {
 
     /** Параллельные сетевые запросы поиска, текстов, обложек, диагностики и прокси. */
     val network: ExecutorService = ThreadPoolExecutor(
-        4,
-        14,
+        16,
+        24,
         30L,
         TimeUnit.SECONDS,
         LinkedBlockingQueue(128),
         daemonFactory("sa-net", Process.THREAD_PRIORITY_DEFAULT),
+        ThreadPoolExecutor.CallerRunsPolicy(),
+    ).apply { allowCoreThreadTimeOut(true) }
+
+    /** Отдельный пул дочерних зондов качества и зеркал: исключает взаимную блокировку с network. */
+    val probe: ExecutorService = ThreadPoolExecutor(
+        16,
+        32,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(128),
+        daemonFactory("sa-probe", Process.THREAD_PRIORITY_DEFAULT),
         ThreadPoolExecutor.CallerRunsPolicy(),
     ).apply { allowCoreThreadTimeOut(true) }
 

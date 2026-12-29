@@ -94,26 +94,40 @@ object SettingsHub {
     }
 
     /**
-     * Единый стеклянный бейдж в гармонии с палитрой активной обложки (без случайной радуги):
-     * семантический красный только для выхода, всё остальное — тона текущей обложки.
+     * Различимые семантические оттенки категорий настроек (гармоничные на тёмном стекле #CC131022),
+     * чтобы пункты меню читались мгновенно и не сливались в один цвет при монохромной обложке.
      */
     internal fun neonColorFor(icon: Int, title: String): Int {
         val t = title.trim().lowercase()
-        val c1 = CosmicAuroraHeaderView.primaryCoverColor().takeIf { it != 0 } ?: AuraDesign.FALLBACK_ACCENT
-        val c2 = CosmicAuroraHeaderView.secondaryCoverColor().takeIf { it != 0 } ?: AuraDesign.FALLBACK_ACCENT_2
         return when {
             "выйти" in t || icon == R.drawable.ic_logout -> 0xFFF43F5E.toInt()
-            "звук" in t || "эквалайзер" in t || "воспроизведение" in t ||
-                icon == R.drawable.ic_equalizer || icon == R.drawable.ic_play_arrow -> c1
-            "умные" in t || "вкус" in t || "любим" in t ||
-                icon == R.drawable.ic_favorite || icon == R.drawable.ic_favorite_border -> c2
-            "сеть" in t || "источник" in t || "аккаунт" in t || "telegram" in t || "телеграм" in t || "вк" in t || "vk" in t ||
-                icon == R.drawable.ic_link || icon == R.drawable.ic_person_outline ->
-                ColorUtils.blendARGB(c1, Color.WHITE, 0.30f)
-            "офлайн" in t || "память" in t || "запас" in t || "резервн" in t ||
-                icon == R.drawable.ic_download || icon == R.drawable.ic_folder_open ->
-                ColorUtils.blendARGB(c1, c2, 0.45f)
-            else -> c1
+            "удалить" in t || icon == R.drawable.ic_delete_outline -> 0xFFFB7185.toInt()
+            "звук" in t || "эквалайзер" in t || "качество" in t || "апскейл" in t || "восстановлен" in t ||
+                "без обработки" in t || "кроссфейд" in t || "системные эффекты" in t ||
+                icon == R.drawable.ic_equalizer -> 0xFF818CF8.toInt()
+            "воспроизведение" in t || "начало песни" in t || "радио" in t || "приглуш" in t ||
+                "авто-старт" in t || "bluetooth" in t || "встряхн" in t || "дискорд" in t || "discord" in t ||
+                icon == R.drawable.ic_play_arrow || icon == R.drawable.ic_skip_next -> 0xFF38BDF8.toInt()
+            "оформлени" in t || "amoled" in t || "тема" in t || "вид плеера" in t || "обложк" in t -> 0xFFF472B6.toInt()
+            "текст" in t || "перевод" in t || "аура" in t && "настройки" in t ||
+                icon == R.drawable.ic_lyrics -> 0xFFC084FC.toInt()
+            "умные" in t || "вкус" in t || "совместим" in t || "blend" in t || "jam" in t ||
+                "зал" in t || "рядом" in t || "shazam" in t || "радар" in t || "новин" in t ||
+                icon == R.drawable.ic_favorite || icon == R.drawable.ic_favorite_border ||
+                icon == R.drawable.ic_search -> 0xFFFB923C.toInt()
+            "офлайн" in t || "память" in t || "запас" in t || "кэш" in t || "очистка" in t ||
+                "мгновенный" in t || "сохранять" in t ||
+                icon == R.drawable.ic_download || icon == R.drawable.ic_folder_open -> 0xFF34D399.toInt()
+            "экспорт" in t || "m3u8" in t || "резервн" in t || "синхрон" in t -> 0xFF2DD4BF.toInt()
+            "telegram" in t || "телеграм" in t || "профиль" in t || "qr" in t || "перенос" in t ||
+                icon == R.drawable.ic_send -> 0xFF60A5FA.toInt()
+            "вк" in t || "vk" in t || "аккаунт" in t || "соцсет" in t ||
+                icon == R.drawable.ic_person_outline || icon == R.drawable.ic_check_circle -> 0xFFA78BFA.toInt()
+            "сеть" in t || "источник" in t || "ключ" in t || "серые" in t || "rutube" in t ||
+                icon == R.drawable.ic_link -> 0xFFF59E0B.toInt()
+            "будильник" in t || "эко" in t || icon == R.drawable.ic_ringtone || icon == R.drawable.ic_schedule -> 0xFFFBBF24.toInt()
+            "о прилож" in t || "движок" in t || "журнал" in t || "папк" in t -> 0xFF94A3B8.toInt()
+            else -> 0xFFA78BFA.toInt()
         }
     }
 
@@ -122,8 +136,8 @@ object SettingsHub {
         AuraDesign.glassCard(
             ctx = a,
             radiusDp = 12,
-            fill = ColorUtils.setAlphaComponent(neonColor, 0x34),
-            stroke = ColorUtils.setAlphaComponent(neonColor, 0x60),
+            fill = ColorUtils.setAlphaComponent(neonColor, 0x3E),
+            stroke = ColorUtils.setAlphaComponent(neonColor, 0x72),
             strokeWidthDp = 1f,
         )
 
@@ -134,12 +148,13 @@ object SettingsHub {
         iconView: ImageView?,
         icon: Int,
         title: String,
+        colorOverride: Int? = null,
     ) {
-        val neon = neonColorFor(icon, title)
+        val neon = colorOverride?.takeIf { it != 0 } ?: neonColorFor(icon, title)
         badgeView?.background = neonBadgeDrawable(a, neon, 40)
         iconView?.apply {
             setImageResource(icon)
-            imageTintList = ColorStateList.valueOf(ColorUtils.blendARGB(neon, Color.WHITE, 0.48f))
+            imageTintList = ColorStateList.valueOf(ColorUtils.blendARGB(neon, Color.WHITE, 0.42f))
         }
     }
 
@@ -459,6 +474,24 @@ object SettingsHub {
                     hint = "Обход эквалайзера и эффектов; профиль сохраняется",
                 ) {
                     AudioFx.setBypass(a, !AudioFx.bypass(a)); refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_headphones,
+                    title = "Приглушать при уведомлениях",
+                    value = if (Settings.duckOnFocus(a)) "Мягко" else "Стабильная громкость",
+                    hint = "Если выключено — громкость музыки не падает при уведомлениях и смене фокуса",
+                ) {
+                    Settings.setDuckOnFocus(a, !Settings.duckOnFocus(a)); refreshSheet(); onRefresh()
+                },
+                RowItem(
+                    icon = R.drawable.ic_equalizer,
+                    title = "Системные эффекты (MiSound/Dolby)",
+                    value = if (Settings.systemAudioEffects(a)) "Включено" else "Выключено",
+                    hint = "Выключено по умолчанию: на HyperOS системные профили меняют громкость в фоне",
+                ) {
+                    Settings.setSystemAudioEffects(a, !Settings.systemAudioEffects(a))
+                    AudioFx.ensureControlSession(a)
+                    refreshSheet(); onRefresh()
                 },
                 RowItem(
                     icon = R.drawable.ic_music_note,

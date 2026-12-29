@@ -34,8 +34,8 @@ class GoalPhaseATest {
         assertTrue(CameraFlowMath.mainLayerScale(0.5f) in 0.955f..1f)
 
         assertEquals(1f, CameraFlowMath.mainLayerAlpha(0f), 0.0001f)
-        assertEquals(0.12f, CameraFlowMath.mainLayerAlpha(1f), 0.0001f)
-        assertEquals(0.56f, CameraFlowMath.mainLayerAlpha(0.5f), 0.0001f)
+        assertEquals(0f, CameraFlowMath.mainLayerAlpha(1f), 0.0001f)
+        assertEquals(0.5f, CameraFlowMath.mainLayerAlpha(0.5f), 0.0001f)
     }
 
     @Test

@@ -130,7 +130,8 @@ class CoverCarouselView @JvmOverloads constructor(
 
     /** Обновляет геометрию квадратов по меньшей стороне контейнера. */
     fun updateGeometry(w: Int, h: Int) {
-        val side = minOf(w, h).coerceAtLeast(0)
+        val maxW = if (w > ctx.dp(240)) w - ctx.dp(48) else w
+        val side = minOf(maxW, h).coerceAtLeast(0)
         if (side <= 0) return
         if (side != sidePx) {
             sidePx = side

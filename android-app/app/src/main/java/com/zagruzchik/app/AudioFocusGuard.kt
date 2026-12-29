@@ -22,10 +22,11 @@ internal object AudioFocusPolicy {
     // setWillPauseWhenDucked(true) отключает скрытое системное VolumeShaper-приглушение (0.2× без коллбека)
     // на Android 8–17 / HyperOS и заставляет AudioService всегда доставлять CAN_DUCK в наш слушатель.
     const val USE_APP_MANAGED_DUCKING = true
-    const val DUCK_VOLUME = 0.55f
+    const val DUCK_VOLUME = 0.78f
     const val IDLE_DUCK_RESTORE_MS = 450L
-    const val STUCK_DUCK_CHECK_MS = 4_000L
-    const val STUCK_DUCK_RECHECK_MS = 2_500L
+    const val STUCK_DUCK_CHECK_MS = 2_000L
+    const val MAX_DUCK_DURATION_MS = 2_500L
+    const val STUCK_DUCK_RECHECK_MS = 1_000L
 
     enum class Action {
         NONE,
@@ -75,6 +76,7 @@ internal object AudioFocusPolicy {
         focusChange: Int,
         isPlayWhenReady: Boolean,
         manualPause: Boolean,
+        allowDucking: Boolean = true,
     ): Transition = when (focusChange) {
         AudioManager.AUDIOFOCUS_GAIN -> {
             val nextState = State(hasFocus = true, ducked = false, resumeOnGain = false, pausedByFocus = false)
@@ -84,11 +86,17 @@ internal object AudioFocusPolicy {
                 Transition(nextState, Action.SET_VOLUME, targetVolume = 1f)
             }
         }
-        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> Transition(
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (allowDucking) Transition(
             state = state.copy(ducked = true),
             action = Action.SET_VOLUME,
             targetVolume = DUCK_VOLUME,
             scheduleDuckWatchdog = true,
+        ) else Transition(
+            // Стабильная громкость: не приглушаем трек на уведомлениях и кратких потерях фокуса.
+            state = state.copy(ducked = false),
+            action = Action.SET_VOLUME,
+            targetVolume = 1f,
+            scheduleDuckWatchdog = false,
         )
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> Transition(
             // Фокус не отзываем, чтобы система вернула AUDIOFOCUS_GAIN после звонка/уведомления.
@@ -117,7 +125,12 @@ internal object AudioFocusPolicy {
         state: State,
         otherActiveAudioCount: Int,
         elapsedSinceDuckMs: Long,
-    ): Boolean = state.ducked && otherActiveAudioCount <= 0 && elapsedSinceDuckMs >= STUCK_DUCK_CHECK_MS
+    ): Boolean = state.ducked && (
+        (otherActiveAudioCount <= 0 && elapsedSinceDuckMs >= STUCK_DUCK_CHECK_MS) ||
+            // На Android 14–17 (HyperOS) activePlaybackConfigurations держит paused-плееры:
+            // жёсткий потолок гарантирует, что громкость никогда не залипнет тихой.
+            elapsedSinceDuckMs >= MAX_DUCK_DURATION_MS
+        )
 
     fun shouldAutoRestoreOnPlaybackIdle(
         state: State,
@@ -216,12 +229,14 @@ class AudioFocusGuard(
             AudioManager.AUDIOFOCUS_LOSS -> "LOSS"
             else -> "$focusChange"
         }
-        AppLog.add("ФОКУС: $label (fg=${App.isForeground}, others=${otherActiveAudioCount()})")
+        val allowDuck = Settings.duckOnFocus(appCtx)
+        AppLog.add("ФОКУС: $label (fg=${App.isForeground}, others=${otherActiveAudioCount()}, allowDuck=$allowDuck, vol=${"%.2f".format(Locale.US, player.volume)})")
         val transition = AudioFocusPolicy.onFocusChange(
             state = state,
             focusChange = focusChange,
             isPlayWhenReady = player.playWhenReady,
             manualPause = BtScenarios.manualPause,
+            allowDucking = allowDuck,
         )
         applyTransition(transition)
     }
@@ -281,6 +296,12 @@ class AudioFocusGuard(
 
     fun ensureFocusForPlayback() {
         if (released) return
+        if (!SleepTimer.isActive() && player.volume < 0.99f && (!state.ducked || !Settings.duckOnFocus(appCtx))) {
+            state = state.copy(ducked = false)
+            isDucked = false
+            duckedAtMs = 0L
+            runCatching { player.volume = 1f }
+        }
         if (player.playWhenReady && player.playbackState != Player.STATE_IDLE &&
             player.playbackState != Player.STATE_ENDED && (!state.hasFocus || state.ducked)
         ) {
@@ -369,9 +390,10 @@ class AudioFocusGuard(
     }
 
     private fun applyVolume(vol: Float) {
+        val target = if (!Settings.duckOnFocus(appCtx) && vol < 0.99f) 1f else vol
         // Не затираем плавное затухание активного таймера сна повышением громкости.
-        if (SleepTimer.isActive() && vol > player.volume) return
-        runCatching { player.volume = vol }
+        if (SleepTimer.isActive() && target > player.volume) return
+        runCatching { player.volume = target }
     }
 
     private fun otherActiveAudioCount(): Int {
@@ -403,14 +425,11 @@ class AudioFocusGuard(
 
     private fun checkStuckDuckNow() {
         main.post {
-            if (released || !state.ducked) return@post
-            val elapsed = SystemClock.elapsedRealtime() - duckedAtMs
-            val others = otherActiveAudioCount()
-            if (AudioFocusPolicy.shouldAutoRestoreDuck(state, others, elapsed)) {
+            if (released) return@post
+            if (state.ducked) {
                 restoreFromStuckDuck()
-            } else {
-                main.removeCallbacks(duckWatchdogTask)
-                main.postDelayed(duckWatchdogTask, AudioFocusPolicy.STUCK_DUCK_RECHECK_MS)
+            } else if (!SleepTimer.isActive() && player.volume < 0.99f && !Settings.duckOnFocus(appCtx)) {
+                runCatching { player.volume = 1f }
             }
         }
     }

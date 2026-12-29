@@ -155,9 +155,11 @@ class Build266Test {
         assertEquals(AudioFocusPolicy.DUCK_VOLUME, duck.targetVolume)
         assertTrue(duck.scheduleDuckWatchdog)
 
-        assertTrue(AudioFocusPolicy.shouldAutoRestoreDuck(duck.state, otherActiveAudioCount = 0, elapsedSinceDuckMs = 4_000L))
-        assertFalse(AudioFocusPolicy.shouldAutoRestoreDuck(duck.state, otherActiveAudioCount = 1, elapsedSinceDuckMs = 5_000L))
-        assertFalse(AudioFocusPolicy.shouldAutoRestoreDuck(duck.state, otherActiveAudioCount = 0, elapsedSinceDuckMs = 3_999L))
+        assertTrue(AudioFocusPolicy.shouldAutoRestoreDuck(duck.state, otherActiveAudioCount = 0, elapsedSinceDuckMs = AudioFocusPolicy.STUCK_DUCK_CHECK_MS))
+        assertFalse(AudioFocusPolicy.shouldAutoRestoreDuck(duck.state, otherActiveAudioCount = 1, elapsedSinceDuckMs = AudioFocusPolicy.MAX_DUCK_DURATION_MS - 1L))
+        // Жёсткий потолок MAX_DUCK_DURATION_MS снимает зависший ducking даже при paused-плеерах в activePlaybackConfigurations.
+        assertTrue(AudioFocusPolicy.shouldAutoRestoreDuck(duck.state, otherActiveAudioCount = 1, elapsedSinceDuckMs = AudioFocusPolicy.MAX_DUCK_DURATION_MS))
+        assertFalse(AudioFocusPolicy.shouldAutoRestoreDuck(duck.state, otherActiveAudioCount = 0, elapsedSinceDuckMs = AudioFocusPolicy.STUCK_DUCK_CHECK_MS - 1L))
         assertFalse(AudioFocusPolicy.shouldAutoRestoreDuck(AudioFocusPolicy.State(ducked = false), otherActiveAudioCount = 0, elapsedSinceDuckMs = 10_000L))
     }
 

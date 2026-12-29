@@ -19,7 +19,7 @@ class Build267Test {
     @Test
     fun audioFocusPolicyUsesAppManagedDuckingAndSofterDuckVolume() {
         assertTrue(AudioFocusPolicy.USE_APP_MANAGED_DUCKING)
-        assertEquals(0.55f, AudioFocusPolicy.DUCK_VOLUME, 0.0001f)
+        assertEquals(0.78f, AudioFocusPolicy.DUCK_VOLUME, 0.0001f)
     }
 
     @Test
@@ -65,11 +65,12 @@ class Build267Test {
     }
 
     @Test
-    fun shouldOpenControlSessionRequiresPositiveSessionAndNoBypass() {
-        assertTrue(AudioFx.shouldOpenControlSession(audioSessionId = 42, bypass = false))
-        assertFalse(AudioFx.shouldOpenControlSession(audioSessionId = 0, bypass = false))
-        assertFalse(AudioFx.shouldOpenControlSession(audioSessionId = -1, bypass = false))
-        assertFalse(AudioFx.shouldOpenControlSession(audioSessionId = 42, bypass = true))
+    fun shouldOpenControlSessionRequiresPositiveSessionNoBypassAndExplicitOptIn() {
+        assertFalse(AudioFx.shouldOpenControlSession(audioSessionId = 42, bypass = false))
+        assertTrue(AudioFx.shouldOpenControlSession(audioSessionId = 42, bypass = false, systemEffectsEnabled = true))
+        assertFalse(AudioFx.shouldOpenControlSession(audioSessionId = 0, bypass = false, systemEffectsEnabled = true))
+        assertFalse(AudioFx.shouldOpenControlSession(audioSessionId = -1, bypass = false, systemEffectsEnabled = true))
+        assertFalse(AudioFx.shouldOpenControlSession(audioSessionId = 42, bypass = true, systemEffectsEnabled = true))
     }
 
     @Test

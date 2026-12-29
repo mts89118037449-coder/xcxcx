@@ -82,11 +82,13 @@ class App : Application() {
         RecoAdapt.init(this) // память стратегий рекомендаций между запусками
         LocalSnapshots.schedule(this)
         SoundJobs.schedule(this)
+        // Индексы кэша прослушанного и начал песен грузим отдельным быстрым IO-заданием раньше News/Telegram.
+        AppExecutors.io.execute {
+            runCatching { MediaCache.init(this@App) }
+            runCatching { HeadCache.init(this@App) }
+        }
         AppExecutors.io.execute {
             runCatching { News.init(this@App) }
-            // Индексы памяти прослушанного и начал песен читаются с диска — не в главном потоке.
-            MediaCache.init(this@App)
-            HeadCache.init(this@App) // начала песен для мгновенного старта
             Tags.init(this)
             // Ленивый TDLib: поднимаем только если пользователь уже задал ключи Telegram.
             if (Telegram.hasKeys(this@App)) {

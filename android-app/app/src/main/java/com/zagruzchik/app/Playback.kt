@@ -20,19 +20,16 @@ object Playback {
     internal var enabled = true
 
     fun controller(ctx: Context, onReady: (MediaController) -> Unit) {
-        connect(ctx.applicationContext, true, {}, onReady)
+        connect(ctx.applicationContext, 0, {}, onReady)
     }
 
-    private fun connect(app: Context, retry: Boolean, unavailable: () -> Unit, onReady: (MediaController) -> Unit) {
+    private fun connect(app: Context, attempt: Int, unavailable: () -> Unit, onReady: (MediaController) -> Unit) {
         if (!enabled) return
-        // The controller and every callback must share the UI looper, even after a cold start.
-        if (android.os.Looper.myLooper() !== main.looper) {
-            main.post { connect(app, retry, unavailable, onReady) }
-            return
-        }
+        if (android.os.Looper.myLooper() !== main.looper) { main.post { connect(app, attempt, unavailable, onReady) }; return }
         fun failed(error: Exception?) {
-            AppLog.add("ОШИБКА подключения Media3: " + (error?.javaClass?.simpleName ?: "нет соединения"))
-            if (retry) main.postDelayed({ connect(app, false, unavailable, onReady) }, 200L)
+            AppLog.add("ОШИБКА подключения Media3 (#${attempt + 1}): " + (error?.javaClass?.simpleName ?: "нет соединения"))
+            val delay = PlaybackQueuePolicy.connectRetryDelayMs(attempt)
+            if (delay != null) main.postDelayed({ connect(app, attempt + 1, unavailable, onReady) }, delay)
             else unavailable()
         }
         val f = try {
@@ -472,9 +469,12 @@ object Playback {
         }
         PlaybackReport.mark(PlaybackReport.Stage.RESOLVE)
         if (openScreen) {
-            val intent = Intent(ctx, NowPlayingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(intent)
+            if (ctx is MainActivity) ctx.openPlayerStage(animated = true)
+            else {
+                val intent = Intent(ctx, NowPlayingActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                if (ctx !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ctx.startActivity(intent)
+            }
         }
 
         if (replacement != null) {
@@ -819,7 +819,7 @@ object Playback {
                 Pending.set(failed, false, "Не удалось запустить плеер. Нажмите на трек ещё раз.")
             }
         }
-        connect(app, true, ::unavailable) { c ->
+        connect(app, 0, ::unavailable) { c ->
             if (gen != queueGen) return@connect
             activeQueueGen = gen
             PlaybackReport.mark(PlaybackReport.Stage.PREPARE)

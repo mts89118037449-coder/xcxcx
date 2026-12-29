@@ -177,6 +177,9 @@ internal object AuroraShaderSource {
                 float2 titleAnchor = float2(0.18, 0.88);
                 float titleMask = exp(-dot((uv - titleAnchor) * float2(1.4, 2.2), (uv - titleAnchor) * float2(1.4, 2.2)) * 3.2);
                 col = mix(col, baseBg, titleMask * 0.42 * (1.0 - u_player_mode));
+                // Мягкое затемнение нижней зоны плеера для читаемости названия, волны и текста песни.
+                float playerBottomScrim = smoothstep(0.48, 0.06, uv.y) * 0.64 * u_player_mode;
+                col = mix(col, baseBg, playerBottomScrim);
                 float filmAmt = u_film * 0.22 * smoothstep(0.85, 0.25, uv.y);
                 col = mix(col, baseBg, filmAmt);
 

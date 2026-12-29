@@ -93,7 +93,7 @@ internal fun MainActivity.refreshMusicSettings() {
     ).ifBlank { AudioFx.currentOutputDevice(this) }
     settingRow(
         playerGroup, R.drawable.ic_equalizer, "Звук и эквалайзер", eqSummary, "",
-        badgeColor = AuraDesign.accent(this),
+        badgeColor = 0xFF818CF8.toInt(),
     ) { startActivity(Intent(this, EqualizerActivity::class.java)) }
 
     val playbackSummary = SettingsHub.summarizeStatus(
@@ -104,7 +104,7 @@ internal fun MainActivity.refreshMusicSettings() {
     )
     settingRow(
         playerGroup, R.drawable.ic_play_arrow, "Воспроизведение и жесты", playbackSummary, "",
-        badgeColor = 0xFF2563EB.toInt(),
+        badgeColor = 0xFF38BDF8.toInt(),
     ) { SettingsHub.openPlaybackCategory(this, ::snack) { refreshMusicSettings() } }
 
     val appearanceSummary = SettingsHub.summarizeStatus(
@@ -114,7 +114,7 @@ internal fun MainActivity.refreshMusicSettings() {
     )
     settingRow(
         playerGroup, R.drawable.ic_headphones, "Оформление и плеер", appearanceSummary, "",
-        badgeColor = 0xFFDB2777.toInt(),
+        badgeColor = 0xFFF472B6.toInt(),
     ) { SettingsHub.openAppearanceCategory(this, ::snack) { refreshMusicSettings() } }
 
     // Настройки Ауры — единственный дом бывшего раздела «Студия» (build 252).
@@ -125,7 +125,7 @@ internal fun MainActivity.refreshMusicSettings() {
     )
     settingRow(
         playerGroup, R.drawable.ic_headphones, "Настройки Ауры", auraSummary, "",
-        badgeColor = AuraDesign.accent(this),
+        badgeColor = 0xFFA78BFA.toInt(),
     ) { AuraSettings.show(this) { refreshMusicSettings() } }
 
     // --- Группа 2: МЕДИАТЕКА И ОФЛАЙН ---
@@ -135,7 +135,7 @@ internal fun MainActivity.refreshMusicSettings() {
     )
     settingRow(
         libGroup, R.drawable.ic_favorite, "Умные функции и друзья", smartSummary, "",
-        badgeColor = 0xFFEA580C.toInt(),
+        badgeColor = 0xFFFB923C.toInt(),
     ) {
         SettingsHub.openSmartCategory(
             this,
@@ -153,7 +153,7 @@ internal fun MainActivity.refreshMusicSettings() {
     )
     settingRow(
         libGroup, R.drawable.ic_download, "Офлайн и память", offlineSummary, "",
-        badgeColor = 0xFF059669.toInt(),
+        badgeColor = 0xFF34D399.toInt(),
     ) {
         SettingsHub.openOfflineCategory(
             this,
@@ -219,7 +219,7 @@ internal fun MainActivity.refreshMusicSettings() {
     else loggedSites.take(2).joinToString(" · ") + if (loggedSites.size > 2) " +${loggedSites.size - 2}" else ""
     settingRow(
         sources, R.drawable.ic_person_outline, "Аккаунты и соцсети", accountsSummary, "",
-        badgeColor = 0xFF6366F1.toInt(),
+        badgeColor = 0xFFC084FC.toInt(),
     ) {
         val freshLogged = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
         val accountRows = Cookies.SITES.mapIndexed { idx, site ->
@@ -247,7 +247,7 @@ internal fun MainActivity.refreshMusicSettings() {
     settingRow(
         sources, R.drawable.ic_music_note, "Мой сервис",
         mine?.title ?: auto?.let { "Авто: ${it.title}" } ?: "Авто", "",
-        badgeColor = AuraDesign.accent(this),
+        badgeColor = 0xFFFBBF24.toInt(),
     ) { chooseMyService(installed) }
 
     val systemNetwork = Settings.followSystemNetwork(this)
@@ -263,7 +263,7 @@ internal fun MainActivity.refreshMusicSettings() {
     val src = Settings.sourceOrder(this)
     settingRow(
         sources, R.drawable.ic_link, "Приоритет источников", src.label, "",
-        badgeColor = 0xFF64748B.toInt(),
+        badgeColor = 0xFFF59E0B.toInt(),
     ) {
         choose("Приоритет источников", Settings.SourceOrder.entries.map { "${it.label} — ${it.hint}" }, src.ordinal) {
             Settings.setSourceOrder(this, Settings.SourceOrder.entries[it]); refreshMusicSettings()
@@ -274,7 +274,7 @@ internal fun MainActivity.refreshMusicSettings() {
     val rtq = Settings.rutubeQuality(this)
     settingRow(
         sources, R.drawable.ic_music_note, "Звук с Rutube", rtq.label, "",
-        badgeColor = 0xFF64748B.toInt(),
+        badgeColor = 0xFFFB7185.toInt(),
     ) {
         choose("Звук с Rutube", Settings.RutubeQuality.entries.map { "${it.label} — ${it.hint}" }, rtq.ordinal) {
             Settings.setRutubeQuality(this, Settings.RutubeQuality.entries[it]); refreshMusicSettings()
@@ -285,7 +285,7 @@ internal fun MainActivity.refreshMusicSettings() {
     settingRow(
         sources, R.drawable.ic_settings, "О приложении и файлы",
         SettingsHub.summarizeStatus(appVer.takeIf { it.isNotBlank() }?.let { "v$it" }, "Загрузки · Движок · Журнал"), "",
-        badgeColor = 0xFF475569.toInt(),
+        badgeColor = 0xFF94A3B8.toInt(),
     ) {
         SettingsHub.openAboutCategory(
             this,
@@ -324,6 +324,7 @@ internal fun MainActivity.settingRow(
         v.findViewById(R.id.icon),
         icon,
         title,
+        colorOverride = badgeColor,
     )
     v.findViewById<TextView>(R.id.title).text = title
     v.findViewById<TextView>(R.id.value).text = value

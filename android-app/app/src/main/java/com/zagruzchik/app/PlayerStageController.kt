@@ -236,7 +236,8 @@ class PlayerStageController(
 
         if (applyTopInset) {
             root.findViewById<View>(R.id.npRootContent)?.let {
-                AuraDesign.applySystemBarsPadding(it, applyTop = true, applyBottom = false)
+                // Внутри MainActivity плеер полноэкранный edge-to-edge, поэтому добавляем нижний inset жестовой полосы.
+                AuraDesign.applySystemBarsPadding(it, applyTop = true, applyBottom = sharedAurora != null)
             }
         }
 
@@ -479,6 +480,13 @@ class PlayerStageController(
 
         val lyricsPeek = npLyricsPeek as? ViewGroup
         if (lyricsPeek != null) {
+            lyricsPeek.background = AuraDesign.glassCard(
+                ctx = activity,
+                radiusDp = 20,
+                fill = 0xB8110E1E.toInt(),
+                stroke = Color.TRANSPARENT,
+                strokeWidthDp = 0f,
+            )
             lyricsPeek.setOnClickListener { openLyrics() }
             val langPill = TextView(activity).apply {
                 text = "文A"
@@ -522,9 +530,9 @@ class PlayerStageController(
                 wrap.addView(lyricsPeek, FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 ))
-                wrap.addView(langPill, FrameLayout.LayoutParams(activity.dp(42), activity.dp(28)).apply {
+                wrap.addView(langPill, FrameLayout.LayoutParams(activity.dp(40), activity.dp(24)).apply {
                     gravity = Gravity.TOP or Gravity.END
-                    topMargin = activity.dp(6); marginEnd = activity.dp(8)
+                    topMargin = activity.dp(7); marginEnd = activity.dp(10)
                 })
                 langPill.isVisible = false
                 peekParent.addView(wrap, idx, origLp)
@@ -899,7 +907,7 @@ class PlayerStageController(
             val tv = Cast.deviceName(activity)
             val srcText = if (tv != null) "На телевизоре: $tv" else ""
             if (source?.text?.toString() != srcText) source?.text = srcText
-            val srcVis = if (tv != null) View.VISIBLE else View.INVISIBLE
+            val srcVis = if (tv != null) View.VISIBLE else View.GONE
             if (source?.visibility != srcVis) source?.visibility = srcVis
             val isLightAudio = src?.startsWith("LightAudio") == true
             setCover(
@@ -1203,6 +1211,7 @@ class PlayerStageController(
             lyrics = null
             translatedLyrics = null
             npLyricsPeek?.isVisible = false
+            lyricsLangPill?.isVisible = false
             return
         }
         val key = Library.key(t)
@@ -1210,6 +1219,7 @@ class PlayerStageController(
         lyricsKey = key; lyrics = null; translatedLyrics = null; translatingKey = null; lyricLine = -2
         lyricsInRu = LyricsTranslator.isEnabledInPlayer(activity)
         npLyricsPeek?.isVisible = false
+        lyricsLangPill?.isVisible = false
         kotlin.concurrent.thread(name = "lyrics-load") {
             val r = runCatching { Lyrics.find(t) }.getOrNull()
             val tr = if (r != null && r.synced.isNotEmpty() && LyricsTranslator.isEnabledInPlayer(activity)) {

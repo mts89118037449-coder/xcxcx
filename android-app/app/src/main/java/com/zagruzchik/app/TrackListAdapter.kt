@@ -61,6 +61,8 @@ class TrackListAdapter(
         when (val entry = getItem(position)) {
             is LibRowItem.Header -> {
                 val host = (holder as HeaderVH).host
+                if (host.tag == entry.id && host.childCount > 0) return
+                host.tag = entry.id
                 host.removeAllViews()
                 val child = entry.buildView()
                 (child.parent as? ViewGroup)?.removeView(child)

@@ -1608,7 +1608,7 @@ internal object CameraFlowMath {
 
     fun mainLayerScale(p: Float): Float = 1f - 0.045f * p.coerceIn(0f, 1f)
 
-    fun mainLayerAlpha(p: Float): Float = 1f - 0.88f * p.coerceIn(0f, 1f)
+    fun mainLayerAlpha(p: Float): Float = (1f - p.coerceIn(0f, 1f)).coerceIn(0f, 1f)
 
     fun blendPaletteColors(from: IntArray, to: IntArray, fraction: Float): IntArray {
         val t = fraction.coerceIn(0f, 1f)

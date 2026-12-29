@@ -116,6 +116,14 @@ object Settings {
         if (on) Net.youtubeDirect = false
     }
 
+    /** Приглушать ли музыку при уведомлениях (CAN_DUCK). По умолчанию false — стабильная громкость без провалов. */
+    fun duckOnFocus(ctx: Context): Boolean = prefs(ctx).getBoolean("duckOnFocus", false)
+    fun setDuckOnFocus(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("duckOnFocus", on).apply()
+
+    /** Передавать ли аудиосессию системным эффектам (MiSound/Dolby). По умолчанию false — исключает скачки громкости на HyperOS. */
+    fun systemAudioEffects(ctx: Context): Boolean = prefs(ctx).getBoolean("fx_system_effects", false)
+    fun setSystemAudioEffects(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_system_effects", on).apply()
+
     fun sourceOrder(ctx: Context) = runCatching { SourceOrder.valueOf(prefs(ctx).getString("source", null)!!) }.getOrDefault(SourceOrder.AUTO)
 
     /**

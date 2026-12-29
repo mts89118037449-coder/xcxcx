@@ -84,8 +84,11 @@ object AudioFx {
     private var app: Context? = null
     private var deviceCallbackRegistered = false
 
-    internal fun shouldOpenControlSession(audioSessionId: Int, bypass: Boolean): Boolean =
-        audioSessionId > 0 && !bypass
+    internal fun shouldOpenControlSession(
+        audioSessionId: Int,
+        bypass: Boolean,
+        systemEffectsEnabled: Boolean = false,
+    ): Boolean = audioSessionId > 0 && !bypass && systemEffectsEnabled
 
     fun isControlSessionOpen(): Boolean = controlSessionId > 0
 
@@ -299,12 +302,12 @@ object AudioFx {
     }
 
     @Synchronized fun ensureControlSession(ctx: Context) {
-        syncControlSession(ctx, session, bypass(ctx))
+        syncControlSession(ctx, session, bypass(ctx), Settings.systemAudioEffects(ctx))
     }
 
-    private fun syncControlSession(ctx: Context, audioSessionId: Int, bypass: Boolean) {
+    private fun syncControlSession(ctx: Context, audioSessionId: Int, bypass: Boolean, systemEffectsEnabled: Boolean) {
         val appCtx = ctx.applicationContext
-        if (shouldOpenControlSession(audioSessionId, bypass)) {
+        if (shouldOpenControlSession(audioSessionId, bypass, systemEffectsEnabled)) {
             if (controlSessionId != 0 && controlSessionId != audioSessionId) {
                 val oldId = controlSessionId
                 controlSessionId = 0
@@ -347,7 +350,7 @@ object AudioFx {
     }
 
     @Synchronized fun release() {
-        app?.let { syncControlSession(it, 0, true) }
+        app?.let { syncControlSession(it, 0, true, false) }
         runCatching { eq?.release() }; runCatching { bass?.release() }; runCatching { virt?.release() }; runCatching { dyn?.release() }
         eq = null; bass = null; virt = null; dyn = null; session = 0
     }
@@ -423,7 +426,7 @@ object AudioFx {
         }
         runCatching { Exciter.level = if (bypass) 0 else exciter(ctx) }
         onSkipSilence?.invoke(!bypass && skipSilence(ctx))
-        // Сообщаем системным эффектам (MiSound / Dolby Atmos) о привязке музыкальной аудиосессии.
-        syncControlSession(ctx, session, bypass)
+        // По умолчанию контрольную сессию не открываем, чтобы MiSound/Dolby на HyperOS не менял громкость в фоне.
+        syncControlSession(ctx, session, bypass, Settings.systemAudioEffects(ctx))
     }
 }
