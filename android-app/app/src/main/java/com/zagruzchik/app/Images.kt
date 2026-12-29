@@ -165,6 +165,33 @@ object Images {
         }
     }
 
+    /** Извлекает встроенную обложку (ID3/MP4/FLAC) из локального файла с кэшем в памяти. */
+    fun loadLocalEmbeddedCover(ctx: android.content.Context, uriString: String, maxPx: Int, onReady: (Bitmap?) -> Unit) {
+        if (uriString.isBlank()) { onReady(null); return }
+        val size = targetSize(maxPx)
+        val key = "local:$size:$uriString"
+        memory.get(key)?.let { onReady(it); return }
+        val appCtx = ctx.applicationContext
+        pool.execute {
+            val bitmap = memory.get(key) ?: runCatching {
+                val retriever = android.media.MediaMetadataRetriever()
+                try {
+                    val uri = android.net.Uri.parse(uriString)
+                    if (uri.scheme == "file" || uri.scheme.isNullOrEmpty()) {
+                        retriever.setDataSource(uri.path ?: uriString)
+                    } else {
+                        retriever.setDataSource(appCtx, uri)
+                    }
+                    val bytes = retriever.embeddedPicture ?: return@runCatching null
+                    decodeBytes(bytes, size)
+                } finally {
+                    runCatching { retriever.release() }
+                }
+            }.getOrNull()?.also { memory.put(key, it) }
+            main.post { onReady(bitmap) }
+        }
+    }
+
     private fun decodeBytes(bytes: ByteArray, maxPx: Int): Bitmap? {
         if (bytes.isEmpty()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -511,8 +538,8 @@ object Images {
         return "lightaudio" in u || "ligaudio" in u
     }
 
-    /** Обложка трека от донора, если у источника нет картинки, она с логотипом или не загрузилась. */
-    fun intoTrack(view: ImageView, t: Track, placeholder: Int, onReady: (Bitmap) -> Unit = {}) {
+    /** Обложка трека: сперва кэш/источник, затем встроенная картинка локального файла, затем донор. */
+    fun intoTrack(view: ImageView, t: Track, placeholder: Int, localUri: String? = null, onReady: (Bitmap) -> Unit = {}) {
         val artKey = Library.key(t)
         val hd = cachedArtworkUrl(t)
         val original = t.cover?.takeIf { it.isNotBlank() && !isLogoCover(it) }
@@ -528,7 +555,24 @@ object Images {
         }
         if (initial.isNullOrBlank()) {
             view.setImageResource(placeholder)
-            fallback()
+            val effLocal = localUri ?: runCatching { Library.localFor(t)?.uri }.getOrNull()
+            if (!effLocal.isNullOrBlank()) {
+                val lp = view.layoutParams
+                val maxPx = maxOf(lp?.width ?: 0, lp?.height ?: 0).takeIf { it > 0 } ?: 256
+                val marker = "local:$artKey"
+                view.tag = marker
+                loadLocalEmbeddedCover(view.context, effLocal, maxPx) { bmp ->
+                    if (view.tag != marker) return@loadLocalEmbeddedCover
+                    if (bmp != null) {
+                        view.setImageBitmap(bmp)
+                        onReady(bmp)
+                    } else {
+                        fallback()
+                    }
+                }
+            } else {
+                fallback()
+            }
             return
         }
         into(view, initial, placeholder, onFailure = {
@@ -658,8 +702,8 @@ internal fun extractCoverPalette(px: IntArray): List<Pair<Int, Float>> {
         bSum[idx] += cb * weight
         totalW += weight
     }
-    // Малый насыщенный акцент (≥ 0.25% площади на тёмной/ч/б обложке) сохраняем в палитру, а не сбрасываем в фиолетовый.
-    if (totalW <= 0f || (colorfulCount < px.size * 0.015f && vividCount < maxOf(2f, px.size * 0.0025f))) return emptyList()
+    // На ч/б обложке отсеиваем мелкий шум/кожу (<3%), но яркий малый акцент (chroma>=62, >=0.25%) сохраняем.
+    if (totalW <= 0f || (colorfulCount < px.size * 0.03f && vividCount < maxOf(2f, px.size * 0.0025f))) return emptyList()
 
     val used = BooleanArray(bins)
     val clusters = mutableListOf<Pair<Int, Float>>()

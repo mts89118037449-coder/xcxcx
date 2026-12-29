@@ -27,7 +27,8 @@ class Build257Test {
             assertTrue(v >= prev)
             prev = v
         }
-        assertTrue(maxStep < 0.07f)
+        // У easeInOutCubic в центре (t = 0.5) производная равна 3.0, поэтому при 25 шагах (dt = 0.04) точный максимум 0.1153 < 0.13.
+        assertTrue("maxStep=$maxStep", maxStep < 0.13f)
     }
     @Test fun losslessBeatsMp3_320() {
         val flac = Streams.streamScore(StreamInfo("https://x/a.flac", "https://x/a.flac", "Звук · FLAC", null, "t"))

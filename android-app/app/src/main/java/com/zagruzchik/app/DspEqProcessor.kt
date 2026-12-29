@@ -40,6 +40,7 @@ class DspEqProcessor : BaseAudioProcessor() {
         private const val BASS_BAND_INDEX = 10
         private const val NUM_FILTERS = 11
         private const val PEAKING_Q = 1.0
+        private const val PEAKING_Q_10 = 1.41 // 1-октавная добротность для 10-полосного режима
         private const val BASS_SHELF_HZ = 95.0
         private const val TARGET_RMS = 0.16f
         private const val MIN_LEVEL_GAIN = 0.45f
@@ -67,7 +68,8 @@ class DspEqProcessor : BaseAudioProcessor() {
             replayDb: Float = 0f,
             preamp: Double? = null,
         ) {
-            val copy = FloatArray(BAND_COUNT) { i ->
+            val count = if (gainsDb.size >= 10) 10 else BAND_COUNT
+            val copy = FloatArray(count) { i ->
                 if (i < gainsDb.size) gainsDb[i].coerceIn(-AudioFx.MAX_DB, AudioFx.MAX_DB) else 0f
             }
             config = Config(
@@ -305,13 +307,16 @@ class DspEqProcessor : BaseAudioProcessor() {
         }
 
         if (c.enabled) {
+            val use10 = c.bands.isEmpty() && c.gainsDb.size >= 10
             for (f in 0 until BASS_BAND_INDEX) {
                 val band = c.bands.getOrNull(f)
                 val g = if (c.bands.isEmpty()) c.gainsDb.getOrNull(f)?.toDouble() ?: 0.0 else band?.db ?: 0.0
                 if (abs(g) < 0.001) {
                     setIdentity(f)
                 } else {
-                    val coeffs = computePeakingCoeffs64(band?.hz ?: AudioFx.FREQS[f].toDouble(), sampleRate, g, band?.q ?: PEAKING_Q)
+                    val hz = band?.hz ?: if (use10) AudioFx.FREQS_10[f].toDouble() else AudioFx.FREQS[f].toDouble()
+                    val q = band?.q ?: if (use10) PEAKING_Q_10 else PEAKING_Q
+                    val coeffs = computePeakingCoeffs64(hz, sampleRate, g, q)
                     setFilter(f, coeffs)
                 }
             }

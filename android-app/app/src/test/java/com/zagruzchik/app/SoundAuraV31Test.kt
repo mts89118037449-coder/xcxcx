@@ -53,6 +53,6 @@ class SoundAuraV31Test {
     fun auroraShaderHasFilmicToneMappingWithoutWhiteHotspot() {
         val src = CosmicAuroraHeaderView.AGSL_AURORA_SHADER
         assertFalse(src.contains("wave1 * wave2"))
-        assertTrue(src.contains("col / (1.0 + col * 0.42)"))
+        assertTrue(src.contains("col / (1.0 + col * mix(0.20, 0.44, u_player_mode))"))
     }
 }

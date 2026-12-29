@@ -52,7 +52,7 @@ object AuraJam {
     private val REACTIONS = listOf(
         "🔥" to 0xFFF59E0B.toInt(),
         "❤️" to Ui.PINK,
-        "🤯" to 0xFF8B5CF6.toInt(),
+        "🤯" to AuraDesign.ACCENT_LAVENDER,
         "🕺" to 0xFF00F5D4.toInt(),
     )
 
@@ -334,7 +334,9 @@ object AuraJam {
             runCatching { cb(emoji, sender) }
         } else {
             runCatching {
-                Toast.makeText(ctx, "$emoji $sender", Toast.LENGTH_SHORT).show()
+                val msg = "$emoji $sender"
+                if (ctx is Activity && !ctx.isFinishing && !ctx.isDestroyed) ctx.auraSnack(msg)
+                else Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -354,7 +356,9 @@ object AuraJam {
         )
         runCatching {
             Playback.playNext(ctx, Playback.QItem(track, Library.localFor(track), track.url))
-            Toast.makeText(ctx, "➕ $sender добавил(а): $title", Toast.LENGTH_SHORT).show()
+            val msg = "➕ $sender добавил(а): $title"
+            if (ctx is Activity && !ctx.isFinishing && !ctx.isDestroyed) ctx.auraSnack(msg)
+            else Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -505,7 +509,7 @@ object AuraJam {
 
         fun gradientBg(radiusDp: Int = 20) = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(0xFF7C3AED.toInt(), Ui.PINK),
+            intArrayOf(AuraDesign.accent(a), AuraDesign.accent2(a)),
         ).apply { cornerRadius = a.dp(radiusDp).toFloat() }
 
         fun makeButton(label: String, primary: Boolean, onClick: () -> Unit): TextView = TextView(a).apply {
@@ -583,7 +587,10 @@ object AuraJam {
                     setPadding(a.dp(18), a.dp(16), a.dp(18), a.dp(16))
                     background = GradientDrawable(
                         GradientDrawable.Orientation.TL_BR,
-                        intArrayOf(0x308B5CF6, 0x1800F5D4),
+                        intArrayOf(
+                            ColorUtils.setAlphaComponent(AuraDesign.accent(a), 0x30),
+                            ColorUtils.setAlphaComponent(AuraDesign.accent2(a), 0x18),
+                        ),
                     ).apply {
                         cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
                         setStroke(a.dp(1).coerceAtLeast(1), 0x38C4B5FD)

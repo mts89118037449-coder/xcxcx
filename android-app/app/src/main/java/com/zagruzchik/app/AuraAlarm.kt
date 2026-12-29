@@ -225,8 +225,8 @@ object AuraAlarm {
             setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
             background = GradientDrawable().apply {
                 cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                setColor(0xCC120E21.toInt())
-                setStroke(a.dp(1).coerceAtLeast(1), 0x338B5CF6)
+                setColor(AuraDesign.SURFACE_GLASS)
+                setStroke(a.dp(1).coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(a), 0x40))
             }
         }
 
@@ -234,7 +234,7 @@ object AuraAlarm {
         val highlightBand = FrameLayout(a).apply {
             background = GradientDrawable().apply {
                 cornerRadius = a.dp(12).toFloat()
-                setColor(0x228B5CF6)
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(a), 0x26))
             }
             addView(
                 View(a).apply { setBackgroundColor(0x55C4B5FD) },
@@ -297,7 +297,7 @@ object AuraAlarm {
             setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFF7C3AED.toInt(), Ui.PINK),
+                intArrayOf(AuraDesign.accent(a), AuraDesign.accent2(a)),
             ).apply { cornerRadius = a.dp(22).toFloat() }
             setOnClickListener {
                 val h = picker.hour

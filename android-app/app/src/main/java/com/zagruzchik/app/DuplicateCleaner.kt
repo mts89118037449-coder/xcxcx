@@ -188,9 +188,10 @@ object DuplicateCleaner {
                 typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
                 setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
                 background = GradientDrawable().apply {
+                    val acc = AuraDesign.accent(a)
                     cornerRadius = a.dp(16).toFloat()
-                    setColor(0x338B5CF6)
-                    setStroke(a.dp(1), 0x668B5CF6)
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x33))
+                    setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x66))
                 }
                 isClickable = true
                 isFocusable = true

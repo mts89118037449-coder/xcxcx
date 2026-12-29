@@ -245,7 +245,7 @@ object Playback {
     private var startIndex = 0
     private var skips = 0 // сколько песен подряд пропустили сами (не нашлись) — чтобы не листать очередь бесконечно
     internal fun shouldRecoverStall(playRequested: Boolean, waitingForFull: Boolean, bufferedAhead: Long): Boolean =
-        playRequested && !waitingForFull && bufferedAhead < 1_000L
+        PlaybackQueuePolicy.shouldRecoverStall(playRequested, waitingForFull, bufferedAhead)
 
     /** Up to two automatic recoveries per track in a short window; prevents endless retry loops. */
     private val recoveryAt = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Int>>()
@@ -339,8 +339,7 @@ object Playback {
         swap.failed()
     }
 
-    internal fun sourceResumePosition(position: Long, duration: Long): Long =
-        if (duration > 2_000L && position in 0L until duration - 2_000L) position else 0L
+    internal fun sourceResumePosition(position: Long, duration: Long): Long = PlaybackQueuePolicy.sourceResumePosition(position, duration)
 
     private val backStack = java.util.ArrayDeque<QItem>()
 
@@ -379,6 +378,15 @@ object Playback {
         return QItem(t, Library.localFor(t), x?.getString(X_SOURCE_URL), x?.getString(X_PAGE_URL))
     }
 
+    @Volatile internal var fsmState: PlaybackFsm.Snapshot = PlaybackFsm.Snapshot()
+
+    private fun resetCrossfadeVolume(c: MediaController?) {
+        crossfadeRampStartMs = 0L
+        if (!SleepTimer.isActive() && !AudioFocusGuard.isDucked && c != null && c.volume < 0.99f) {
+            runCatching { c.volume = 1f }
+        }
+    }
+
     private fun playQueue(
         ctx: Context,
         given: List<QItem>,
@@ -407,6 +415,13 @@ object Playback {
         val app = ctx.applicationContext
         val wasAura = auraGen == queueGen
         val gen = ++queueGen
+        resetCrossfadeVolume(hooked)
+        fsmState = PlaybackFsm.onNewQueue(
+            gen = gen,
+            trackKey = Library.key(first.track),
+            ready = replacement != null || first.local != null || MediaCache.has(first.track) ||
+                (first.pageUrl == null && first.directUrl == null && HeadCache.entry(first.track)?.let(HeadCache::ready) == true),
+        )
         if (aura != null) {
             auraSession = aura
             auraGen = gen
@@ -521,6 +536,7 @@ object Playback {
             main.post {
                 if (gen != queueGen) return@post
                 if (s != null) {
+                    fsmState = PlaybackFsm.onResolved(fsmState, gen, Library.key(first.track))
                     Pending.set(null, loading = false, error = null)
                     startPath = "нашёл по нажатию"
                     SeekableStreamDataSource.prefetch(app, s.url)
@@ -529,6 +545,7 @@ object Playback {
                 } else if (err !is java.util.concurrent.CancellationException && err !is InterruptedException) {
                     val errMsg = (err as? UserError)?.message ?: "Не нашёл полный трек ни в одном источнике"
                     if (!advanceAfterFailure(app, gen, first.track, errMsg)) {
+                        fsmState = PlaybackFsm.onFailure(fsmState, gen, MAX_AUTO_SKIPS, false, errMsg).first
                         Pending.set(first.track, loading = false, error = errMsg)
                     }
                 }
@@ -553,48 +570,13 @@ object Playback {
         }
     }
 
-    /** Полной версии под рукой нет: фрагмент сразу, полная подхватывает. */
-    private fun viaPreview(app: Context, gen: Int, first: QItem, fullSoon: java.util.concurrent.Future<StreamInfo>, auto: Boolean) {
-        val preview = first.track.preview
-        val canPreview = first.pageUrl == null && first.directUrl == null
-        if (!canPreview || (preview != null && Previews.fresh(preview))) return previewThenFull(app, gen, first, fullSoon, auto)
-        // Фрагмента нет или ссылка устарела (Deezer даёт её на ~15 минут) — берём свежую, это доли секунды.
-        Pending.set(first.track, loading = true, error = null)
-        // Both completions arrive on the UI thread. A slow preview provider must
-        // never delay a playable full track or restart a superseded selection.
-        var delivered = false
-        fun deliver(fresh: String?) {
-            if (gen != queueGen || delivered) return
-            delivered = true
-            previewRefresh?.cancel(true)
-            previewRefresh = null
-            val ready = if (fullSoon.isDone) runCatching { fullSoon.get() }.getOrNull() else null
-            if (ready != null) {
-                Pending.set(null, loading = false, error = null)
-                startPath = "нашёл по нажатию"
-                start(app, gen, streamItem(first, ready))
-                cacheAndUpgrade(app, first, ready)
-            } else {
-                val q = QItem(first.track.copy(preview = fresh), first.local, first.sourceUrl, first.pageUrl, first.directUrl, first.directSource)
-                previewThenFull(app, gen, q, fullSoon, auto)
-            }
-        }
-        previewRefresh = worker.submit {
-            val fresh = runCatching { Previews.refresh(first.track) }.getOrNull()
-            main.post { deliver(fresh) }
-        }
-        worker.execute {
-            if (runCatching { fullSoon.get() }.isSuccess) main.post { deliver(null) }
-        }
-    }
-
     internal const val MAX_AUTO_SKIPS = 8
     internal const val RAPID_SKIP_DEBOUNCE_MS = 240L
     @Volatile private var lastSkipTapMs = 0L
 
     /** Склейка быстрых нажатий «Далее / Назад»: готовый трек при паузе ≥ 240 мс стартует сразу, серия тапов — ждёт остановки. */
     internal fun skipDelayMs(trackReady: Boolean, msSinceLastSkip: Long): Long =
-        if (trackReady && msSinceLastSkip >= RAPID_SKIP_DEBOUNCE_MS) 0L else RAPID_SKIP_DEBOUNCE_MS
+        PlaybackQueuePolicy.skipDelayMs(trackReady, msSinceLastSkip)
 
     /**
      * Трек не заиграл сам — не стоим в тишине: переходим к следующему из очереди
@@ -609,9 +591,14 @@ object Playback {
             Streams.resetBreakers()
         }
         val target = maxOf(nextToAdd, startIndex + 1)
-        if (target !in queue.indices) {
-            val canExtend = auraGen == gen || Settings.radio(app)
-            if (!canExtend) return false
+        val hasMoreInQueue = target in queue.indices
+        val canExtend = auraGen == gen || Settings.radio(app)
+        if (!hasMoreInQueue && !canExtend) {
+            fsmState = PlaybackFsm.onFailure(fsmState, gen, MAX_AUTO_SKIPS, hasMoreOrInfinite = false, reason = msg).first
+            return false
+        }
+        fsmState = PlaybackFsm.onFailure(fsmState, gen, MAX_AUTO_SKIPS, hasMoreOrInfinite = true, reason = msg).first
+        if (!hasMoreInQueue) {
             skips++
             requestedIndex = queue.size
             AppLog.add("НЕ ЗАИГРАЛА «${failed.label}» — дозапрашиваю продолжение очереди (попытка $skips/$MAX_AUTO_SKIPS)")
@@ -695,63 +682,6 @@ object Playback {
         }, delayMs)
     }
 
-    /** Полная версия ещё ищется: играем официальный фрагмент, потом подхватываем полную с того же места. */
-    private fun previewThenFull(app: Context, gen: Int, first: QItem, fullSoon: java.util.concurrent.Future<StreamInfo>, auto: Boolean) {
-        // Мгновенно — официальный фрагмент, пока ищется полная версия.
-        val preview = first.track.preview
-        if (preview != null) {
-            Pending.set(null, loading = false, error = null)
-            waitingFull = first.track
-            startPath = "фрагмент"; start(app, gen, previewItem(first, preview), fill = false)
-        } else {
-            Pending.set(first.track, loading = true, error = null)
-        }
-        // Место стыка нужно найти, пока фрагмент ещё играет (с запасом на подгрузку полной).
-        // При отсутствии точного совпадения используем время, уже сыгранное во фрагменте.
-        val alignDeadline = System.currentTimeMillis() + PREVIEW_END_MS - 2500
-        // Пока играет фрагмент — разбираем его звук, чтобы потом найти это место в полной версии.
-        val previewPcm = preview?.let { url -> alignPool.submit<ShortArray?> { runCatching { Align.pcm(app, url, 31) }.getOrNull() } }
-        worker.execute {
-            try {
-                val stream = try { fullSoon.get() } catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
-                if (gen != queueGen) return@execute
-                val full = streamItem(first, stream)
-                val align = previewPcm?.let { f ->
-                    runCatching {
-                        val pv = f.get(maxOf(1, alignDeadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS) ?: return@runCatching null
-                        val d = first.track.durationSec
-                        Align.findInStream(app, pv, stream.url, d, joinSec = PREVIEW_END_MS / 1000.0, deadline = alignDeadline)
-                    }.getOrNull()
-                }
-                main.post {
-                    if (gen != queueGen) return@post
-                    waitingFull = null
-                    Pending.set(null, loading = false, error = null)
-                    if (preview != null) continueFromPreview(app, gen, full, preview, align) else start(app, gen, full)
-                }
-                // В память — уже после стыка, чтобы скачивание не мешало искать место.
-                cacheAndUpgrade(app, first, stream) // в следующий раз — мгновенно, а неперематываемый поток сразу переведём на локальный файл
-            } catch (e: Exception) {
-                if (gen != queueGen) return@execute
-                val msg = (e as? UserError)?.message ?: "Не получилось включить: ${e.message}"
-                main.post {
-                    if (gen != queueGen) return@post
-                    waitingFull = null
-                    if (preview != null) {
-                        // Фрагмент уже играет — не прерываем, но честно говорим, что полной версии не будет.
-                        Pending.set(first.track, loading = false, error = "Бесплатной полной версии нет — только фрагмент, дальше включу следующую.\n$msg")
-                        fill(app, gen)
-                    } else if (advanceAfterFailure(app, gen, first.track, msg)) {
-                        // Очередь/Аура/радио: не стоим в тишине на первой же неудаче — следующая сама.
-                        // Одна-единственная песня (следующей нет) честно покажет ошибку ниже.
-                    } else {
-                        Pending.set(first.track, loading = false, error = msg)
-                    }
-                }
-            }
-        }
-    }
-
     /**
      * Полная версия уже стоит в очереди сразу за фрагментом: через сколько секунд начнётся (для подписи
      * «найдена · продолжит через N с»). null — ещё ищется.
@@ -793,6 +723,7 @@ object Playback {
      * (без обрезки), с нужного места.
      */
     fun seek(c: MediaController, ms: Long) {
+        resetCrossfadeVolume(c)
         val off = offset(c)
         val dur = duration(c)
         val target = if (dur > 1500L) ms.coerceIn(0L, dur - 1000L) else ms.coerceAtLeast(0L)
@@ -806,7 +737,6 @@ object Playback {
             .build())
         c.seekTo(i, target)
     }
-
 
     private val alignPool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
@@ -1148,6 +1078,7 @@ object Playback {
                     // A failed network stream is not proof the song is unavailable.
                     // Drop cached fragments and search again without losing the current queue.
                     AppLog.add("АВТОВОССТАНОВЛЕНИЕ «${t.label}»: другой поток после ${error.errorCodeName}")
+                    fsmState = PlaybackFsm.onRecoveryStarted(fsmState, queueGen, attempt.second)
                     MediaCache.forget(t)
                     HeadCache.drop(t)
                     Pending.set(t, loading = true, error = null)
@@ -1177,11 +1108,14 @@ object Playback {
                     PlaybackReport.mark(if (isPlaying) PlaybackReport.Stage.PLAYING else PlaybackReport.Stage.PAUSE)
                     SoundDesk.clock(isPlaying)
                     if (isPlaying) {
+                        fsmState = PlaybackFsm.onPlaying(fsmState, activeQueueGen, nowPlayingKey)
                         listenedDuration = duration(c)
                         if (!SleepTimer.isActive() && !AudioFocusGuard.isDucked && crossfadeRampStartMs == 0L && c.volume < 0.99f) {
                             c.volume = 1f
                         }
                         ensureCrossfadeMonitor(app,c)
+                    } else {
+                        fsmState = PlaybackFsm.onPaused(fsmState, activeQueueGen)
                     }
                     if (!isPlaying) savePosition(position(c))
                     main.removeCallbacks(samplePosition)
@@ -1365,19 +1299,34 @@ object Playback {
                     learn(skipped = false, naturalEnd = true); current = null
                     if (c.currentMediaItem?.mediaMetadata?.extras?.getBoolean(X_PREVIEW) == true && waitingFull != null) {
                         Pending.set(waitingFull, loading = true, error = null)
-                    } else if (!BtScenarios.manualPause && !Cast.isPlayingRemotely && skipTarget == null) {
-                        if (c.hasNextMediaItem()) {
-                            c.seekToNextMediaItem()
-                            c.prepare()
-                            c.play()
-                        } else {
-                            AppLog.add("АВТОПОДХВАТ ПОСЛЕ КОНЦА ОЧЕРЕДИ: запускаю дозагрузку продолжения")
-                            requestedIndex = nextToAdd
-                            if (filling && fillingTrack?.isDone != false && radioTask?.isDone != false) {
-                                filling = false
+                    } else {
+                        val action = PlaybackFsm.decideOnEnded(
+                            manualPause = BtScenarios.manualPause,
+                            casting = Cast.isPlayingRemotely,
+                            skipPending = skipTarget != null,
+                            hasNextMediaItem = c.hasNextMediaItem(),
+                            hasUnpreparedInQueue = nextToAdd < queue.size,
+                            canExtendInfinite = auraGen == queueGen || radioGen == queueGen || Settings.radio(app),
+                        )
+                        when (action) {
+                            PlaybackFsm.EndAction.SEEK_NEXT_READY -> {
+                                c.seekToNextMediaItem()
+                                c.prepare()
+                                c.play()
                             }
-                            fill(app, queueGen)
-                            startWatchdog(app, queueGen, attempt = 0, delayMs = 8_000L)
+                            PlaybackFsm.EndAction.ADVANCE_UNPREPARED,
+                            PlaybackFsm.EndAction.REFILL_QUEUE -> {
+                                AppLog.add("АВТОПОДХВАТ ПОСЛЕ КОНЦА ОЧЕРЕДИ: $action")
+                                requestedIndex = nextToAdd
+                                if (filling && fillingTrack?.isDone != false && radioTask?.isDone != false) {
+                                    filling = false
+                                }
+                                fill(app, queueGen)
+                                startWatchdog(app, queueGen, attempt = 0, delayMs = 8_000L)
+                            }
+                            PlaybackFsm.EndAction.STOP_AT_PLAYLIST_END -> {
+                                fsmState = PlaybackFsm.onEnded(fsmState, queueGen)
+                            }
                         }
                     }
                 }
@@ -1391,7 +1340,6 @@ object Playback {
     // Что играет и с какого момента — чтобы понять, дослушали песню или пролистнули.
     private var current: Track? = null
     private var listenedDuration = 0L
-
 
     /** Предпочтения: дослушано (больше 30 с) — нравится, переключено раньше — нет. В Ауре — живая перестройка очереди. */
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -1478,8 +1426,7 @@ object Playback {
         fillingTrack = null
     }
 
-    internal fun nextUnpreparedIndex(next: Int, pending: Int?, last: Int): Int? =
-        if (pending != null) (pending + 1).coerceAtMost(last).takeIf { it >= 0 } else next.takeIf { it in 0..last }
+    internal fun nextUnpreparedIndex(next: Int, pending: Int?, last: Int): Int? = PlaybackQueuePolicy.nextUnpreparedIndex(next, pending, last)
 
     internal fun hasStart(q: QItem) = q.local != null || MediaCache.has(q.track) ||
         (q.pageUrl == null && q.directUrl == null && HeadCache.entry(q.track)?.let(HeadCache::ready) == true)
@@ -1493,6 +1440,7 @@ object Playback {
             val nowMs = android.os.SystemClock.elapsedRealtime()
             val dt = if (lastSkipTapMs > 0L) nowMs - lastSkipTapMs else RAPID_SKIP_DEBOUNCE_MS
             lastSkipTapMs = nowMs
+            resetCrossfadeVolume(c)
             if (skipTarget == null && activeQueueGen == queueGen && requestedIndex == null && c.hasNextMediaItem()) {
                 c.seekToNextMediaItem()
                 c.play() // скип вправо = сразу играть, флоу не теряем
@@ -1510,6 +1458,7 @@ object Playback {
                 Streams.busy()
                 val q = queue[target]
                 val ready = hasStart(q) || hasLink(q)
+                fsmState = PlaybackFsm.onSkipQueued(fsmState, target, Library.key(q.track))
                 // Мгновенно (0 мс) показываем целевой трек на экране плеера и мини-плеере при каждом тапе.
                 Pending.set(q.track, loading = !ready, error = null)
                 val dispatch = Runnable {
@@ -1538,14 +1487,14 @@ object Playback {
         return History.all.any { it.kind == Kind.MUSIC && (curKey == null || Library.key(it.track) != curKey) }
     }
 
-    internal fun pendingBack(pending:Int?, first:Int, active:Boolean):Int? =
-        (pending ?: first.takeUnless { active })?.let { (it-1).coerceAtLeast(0) }
+    internal fun pendingBack(pending: Int?, first: Int, active: Boolean): Int? = PlaybackQueuePolicy.pendingBack(pending, first, active)
 
     fun previous(ctx: Context) = previous(ctx, restartCurrent = true)
 
     fun previous(ctx: Context, restartCurrent: Boolean) {
         val app = ctx.applicationContext
         controller(app) { c ->
+            resetCrossfadeVolume(c)
             val currentPending = skipTarget
             if (currentPending != null && currentPending > 0 && currentPending - 1 in queue.indices) {
                 val nowMs = android.os.SystemClock.elapsedRealtime()
@@ -1557,6 +1506,7 @@ object Playback {
                 skipTarget = target
                 val q = queue[target]
                 val ready = hasStart(q) || hasLink(q)
+                fsmState = PlaybackFsm.onSkipQueued(fsmState, target, Library.key(q.track))
                 Pending.set(q.track, loading = !ready, error = null)
                 val dispatch = Runnable {
                     if (gen == queueGen && skipTarget == target && target in queue.indices) {
@@ -1585,6 +1535,7 @@ object Playback {
             if (c.hasPreviousMediaItem()) {
                 ignoreNextSkip = true
                 c.seekToPreviousMediaItem()
+                c.play() // автозапуск после скипа назад
                 return@controller
             }
             if (startIndex > 0 && startIndex - 1 < queue.size) {
@@ -1608,12 +1559,8 @@ object Playback {
 
     private const val READY_TRACKS = 6
     // Заранее разрешаем источник только ближайших треков, песни пачками не качаем и не кэшируем.
-    internal fun aheadCount(metered:Boolean, kbps:Int, lowRam:Boolean, eco:Boolean=false):Int = when {
-        eco -> 2 // батарея на исходе: готовим только следующий трек, без пачки запросов
-        lowRam || metered || kbps < 4000 -> 3
-        kbps >= 30000 -> 5
-        else -> 4
-    }
+    internal fun aheadCount(metered: Boolean, kbps: Int, lowRam: Boolean, eco: Boolean = false): Int =
+        PlaybackQueuePolicy.aheadCount(metered, kbps, lowRam, eco)
 
     private var aheadGen = -1
     private fun prefetchAhead(from: Int) {
@@ -1647,6 +1594,7 @@ object Playback {
     private fun resetQueue() {
         cancelPendingQueueWork()
         queueGen++
+        fsmState = PlaybackFsm.Snapshot(phase = PlaybackFsm.Phase.IDLE, gen = queueGen)
         auraGen = -1
         auraSession = null
         auraWaveGen = -1
@@ -1750,6 +1698,25 @@ object Playback {
         if (snap.isEmpty()) return null to null
         val idx = skipTarget ?: playingIndex().takeIf { it >= 0 } ?: (nextToAdd - 1)
         return adjacentFrom(snap.map { it.track }, idx)
+    }
+
+    /** Живое обновление кэша обложки и виджета, если донор нашёл HD-обложку для текущего трека. */
+    fun updateCurrentArtworkIfMissing(ctx: Context, trackKey: String, coverUrl: String) {
+        if (coverUrl.isBlank() || Images.isLogoCover(coverUrl)) return
+        val app = ctx.applicationContext
+        val cur = currentItem()?.track
+        if (cur != null && Library.key(cur) == trackKey) {
+            Images.rememberTrackArtwork(cur, coverUrl)
+            main.post {
+                val c = hooked
+                val m = c?.mediaMetadata
+                if (m != null && m.artworkUri == null) {
+                    runCatching {
+                        AuraWidgetProvider.updateAll(app, m.title?.toString(), m.artist?.toString(), c.isPlaying, coverUrl)
+                    }
+                }
+            }
+        }
     }
 
     /** Текущий элемент очереди (или null, если очередь пуста). */
@@ -1874,20 +1841,10 @@ object Playback {
         main.postDelayed(task, 250L)
     }
 
-    internal fun transitionMs(seconds:Int,duration:Long,ready:Boolean,preview:Boolean):Long =
-        if (!ready || preview || duration < 15000L) 0L
-        else minOf(seconds.coerceIn(0,8)*1000L,duration/12)
+    internal fun transitionMs(seconds: Int, duration: Long, ready: Boolean, preview: Boolean): Long =
+        PlaybackQueuePolicy.transitionMs(seconds, duration, ready, preview)
 
-    internal fun computeCrossfadeSleepMs(durMs: Long, posMs: Long, cfMs: Long, rampingIn: Boolean): Long {
-        if (rampingIn || cfMs <= 0L) return 180L
-        if (durMs <= 0L) return 2_000L
-        val rem = durMs - posMs
-        return if (rem > cfMs + 1500L) {
-            (rem - cfMs - 800L).coerceIn(500L, 15_000L)
-        } else {
-            180L
-        }
-    }
+    internal fun computeCrossfadeSleepMs(durMs: Long, posMs: Long, cfMs: Long, rampingIn: Boolean): Long = PlaybackQueuePolicy.computeCrossfadeSleepMs(durMs, posMs, cfMs, rampingIn)
 
     /**
      * Заблаговременная бесконечная подкачка новой волны Ауры (в отдельном потоке, не блокируя queueWorker).
@@ -2037,10 +1994,7 @@ object Playback {
         newMediaItemCount: Int,
         elapsedSinceTapMs: Long,
     ): Boolean =
-        playbackState == androidx.media3.common.Player.STATE_ENDED &&
-            newMediaItemCount >= 2 &&
-            currentIndex < newMediaItemCount - 1 &&
-            elapsedSinceTapMs >= 1_500L
+        PlaybackQueuePolicy.shouldAutoAdvanceOnFill(playbackState, currentIndex, newMediaItemCount, elapsedSinceTapMs)
 
     /**
      * Очередь заканчивается — продолжаем музыкой по вкусу, а не радио последней песни.
@@ -2173,14 +2127,6 @@ object Playback {
             .setMediaMetadata(meta(q, "памяти") { putString(X_LOCAL_URI, uri.toString()); putString(X_LOCAL_MIME, "audio/" + f.extension) })
             .build()
     }
-
-    private fun previewItem(q: QItem, url: String): MediaItem = MediaItem.Builder()
-        .setUri(url).setMediaId(url)
-        // Фрагмент заканчиваем чуть раньше его конца — там бывает затухание; дальше бесшовно идёт полная версия.
-        .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(PREVIEW_END_MS).build())
-        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(Uri.parse(url)).build())
-        .setMediaMetadata(meta(q, "фрагмента") { putBoolean(X_PREVIEW, true) })
-        .build()
 
     /** Посмотреть видео из истории снова (если файла на телефоне нет): ссылка на поток — через yt-dlp. */
     fun playVideoPage(ctx: Context, pageUrl: String, title: String) {

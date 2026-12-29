@@ -29,6 +29,10 @@ import java.util.WeakHashMap
  */
 object MiniBar {
     internal fun openPlayer(a:Activity,art:View) {
+        if (a is MainActivity) {
+            a.openPlayerStage(animated = true)
+            return
+        }
         val intent=Intent(a,NowPlayingActivity::class.java)
             .putExtra("discOrigin",CoverMotion.origin(art))
         a.startActivity(intent)
@@ -91,6 +95,8 @@ object MiniBar {
         getController: () -> MediaController?,
         restoreArtist: () -> Unit,
         onSwipeUp: (() -> Unit)? = null,
+        onSwipeUpProgress: ((Float) -> Unit)? = null,
+        onSwipeUpRelease: ((Boolean) -> Unit)? = null,
     ) {
         val slop = android.view.ViewConfiguration.get(bar.context).scaledTouchSlop
         var downX = 0f
@@ -136,10 +142,15 @@ object MiniBar {
                         val dy = kotlin.math.abs(dyRaw)
                         if (dy > slop && dy > dx) vertical = true
                         if (vertical || dx > slop) v.cancelLongPress()
-                        if (vertical && dyRaw < -slop && onSwipeUp != null) {
+                        if (vertical && dyRaw < -slop && (onSwipeUp != null || onSwipeUpProgress != null)) {
                             pullingUp = true
                             v.parent?.requestDisallowInterceptTouchEvent(true)
-                            v.translationY = dyRaw.coerceAtLeast(-v.context.dp(72).toFloat())
+                            if (onSwipeUpProgress != null) {
+                                val frac = (-dyRaw / v.context.dp(240).toFloat()).coerceIn(0f, 1f)
+                                onSwipeUpProgress(frac)
+                            } else {
+                                v.translationY = dyRaw.coerceAtLeast(-v.context.dp(72).toFloat())
+                            }
                             return@setOnTouchListener true
                         }
                         val c = getController()
@@ -165,9 +176,14 @@ object MiniBar {
                     if (pullingUp) {
                         pullingUp = false
                         v.isPressed = false
-                        v.animate().translationY(0f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
-                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP && dyUp < -v.context.dp(36)) {
-                            onSwipeUp?.invoke() ?: v.performClick()
+                        if (onSwipeUpRelease != null) {
+                            val commit = e.actionMasked == android.view.MotionEvent.ACTION_UP && dyUp < -v.context.dp(48)
+                            onSwipeUpRelease(commit)
+                        } else {
+                            v.animate().translationY(0f).setDuration(Ui.FAST).setInterpolator(Ui.curve()).start()
+                            if (e.actionMasked == android.view.MotionEvent.ACTION_UP && dyUp < -v.context.dp(36)) {
+                                onSwipeUp?.invoke() ?: v.performClick()
+                            }
                         }
                         return@setOnTouchListener true
                     }

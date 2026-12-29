@@ -47,7 +47,7 @@ object SongShareSheet {
         v.findViewById<TextView>(R.id.shTitle).text = track.title
         v.findViewById<TextView>(R.id.shArtist).text = track.artist
         val coverView = v.findViewById<ShapeableImageView>(R.id.shCover)
-        if (cover != null) coverView.setImageBitmap(cover) else Images.into(coverView, entry.track.cover ?: track.cover, R.drawable.ph_cover)
+        if (cover != null) coverView.setImageBitmap(cover) else Images.intoTrack(coverView, entry.track.let { if (it.cover.isNullOrBlank()) track else it }, R.drawable.ph_cover)
 
         val status = v.findViewById<TextView>(R.id.shStatus)
         val spinner = v.findViewById<View>(R.id.shSpinner)
@@ -110,7 +110,7 @@ object SongShareSheet {
         action(R.drawable.ic_content_copy, "Копировать ссылки", "Название и ссылки на все сервисы — одним текстом") {
             val text = Transfer.shareText(entry.track, LinkCache.linksFor(entry))
             activity.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("песня", text))
-            Toast.makeText(activity, "Ссылки скопированы", Toast.LENGTH_SHORT).show()
+            activity.auraSnack("Ссылки скопированы")
         }
         if (local != null) {
             action(R.drawable.ic_audio_file, "Отправить файл", local.name) {

@@ -88,9 +88,15 @@ class CoverCarouselView @JvmOverloads constructor(
     private var stridePx: Float = 1f
     private var dragX: Float = 0f
     private var activeAnim: ValueAnimator? = null
+    private var prevPalette: IntArray? = null
+    private var nextPalette: IntArray? = null
+    private val palettePool = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     /** Колбэк прогресса перетаскивания (-1..+1): двигает камеру авроры и слегка приглушает заголовок. */
     var onDragProgress: ((Float) -> Unit)? = null
+
+    /** Колбэк живой интерполяции палитры спирали при свайпе к соседней обложке. */
+    var onSwipePalette: ((neighborPalette: IntArray, fraction: Float) -> Unit)? = null
 
     private fun makeSideCard(): ShapeableImageView = ShapeableImageView(ctx).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
@@ -160,9 +166,18 @@ class CoverCarouselView @JvmOverloads constructor(
         val pKey = prev?.let { Library.key(it) + "|" + it.cover.orEmpty() }
         if (pKey != prevTrackKey) {
             prevTrackKey = pKey
+            prevPalette = null
             if (prev != null) {
                 prevCard.visibility = View.VISIBLE
-                Images.intoTrack(prevCard, prev, R.drawable.ph_cover)
+                Images.intoTrack(prevCard, prev, R.drawable.ph_cover) { bmp ->
+                    val cached = Images.cachedAuroraPalette(bmp)
+                    if (cached != null) {
+                        if (prevTrackKey == pKey) prevPalette = cached
+                    } else palettePool.execute {
+                        val pal = runCatching { Images.auroraPalette(bmp) }.getOrNull() ?: return@execute
+                        post { if (prevTrackKey == pKey) prevPalette = pal }
+                    }
+                }
             } else {
                 prevCard.visibility = View.GONE
             }
@@ -171,9 +186,18 @@ class CoverCarouselView @JvmOverloads constructor(
         val nKey = next?.let { Library.key(it) + "|" + it.cover.orEmpty() }
         if (nKey != nextTrackKey) {
             nextTrackKey = nKey
+            nextPalette = null
             if (next != null) {
                 nextCard.visibility = View.VISIBLE
-                Images.intoTrack(nextCard, next, R.drawable.ph_cover)
+                Images.intoTrack(nextCard, next, R.drawable.ph_cover) { bmp ->
+                    val cached = Images.cachedAuroraPalette(bmp)
+                    if (cached != null) {
+                        if (nextTrackKey == nKey) nextPalette = cached
+                    } else palettePool.execute {
+                        val pal = runCatching { Images.auroraPalette(bmp) }.getOrNull() ?: return@execute
+                        post { if (nextTrackKey == nKey) nextPalette = pal }
+                    }
+                }
             } else {
                 nextCard.visibility = View.GONE
             }
@@ -257,6 +281,14 @@ class CoverCarouselView @JvmOverloads constructor(
         animateSnapBack()
     }
 
+    /** Сбрасывает текущее смещение карусели в центр без анимации. */
+    fun resetSwipeState() {
+        activeAnim?.cancel()
+        activeAnim = null
+        dragX = 0f
+        applyPositions()
+    }
+
     private fun applyPositions() {
         val stride = currentStridePx()
         val frac = (dragX / stride).coerceIn(-1f, 1f)
@@ -289,11 +321,16 @@ class CoverCarouselView @JvmOverloads constructor(
         }
 
         onDragProgress?.invoke(frac)
+        when {
+            frac < -0.02f && nextPalette != null -> onSwipePalette?.invoke(nextPalette!!, (-frac).coerceIn(0f, 1f))
+            frac > 0.02f && prevPalette != null -> onSwipePalette?.invoke(prevPalette!!, frac.coerceIn(0f, 1f))
+        }
     }
 
     override fun onDetachedFromWindow() {
         activeAnim?.cancel()
         activeAnim = null
+        palettePool.shutdownNow()
         super.onDetachedFromWindow()
     }
 

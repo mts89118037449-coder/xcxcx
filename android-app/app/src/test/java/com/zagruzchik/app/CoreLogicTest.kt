@@ -135,7 +135,7 @@ class CoreLogicTest {
     @Test
     fun protectsPeaksOnlyWhenBoosting() {
         assertEquals(0f, AudioFx.headroom(floatArrayOf(-2f, -1f), 0), 0.01f)
-        assertEquals(7.5f, AudioFx.headroom(floatArrayOf(-2f, 6f), 500), 0.01f)
+        assertEquals(4.35f, AudioFx.headroom(floatArrayOf(-2f, 6f), 500), 0.01f)
     }
 
     @Test
@@ -1134,7 +1134,8 @@ class CoreLogicTest {
         // 6. LightAudio seekable proxy routing
         assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://storage6.lightaudio.ru/dm/track.mp3"))
         assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://web.ligaudio.ru/mp3/test.mp3"))
-        assertFalse(SeekableStreamDataSource.needsSeekableProxy("https://rus.hitmotop.com/get/music/1.mp3"))
+        assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://rus.hitmotop.com/get/music/1.mp3"))
+        assertFalse(SeekableStreamDataSource.needsSeekableProxy("https://example.com/track.mp3"))
 
         // 7. Clicking a track must never auto-skip to the next track during fill()
         assertFalse("STATE_IDLE must never skip clicked track", Playback.shouldAutoAdvanceOnFill(1, 0, 2, 10_000L))

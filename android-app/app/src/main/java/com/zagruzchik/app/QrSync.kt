@@ -41,11 +41,9 @@ object QrSync {
     // Precomputed 15-bit BCH Format Info for EC Level L (01) + Mask 0 (000) XOR 0x5412
     private const val QR_FORMAT_L_MASK0 = 0x77C4
 
-    // Cosmic Neon Aura palette
+    // Палитра (акценты берутся динамически из обложки через AuraDesign)
     private const val COLOR_TEXT_PRIMARY = Ui.TEXT
     private const val COLOR_TEXT_SUBTITLE = Ui.MUTED
-    private const val COLOR_NEON_START = 0xFF8B5CF6.toInt()
-    private const val COLOR_NEON_END = 0xFFE0115F.toInt()
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
     /**
@@ -377,7 +375,7 @@ object QrSync {
 
         fun neonButtonBg(radiusDp: Int = 16) = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(COLOR_NEON_START, COLOR_NEON_END),
+            intArrayOf(AuraDesign.accent(a), AuraDesign.accent2(a)),
         ).apply {
             cornerRadius = a.dp(radiusDp).toFloat()
         }
@@ -443,10 +441,11 @@ object QrSync {
         fun styleTab(tv: TextView, active: Boolean) {
             tv.setTextColor(if (active) COLOR_TEXT_PRIMARY else COLOR_TEXT_SUBTITLE)
             tv.background = if (active) {
+                val acc = AuraDesign.accent(a)
                 GradientDrawable().apply {
                     cornerRadius = a.dp(12).toFloat()
-                    setColor(0x4C8B5CF6)
-                    setStroke(a.dp(1), 0xCC8B5CF6.toInt())
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x4C))
+                    setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0xCC))
                 }
             } else null
         }
@@ -646,9 +645,10 @@ object QrSync {
             gravity = Gravity.CENTER
             setPadding(a.dp(12), a.dp(13), a.dp(12), a.dp(13))
             background = GradientDrawable().apply {
+                val acc = AuraDesign.accent(a)
                 cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                setColor(0x388B5CF6)
-                setStroke(a.dp(1), 0x998B5CF6.toInt())
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x38))
+                setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x99))
             }
             setOnClickListener {
                 performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)

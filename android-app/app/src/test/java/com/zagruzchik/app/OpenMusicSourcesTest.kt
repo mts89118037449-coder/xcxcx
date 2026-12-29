@@ -130,9 +130,9 @@ class OpenMusicSourcesTest {
     fun artistMemoryBlocksAfterThreeBrokenResults() {
         VpnSourceMemory.resetForTests()
         val t0 = 1_000_000L
-        repeat(2) { VpnSourceMemory.recordArtistFailure(null, "Кино", "Hitmotop", t0 + it) }
+        repeat(VpnSourceMemory.ARTIST_FAIL_LIMIT - 1) { VpnSourceMemory.recordArtistFailure(null, "Кино", "Hitmotop", t0 + it) }
         assertTrue(!VpnSourceMemory.isArtistBlocked("Кино", "Hitmotop", t0 + 10))
-        VpnSourceMemory.recordArtistFailure(null, "Кино", "Hitmotop", t0 + 3)
+        VpnSourceMemory.recordArtistFailure(null, "Кино", "Hitmotop", t0 + VpnSourceMemory.ARTIST_FAIL_LIMIT)
         assertTrue(VpnSourceMemory.isArtistBlocked("Кино", "Hitmotop", t0 + 10))
         // Другой артист и другой источник не страдают.
         assertTrue(!VpnSourceMemory.isArtistBlocked("Ария", "Hitmotop", t0 + 10))

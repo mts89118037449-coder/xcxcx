@@ -161,7 +161,7 @@ class VkLoginActivity : Activity() {
             runCatching {
                 startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(currentOAuthUrl())))
             }.onFailure {
-                Toast.makeText(this@VkLoginActivity, "Не удалось открыть браузер", Toast.LENGTH_SHORT).show()
+                auraSnack("Не удалось открыть браузер")
             }
         }
         val pasteBtn = styledButton("Вставить ссылку") {
@@ -324,12 +324,12 @@ class VkLoginActivity : Activity() {
                 val parsed = VkSource.parseOAuthRedirect(raw)
                     ?: raw.takeIf { it.isNotBlank() && !it.contains(' ') && !it.contains("://") && !it.contains("error=") }?.let { it to 0L }
                 if (parsed == null) {
-                    Toast.makeText(this, "Не найден access_token в ссылке", Toast.LENGTH_SHORT).show()
+                    auraSnack("Не найден access_token в ссылке")
                 } else {
                     VkSource.saveToken(parsed.first, parsed.second)
                     render()
                     showLibrary(false)
-                    Toast.makeText(this, "Токен ВК сохранён", Toast.LENGTH_SHORT).show()
+                    auraSnack("Токен ВК сохранён")
                 }
             }
             .setNegativeButton("Отмена", null)

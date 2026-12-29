@@ -17,7 +17,11 @@ object Http {
 
     class HttpError(val code: Int, url: String) : Exception("HTTP $code: $url")
 
+    private val defaultDns = CachingDns()
+
     private val client = OkHttpClient.Builder()
+        .dns(defaultDns)
+        .protocols(listOf(okhttp3.Protocol.HTTP_2, okhttp3.Protocol.HTTP_1_1))
         .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -91,19 +95,22 @@ object Http {
     }
 
     private val directPools = java.util.concurrent.ConcurrentHashMap<android.net.Network, ConnectionPool>()
+    private val directDnsMap = java.util.concurrent.ConcurrentHashMap<android.net.Network, CachingDns>()
     private val directClients = java.util.concurrent.ConcurrentHashMap<Pair<android.net.Network, Int>, OkHttpClient>()
 
     private fun directClientFor(net: android.net.Network, timeoutMs: Int): OkHttpClient {
         if (directClients.size > 16) directClients.clear()
         if (directPools.size > 4) directPools.clear()
+        if (directDnsMap.size > 4) directDnsMap.clear()
         return directClients.getOrPut(net to timeoutMs) {
             val pool = directPools.getOrPut(net) { ConnectionPool(6, 3, TimeUnit.MINUTES) }
+            val netDns = directDnsMap.getOrPut(net) {
+                CachingDns(delegate = { host -> net.getAllByName(host).toList() })
+            }
             client.newBuilder()
                 .connectionPool(pool)
                 .socketFactory(net.socketFactory)
-                .dns(object : okhttp3.Dns {
-                    override fun lookup(hostname: String): List<java.net.InetAddress> = net.getAllByName(hostname).toList()
-                })
+                .dns(netDns)
                 .connectTimeout(minOf(15_000, timeoutMs).toLong(), TimeUnit.MILLISECONDS)
                 .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
                 .apply {
@@ -625,5 +632,45 @@ object Http {
             }
         }
         return current
+    }
+}
+
+/**
+ * In-memory DNS-кэш с TTL, ограничением размера и stale-фолбэком при временном сбое сети.
+ * Ускоряет повторные запросы к РФ-зеркалам и CDN без зависимости от Android API.
+ */
+internal class CachingDns(
+    private val ttlMs: Long = 5 * 60_000L,
+    private val maxEntries: Int = 256,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val delegate: (String) -> List<java.net.InetAddress> = { host -> okhttp3.Dns.SYSTEM.lookup(host) },
+) : okhttp3.Dns {
+    private data class Entry(val addresses: List<java.net.InetAddress>, val expiresAtMs: Long)
+
+    private val lock = Any()
+    private val cache = LinkedHashMap<String, Entry>(64, 0.75f, true)
+
+    override fun lookup(hostname: String): List<java.net.InetAddress> {
+        val key = hostname.trim().lowercase()
+        val now = clock()
+        val cached = synchronized(lock) { cache[key] }
+        if (cached != null && now < cached.expiresAtMs && cached.addresses.isNotEmpty()) {
+            return cached.addresses
+        }
+        return try {
+            val fresh = delegate(hostname)
+            if (fresh.isNotEmpty()) {
+                synchronized(lock) {
+                    cache[key] = Entry(fresh, now + ttlMs)
+                    while (cache.size > maxEntries) {
+                        val it = cache.entries.iterator()
+                        if (it.hasNext()) { it.next(); it.remove() } else break
+                    }
+                }
+            }
+            fresh
+        } catch (err: Exception) {
+            if (cached != null && cached.addresses.isNotEmpty()) cached.addresses else throw err
+        }
     }
 }

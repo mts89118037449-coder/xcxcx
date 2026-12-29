@@ -472,7 +472,7 @@ object Downloader {
         return stream.copy(url = secure, pageUrl = pageUrl)
     }
 
-    private val streamPool = java.util.concurrent.Executors.newCachedThreadPool()
+    private val streamPool = AppExecutors.network
 
     private fun viaYtdlp(pageUrl: String, source: String, title: String, problems: MutableCollection<String>?): StreamInfo? {
         try {

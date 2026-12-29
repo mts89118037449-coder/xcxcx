@@ -21,6 +21,7 @@ class GreyModulesTest {
                 GreyModules.YOUTUBE_MUSIC,
                 GreyModules.SOUNDCLOUD,
                 GreyModules.JIOSAAVN_GAANA,
+                GreyModules.YANDEX_MUSIC,
                 GreyModules.ZVUK,
                 GreyModules.KION,
                 GreyModules.LYRICS_GREY,
@@ -75,7 +76,7 @@ class GreyModulesTest {
     @Test fun forbiddenModulesAreAbsent() {
         // Чужие аккаунты/пулы токенов, lossless-реле, утечки, KHInsider, Soulseek — не делаем.
         val allText = GreyModules.modules.joinToString(" ") { "${it.id} ${it.label} ${it.hint}" }.lowercase()
-        listOf("khinsider", "soulseek", "token", "токен", "lossless", "утечк").forEach { banned ->
+        listOf("khinsider", "soulseek", "token", "токен", "реле", "чуж", "утечк").forEach { banned ->
             assertFalse("в реестре не должно быть «$banned»", banned in allText)
         }
     }

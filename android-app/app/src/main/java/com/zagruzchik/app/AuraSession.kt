@@ -372,7 +372,9 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
         val ranked = ArrayList<T>(pool.size)
         val pickedTags = ArrayList<Set<String>>()
         val pickedArtists = HashMap<String, Int>()
-        var lastBpm = 0 // энергия волной: подряд одинаковый темп штрафуем
+        var lastBpm = 0
+        var lastBass = 0f
+        var lastTags: Set<String> = emptySet()
         while (pool.isNotEmpty()) {
             val explore = ranked.size % RecoAdapt.exploreEvery() == RecoAdapt.exploreEvery() - 1 && pool.size > 4
             var bestIdx = 0
@@ -380,26 +382,38 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
             for (i in pool.indices) {
                 val (item, sc) = pool[i]
                 val t = trackOf(item)
-                val tags = featureFor(t).specificTags
+                val feat = featureFor(t)
+                val tags = feat.specificTags
                 val similarity = pickedTags.takeLast(3).maxOfOrNull { prev ->
                     if (tags.isEmpty() || prev.isEmpty()) 0.0
                     else tags.intersect(prev).size.toDouble() / tags.union(prev).size
                 } ?: 0.0
                 val ak = artistKeyOf(t.artist)
                 val artistRepeat = if (ak.isEmpty()) 0 else (pickedArtists[ak] ?: 0)
-                val bpmPenalty = if (lastBpm > 0 && featureFor(t).bpm > 0 && abs(featureFor(t).bpm - lastBpm) <= 8) 0.5 else 0.0
+                val flowBonus = if (ranked.isEmpty()) 0.0 else FlowSequencer.transitionBonus(
+                    prevBpm = lastBpm,
+                    nextBpm = feat.bpm,
+                    prevBass = lastBass,
+                    nextBass = feat.bass,
+                    prevTags = lastTags,
+                    nextTags = feat.tags,
+                    slotIndex = ranked.size,
+                )
                 val value = (if (explore) {
                     // Исследование: непохожесть важнее, но совсем мимо вкуса не уходим (score всё ещё в деле).
                     sc * 0.4 + (1.0 - similarity) * 2.0 - artistRepeat * 1.5
                 } else {
                     sc - similarity * 1.6 - artistRepeat * 1.5
-                }) - bpmPenalty
+                }) + flowBonus
                 if (value > bestValue) { bestValue = value; bestIdx = i }
             }
             val (chosen, _) = pool.removeAt(bestIdx)
+            val chosenFeat = featureFor(trackOf(chosen))
             ranked += chosen
-            if (featureFor(trackOf(chosen)).bpm > 0) lastBpm = featureFor(trackOf(chosen)).bpm
-            pickedTags += featureFor(trackOf(chosen)).specificTags
+            if (chosenFeat.bpm > 0) lastBpm = chosenFeat.bpm
+            if (chosenFeat.bass > 0f) lastBass = chosenFeat.bass
+            lastTags = chosenFeat.tags
+            pickedTags += chosenFeat.specificTags
             val ak = artistKeyOf(trackOf(chosen).artist)
             if (ak.isNotEmpty()) pickedArtists[ak] = (pickedArtists[ak] ?: 0) + 1
         }
@@ -443,5 +457,53 @@ class AuraSession(initialSeedArtists: List<String> = emptyList()) {
             val next = e.value * factor
             if (next < 0.05) it.remove() else e.setValue(next)
         }
+    }
+}
+
+/**
+ * Умное построение потока (Flow Sequencing): плавные переходы по BPM (в т.ч. half/double-time),
+ * близости энергии баса, защите от резкого слома настроения и мягкой волне энергии.
+ */
+internal object FlowSequencer {
+    private val CALM_TAGS = setOf("медленная", "lo-fi", "акустика", "slowed", "джаз")
+    private val EXTREME_TAGS = setOf("hardstyle", "метал", "jumpstyle", "phonk")
+
+    fun transitionBonus(
+        prevBpm: Int,
+        nextBpm: Int,
+        prevBass: Float,
+        nextBass: Float,
+        prevTags: Set<String>,
+        nextTags: Set<String>,
+        slotIndex: Int,
+    ): Double {
+        var bonus = 0.0
+        if (prevBpm > 0 && nextBpm > 0) {
+            val diff = abs(nextBpm - prevBpm)
+            val halfDouble = minOf(abs(nextBpm - prevBpm * 2), abs(nextBpm * 2 - prevBpm))
+            bonus += when {
+                diff in 4..20 || halfDouble <= 12 -> 0.65
+                diff < 4 -> 0.20
+                diff > 45 -> -0.75
+                else -> 0.0
+            }
+        }
+        if (prevBass > 0f && nextBass > 0f) {
+            val bDiff = abs(nextBass - prevBass)
+            bonus += when {
+                bDiff <= 0.14f -> 0.25
+                bDiff > 0.38f -> -0.35
+                else -> 0.0
+            }
+        }
+        val prevCalm = prevTags.any { it in CALM_TAGS }
+        val nextCalm = nextTags.any { it in CALM_TAGS }
+        val prevExt = prevTags.any { it in EXTREME_TAGS }
+        val nextExt = nextTags.any { it in EXTREME_TAGS }
+        if ((prevCalm && nextExt) || (prevExt && nextCalm)) {
+            bonus -= 1.10
+        }
+        bonus += 0.15 * kotlin.math.sin(Math.PI * (slotIndex % 8) / 4.0)
+        return bonus
     }
 }

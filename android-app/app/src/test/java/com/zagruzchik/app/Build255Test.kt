@@ -30,10 +30,10 @@ class Build255Test {
     @Test fun spiralDissolvesLongIntoSameTone() {
         // Растворение длинное, хвост — малая доля палитры, как подложка.
         // Build 256: растворение внутри единого полноэкранного фона.
-        assertTrue(shader.contains("smoothstep(mix(0.30, 0.0, u_player_mode), mix(0.82, 0.45, u_player_mode), uv.y)"))
-        assertTrue(shader.contains("float toneStrength = mix(0.035, 0.085, uv.y);"))
-        // Дым и спираль из 254 не тронуты.
-        assertTrue(shader.contains("mix(0.01, 0.016, u_player_mode)"))
-        assertTrue(shader.contains("mix(1.08, 0.95, u_player_mode)"))
+        assertTrue(shader.contains("smoothstep(mix(0.32, 0.0, u_player_mode), mix(0.84, 0.45, u_player_mode), uv.y)"))
+        assertTrue(shader.contains("float toneStrength = mix(0.03, 0.075, uv.y);"))
+        // Дым и спираль из build 268: тончайший след дыма и яркие нити спирали.
+        assertTrue(shader.contains("mix(0.005, 0.010, u_player_mode)"))
+        assertTrue(shader.contains("mix(1.04, 0.92, u_player_mode)"))
     }
 }

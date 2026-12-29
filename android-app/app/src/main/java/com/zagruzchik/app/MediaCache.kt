@@ -29,9 +29,8 @@ object MediaCache {
             o.keys().forEach { k -> index[k] = o.getJSONObject(k) }
         }
         inited = true
-        // Проверка файлов на диске (обрывки, лишнее) — в фоне: при запуске это сотни обращений к диску в главном потоке.
-        Thread({
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        // Проверка файлов на диске (обрывки, лишнее) — в общем IO-пуле, без лишних сырых потоков.
+        AppExecutors.io.execute {
             val snapshot = synchronized(this) { index.entries.map { it.key to it.value.optString("file") } }
             val badKeys = mutableListOf<String>()
             for ((k, fileName) in snapshot) {
@@ -50,7 +49,7 @@ object MediaCache {
             dir.listFiles().orEmpty().filter { it.isFile && it.name !in known && !it.name.endsWith(".tmp") &&
                 System.currentTimeMillis() - it.lastModified() > 600_000 }.forEach { it.delete() }
             synchronized(this) { save() }
-        }, "media-cache-check").start()
+        }
     }
 
     /** Доготавливаемся сами, если фоновый запуск ещё не дошёл до нас (первые доли секунды работы приложения). */
@@ -88,6 +87,7 @@ object MediaCache {
             return null
         }
         e.put("used", System.currentTimeMillis())
+        e.put("hits", e.optInt("hits", 0) + 1)
         metaWorker.execute { synchronized(this) { save() } }
         return f
     }
@@ -289,6 +289,7 @@ object MediaCache {
         pieces.filter { it != f }.forEach { it.delete() }
         synchronized(this) {
             index[key] = JSONObject().put("file", f!!.name).put("size", f.length()).put("used", System.currentTimeMillis())
+                .put("hits", 1)
                 .put("title", t.title).put("artist", t.artist).put("cover", t.cover ?: "").put("keep", keep).put("pin", pin ?: "")
                 .put("origin", origin ?: Streams.whereOf(t)?.let { Streams.nameOfPublic(it) } ?: "")
             trim(ctx)
@@ -364,15 +365,21 @@ object MediaCache {
         save()
     }
 
-    /** Удаляем давно не звучавшее, пока не уложимся в лимит. */
+    /** Умное LFU+LRU вытеснение: редкие и давние записи уходят первыми, закреплённое любимое — в последнюю очередь. */
     private fun trim(ctx: Context) {
         val limit = Settings.cacheLimitMb(ctx) * 1024L * 1024L
+        val now = System.currentTimeMillis()
         while (sizeBytes > limit && index.isNotEmpty()) {
-            // Сначала уходит просто прослушанное; любимое (скачанное «Медиатекой на телефоне») — в последнюю очередь.
-            val oldest = index.entries.filter { !it.value.optBoolean("keep") }.minByOrNull { it.value.optLong("used") }
-                ?: index.entries.minByOrNull { it.value.optLong("used") } ?: break
-            File(dir, oldest.value.optString("file")).delete()
-            index.remove(oldest.key)
+            val victim = index.entries.minByOrNull { (_, obj) ->
+                CacheEvictionPolicy.evictionScore(
+                    hits = obj.optInt("hits", 1),
+                    lastUsedMs = obj.optLong("used", 0L),
+                    nowMs = now,
+                    keep = obj.optBoolean("keep", false),
+                )
+            } ?: break
+            File(dir, victim.value.optString("file")).delete()
+            index.remove(victim.key)
         }
     }
 
@@ -380,5 +387,20 @@ object MediaCache {
         val o = JSONObject()
         index.forEach { (k, v) -> o.put(k, v) }
         runCatching { File(indexFile.path + ".tmp").apply { writeText(o.toString()) }.renameTo(indexFile) }
+    }
+}
+
+/**
+ * Чистая LFU+LRU политика вытеснения кэша аудио:
+ * защищает закреплённые (`keep = true`) и часто прослушиваемые треки.
+ */
+internal object CacheEvictionPolicy {
+    fun evictionScore(hits: Int, lastUsedMs: Long, nowMs: Long, keep: Boolean): Double {
+        val ageDays = ((nowMs - lastUsedMs).coerceAtLeast(0L)).toDouble() / 86_400_000.0
+        val recency = Math.pow(0.5, ageDays / 7.0)
+        val freq = kotlin.math.ln(1.0 + hits.coerceAtLeast(0).toDouble())
+        val pinBonus = if (keep) 1_000_000.0 else 0.0
+        // Вес частоты выше давности, чтобы часто слушаемый трек жил дольше одноразового вчерашнего.
+        return pinBonus + 0.35 * recency + 0.65 * (freq / (1.0 + freq))
     }
 }

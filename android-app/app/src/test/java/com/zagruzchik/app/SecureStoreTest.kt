@@ -125,4 +125,33 @@ class SecureStoreTest {
         assertEquals("5.131", form["v"])
         assertEquals("кино", form["q"])
     }
+
+    @Test
+    fun migratesAllSettingsApiKeysAndSubsonicPass() {
+        val key = newAesKey()
+        val prefs = FakePrefs()
+        val secrets = mapOf(
+            "europeanaApiKey" to "eu_demo_123",
+            "pixabayApiKey" to "px_demo_456",
+            "audiomackKey" to "am_demo_789",
+            "mirloKey" to "ml_demo_abc",
+            "subsonicPass" to "sub_pass_!@#",
+        )
+        // Старые открытые значения должны прозрачно мигрировать в AES-256-GCM с привязкой к ключу через AAD.
+        secrets.forEach { (k, v) -> prefs.map[k] = v }
+        secrets.forEach { (k, expected) ->
+            assertEquals(expected, SecureStore.getInternal(prefs, "app", k, key))
+            val enc = prefs.map[k]
+            assertNotNull(enc)
+            assertTrue("$k должен быть зашифрован", enc!!.startsWith(SecureStore.PREFIX))
+            assertFalse("$k не должен содержать открытый текст", enc.contains(expected))
+            // Подстановка шифротекста под другой ключ AAD обязана отклоняться.
+            val wrongKey = if (k == "subsonicPass") "mirloKey" else "subsonicPass"
+            assertNull(SecureStore.decryptWithKey(enc, key, "app:$wrongKey".toByteArray(Charsets.UTF_8)))
+        }
+        // Повторное чтение расшифровывает уже зашифрованные записи.
+        secrets.forEach { (k, expected) ->
+            assertEquals(expected, SecureStore.getInternal(prefs, "app", k, key))
+        }
+    }
 }

@@ -54,7 +54,7 @@ class AuraWaveBannerView(ctx: Context) : View(ctx) {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
         strokeWidth = 1.3f * density
-        color = 0x58E879F9
+        color = 0x58C4B5FD
     }
     private val barGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -233,6 +233,14 @@ class LibraryPage(
     private val tabChips = LinkedHashMap<Tab, TextView>()
     private val content: LinearLayout = a.findViewById(R.id.libContent)
     private val scroll: androidx.core.widget.NestedScrollView = a.findViewById(R.id.libScroll)
+    private val recycler: androidx.recyclerview.widget.RecyclerView = a.findViewById(R.id.libRecycler)
+    private var currentSongsQueue: List<Playback.QItem> = emptyList()
+    private val songsAdapter by lazy {
+        TrackListAdapter(a, snack, LIKED_HEART_COLOR) { idx ->
+            if (idx in currentSongsQueue.indices) Playback.playQueue(a, currentSongsQueue, idx)
+        }
+    }
+    var onRecyclerScroll: ((Int) -> Unit)? = null
 
     // Длинные списки (тысячи песен после переноса) рисуем порциями по мере прокрутки, а не все сразу.
     private var more: (() -> Boolean)? = null
@@ -306,6 +314,14 @@ class LibraryPage(
             if (items.isEmpty()) snack("Медиатека пока пуста — ставьте ♥ песням") else Playback.playQueue(a, items, 0)
         }
         buildTabs()
+        recycler.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(a)
+        recycler.adapter = songsAdapter
+        recycler.itemAnimator = null
+        recycler.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                onRecyclerScroll?.invoke(rv.computeVerticalScrollOffset())
+            }
+        })
         scroll.setOnScrollChangeListener { _: androidx.core.widget.NestedScrollView, _: Int, _: Int, _: Int, _: Int ->
             loadMoreIfNear()
             scroll.removeCallbacks(prefetchVisible); scroll.postDelayed(prefetchVisible, 400)
@@ -440,13 +456,19 @@ class LibraryPage(
         if (reset) scroll.scrollTo(0, 0)
         Rows.cancelChunked(content)
         content.removeAllViews()
-        when (tab) {
-            Tab.SONGS -> songsTab()
-            Tab.ARTISTS -> artistsTab()
-            Tab.ALBUMS -> albumsTab()
-            Tab.PLAYLISTS -> { playlistsTab(); if (content.childCount == 0) empty("Нет плейлистов") }
-            Tab.DOWNLOADED -> downloadedTab()
-            Tab.HISTORY -> historyTab()
+        if (tab == Tab.SONGS) {
+            songsTab()
+        } else {
+            recycler.isVisible = false
+            scroll.isVisible = true
+            when (tab) {
+                Tab.SONGS -> Unit
+                Tab.ARTISTS -> artistsTab()
+                Tab.ALBUMS -> albumsTab()
+                Tab.PLAYLISTS -> { playlistsTab(); if (content.childCount == 0) empty("Нет плейлистов") }
+                Tab.DOWNLOADED -> downloadedTab()
+                Tab.HISTORY -> historyTab()
+            }
         }
         scroll.post { loadMoreIfNear() }
         scroll.removeCallbacks(prefetchVisible); scroll.postDelayed(prefetchVisible, 600)
@@ -538,25 +560,38 @@ class LibraryPage(
     private fun songsTab() {
         val items = songs()
         if (items.isEmpty()) {
+            recycler.isVisible = false
+            scroll.isVisible = true
             if (query.isBlank()) content.addView(importCard())
             return empty("Ставьте ♥ песням или перенесите медиатеку из другого сервиса —\nпесни появятся здесь.")
         }
-        val recapGroup = AuraDesign.groupContainer(a)
-        recapGroup.addView(
-            AuraDesign.settingRow(
-                ctx = a,
-                iconRes = R.drawable.ic_favorite,
-                title = "Твоя аура за месяц",
-                value = "Recap и колода вкуса",
-                accentTint = AuraDesign.accent2(a),
-                onClick = { RecapUi.show(a, snack) },
-            )
-        )
-        content.addView(recapGroup, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(12) })
-        content.addView(mixCard("Умный микс", "${items.size} треков") {
-            Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
-        })
-        content.addView(
+        // Виртуализация RecyclerView + DiffUtil для больших списков песен (120 Гц без рывков).
+        scroll.isVisible = false
+        recycler.isVisible = true
+        currentSongsQueue = items
+        val curKey = Playback.nowPlayingKey
+        val rows = ArrayList<LibRowItem>(items.size + 3)
+        rows += LibRowItem.Header("hdr:recap") {
+            AuraDesign.groupContainer(a).apply {
+                addView(
+                    AuraDesign.settingRow(
+                        ctx = a,
+                        iconRes = R.drawable.ic_favorite,
+                        title = "Твоя аура за месяц",
+                        value = "Recap и колода вкуса",
+                        accentTint = AuraDesign.accent2(a),
+                        onClick = { RecapUi.show(a, snack) },
+                    )
+                )
+                layoutParams = FrameLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(12) }
+            }
+        }
+        rows += LibRowItem.Header("hdr:mix:${items.size}") {
+            mixCard("Умный микс", "${items.size} треков") {
+                Playback.playQueue(a, Taste.smart(items) { it.track }, 0)
+            }
+        }
+        rows += LibRowItem.Header("hdr:sort:${sort.name}") {
             AuraDesign.pillButton(a, "Сортировка: ${sort.label}", R.drawable.ic_expand_more) {
                 showChoiceSheet(a, "Сортировка", Sort.entries.map { it.label to "" }, sort.ordinal) { i ->
                     sort = Sort.entries[i]
@@ -566,17 +601,24 @@ class LibraryPage(
             }.apply {
                 minimumHeight = a.dp(42)
                 setPadding(a.dp(14), a.dp(8), a.dp(14), a.dp(8))
-                layoutParams = LinearLayout.LayoutParams(-2, -2).apply {
+                layoutParams = FrameLayout.LayoutParams(-2, -2).apply {
                     topMargin = a.dp(2)
                     bottomMargin = a.dp(10)
                 }
             }
-        )
-        pagedChunked(items) { i, q ->
-            tintLikedHeart(
-                row(content, q.track, q.local, Rows.statusOf(q.track, q.local), false) { Playback.playQueue(a, items, i) }
-            ).also { v -> if (q.local == null) v.setTag(R.id.libContent, q.track) }
         }
+        items.forEachIndexed { i, q ->
+            val key = Library.key(q.track)
+            rows += LibRowItem.Song(
+                key = "$key|$i",
+                index = i,
+                item = q,
+                status = Rows.statusOf(q.track, q.local),
+                playingNow = curKey == key,
+                liked = Library.isSaved(q.track),
+            )
+        }
+        songsAdapter.submitList(rows)
     }
 
     /** Исполнители из любимого и скачанного: сетка кругов, число песен; фото — фоном. */
@@ -957,7 +999,7 @@ class LibraryPage(
 
     companion object {
         internal const val LIKED_HEART_COLOR = Ui.PINK
-        internal const val TAB_ACTIVE_FILL = 0x2A8B5CF6
+        internal const val TAB_ACTIVE_FILL = 0x2AC4B5FD
         internal const val TAB_ACTIVE_STROKE = 0x88C4B5FD.toInt()
         internal const val TAB_ACTIVE_TEXT = 0xFFFFFFFF.toInt()
         internal const val TAB_INACTIVE_FILL = 0x12FFFFFF

@@ -360,3 +360,53 @@ object VpnSourceMemory {
         }
     }
 }
+
+/**
+ * Адаптивный маршрутизатор источников (UCB1): балансирует проверенную скорость/качество (kbps)
+ * и осторожное исследование временно незадействованных площадок.
+ */
+internal object AdaptiveSourceRouter {
+    fun ucbSourceScore(
+        health: VpnSourceMemory.SourceHealth?,
+        totalProbes: Int,
+        avgKbps: Int,
+        providerPriority: Int,
+    ): Double {
+        val pulls = health?.totalCount ?: 0
+        val rate = health?.successRate ?: 0.78
+        val latScore = if (health != null && health.avgMs > 0L) {
+            1.0 - (health.avgMs.coerceAtMost(10_000L) / 10_000.0)
+        } else {
+            0.70
+        }
+        val kbpsScore = when {
+            avgKbps >= 320 -> 1.0
+            avgKbps >= 256 -> 0.85
+            avgKbps >= 192 -> 0.65
+            avgKbps >= 128 -> 0.45
+            avgKbps > 0 -> 0.25
+            else -> 0.55
+        }
+        val prioNorm = (providerPriority.coerceIn(-20, 60) + 20) / 80.0
+        val exploration = 0.22 * kotlin.math.sqrt(kotlin.math.ln(totalProbes.coerceAtLeast(1) + 2.0) / (pulls + 1.0))
+        return 0.38 * rate + 0.20 * latScore + 0.24 * kbpsScore + 0.18 * prioNorm + exploration
+    }
+
+    fun rankSources(
+        vpnOn: Boolean,
+        candidates: List<String>,
+        artist: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<String> {
+        if (candidates.size <= 1) return candidates
+        val total = candidates.sumOf { VpnSourceMemory.health(vpnOn, it)?.totalCount ?: 0 }.coerceAtLeast(1)
+        val preferred = VpnSourceMemory.preferredSourceForArtist(artist)
+        return candidates.sortedByDescending { src ->
+            val h = VpnSourceMemory.health(vpnOn, src)
+            val coolingPenalty = if (h != null && h.cooldownUntilMs > nowMs) -1.5 else 0.0
+            val artistBonus = if (preferred != null && preferred.equals(src, ignoreCase = true)) 0.25 else 0.0
+            val avgKbps = if (preferred != null && preferred.equals(src, ignoreCase = true)) 320 else 0
+            ucbSourceScore(h, total, avgKbps, 0) + coolingPenalty + artistBonus
+        }
+    }
+}

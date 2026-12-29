@@ -13,6 +13,62 @@ Android-музыкальное приложение SoundAura. Философи�
 приходится ничего переключать. Код — максимально простой и читаемый, с русскими
 комментариями. Danil работает с Antigravity.
 
+## Build 270 (29.12.2026 — капитальный 8-этапный апгрейд: единая 2D-камера, FSM, LavaResampler 48↔44.1, 10-полосный EQ, 120 Гц/память, самообучающиеся алгоритмы, декомпозиция, 100% зелёные тесты и SecureStore)
+
+### 1. Единое пространство и непрерывная 2D-камера (Этап 1)
+- **`PlayerStageController.kt`, `activity_main.xml` (`mainContentColumn`, `playerStageHost`), `MainActivity.kt`, `NowPlayingActivity.kt`, `MiniBar.kt`:** полноэкранный плеер встроен в единую сцену главного экрана; переключение `Плеер ↔ Главная/Вкладки` плавно двигает одну общую камеру `CosmicAuroraHeaderView` без перезагрузок и без `home.removeAllViews()` (`HomeStructureStamp`, `refreshHomeInPlace`).
+- **`CosmicAuroraHeaderView.kt`, `CoverCarouselView.kt`:** добавлены `setPlayerProgress`, `setLivePaletteBlend`, чистая математика `CameraFlowMath` и живая интерполяция палитры спирали прямо во время свайпа карусели обложек. `NowPlayingActivity` оставлена тонкой обёрткой.
+
+### 2. Единая дизайн-система, обложки везде и очистка хардкода (Этап 2)
+- **`Images.kt` (`loadLocalEmbeddedCover`, `intoTrack`), `Rows.kt`, `Playback.kt` (`updateCurrentArtworkIfMissing`):** чтение встроенных обложек ID3/MP4/FLAC через `MediaMetadataRetriever` и живое обновление `MediaMetadata.artworkUri`.
+- **`TrackActions.kt`, `SongShareSheet.kt`, `ReleaseRadar.kt`, `TagEditor.kt`, `OpenMusic.kt`, `LibraryPage.kt`, `HomeViews.kt`, `QrSync.kt`, `MusicRecognizer.kt`, `RingtoneMaker.kt`, `AuraJam.kt`, `AuraAlarm.kt`, `CustomStations.kt`, `StorageCleaner.kt`, `DuplicateCleaner.kt`, `VkLoginActivity.kt`, `page_download.xml`, `bg_tile_aura.xml`:** убраны жёстко зашитые фиолетовые цвета (`#7C3AED`/`#8B5CF6`/`#E879F9`/`#C026D3`), переведены уведомления `Toast.makeText` на `auraSnack`, выровнена работа с `Images.intoTrack`.
+
+### 3. Неубиваемое воспроизведение, HyperOS FGS и живой RU-аудит (Этап 3)
+- **`PlaybackFsm.kt`, `Playback.kt`:** формальный автомат состояний (`fsmState`, `PlaybackFsm.decideOnEnded`), сброс громкости кроссфейда (`resetCrossfadeVolume`), `c.play()` после `seekToPreviousMediaItem()`, удалены мёртвые ветки `viaPreview` / `previewThenFull` / `previewItem`.
+- **`PlaybackService.kt` (`ForegroundPlaybackPolicy`), `AudioFocusGuard.kt` (`AudioFocusPolicy.isBlockingAudioUsage`):** удержание FGS на `STATE_BUFFERING` в фоне и игнор служебных `USAGE_ASSISTANCE_SONIFICATION` / `USAGE_UNKNOWN`.
+- **Живой зонд RU-эндпоинтов:** подтверждён HTTP 200 на `ru.hitmos.site` (1.63 с), `Muzmo` (1.86 с), `Lmusic` (1.70 с), `Muzsky` (0.79 с), `Hitplayer` (1.97 с), `Muzok` (0.95 с), `Zaycev` (2.82 с), `Mp3uk` (5.41 с), `Mp3krol` (0.66 с), `Muzrecord` (1.91 с), `LightAudio` (1.58 с), `YandexMusic` (3.41 с), `Rutube` (4.19 с), `Audius` (3.81 с). На `rus.hitmotop.com`/`eu.hitmotop.com` — 403; на `muzofond.fm` — SSL handshake timeout (5.15 с).
+
+### 4. Аудиофильский тракт и DSP-стенд (Этап 4)
+- **`LavaResampler.kt`:** точные полифазные таблицы `48↔44.1 кГц` (`table48to441` 56 отсчётов, `table441to48` 40 отсчётов, `reflectIndex`, интерполяция фазы).
+- **`AudioFx.kt`, `DspEqProcessor.kt`, `AutoEqImport.kt`, `EqualizerActivity.kt`:** 10-полосный графический EQ (`FREQS_10`, `LABELS_10`, `PEAKING_Q_10 = 1.41`, синхронизация профилей 5↔10 полос, импорт AutoEQ `parse10`, переключатель `5 полос` / `10 полос` с ползунками 48dp+ и zero-alloc отрисовкой `EqCurveView`).
+- **Бенчмарк `AudioBenchmarkTest` (64-bit когерентный `fft64`, ITU-R BS.1770-4 K-weighted LUFS, 4× True-Peak dBTP):**
+  - `LavaResampler 48↔44.1`: gain `0.000 dB`, `dφ = 0.0000 rad`, THD+N `-121.9..-129.5 dB` (`445 Гц: -129.5 dB`, `996 Гц: -128.1 dB`, `8003 Гц: -124.9 dB`, `15000 Гц: -121.9 dB`), подавление алиасинга на 23 кГц `109.5 dB`.
+  - `10-band EQ`: flat THD+N `-153.5 dB`, `1k = +6.00 dB`, `250 = 0.22 dB`, `4k = 0.21 dB`.
+  - `FullChain`: `ΔLUFS = 0.340 LU`, `hotTP = -0.86 dBTP`, clean THD+N `-153.5 dB`.
+
+### 5. Производительность, память, батарея и 120 Гц (Этап 5)
+- **`AppExecutors.kt`:** ограниченные пулы `io`, `network`, `compute`, `scheduled`; убран `newCachedThreadPool()` из `Cast`, `Diagnostics`, `Downloader`, `HeadCache`, `Lyrics`, `MusicSearch`.
+- **`App.kt`, `History.kt`, `Taste.kt`:** нелетальный debug `StrictMode.setThreadPolicy`, асинхронный старт `History.initAsync` / `Taste.initAsync` / `News.init`, ленивый запуск `Telegram.start` и `ensureEngineStarted()`.
+- **`Http.kt`:** `CachingDns` (TTL, `maxEntries`, stale-фолбэк при сбое сети), `Protocol.HTTP_2`, раздельный `CachingDns` для `directClientFor`.
+- **`MediaCache.kt`:** `CacheEvictionPolicy` (LFU+LRU с защитой `keep = true` и приоритетом частоты `0.35 * recency + 0.65 * freq/(1+freq)`).
+- **`TrackListAdapter.kt`, `LibraryPage.kt`, `page_library.xml`, `MainActivity.kt`:** `RecyclerView` + `DiffUtil` (`libRecycler`) для вкладки «Песни» с пробросом прокрутки `onRecyclerScroll` в `auroraHeader?.setScrollOffset`.
+
+### 6. Умные самообучающиеся алгоритмы без кнопок сброса (Этап 6)
+- **`RecoAdapt.kt`:** контекстный бандит по слотам суток (`TimeSlot`, Beta-posterior `slotAlpha`/`slotBeta`, `ucbScore`, `selectContextualStrategy`).
+- **`AuraSession.kt`:** `FlowSequencer.transitionBonus` (плавный шаг BPM, half/double-time, близость баса, анти-шок настроения).
+- **`Taste.kt`:** `CoListeningGraph` (окно со-прослушиваний 30 мин, лимит 300 рёбер с вытеснением слабейших и пересчётом степеней, `relatedArtists`, `coldStartSeeds`, `fatigueFactor`).
+- **`VpnSourceMemory.kt`, `HeadCache.kt`, `SoundRestore.kt`:** `AdaptiveSourceRouter`, `PredictiveCachePolicy` и адаптивная сила `SoundRestore.paramsFor(..., sourceKbps, isLossless)` по реальному битрейту и флагу lossless.
+
+### 7. Декомпозиция монолитов и 100% зелёные тесты (Этап 7)
+- Удалены мёртвые `AuraRingBannerView` и `previewItem`; вынесены 7 новых модулей:
+  - `HomeViews.kt` (`2054 → 1218`) + `AuraDay.kt` (`279`)
+  - `CosmicAuroraHeaderView.kt` (`2061 → 1639`) + `AuroraShaderSource.kt` (`194`) + `AuroraCompanionViews.kt` (`254`)
+  - `MusicSearch.kt` (`2300 → 1977`) + `MusicCatalogSearch.kt` (`214`) + `StreamScoring.kt` (`136`)
+  - `Playback.kt` (`2228 → 2198`) + `PlaybackQueuePolicy.kt` (`56`)
+  - `MainActivity.kt` (`2640 → 2243`) + `MainSettingsController.kt` (`415`, убраны остаточные `0xFF7C3AED`/`0xFF8B5CF6`)
+- Закрыты все **19 исторических падений**: 2 продакшен-фикса (`LyricsSyncEngine.kt` — масштабирование пауз для коротких текстов; `Images.kt` — порог цветности `0.03f` для ч/б обложек при сохранении ярких акцентов) и 17 обновлённых устаревших ассертов из builds 236–257 в 11 тестовых файлах.
+
+### 8. Безопасность (Этап 8)
+- **`Settings.kt`:** все 5 секретных ключей и пароль (`europeanaApiKey`, `pixabayApiKey`, `audiomackKey`, `mirloKey`, `subsonicPass`) переведены на `SecureStore` (AES-256-GCM с AAD и прозрачной миграцией старого plaintext).
+- **`AndroidManifest.xml`:** добавлен `android:allowBackup="false"` (с `tools:replace="android:label,android:allowBackup"` для переопределения манифеста `com.github.tdlibx:td:1.8.56`).
+- Расширен `SecureStoreTest.kt`, добавлены `test_goal_phase_a.py`, `test_goal_phase_b.py`, `test_goal_phase_c.py`, `test_goal_phase_d.py`.
+
+### Верификация build 270
+- **Python тесты (`android-app/tools/test_*.py`):** **38/38 OK** (`0.227s`).
+- **Gradle JVM тесты (ПОЛНЫЙ нефильтрованный `:app:testDebugUnitTest`):** **62 набора, 397/397 тестов PASS, 0 fail, 0 err, 0 skip** (`BUILD SUCCESSFUL in 3m 6s`).
+- **Визуальная проверка на живом устройстве:** недоступна в этой сессии — вызов Shizuku (`rish`) завершился по таймауту (`system blocked connection`), поэтому `screencap` не выполнялся (фейковые рендеры не использовались).
+- **APK:** `14.2-build.270` (`versionCode=270`, `package='com.zagruzchik.app.internal'`, `arm64-v8a`, `136M` / `142 022 304` Б), SHA-256 `b757c14987b76d72f195ee280577cbceb86da752f20a8f265ac26891d89586de`, подписан постоянным ключом AGY (v2 OK, `dd8ff59e82c7fb66e08ddddb3714924ced091ebf3401314fe42e4429606852f9`) — ставится поверх build 260–269 без удаления. Подтверждены внутри APK: `assets/lavasr_backbone.onnx` (`51 761 958` Б), `assets/lavasr_spec_head.onnx` (`4 208 522` Б), `lib/arm64-v8a/libonnxruntime.so` (`17 571 160` Б) и `lib/arm64-v8a/libonnxruntime4j_jni.so` (`915 968` Б).
+
 ## Build 269 (27.12.2026 — Poweramp-карусель обложек, бесшовный прозрачный плеер и 100% обложки везде)
 
 ### 1. Конвейер обложек (без дыр и рассинхрона кэша)

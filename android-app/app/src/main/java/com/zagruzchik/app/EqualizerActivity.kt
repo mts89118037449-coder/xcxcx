@@ -31,7 +31,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.round
 
-/** Кривая эквалайзера: 5 точек, тянутся пальцем вверх-вниз; линия и заливка — аурой. */
+/** Кривая эквалайзера: 5 или 10 точек, тянутся пальцем вверх-вниз; линия и заливка — от обложки. */
 class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = null) : View(ctx, attrs) {
     var gains = FloatArray(5)
         set(v) { field = v.copyOf(); invalidate() }
@@ -43,49 +43,79 @@ class EqCurveView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? =
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = ctx.dp(1).toFloat(); color = 0x1FFFFFFF }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    // Zero-alloc кэши геометрии и градиентов для 120 Гц перерисовки без мусора в GC.
+    private val curvePath = Path()
+    private val areaPath = Path()
+    private val gridLines = floatArrayOf(-AudioFx.MAX_DB, 0f, AudioFx.MAX_DB)
+    private var cachedShaderW = -1
+    private var cachedShaderH = -1
+    private var cachedC1 = 0
+    private var cachedC2 = 0
+    private var cachedC3 = 0
+    private var cachedActive = false
     private var drag = -1
 
-    private fun x(i: Int) = paddingLeft + (width - paddingLeft - paddingRight) * (i / 4f)
+    private fun count(): Int = gains.size.coerceAtLeast(2)
+    private fun x(i: Int) = paddingLeft + (width - paddingLeft - paddingRight) * (i / (count() - 1).toFloat())
     private fun y(db: Float) = paddingTop + (height - paddingTop - paddingBottom) * (0.5f - db / (2 * AudioFx.MAX_DB))
     private fun db(y: Float) = ((0.5f - (y - paddingTop) / (height - paddingTop - paddingBottom).toFloat()) * 2 * AudioFx.MAX_DB).coerceIn(-AudioFx.MAX_DB, AudioFx.MAX_DB)
 
     init { val p = ctx.dp(18); setPadding(p, p, p, p) }
 
     override fun onDraw(c: Canvas) {
-        listOf(-AudioFx.MAX_DB, 0f, AudioFx.MAX_DB).forEach { c.drawLine(paddingLeft.toFloat(), y(it), (width - paddingRight).toFloat(), y(it), grid) }
-        for (i in 0..4) c.drawLine(x(i), paddingTop.toFloat(), x(i), (height - paddingBottom).toFloat(), grid)
-        // Плавная кривая через точки (кубические сплайны по середине отрезков).
-        val path = Path()
-        path.moveTo(x(0), y(gains[0]))
-        for (i in 0 until 4) {
+        val n = gains.size
+        if (n < 2) return
+        val pl = paddingLeft.toFloat()
+        val pr = (width - paddingRight).toFloat()
+        val pt = paddingTop.toFloat()
+        val pb = (height - paddingBottom).toFloat()
+        for (g in gridLines) c.drawLine(pl, y(g), pr, y(g), grid)
+        for (i in 0 until n) c.drawLine(x(i), pt, x(i), pb, grid)
+        // Плавная кривая через точки (кубические сплайны по середине отрезков) без аллокаций Path.
+        curvePath.reset()
+        curvePath.moveTo(x(0), y(gains[0]))
+        for (i in 0 until n - 1) {
             val mx = (x(i) + x(i + 1)) / 2
-            path.cubicTo(mx, y(gains[i]), mx, y(gains[i + 1]), x(i + 1), y(gains[i + 1]))
+            curvePath.cubicTo(mx, y(gains[i]), mx, y(gains[i + 1]), x(i + 1), y(gains[i + 1]))
         }
         val c1 = AuraDesign.accent(context); val c2 = AuraDesign.coverTone(context, 3); val c3 = AuraDesign.accent2(context)
         val alpha = if (active) 255 else 90
-        line.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(c1, c2, c3), null, Shader.TileMode.CLAMP)
+        if (width != cachedShaderW || height != cachedShaderH ||
+            c1 != cachedC1 || c2 != cachedC2 || c3 != cachedC3 || active != cachedActive
+        ) {
+            cachedShaderW = width; cachedShaderH = height
+            cachedC1 = c1; cachedC2 = c2; cachedC3 = c3; cachedActive = active
+            line.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, intArrayOf(c1, c2, c3), null, Shader.TileMode.CLAMP)
+            fill.shader = LinearGradient(0f, pt, 0f, pb,
+                intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(c2, if (active) 0x66 else 0x22), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        }
         line.alpha = alpha
-        val area = Path(path).apply { lineTo(x(4), (height - paddingBottom).toFloat()); lineTo(x(0), (height - paddingBottom).toFloat()); close() }
-        fill.shader = LinearGradient(0f, paddingTop.toFloat(), 0f, (height - paddingBottom).toFloat(),
-            intArrayOf(androidx.core.graphics.ColorUtils.setAlphaComponent(c2, if (active) 0x66 else 0x22), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        c.drawPath(area, fill)
-        c.drawPath(path, line)
-        for (i in 0..4) {
+        areaPath.set(curvePath)
+        areaPath.lineTo(x(n - 1), pb)
+        areaPath.lineTo(x(0), pb)
+        areaPath.close()
+        c.drawPath(areaPath, fill)
+        c.drawPath(curvePath, line)
+        val baseR = if (n > 6) 6 else 8
+        val dragR = if (n > 6) 9 else 11
+        for (i in 0 until n) {
             dot.color = if (i == drag) AuraDesign.readableAccent(context) else Color.WHITE
             dot.alpha = alpha
-            c.drawCircle(x(i), y(gains[i]), context.dp(if (i == drag) 11 else 8).toFloat(), dot)
+            c.drawCircle(x(i), y(gains[i]), context.dp(if (i == drag) dragR else baseR).toFloat(), dot)
         }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        val n = gains.size
+        if (n < 2) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                drag = (0..4).minByOrNull { abs(x(it) - e.x) } ?: -1
+                drag = (0 until n).minByOrNull { abs(x(it) - e.x) } ?: -1
                 parent?.requestDisallowInterceptTouchEvent(true)
-                gains[drag] = db(e.y); invalidate(); onChange?.invoke(gains.copyOf(), false)
+                if (drag in gains.indices) { gains[drag] = db(e.y); invalidate(); onChange?.invoke(gains.copyOf(), false) }
             }
-            MotionEvent.ACTION_MOVE -> if (drag >= 0) { gains[drag] = db(e.y); invalidate(); onChange?.invoke(gains.copyOf(), false) }
+            MotionEvent.ACTION_MOVE -> if (drag in gains.indices) { gains[drag] = db(e.y); invalidate(); onChange?.invoke(gains.copyOf(), false) }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { drag = -1; invalidate(); onChange?.invoke(gains.copyOf(), true) }
         }
         return true
@@ -111,6 +141,11 @@ class EqualizerActivity : AppCompatActivity() {
     private lateinit var presets: TextView
     private lateinit var crossfadeRow: TextView
     private val eqDrums = mutableListOf<EqDrumView>()
+    private lateinit var labelsRow: LinearLayout
+    private lateinit var drumsHost: FrameLayout
+    private lateinit var bandPill5: TextView
+    private lateinit var bandPill10: TextView
+    private var renderedBandCount = 0
     private lateinit var bass: Slider
     private lateinit var virt: Slider
     private lateinit var sw: MaterialSwitch
@@ -227,13 +262,41 @@ class EqualizerActivity : AppCompatActivity() {
             bottomMargin = dp(4)
         })
 
+        // Переключатель 5 полос / 10 полос (пилюли AuraDesign, мин. высота 48dp).
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        fun makeBandPill(label: String, enable10: Boolean): TextView = TextView(this).apply {
+            text = label
+            textSize = 14f
+            typeface = fontSemibold
+            gravity = Gravity.CENTER
+            minimumHeight = dp(48)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                AudioFx.setBandMode10(this@EqualizerActivity, enable10)
+                render()
+            }
+        }
+        bandPill5 = makeBandPill("5 полос", enable10 = false)
+        bandPill10 = makeBandPill("10 полос", enable10 = true)
+        modeRow.addView(bandPill5, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+            marginEnd = dp(8)
+        })
+        modeRow.addView(bandPill10, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(modeRow)
+
         curve = EqCurveView(this).apply {
             background = AuraDesign.glassCard(this@EqualizerActivity, AuraDesign.RADIUS_CARD, AuraDesign.SURFACE_GLASS, AuraDesign.STROKE_SUBTLE, 1f)
         }
         root.addView(curve, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)).apply { topMargin = dp(6) })
-        val labels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(6), dp(4), 0) }
-        AudioFx.LABELS.forEach { l -> labels.addView(TextView(this).apply { text = l; textSize = 12f; setTextColor(AuraDesign.TEXT_SECONDARY); typeface = fontMedium; gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
-        root.addView(labels)
+        labelsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(4), dp(6), dp(4), 0) }
+        root.addView(labelsRow)
 
         // Точные барабаны полос: кривая выше — обзор, барабан — шаг ровно 0,5 дБ.
         root.addView(TextView(this).apply {
@@ -241,22 +304,8 @@ class EqualizerActivity : AppCompatActivity() {
             textSize = 13f; setTextColor(muted); typeface = fontRegular
             setPadding(0, dp(12), 0, dp(2))
         })
-        val drumsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        AudioFx.LABELS.forEachIndexed { i, l ->
-            val drum = EqDrumView(this, l)
-            drum.onChange = { db, done ->
-                val gains = AudioFx.gains(this)
-                if (i in gains.indices) {
-                    gains[i] = db
-                    AudioFx.setGains(this, gains)
-                    curve.gains = gains
-                    if (done) render()
-                }
-            }
-            eqDrums += drum
-            drumsRow.addView(drum, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        root.addView(drumsRow)
+        drumsHost = FrameLayout(this)
+        root.addView(drumsHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // ---- Эффекты звучания (Unified Audio Center) ----
         root.addView(TextView(this, null, 0, R.style.SectionTitle).apply {
@@ -564,7 +613,11 @@ class EqualizerActivity : AppCompatActivity() {
         if (savedInstanceState == null) CoverMotion.enterContent(this)
 
         sw.setOnCheckedChangeListener { _, on -> AudioFx.setEnabled(this, on); render() }
-        curve.onChange = { g, done -> if (done) { AudioFx.setGains(this, g); render() } else AudioFx.setGains(this, g) }
+        curve.onChange = { g, done ->
+            if (AudioFx.bandMode10(this)) AudioFx.setGains10(this, g) else AudioFx.setGains(this, g)
+            eqDrums.forEachIndexed { i, drum -> drum.db = g.getOrElse(i) { 0f } }
+            if (done) render()
+        }
         bass.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
             override fun onStartTrackingTouch(s: Slider) {}
             override fun onStopTrackingTouch(s: Slider) { AudioFx.setBass(this@EqualizerActivity, s.value.toInt()); render() }
@@ -687,11 +740,90 @@ class EqualizerActivity : AppCompatActivity() {
         }
     }
 
+    private fun rebuildBandControls(is10: Boolean) {
+        val targetCount = if (is10) 10 else 5
+        if (renderedBandCount == targetCount) return
+        renderedBandCount = targetCount
+        val fontMedium = ResourcesCompat.getFont(this, R.font.onest_medium)
+        val bandLabels = if (is10) AudioFx.LABELS_10 else AudioFx.LABELS
+
+        labelsRow.removeAllViews()
+        bandLabels.forEach { l ->
+            labelsRow.addView(
+                TextView(this).apply {
+                    text = l
+                    textSize = if (is10) 10.5f else 12f
+                    setTextColor(AuraDesign.TEXT_SECONDARY)
+                    typeface = fontMedium
+                    gravity = Gravity.CENTER
+                },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+        }
+
+        drumsHost.removeAllViews()
+        eqDrums.clear()
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        bandLabels.forEachIndexed { i, l ->
+            val drum = EqDrumView(this, l)
+            drum.onChange = { db, done ->
+                val cur10 = AudioFx.bandMode10(this)
+                val gains = if (cur10) AudioFx.gains10(this) else AudioFx.gains(this)
+                if (i in gains.indices) {
+                    gains[i] = db
+                    if (cur10) AudioFx.setGains10(this, gains) else AudioFx.setGains(this, gains)
+                    curve.gains = gains
+                    if (done) render()
+                }
+            }
+            eqDrums += drum
+            if (is10) {
+                row.addView(drum, LinearLayout.LayoutParams(dp(54), ViewGroup.LayoutParams.WRAP_CONTENT))
+            } else {
+                row.addView(drum, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+        }
+        if (is10) {
+            drumsHost.addView(
+                android.widget.HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(row)
+                },
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+        } else {
+            drumsHost.addView(
+                row,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+            )
+        }
+    }
+
+    private fun styleBandPill(pill: TextView, active: Boolean) {
+        val acc = AuraDesign.accent(this)
+        pill.background = if (active) {
+            AuraDesign.rippleCard(
+                this,
+                AuraDesign.RADIUS_PILL,
+                androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x44),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.readableAccent(this), 0xCC),
+            )
+        } else {
+            AuraDesign.rippleCard(this, AuraDesign.RADIUS_PILL, AuraDesign.SURFACE_PILL, AuraDesign.STROKE_SOFT)
+        }
+        pill.setTextColor(if (active) AuraDesign.TEXT_PRIMARY else AuraDesign.TEXT_SECONDARY)
+    }
+
     private fun render() {
         val on = AudioFx.enabled(this)
+        val is10 = AudioFx.bandMode10(this)
         sw.isChecked = on
-        curve.gains = AudioFx.gains(this)
-        eqDrums.forEachIndexed { i, drum -> drum.db = curve.gains.getOrElse(i) { 0f } }
+        styleBandPill(bandPill5, !is10)
+        styleBandPill(bandPill10, is10)
+        rebuildBandControls(is10)
+        val activeGains = if (is10) AudioFx.gains10(this) else AudioFx.gains(this)
+        curve.gains = activeGains
+        eqDrums.forEachIndexed { i, drum -> drum.db = activeGains.getOrElse(i) { 0f } }
         val pk = Parametric.bands(this)
         curve.active = on && pk.isEmpty()
         curve.visibility = if (pk.isEmpty()) View.VISIBLE else View.GONE
@@ -700,8 +832,9 @@ class EqualizerActivity : AppCompatActivity() {
         virt.value = AudioFx.virt(this).coerceIn(0, 1000).toFloat()
         val current = AudioFx.preset(this)
         val dev = AudioFx.currentOutputDevice(this)
-        presetName.text = if (on && pk.isNotEmpty()) "Параметрический EQ · "+pk.size+" · "+dev else if (on) "Пресет: $current · $dev (профиль сохраняется автоматически)"
-            else "Выключен · $dev"
+        val modeTag = if (is10) "10 полос" else "5 полос"
+        presetName.text = if (on && pk.isNotEmpty()) "Параметрический EQ · "+pk.size+" · "+dev else if (on) "Пресет: $current · $modeTag · $dev (профиль сохраняется автоматически)"
+            else "Выключен · $modeTag · $dev"
         val options = AudioFx.PRESETS.map { it.name } + AudioFx.CUSTOM
         bindChoice(presets, "Пресет эквалайзера", options, options.indexOf(current).coerceAtLeast(0)) { index ->
             AudioFx.PRESETS.firstOrNull { it.name == options[index] }?.let { AudioFx.applyPreset(this, it) }

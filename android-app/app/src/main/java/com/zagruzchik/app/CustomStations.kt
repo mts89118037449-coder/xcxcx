@@ -301,8 +301,9 @@ object CustomStations {
             tv.background = GradientDrawable().apply {
                 cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
                 if (active) {
-                    setColor(0x428B5CF6)
-                    setStroke(a.dp(1), 0xCC9D7AFF.toInt())
+                    val acc = AuraDesign.accent(a)
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x42))
+                    setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.readableAccent(a), 0xCC))
                 } else {
                     setColor(0x14FFFFFF)
                     setStroke(a.dp(1), 0x1EFFFFFF)
@@ -420,10 +421,16 @@ object CustomStations {
 
         val stations = all(a)
         val palettes = arrayOf(
-            intArrayOf(0x388B5CF6, 0x26EC4899),
+            intArrayOf(
+                androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.coverTone(a, 0), 0x38),
+                androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.coverTone(a, 1), 0x26),
+            ),
             intArrayOf(0x383B82F6, 0x2606B6D4),
             intArrayOf(0x38F59E0B, 0x26EF4444),
-            intArrayOf(0x3810B981, 0x268B5CF6),
+            intArrayOf(
+                0x3810B981,
+                androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.coverTone(a, 0), 0x26),
+            ),
         )
 
         stations.forEachIndexed { idx, s ->

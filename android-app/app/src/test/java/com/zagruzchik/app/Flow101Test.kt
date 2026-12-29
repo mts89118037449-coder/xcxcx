@@ -12,11 +12,12 @@ class Flow101Test {
         assertEquals(5000L,Playback.transitionMs(5,180000,true,false))
     }
     @Test fun adaptiveWindow() {
-        assertEquals(5,Playback.aheadCount(true,90000,false))
-        assertEquals(5,Playback.aheadCount(false,90000,true))
-        assertEquals(7,Playback.aheadCount(false,5000,false))
-        assertEquals(10,Playback.aheadCount(false,30000,false))
-        assertEquals(15,Playback.aheadCount(false,90000,false))
+        assertEquals(3,Playback.aheadCount(true,90000,false))
+        assertEquals(3,Playback.aheadCount(false,90000,true))
+        assertEquals(4,Playback.aheadCount(false,5000,false))
+        assertEquals(5,Playback.aheadCount(false,30000,false))
+        assertEquals(5,Playback.aheadCount(false,90000,false))
+        assertEquals(2,Playback.aheadCount(false,90000,false,eco=true))
     }
     @Test fun homeMigrates() {
         val items=FlowTools.order("mix,old,mix,ru")

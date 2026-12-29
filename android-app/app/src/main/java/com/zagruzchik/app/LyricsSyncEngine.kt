@@ -44,19 +44,23 @@ object LyricsSyncEngine {
     fun estimateSyncedLines(plainText: String, durationMs: Long, anchors: List<Anchor>,
                             energy: FloatArray?): List<Lyrics.Line> {
         val raw = plainText.replace("\r\n", "\n").replace('\r', '\n').split('\n').map { it.trim() }
-        val lines = ArrayList<String>(); val pauseBefore = ArrayList<Long>()
-        var pendingPause = 0L
+        val lines = ArrayList<String>(); val pauseUnits = ArrayList<Double>()
+        var pendingUnits = 0.0
         for (line in raw) {
             when {
-                line.isEmpty() -> pendingPause += 1800L
-                isSectionHeader(line) -> pendingPause += 2500L
-                else -> { lines += line; pauseBefore += pendingPause; pendingPause = 0L }
+                line.isEmpty() -> pendingUnits += 1.0
+                isSectionHeader(line) -> pendingUnits += 1.4
+                else -> { lines += line; pauseUnits += pendingUnits; pendingUnits = 0.0 }
             }
         }
         if (lines.isEmpty()) return emptyList()
         val dur = if (durationMs <= MIN_VALID_DURATION_MS) FALLBACK_DURATION_MS else durationMs
         val intro = (dur * 0.06).toLong().coerceIn(3_000L, 14_000L)
         val outro = (dur * 0.07).toLong().coerceIn(4_000L, 16_000L)
+        // Для редких коротких текстов масштабируем паузу от среднего шага строки, чтобы секции не тонули в разнице гласных.
+        val avgLineMs = (dur - intro - outro) / lines.size.coerceAtLeast(1)
+        val pauseUnitMs = maxOf(1800L, (avgLineMs / 6L).coerceAtMost(7_500L))
+        val pauseBefore = pauseUnits.map { (it * pauseUnitMs).toLong() }
         val vowels = "аеёиоуыэюяaeiouy"
         val weights = LongArray(lines.size) { i ->
             val v = lines[i].lowercase().count { it in vowels }

@@ -7,13 +7,25 @@ import android.util.Log
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import java.util.concurrent.CountDownLatch
-import kotlin.concurrent.thread
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
         instance = this
+        // Нефатальный StrictMode только в debug-сборках: логирует случайный I/O и сеть на main-thread.
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            android.os.StrictMode.setThreadPolicy(
+                android.os.StrictMode.ThreadPolicy.Builder()
+                    .detectDiskReads()
+                    .detectDiskWrites()
+                    .detectNetwork()
+                    .penaltyLog()
+                    .build()
+            )
+        }
         PlaybackReport.install(this)
         AuraTuner.restore(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
@@ -51,12 +63,11 @@ class App : Application() {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
         val t0 = android.os.SystemClock.uptimeMillis()
-        // Журнал: прошлые запуски без сбоев убираем (в фоне — файл бывает до 400 КБ).
-        Thread({
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+        // Журнал: прошлые запуски без сбоев убираем в общем IO-пуле.
+        AppExecutors.io.execute {
             AppLog.startSession(runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull())
             Cookies.repair(this)
-        }, "journal").start()
+        }
         // Material You: на Android 12+ цвета приложения подстраиваются под обои.
         // Свои фирменные цвета SoundAura (фиолетово-розовая аура), а не цвета обоев.
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(Settings.theme(this).mode)
@@ -65,42 +76,32 @@ class App : Application() {
         Jobs.init(this)
         Library.init(this)
         Library.listen { AuraWidgetProvider.refreshLike(this); LocalSnapshots.schedule(this) }
-        History.init(this)
-        Taste.init(this)
+        // Zero-IO старт: History, Taste и News читаются с диска асинхронно в AppExecutors.io.
+        History.initAsync(this)
+        Taste.initAsync(this)
         RecoAdapt.init(this) // память стратегий рекомендаций между запусками
-        News.init(this)
         LocalSnapshots.schedule(this)
         SoundJobs.schedule(this)
-        // Всё, что не нужно в первую секунду, — не в главном потоке: окно открывается быстрее.
-        Thread({
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) // окно — первым
+        AppExecutors.io.execute {
+            runCatching { News.init(this@App) }
             // Индексы памяти прослушанного и начал песен читаются с диска — не в главном потоке.
             MediaCache.init(this@App)
             HeadCache.init(this@App) // начала песен для мгновенного старта
             Tags.init(this)
-            runCatching { Telegram.start(this) } // если аккаунт Telegram уже подключён — поднимаем его (нативная библиотека)
+            // Ленивый TDLib: поднимаем только если пользователь уже задал ключи Telegram.
+            if (Telegram.hasKeys(this@App)) {
+                runCatching { Telegram.start(this@App) }
+            }
             runCatching { VkSource.init(this) } // сессия ВК — просто настройки, поднимается мгновенно
             AuraDay.prepare(this@App, delayMs = 1_500L) // прогреваем горячую колоду «Моя AURA» для мгновенного старта
             Shortcuts.publish(this)
-        }, "startup").apply { priority = Thread.NORM_PRIORITY - 1 }.start()
+        }
         UiWatchdog.start()     // зависания интерфейса — в журнал, с местом в коде
         val startMs = android.os.SystemClock.uptimeMillis() - t0
-        Thread { Thread.sleep(1500); AppLog.add("ЗАПУСК ПРИЛОЖЕНИЯ: подготовка ${startMs} мс") }.start()
-        // Первый запуск распаковывает Python и ffmpeg — делаем это в фоне.
-        thread(name = "ytdl-init") {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) // окно и звук — первыми
-            try {
-                YoutubeDL.getInstance().init(this)
-                FFmpeg.getInstance().init(this)
-            } catch (t: Throwable) {
-                Log.e(TAG, "init failed", t)
-                initError = t
-            }
-            // Движок доступен сразу; обновление — потом и отдельно (раньше всё ждало его и могло зависнуть).
-            ready.countDown()
-            if (initError == null) {
-                LibrarySync.start(this) // «Медиатека на телефоне», если включена
-            }
+        AppExecutors.scheduled.schedule({ AppLog.add("ЗАПУСК ПРИЛОЖЕНИЯ: подготовка ${startMs} мс") }, 1500L, TimeUnit.MILLISECONDS)
+        // Ленивый yt-dlp/FFmpeg: при обычном старте не распаковывается; греем сразу лишь при включённой синхронизации.
+        if (Settings.sync(this) != Settings.Sync.OFF) {
+            ensureEngineStarted()
         }
     }
 
@@ -119,12 +120,33 @@ class App : Application() {
 
         private const val TAG = "Zagruzchik"
         private val ready = CountDownLatch(1)
+        private val engineStarted = AtomicBoolean(false)
         @Volatile private var initError: Throwable? = null
+
+        /** Ленивый запуск YoutubeDL и FFmpeg — выполняется ровно один раз по первому требованию. */
+        fun ensureEngineStarted() {
+            if (!engineStarted.compareAndSet(false, true)) return
+            val app = instance
+            AppExecutors.io.execute {
+                try {
+                    YoutubeDL.getInstance().init(app)
+                    FFmpeg.getInstance().init(app)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "init failed", t)
+                    initError = t
+                }
+                ready.countDown()
+                if (initError == null) {
+                    LibrarySync.start(app) // «Медиатека на телефоне», если включена
+                }
+            }
+        }
 
         /** То же, но без ошибки: null, если движок не запустился. */
         fun awaitReadyOrNull(): Unit? = runCatching { awaitReady() }.getOrNull()
 
         fun awaitReady() {
+            ensureEngineStarted()
             ready.await()
             initError?.let { throw IllegalStateException("Не удалось запустить движок: ${it.message}", it) }
         }

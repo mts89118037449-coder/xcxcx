@@ -122,7 +122,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Вкладка «Настройки»
-    private lateinit var sites: LinearLayout
+    internal lateinit var sites: LinearLayout
 
     private val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
 
@@ -134,7 +134,7 @@ class MainActivity : AppCompatActivity() {
         refreshSummary()
     }
 
-    private val saveM3u = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+    internal val saveM3u = registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
         if (uri != null) thread {
             val ok = runCatching {
                 val songs = Library.favorites
@@ -146,7 +146,7 @@ class MainActivity : AppCompatActivity() {
 
     private var statusBarTopPx = 0
     private var applyTopInsetsFn: (() -> Unit)? = null
-    private val saveProfile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+    internal val saveProfile = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@registerForActivityResult
         thread {
             val result = runCatching {
@@ -166,7 +166,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun startVoiceSearch() {
+    internal fun startVoiceSearch() {
         val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Назовите песню или строчку из текста")
@@ -174,7 +174,7 @@ class MainActivity : AppCompatActivity() {
         runCatching { voiceSearch.launch(intent) }.onFailure { snack("Голосовой ввод недоступен на этом устройстве") }
     }
 
-    private val restoreProfile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    internal val restoreProfile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         thread {
             val result = runCatching { checkNotNull(contentResolver.openInputStream(uri)).use { ProfileBackup.restore(this, it) } }
@@ -193,7 +193,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private val pickCookies = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    internal val pickCookies = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@registerForActivityResult
         val n = runCatching { contentResolver.openInputStream(uri)!!.bufferedReader().use { Cookies.import(this, it.readText()) } }.getOrDefault(0)
         snack(if (n > 0) "Вход сохранён" else "В файле нет данных для входа")
@@ -255,10 +255,22 @@ class MainActivity : AppCompatActivity() {
         attachScrollParallax(pages[R.id.nav_download])
         attachScrollParallax(pages[R.id.nav_settings])
         nav.setItems(navItems(), intent?.getIntExtra(EXTRA_PAGE,savedInstanceState?.getInt("page") ?: R.id.nav_music) ?: R.id.nav_music)
+        nav.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> syncPlayerStageBottomMargin() }
         nav.listener = { id ->
+            if (isPlayerStageOpen()) closePlayerStage(animated = true)
             applyPage(id)
         }
-        nav.onReselect = { id -> if (id == R.id.nav_music) returnToMusicHome() }
+        nav.onReselect = { id ->
+            if (isPlayerStageOpen()) closePlayerStage(animated = true)
+            else if (id == R.id.nav_music) returnToMusicHome()
+        }
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isPlayerStageOpen()) closePlayerStage(animated = true)
+                else if (::musicSearch.isInitialized && nav.selectedItemId == R.id.nav_music && findViewById<View>(R.id.musicLinkActions).isVisible) returnToMusicHome()
+                else { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
+            }
+        })
         toolbar.setOnMenuItemClickListener {
             if (it.itemId == R.id.action_clear) Jobs.clearFinished()
             true
@@ -365,6 +377,7 @@ class MainActivity : AppCompatActivity() {
             c.addListener(playerListener)
             updateMini()
         }
+        playerStage?.onStart()
         refreshSites()
     }
 
@@ -410,7 +423,144 @@ class MainActivity : AppCompatActivity() {
         miniProgressAnim.cancel()
         mini.removeCallbacks(miniTicker)
         mini.removeCallbacks(hideMini)
+        playerStage?.onStop()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        playerStageAnim?.cancel()
+        playerStageAnim = null
+        playerStage?.onDestroy()
+        playerStage = null
+        super.onDestroy()
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (isPlayerStageOpen() && playerStage?.onKeyEvent(event) == true) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    // ---- Единая 2D-камера и встроенная сцена плеера (0 перезагрузок Главной) ----
+    private var playerStage: PlayerStageController? = null
+    private var playerStageProgress = 0f
+    private var playerStageAnim: android.animation.ValueAnimator? = null
+    private val playerStageHost by lazy { findViewById<android.widget.FrameLayout>(R.id.playerStageHost) }
+    private val pagesContainer by lazy { findViewById<View>(R.id.pages) }
+    private val cameraEase = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+
+    fun isPlayerStageOpen(): Boolean = playerStageProgress > 0.02f
+
+    private fun syncPlayerStageBottomMargin() {
+        val h = nav.height
+        if (h <= 0) return
+        val lp = playerStageHost.layoutParams as? android.view.ViewGroup.MarginLayoutParams ?: return
+        if (lp.bottomMargin != h) {
+            lp.bottomMargin = h
+            playerStageHost.layoutParams = lp
+        }
+    }
+
+    private fun ensurePlayerStage(): PlayerStageController {
+        playerStage?.let { return it }
+        syncPlayerStageBottomMargin()
+        return PlayerStageController(
+            activity = this,
+            host = playerStageHost,
+            sharedAurora = auroraHeader,
+            isTv = false,
+            applyTopInset = true,
+            onRequestCollapse = { closePlayerStage(animated = true) },
+            onCollapseDrag = { f -> applyPlayerCameraProgress(1f - f) },
+            onCollapseRelease = { collapse ->
+                if (collapse) closePlayerStage(animated = true) else openPlayerStage(animated = true)
+            },
+            onSwitchToJobs = {
+                closePlayerStage(animated = true)
+                showPage(R.id.nav_jobs)
+            },
+            onPaletteChanged = { nav.refreshAccent() },
+        ).also { s ->
+            s.attach()
+            playerStage = s
+        }
+    }
+
+    fun openPlayerStage(animated: Boolean = true) {
+        val stage = ensurePlayerStage()
+        syncPlayerStageBottomMargin()
+        stage.onStageShown()
+        animatePlayerCameraTo(1f, animated)
+    }
+
+    fun closePlayerStage(animated: Boolean = true) {
+        if (playerStage == null && playerStageProgress <= 0.001f) return
+        animatePlayerCameraTo(0f, animated) {
+            playerStage?.onStageHidden()
+            refreshHomeInPlace()
+        }
+    }
+
+    private fun animatePlayerCameraTo(target: Float, animated: Boolean, onDone: (() -> Unit)? = null) {
+        playerStageAnim?.cancel()
+        playerStageAnim = null
+        val start = playerStageProgress
+        if (!animated || kotlin.math.abs(target - start) < 0.001f) {
+            applyPlayerCameraProgress(target)
+            onDone?.invoke()
+            return
+        }
+        playerStageAnim = android.animation.ValueAnimator.ofFloat(start, target).apply {
+            duration = if (target > start) 300L else 260L
+            interpolator = cameraEase
+            addUpdateListener { applyPlayerCameraProgress(it.animatedValue as Float) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    playerStageAnim = null
+                    if (!cancelled) onDone?.invoke()
+                }
+            })
+            start()
+        }
+    }
+
+    private fun applyPlayerCameraProgress(progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        playerStageProgress = p
+        auroraHeader?.setPlayerProgress(p)
+        val scale = CameraFlowMath.mainLayerScale(p)
+        pagesContainer.translationY = -p * dp(44)
+        pagesContainer.scaleX = scale
+        pagesContainer.scaleY = scale
+        pagesContainer.alpha = CameraFlowMath.mainLayerAlpha(p)
+        if (mini.isVisible) {
+            mini.alpha = (1f - p * 2.5f).coerceIn(0f, 1f)
+            mini.translationY = -p * dp(24)
+        }
+        if (p > 0.001f) {
+            if (playerStageHost.visibility != View.VISIBLE) {
+                syncPlayerStageBottomMargin()
+                playerStageHost.visibility = View.VISIBLE
+            }
+            playerStageHost.translationY = (1f - p) * dp(110)
+            val pScale = 0.96f + 0.04f * p
+            playerStageHost.scaleX = pScale
+            playerStageHost.scaleY = pScale
+            playerStageHost.alpha = (p * 1.35f).coerceIn(0f, 1f)
+        } else {
+            playerStageHost.visibility = View.GONE
+            playerStageHost.translationY = 0f
+            playerStageHost.scaleX = 1f
+            playerStageHost.scaleY = 1f
+            playerStageHost.alpha = 1f
+            pagesContainer.translationY = 0f
+            pagesContainer.scaleX = 1f
+            pagesContainer.scaleY = 1f
+            pagesContainer.alpha = 1f
+            mini.alpha = 1f
+            mini.translationY = 0f
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -443,6 +593,10 @@ class MainActivity : AppCompatActivity() {
             showPage(R.id.nav_download)
         }
         if (intent?.getBooleanExtra(EXTRA_SHOW_JOBS, false) == true) showPage(R.id.nav_jobs)
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_PLAYER)
+            window.decorView.post { if (!isDestroyed) openPlayerStage(animated = true) }
+        }
     }
 
     /** Переключить вкладку из кода: нижняя панель сама вызовет [applyPage]. */
@@ -450,7 +604,7 @@ class MainActivity : AppCompatActivity() {
         if (nav.selectedItemId != id) nav.selectedItemId = id else applyPage(id)
     }
 
-    private var shownPage: Int? = null
+    internal var shownPage: Int? = null
 
     /** Сохраняем содержимое и позицию прокрутки при переключении вкладок. */
     private fun applyPage(id: Int) {
@@ -698,13 +852,53 @@ class MainActivity : AppCompatActivity() {
         if (!::musicSearch.isInitialized || !musicIsActive()) return
         if ((musicSearch.text?.length ?: 0) < 2) {
             News.checkOnLaunch()
-            if (homeData.size == 4 && (homeNeedsRender || lastPins != pinnedIds())) renderHomeAgain()
-            loadHome()
+            if (homeData.size == 4) {
+                val stamp = currentHomeStructureStamp()
+                if (!homeLoaded || stamp != homeStructureStamp || homeNeedsRender) {
+                    renderHomeAgain()
+                } else {
+                    // Без сноса списка и без перезагрузки обложек: точечное обновление строк.
+                    refreshHomeInPlace()
+                }
+            }
+            if (!homeLoaded) loadHome()
         } else if (searchInterrupted) {
             searchInterrupted = false
             searchInProgress = true
             musicSearch.post(musicSearchRun)
         }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun currentHomeStructureStamp(): String {
+        val d = homeData
+        val cSize = (d.getOrNull(0) as? List<Track>)?.size ?: 0
+        val alSize = (d.getOrNull(2) as? List<Album>)?.size ?: 0
+        val recentExists = History.all.any { it.kind == Kind.MUSIC }
+        return HomeStructureStamp.of(
+            pinnedCount = pinnedIds().size,
+            stationCount = CustomStations.all(this).size,
+            chartCount = cSize,
+            albumsCount = alSize,
+            releasesCount = News.releases.size,
+            hasFavorites = Library.favorites.isNotEmpty(),
+            hasRecent = recentExists,
+        )
+    }
+
+    /** Точечное обновление Главной без `removeAllViews()` — сохраняет скролл и уже загруженные обложки. */
+    private fun refreshHomeInPlace() {
+        val home = findViewById<LinearLayout?>(R.id.homeSection) ?: return
+        fun walk(v: View) {
+            if (v.getTag(R.id.srTitle) is Track) {
+                Rows.updateRowLiveState(this, v)
+                return
+            }
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+        }
+        walk(home)
     }
     // Изменения сыплются пачками (перенос, обложки в фоне) — перерисовываем один раз, а не на каждое.
     private val libraryRefresh = Runnable { refreshLibrary() }
@@ -793,12 +987,6 @@ class MainActivity : AppCompatActivity() {
             }
             setOnLongClickListener { startVoiceSearch(); true }
         }
-        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (nav.selectedItemId == R.id.nav_music && searchBox.isVisible) returnToMusicHome()
-                else { isEnabled = false; onBackPressedDispatcher.onBackPressed(); isEnabled = true }
-            }
-        })
         musicSearch.doAfterTextChanged {
             val q = it?.toString()?.trim().orEmpty()
             if (q.length < 2) showSearchHints() else findViewById<View?>(R.id.searchHints)?.isVisible = false
@@ -832,6 +1020,8 @@ class MainActivity : AppCompatActivity() {
     private fun setupLibraryPage() {
         library = LibraryPage(this, ::snack) { parent, t, local, status, video, onPlay ->
             trackRow(parent, t, local = local, status = status, video = video, onPlay = onPlay)
+        }.also { page ->
+            page.onRecyclerScroll = { scrollY -> auroraHeader?.setScrollOffset(scrollY) }
         }
         findViewById<View?>(R.id.libNewPlaylist)?.setOnClickListener {
             val input = android.widget.EditText(this).apply {
@@ -861,6 +1051,7 @@ class MainActivity : AppCompatActivity() {
     private var homeGeneration = 0
     private var homeRequests = emptyList<java.util.concurrent.Future<*>>()
     private var homeNeedsRender = false
+    private var homeStructureStamp: String? = null
     private var lastPins = emptySet<String>()
     private fun pinnedIds() = getSharedPreferences("library_ui",0).getStringSet("pins",emptySet()).orEmpty().toSet()
 
@@ -984,7 +1175,7 @@ class MainActivity : AppCompatActivity() {
                 title = "Любимое",
                 subtitle = HomeViews.formatQuickSubtitle(favs.size, "Ваши треки"),
                 coverUrl = favs.firstOrNull()?.cover,
-                accentColor = 0xFFE04098.toInt(),
+                accentColor = AuraDesign.coverTone(this, 0),
                 coverTracks = favs.take(4),
             ) {
                 if (favs.isNotEmpty()) Playback.playQueue(this, favs.map { Playback.QItem(it, Library.localFor(it), it.url) }, 0)
@@ -994,7 +1185,7 @@ class MainActivity : AppCompatActivity() {
                 title = "Недавнее",
                 subtitle = recent.firstOrNull()?.track?.artist?.ifBlank { "История" } ?: "История",
                 coverUrl = recent.firstOrNull()?.track?.cover,
-                accentColor = 0xFF7C3AED.toInt(),
+                accentColor = AuraDesign.coverTone(this, 2),
                 coverTracks = recent.take(4).map { it.track },
             ) {
                 if (recent.isNotEmpty()) Playback.playQueue(this, recent.map { r -> Playback.QItem(r.track, r.local ?: Library.localFor(r.track), r.sourceUrl, r.pageUrl) }, 0)
@@ -1004,14 +1195,14 @@ class MainActivity : AppCompatActivity() {
                 title = "Чарт России",
                 subtitle = HomeViews.formatQuickSubtitle(c.size, "Топ дня"),
                 coverUrl = c.firstOrNull()?.cover,
-                accentColor = 0xFF3B82F6.toInt(),
+                accentColor = AuraDesign.coverTone(this, 1),
                 coverTracks = c.take(4),
             ) { startFadeActivity(CollectionActivity.list(this, CollectionActivity.LIST_RU)) },
             QuickTile(
                 title = "Новинки",
                 subtitle = ReleaseRadar.homeSectionModel(this).subtitle,
                 coverUrl = releases.firstOrNull()?.album?.cover,
-                accentColor = 0xFF8B5CF6.toInt(),
+                accentColor = AuraDesign.coverTone(this, 3),
                 coverTracks = releases.take(4).mapNotNull { it.album.cover?.let { cov -> Track(it.album.title, it.album.artist, cover = cov) } },
             ) { ReleaseRadar.showSheet(this, ::snack, true) },
         )
@@ -1206,6 +1397,7 @@ class MainActivity : AppCompatActivity() {
 
         finishSection("albums")
         FlowTools.layout(this,home,sections) { renderHomeAgain() }
+        homeStructureStamp = currentHomeStructureStamp()
         if (last) {
             homeLoaded = c.isNotEmpty() || al.isNotEmpty()
         }
@@ -1379,8 +1571,8 @@ class MainActivity : AppCompatActivity() {
 
     // Медиатека не на экране — не пересобираем её зря (тысячи песен), обновим при открытии вкладки.
     private var libraryDirty = true
-    private var libraryStamp: Triple<Long, Long, Int>? = null
-    private fun refreshLibrary() {
+    internal var libraryStamp: Triple<Long, Long, Int>? = null
+    internal fun refreshLibrary() {
         val libraryPage = library
         if (shownPage != R.id.nav_library || libraryPage == null) { libraryDirty = true; return }
         libraryDirty = false
@@ -1824,7 +2016,7 @@ class MainActivity : AppCompatActivity() {
             stroke = dp(2).toFloat(); knob = false; seekable = false
             trackColor(androidx.core.content.ContextCompat.getColor(this@MainActivity, R.color.line))
         }
-        mini.setOnClickListener { MiniBar.openPlayer(this,findViewById(R.id.miniCover)) }
+        mini.setOnClickListener { openPlayerStage(animated = true) }
         findViewById<View>(R.id.miniPlay).setOnClickListener {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         }
@@ -1847,7 +2039,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.miniPrev).setOnClickListener { Playback.previous(this) }
         findViewById<View>(R.id.miniNext).setOnClickListener { Playback.next(this) }
-        // Единый обработчик жестов: скраб влево-вправо + свайп вверх для открытия плеера (без перезаписи слушателя).
+        // Единый обработчик жестов: скраб влево-вправо + непрерывный выезд 2D-камеры плеера вверх за пальцем.
         MiniBar.attachScrub(
             bar = mini,
             progressLine = findViewById(R.id.miniProgressLine),
@@ -1857,6 +2049,13 @@ class MainActivity : AppCompatActivity() {
             getController = { controller },
             restoreArtist = { updateMini() },
             onSwipeUp = { MiniBar.openPlayer(this, findViewById(R.id.miniCover)) },
+            onSwipeUpProgress = { frac ->
+                ensurePlayerStage().onStageShown()
+                applyPlayerCameraProgress(frac)
+            },
+            onSwipeUpRelease = { commit ->
+                if (commit) openPlayerStage(animated = true) else closePlayerStage(animated = true)
+            },
         )
     }
 
@@ -2008,409 +2207,12 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    // ---------------- Настройки ----------------
-
-    private fun engineVersion() = runCatching { YoutubeDL.getInstance().versionName(this) }.getOrNull() ?: "встроенная версия"
-
-    private fun setupSettingsPage() {
-        sites = findViewById(R.id.sites)
-        findViewById<View>(R.id.exportProfile).setOnClickListener {
-            runCatching { saveProfile.launch("SoundAura-profile.json") }.onFailure { snack("Файловое приложение недоступно") }
-        }
-        findViewById<View>(R.id.importProfile).setOnClickListener {
-            MaterialAlertDialogBuilder(this).setTitle("Восстановить профиль?")
-                .setMessage("Песни, альбомы и плейлисты объединятся с текущими. Настройки из файла применятся на этом устройстве.")
-                .setNegativeButton("Отмена", null)
-                .setPositiveButton("Выбрать файл") { _, _ ->
-                    runCatching { restoreProfile.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
-                        .onFailure { snack("Файловое приложение недоступно") }
-                }
-                .show()
-        }
-        refreshMusicSettings()
-        findViewById<View>(R.id.importCookies).setOnClickListener { cookiesHelp() }
-        findViewById<View>(R.id.logoutAll).setOnClickListener {
-            MaterialAlertDialogBuilder(this)
-                .setTitle("Выйти из всех аккаунтов?")
-                .setMessage("Сохранённые входы будут удалены с этого телефона.")
-                .setPositiveButton("Выйти") { _, _ -> Cookies.clear(this); refreshSites() }
-                .setNegativeButton("Отмена", null)
-                .show()
-        }
-        findViewById<TextView>(R.id.folderText).text = "Загрузки / ${Storage.FOLDER}\nАльбомы — в отдельных папках"
-        val info = packageManager.getPackageInfo(packageName, 0)
-        findViewById<TextView>(R.id.versionText).text = "SoundAura ${info.versionName}"
-        val engine = findViewById<TextView>(R.id.engineText)
-        engine.text = "Движок yt-dlp: ${engineVersion()}. Доступно ручное обновление."
-        findViewById<MaterialButton>(R.id.checkSources).setOnClickListener { runDiagnostics() }
-        findViewById<MaterialButton>(R.id.updateEngine).setOnClickListener { btn ->
-            btn.isEnabled = false
-            snack("Обновляю движок…")
-            thread {
-                val result = runCatching {
-                    App.awaitReady()
-                    YoutubeDL.getInstance().updateYoutubeDL(this, YoutubeDL.UpdateChannel.STABLE)
-                        .also { YtdlpDaemon.restart() }
-                }
-                runOnUiThread {
-                    btn.isEnabled = true
-                    snack(
-                        when {
-                            result.isFailure -> "Не удалось обновить: проверьте интернет"
-                            result.getOrNull() == YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "Уже последняя версия"
-                            else -> "Движок обновлён"
-                        }
-                    )
-                    engine.text = "Движок yt-dlp: ${engineVersion()}. Доступно ручное обновление."
-                }
-            }
-        }
-    }
-
-    private fun refreshMusicSettings() {
-        val playerGroup = findViewById<LinearLayout>(R.id.musicSettings)
-        playerGroup.removeAllViews()
-        val libGroup = findViewById<LinearLayout?>(R.id.settingsLibraryGroup) ?: playerGroup
-        if (libGroup !== playerGroup) libGroup.removeAllViews()
-        val sources = findViewById<LinearLayout>(R.id.sourceSettings)
-        sources.removeAllViews()
-        findViewById<LinearLayout?>(R.id.appearanceSettings)?.removeAllViews()
-        LibrarySync.countAsync()
-
-        // --- Группа 1: ЗВУК И ПЛЕЕР ---
-        val smode = SoundModes.current()
-        val eqSummary = SettingsHub.summarizeStatus(
-            if (AudioFx.enabled(this)) AudioFx.preset(this) else null,
-            if (smode != SoundModes.Mode.NORMAL) smode.label else null,
-            if (SoundModes.isVocalReduce()) "Минус" else null,
-            Settings.crossfadeSec(this).takeIf { it > 0 }?.let { "Кроссфейд ${it}с" },
-        ).ifBlank { AudioFx.currentOutputDevice(this) }
-        settingRow(
-            playerGroup, R.drawable.ic_equalizer, "Звук и эквалайзер", eqSummary, "",
-            badgeColor = 0xFF7C3AED.toInt(),
-        ) { startActivity(Intent(this, EqualizerActivity::class.java)) }
-
-        val playbackSummary = SettingsHub.summarizeStatus(
-            if (PlayerGestures.autoResumeEnabled(this)) "Авто-старт" else null,
-            if (ShakeToSkip.isEnabled(this)) "Тряска" else null,
-            if (AuraAlarm.isEnabled(this)) "Будильник ${AuraAlarm.timeLabel(this)}" else null,
-            Settings.quality(this).label,
-        )
-        settingRow(
-            playerGroup, R.drawable.ic_play_arrow, "Воспроизведение и жесты", playbackSummary, "",
-            badgeColor = 0xFF2563EB.toInt(),
-        ) { SettingsHub.openPlaybackCategory(this, ::snack) { refreshMusicSettings() } }
-
-        val appearanceSummary = SettingsHub.summarizeStatus(
-            if (AmoledTheme.isEnabled(this)) "AMOLED" else Settings.theme(this).label,
-            CoverStyle.current(this).label,
-            VisualMode.currentMode(this).label,
-        )
-        settingRow(
-            playerGroup, R.drawable.ic_headphones, "Оформление и плеер", appearanceSummary, "",
-            badgeColor = 0xFFDB2777.toInt(),
-        ) { SettingsHub.openAppearanceCategory(this, ::snack) { refreshMusicSettings() } }
-
-        // Настройки Ауры — единственный дом бывшего раздела «Студия» (build 252).
-        val auraSummary = SettingsHub.summarizeStatus(
-            listOf("Тихое движение", "Обычное движение", "Живое движение")
-                .getOrElse(getSharedPreferences("app", 0).getInt("motion12", 1)) { "Обычное движение" },
-            if (Settings.coverSmoke(this)) "Живая аура" else null,
-        )
-        settingRow(
-            playerGroup, R.drawable.ic_headphones, "Настройки Ауры", auraSummary, "",
-            badgeColor = 0xFF8B5CF6.toInt(),
-        ) { AuraSettings.show(this) { refreshMusicSettings() } }
-
-        // --- Группа 2: МЕДИАТЕКА И ОФЛАЙН ---
-        val smartSummary = SettingsHub.summarizeStatus(
-            AuraJam.roomCode()?.let { "Зал $it" },
-            "${Library.favorites.size} любимых · ${History.all.size} в истории",
-        )
-        settingRow(
-            libGroup, R.drawable.ic_favorite, "Умные функции и друзья", smartSummary, "",
-            badgeColor = 0xFFEA580C.toInt(),
-        ) {
-            SettingsHub.openSmartCategory(
-                this,
-                ::snack,
-                onRefresh = { refreshMusicSettings() },
-                onFallbackVoice = { startVoiceSearch() },
-            )
-        }
-
-        val cacheMb = Settings.cacheLimitMb(this)
-        val offlineSummary = SettingsHub.summarizeStatus(
-            StorageCleaner.formatBytes(MediaCache.sizeBytes),
-            if (TripCache.isRunning()) "Скачивается…" else null,
-            if (Settings.saveLiked(this)) "Авто-офлайн" else null,
-        )
-        settingRow(
-            libGroup, R.drawable.ic_download, "Офлайн и память", offlineSummary, "",
-            badgeColor = 0xFF059669.toInt(),
-        ) {
-            SettingsHub.openOfflineCategory(
-                this,
-                ::snack,
-                onRefresh = { refreshMusicSettings() },
-                onSyncDialog = { syncDialog() },
-                onCacheDialog = {
-                    val labels = Settings.CACHE_OPTIONS.map {
-                        if (it == 0) "Не запоминать" else if (it >= 1024) "${it / 1024} ГБ" else "$it МБ"
-                    } + "Очистить память сейчас"
-                    choose("Память прослушанного", labels, Settings.CACHE_OPTIONS.indexOf(cacheMb).coerceAtLeast(0)) { i ->
-                        if (i == Settings.CACHE_OPTIONS.size) { MediaCache.clear(); snack("Память очищена") }
-                        else Settings.setCacheLimitMb(this, Settings.CACHE_OPTIONS[i])
-                        refreshMusicSettings()
-                    }
-                },
-            )
-        }
-
-        settingRow(
-            libGroup, R.drawable.ic_send, "Профиль и перенос", "QR · Импорт · Копия", "",
-            badgeColor = 0xFF0284C7.toInt(),
-        ) {
-            SettingsHub.openProfileCategory(
-                this,
-                ::snack,
-                onQrRestored = { libraryStamp = null; refreshLibrary(); refreshMusicSettings(); AudioFx.apply(this) },
-                onImportServices = { ImportActivity.open(this) },
-                onExportFile = { findViewById<View>(R.id.exportProfile).performClick() },
-                onImportFile = { findViewById<View>(R.id.importProfile).performClick() },
-            )
-        }
-
-        settingRow(libGroup,R.drawable.ic_queue_music,"Экспорт любимых","Список M3U8","",badgeColor = 0xFF0D9488.toInt()) {
-            saveM3u.launch("SoundAura.m3u8")
-        }
-
-        // --- Группа 3: ИСТОЧНИКИ И СИСТЕМА ---
-        settingRow(
-            sources, R.drawable.ic_send, "Музыка из Telegram",
-            when {
-                !Telegram.hasKeys(this) -> "Не подключён"
-                Telegram.ready -> "Подключён" + (Telegram.me.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "")
-                else -> "Нужно закончить вход"
-            },
-            "",
-            badgeColor = 0xFF0EA5E9.toInt(),
-        ) { TelegramActivity.open(this) }
-
-        settingRow(
-            sources, R.drawable.ic_play_arrow, "Музыка из ВК",
-            when {
-                !VkSource.loggedIn -> "Не подключён"
-                VkSource.available -> "Вход выполнен · проверить музыку"
-                else -> "Пауза — ВК просил подождать"
-            },
-            "",
-            badgeColor = 0xFF3B82F6.toInt(),
-        ) { VkLoginActivity.open(this) }
-
-        val loggedSites = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
-        val accountsSummary = if (loggedSites.isEmpty()) "Не подключены"
-        else loggedSites.take(2).joinToString(" · ") + if (loggedSites.size > 2) " +${loggedSites.size - 2}" else ""
-        settingRow(
-            sources, R.drawable.ic_person_outline, "Аккаунты и соцсети", accountsSummary, "",
-            badgeColor = 0xFF6366F1.toInt(),
-        ) {
-            val freshLogged = runCatching { Cookies.loggedInSites(this).toSet() }.getOrDefault(emptySet())
-            val accountRows = Cookies.SITES.mapIndexed { idx, site ->
-                val ok = site.name in freshLogged
-                SettingsHub.RowItem(
-                    icon = if (ok) R.drawable.ic_check_circle else R.drawable.ic_person_outline,
-                    title = site.name,
-                    value = if (ok) "Вход выполнен" else "Нажмите, чтобы войти",
-                    hint = if (ok) "Аккаунт подключён для загрузок" else "Войти во встроенном браузере",
-                ) {
-                    startActivity(Intent(this, LoginActivity::class.java).putExtra(LoginActivity.EXTRA_SITE, idx))
-                }
-            }
-            SettingsHub.openAccountsCategory(
-                this,
-                accounts = accountRows,
-                onLoadCookies = { cookiesHelp() },
-                onLogoutAll = { findViewById<View>(R.id.logoutAll).performClick() },
-            )
-        }
-
-        val installed = Installed.all(this).toSet()
-        val mine = Settings.myService(this)
-        val auto = Installed.preferred(this)
-        settingRow(
-            sources, R.drawable.ic_music_note, "Мой сервис",
-            mine?.title ?: auto?.let { "Авто: ${it.title}" } ?: "Авто", "",
-            badgeColor = 0xFF8B5CF6.toInt(),
-        ) { chooseMyService(installed) }
-
-        val systemNetwork = Settings.followSystemNetwork(this)
-        settingRow(
-            sources, R.drawable.ic_link, "Сеть",
-            if (systemNetwork) "Системное подключение (VPN)" else "Автоматический маршрут", "",
-            badgeColor = 0xFF14B8A6.toInt(),
-        ) {
-            Settings.setFollowSystemNetwork(this, !systemNetwork)
-            refreshMusicSettings()
-        }
-
-        val src = Settings.sourceOrder(this)
-        settingRow(
-            sources, R.drawable.ic_link, "Приоритет источников", src.label, "",
-            badgeColor = 0xFF64748B.toInt(),
-        ) {
-            choose("Приоритет источников", Settings.SourceOrder.entries.map { "${it.label} — ${it.hint}" }, src.ordinal) {
-                Settings.setSourceOrder(this, Settings.SourceOrder.entries[it]); refreshMusicSettings()
-            }
-        }
-
-        // Выбор Danil: качество звука Rutube (видео не качается, только звуковые сегменты).
-        val rtq = Settings.rutubeQuality(this)
-        settingRow(
-            sources, R.drawable.ic_music_note, "Звук с Rutube", rtq.label, "",
-            badgeColor = 0xFF64748B.toInt(),
-        ) {
-            choose("Звук с Rutube", Settings.RutubeQuality.entries.map { "${it.label} — ${it.hint}" }, rtq.ordinal) {
-                Settings.setRutubeQuality(this, Settings.RutubeQuality.entries[it]); refreshMusicSettings()
-            }
-        }
-
-        val appVer = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
-        settingRow(
-            sources, R.drawable.ic_settings, "О приложении и файлы",
-            SettingsHub.summarizeStatus(appVer.takeIf { it.isNotBlank() }?.let { "v$it" }, "Загрузки · Движок · Журнал"), "",
-            badgeColor = 0xFF475569.toInt(),
-        ) {
-            SettingsHub.openAboutCategory(
-                this,
-                versionSummary = "SoundAura ${appVer.ifBlank { "19.0" }}",
-                engineSummary = engineVersion(),
-                onOpenFolder = { snack("Папка: Загрузки / ${Storage.FOLDER}") },
-                onCheckUpdates = { runDiagnostics() },
-                onUpdateEngine = { findViewById<View>(R.id.updateEngine).performClick() },
-                onCopyLog = { AppLog.copy(this) },
-            )
-        }
-    }
-
-    private fun settingRow(
-        box: LinearLayout,
-        icon: Int,
-        title: String,
-        value: String,
-        hint: String,
-        badgeColor: Int = 0xFF7C3AED.toInt(),
-        onClick: () -> Unit,
-    ) {
-        if (box.childCount > 0) {
-            box.addView(View(this).apply {
-                setBackgroundColor(AuraDesign.DIVIDER)
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1).coerceAtLeast(1)).apply {
-                marginStart = dp(66)
-                marginEnd = dp(14)
-            })
-        }
-        val v = layoutInflater.inflate(R.layout.item_setting, box, false)
-        v.background = AuraDesign.rowRipple(this, AuraDesign.RADIUS_ROW)
-        SettingsHub.applyNeonBadge(
-            this,
-            v.findViewById(R.id.iconBadge),
-            v.findViewById(R.id.icon),
-            icon,
-            title,
-        )
-        v.findViewById<TextView>(R.id.title).text = title
-        v.findViewById<TextView>(R.id.value).text = value
-        v.findViewById<TextView>(R.id.hint).text = hint
-        v.setOnClickListener { onClick() }
-        box.addView(v)
-    }
-
-    private fun chooseMyService(installed: Set<Service>) {
-        // Установленные — первыми и с пометкой.
-        val options = listOf<Service?>(null) + Transfer.ORDER.sortedBy { if (it in installed) 0 else 1 }
-        val labels = options.map { s ->
-            when {
-                s == null -> "Авто — первый установленный"
-                s in installed -> "${s.title} · установлен"
-                else -> s.title
-            }
-        }
-        choose("Мой музыкальный сервис", labels, options.indexOf(Settings.myService(this)).coerceAtLeast(0)) {
-            Settings.setMyService(this, options[it]); refreshMusicSettings()
-        }
-    }
-
-    private fun choose(title: String, items: List<String>, checked: Int, onPick: (Int) -> Unit) {
-        showChoiceSheet(this, title, items.map {
-            it.substringBefore(" — ") to it.substringAfter(" — ", "")
-        }, checked, onPick)
-    }
-
-    private fun runDiagnostics() {
-        val text = TextView(this).apply {
-            setPadding(dp(24), dp(12), dp(24), dp(8))
-            setTextIsSelectable(true)
-            text = "Проверяю на этом телефоне каждое звено: сеть, поиск, ссылку и сам звук… (1–3 минуты)"
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Проверка и журнал")
-            .setView(android.widget.ScrollView(this).apply { addView(text) })
-            .setPositiveButton("Закрыть", null)
-            .setNeutralButton("Скопировать журнал") { _, _ -> AppLog.copy(this) }
-            .show()
-        val lines = mutableListOf<String>()
-        thread {
-            Diagnostics.run(this) { l -> runOnUiThread { lines += l; text.text = lines.joinToString("\n") } }
-        }
-    }
-
-    /** «Медиатека на телефоне»: включить/выключить, сеть, место. */
-    fun syncDialog() {
-        val sy = Settings.sync(this)
-        val fav = Library.favorites.size
-        val needGb = "%.0f".format(fav * 6 / 1024.0 + 0.5)
-        choose("Медиатека на телефоне · ${LibrarySync.status(this)}",
-            Settings.Sync.entries.map { "${it.label} — ${it.hint}" }, sy.ordinal) { i ->
-            val m = Settings.Sync.entries[i]
-            Settings.setSync(this, m)
-            if (m != Settings.Sync.OFF) {
-                // Места должно хватать на всю медиатеку: поднимаем лимит памяти, если он меньше нужного.
-                val needMb = fav * 7
-                val limit = Settings.CACHE_OPTIONS.firstOrNull { it >= needMb } ?: Settings.CACHE_OPTIONS.last()
-                if (Settings.cacheLimitMb(this) < limit) Settings.setCacheLimitMb(this, limit)
-                LibrarySync.start(this)
-                snack("Скачиваю медиатеку: $fav песен, примерно $needGb ГБ. Идёт, пока приложение открыто или играет музыка.")
-            }
-            refreshMusicSettings()
-        }
-    }
-
-    private fun refreshSites() {
-        // Аккаунты соцсетей перенесены в категорию SettingsHub.openAccountsCategory; не тратим UI-поток на скрытый список.
-        if (shownPage == R.id.nav_settings) refreshMusicSettings()
-    }
-
-    private fun cookiesHelp() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Файл cookies.txt")
-            .setIcon(R.drawable.ic_upload_file)
-            .setMessage(
-                "Если Google не пускает во встроенном окне входа:\n\n" +
-                    "1. Установите Firefox и дополнение «Get cookies.txt LOCALLY».\n" +
-                    "2. Войдите на сайт в Firefox (можно через Google).\n" +
-                    "3. Нажмите значок дополнения → Export.\n" +
-                    "4. Выберите сохранённый файл.\n\n" +
-                    "Потом удалите файл из «Загрузок»: по нему можно войти в ваш аккаунт."
-            )
-            .setPositiveButton("Выбрать файл") { _, _ -> pickCookies.launch(arrayOf("text/*")) }
-            .setNegativeButton("Отмена", null)
-            .show()
-    }
+    /** «Медиатека на телефоне»: делегирует в [MainSettingsController]. */
+    fun syncDialog() = openSyncDialog()
 
     // ---------------- Общее ----------------
 
-    private fun snack(text: String) {
+    internal fun snack(text: String) {
         auraSnack(text)
     }
 
@@ -2434,6 +2236,7 @@ class MainActivity : AppCompatActivity() {
         @Volatile var currentPage = R.id.nav_music
 
         const val EXTRA_SHOW_JOBS = "showJobs"
+        const val EXTRA_OPEN_PLAYER = "open_player"
         const val ACTION_PASTE_DOWNLOAD = "com.zagruzchik.app.PASTE_DOWNLOAD"
         const val ACTION_PASTE_LINKS = "com.zagruzchik.app.PASTE_LINKS"
     }

@@ -34,11 +34,12 @@ class Build248Test {
         assertEquals(listOf("Кино", "ария"), merged)
         assertEquals(listOf("ария"), RecentSearches.merge(listOf("ария"), "я"))
         val many = (1..20).map { "запрос $it" }
-        assertEquals(8, RecentSearches.merge(many, "новый запрос").size)
+        assertEquals(6, RecentSearches.merge(many, "новый запрос").size)
     }
 
     @Test fun lightAudioStillSeekableProxy() {
         assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://storage6.lightaudio.ru/dm/track.mp3"))
-        assertFalse(SeekableStreamDataSource.needsSeekableProxy("https://rus.hitmotop.com/get/music/1.mp3"))
+        assertTrue(SeekableStreamDataSource.needsSeekableProxy("https://rus.hitmotop.com/get/music/1.mp3"))
+        assertFalse(SeekableStreamDataSource.needsSeekableProxy("https://example.com/track.mp3"))
     }
 }

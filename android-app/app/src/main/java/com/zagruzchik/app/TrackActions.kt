@@ -141,7 +141,7 @@ object TrackActions {
         head.addView(ShapeableImageView(a).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(a.dp(12).toFloat()).build()
-            Images.into(this, t.cover, R.drawable.ph_cover)
+            Images.intoTrack(this, t, R.drawable.ph_cover)
         }, LinearLayout.LayoutParams(a.dp(54), a.dp(54)))
         val names = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(14), 0, 0, 0) }
         names.addView(TextView(a).apply {
@@ -210,13 +210,13 @@ object TrackActions {
         item(
             if (saved) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
             if (saved) "Убрать из любимого" else "В любимое",
-            neonColor = if (saved) Ui.PINK else 0xFFE879F9.toInt(),
+            neonColor = if (saved) AuraDesign.accent2(a) else AuraDesign.accent(a),
         ) {
             val now = Library.like(a, t, pageUrl ?: directUrl, t.url)
             onLikeChanged(now)
             a.window.decorView.announceForAccessibility(favoriteMessage(now))
         }
-        item(R.drawable.ic_queue_music, "Играть следующим", neonColor = 0xFF8B5CF6.toInt()) {
+        item(R.drawable.ic_queue_music, "Играть следующим", neonColor = AuraDesign.coverTone(a, 1)) {
             Playback.playNext(a, Playback.QItem(t, local ?: Library.localFor(t), t.url, pageUrl, directUrl))
             snack("Следующей сыграет «${t.title}»")
         }

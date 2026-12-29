@@ -145,10 +145,10 @@ object Settings {
      * Ключи хранятся только на телефоне, в репозиторий их не коммитим.
      * Europeana: pro.europeana.eu, Pixabay: pixabay.com/api/docs.
      */
-    fun europeanaApiKey(ctx: Context): String = prefs(ctx).getString("europeanaApiKey", "").orEmpty().trim()
-    fun setEuropeanaApiKey(ctx: Context, key: String) = prefs(ctx).edit().putString("europeanaApiKey", key.trim()).apply()
-    fun pixabayApiKey(ctx: Context): String = prefs(ctx).getString("pixabayApiKey", "").orEmpty().trim()
-    fun setPixabayApiKey(ctx: Context, key: String) = prefs(ctx).edit().putString("pixabayApiKey", key.trim()).apply()
+    fun europeanaApiKey(ctx: Context): String = SecureStore.get(ctx, "app", "europeanaApiKey").trim()
+    fun setEuropeanaApiKey(ctx: Context, key: String) = SecureStore.put(ctx, "app", "europeanaApiKey", key.trim())
+    fun pixabayApiKey(ctx: Context): String = SecureStore.get(ctx, "app", "pixabayApiKey").trim()
+    fun setPixabayApiKey(ctx: Context, key: String) = SecureStore.put(ctx, "app", "pixabayApiKey", key.trim())
 
     /**
      * Опциональные источники ночи 249, все ВЫКЛЮЧЕНЫ по умолчанию:
@@ -156,10 +156,10 @@ object Settings {
      * Dogmazic и Internet Archive — явным тумблером, OpenSubsonic — только
      * свой сервер пользователя с его логином и паролем. Чужих аккаунтов нет.
      */
-    fun audiomackKey(ctx: Context): String = prefs(ctx).getString("audiomackKey", "").orEmpty().trim()
-    fun setAudiomackKey(ctx: Context, key: String) = prefs(ctx).edit().putString("audiomackKey", key.trim()).apply()
-    fun mirloKey(ctx: Context): String = prefs(ctx).getString("mirloKey", "").orEmpty().trim()
-    fun setMirloKey(ctx: Context, key: String) = prefs(ctx).edit().putString("mirloKey", key.trim()).apply()
+    fun audiomackKey(ctx: Context): String = SecureStore.get(ctx, "app", "audiomackKey").trim()
+    fun setAudiomackKey(ctx: Context, key: String) = SecureStore.put(ctx, "app", "audiomackKey", key.trim())
+    fun mirloKey(ctx: Context): String = SecureStore.get(ctx, "app", "mirloKey").trim()
+    fun setMirloKey(ctx: Context, key: String) = SecureStore.put(ctx, "app", "mirloKey", key.trim())
     fun dogmazicOn(ctx: Context): Boolean = prefs(ctx).getBoolean("dogmazicOn", false)
     fun setDogmazicOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("dogmazicOn", on).apply()
     fun internetArchiveOn(ctx: Context): Boolean = prefs(ctx).getBoolean("internetArchiveOn", false)
@@ -168,8 +168,8 @@ object Settings {
     fun setSubsonicBase(ctx: Context, v: String) = prefs(ctx).edit().putString("subsonicBase", v.trim()).apply()
     fun subsonicUser(ctx: Context): String = prefs(ctx).getString("subsonicUser", "").orEmpty().trim()
     fun setSubsonicUser(ctx: Context, v: String) = prefs(ctx).edit().putString("subsonicUser", v.trim()).apply()
-    fun subsonicPass(ctx: Context): String = prefs(ctx).getString("subsonicPass", "").orEmpty()
-    fun setSubsonicPass(ctx: Context, v: String) = prefs(ctx).edit().putString("subsonicPass", v).apply()
+    fun subsonicPass(ctx: Context): String = SecureStore.get(ctx, "app", "subsonicPass")
+    fun setSubsonicPass(ctx: Context, v: String) = SecureStore.put(ctx, "app", "subsonicPass", v)
 
     /** Мой музыкальный сервис: его ссылка показывается первой, кнопка «Открыть в …». null — выбрать автоматически. */
     fun myService(ctx: Context) = prefs(ctx).getString("myService", null)?.let { runCatching { Service.valueOf(it) }.getOrNull() }

@@ -18,7 +18,7 @@ object Lyrics {
         if (cache.size > 100) cache.clear()
         cache[k]=r; return r
     }
-    private val pool = java.util.concurrent.Executors.newCachedThreadPool()
+    private val pool = AppExecutors.network
 
     fun find(t: Track): Result? {
         val k = Library.key(t)

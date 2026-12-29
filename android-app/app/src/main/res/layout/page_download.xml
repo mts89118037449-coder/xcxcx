@@ -251,7 +251,7 @@
                         app:strokeWidth="1dp" />
                 </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                <!-- Full-width vibrant purple-magenta gradient Download CTA (#7C3AED -> #C026D3) -->
+                <!-- Full-width Aura gradient Download CTA (из палитры обложки) -->
                 <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
@@ -336,7 +336,7 @@
                     app:cardBackgroundColor="#AA181132"
                     app:cardCornerRadius="18dp"
                     app:cardElevation="0dp"
-                    app:strokeColor="#388B5CF6"
+                    app:strokeColor="@color/aura_stroke_subtle"
                     app:strokeWidth="1dp">
 
                     <LinearLayout
@@ -638,7 +638,7 @@
                                 <com.zagruzchik.app.NeonHaloView
                                     android:layout_width="match_parent"
                                     android:layout_height="match_parent"
-                                    android:tag="#8B5CF6" />
+                                    android:tag="#C4B5FD" />
 
                                 <ImageView
                                     android:layout_width="21dp"

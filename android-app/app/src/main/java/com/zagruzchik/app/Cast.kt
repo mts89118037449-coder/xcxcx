@@ -116,7 +116,7 @@ class SoundAuraCastConverter : MediaItemConverter {
 object LocalServer {
     private var server: ServerSocket? = null
     private val files = ConcurrentHashMap<String, Pair<Uri, String>>()
-    private val pool = Executors.newCachedThreadPool()
+    private val pool = AppExecutors.network
     private lateinit var app: Context
 
     @Synchronized

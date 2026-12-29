@@ -213,9 +213,10 @@ object StorageCleaner {
             typeface = ResourcesCompat.getFont(a, R.font.onest_semibold)
             setPadding(a.dp(16), a.dp(14), a.dp(16), a.dp(14))
             background = GradientDrawable().apply {
+                val acc = AuraDesign.accent(a)
                 cornerRadius = a.dp(16).toFloat()
-                setColor(0x288B5CF6)
-                setStroke(a.dp(1), 0x558B5CF6)
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x28))
+                setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x55))
             }
             isClickable = true
             isFocusable = true

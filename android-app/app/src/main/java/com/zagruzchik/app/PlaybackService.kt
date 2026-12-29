@@ -465,14 +465,18 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
         val p = local
-        val playing = p != null && p.playWhenReady && p.isPlaying
-        if (!startInForegroundRequired && playing) {
-            AppLog.add("FGS: уведомление снято с foreground во время игры (fg=${App.isForeground})")
-            if (App.isForeground) {
-                isForegroundRunning = true
-                super.onUpdateNotification(session, true)
-                return
-            }
+        val keepFg = p != null && ForegroundPlaybackPolicy.shouldKeepForeground(
+            isForegroundRunning = isForegroundRunning,
+            isAppForeground = App.isForeground,
+            playWhenReady = p.playWhenReady,
+            playbackState = p.playbackState,
+            mediaItemCount = p.mediaItemCount,
+        )
+        if (!startInForegroundRequired && keepFg) {
+            AppLog.add("FGS: удерживаю foreground на стыке/буферизации (fg=${App.isForeground}, state=${p?.playbackState})")
+            isForegroundRunning = true
+            super.onUpdateNotification(session, true)
+            return
         }
         isForegroundRunning = startInForegroundRequired || runCatching { isPlaybackOngoing() }.getOrDefault(false)
         super.onUpdateNotification(session, startInForegroundRequired)
@@ -637,5 +641,23 @@ class PlaybackService : MediaLibraryService() {
             val audioSource = base.createMediaSource(MediaItem.fromUri(audio))
             return MergingMediaSource(main, audioSource)
         }
+    }
+}
+
+/**
+ * Политика удержания Foreground Service во время воспроизведения и смены треков (HyperOS / Android 17):
+ * не даёт системе снять FGS при переходе через STATE_BUFFERING в фоне.
+ */
+internal object ForegroundPlaybackPolicy {
+    fun shouldKeepForeground(
+        isForegroundRunning: Boolean,
+        isAppForeground: Boolean,
+        playWhenReady: Boolean,
+        playbackState: Int,
+        mediaItemCount: Int,
+    ): Boolean {
+        if (!playWhenReady || mediaItemCount <= 0) return false
+        if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) return false
+        return isAppForeground || isForegroundRunning
     }
 }

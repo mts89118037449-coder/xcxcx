@@ -257,7 +257,7 @@ object HeadCache {
         tails[e.id] = System.currentTimeMillis() to f
         return f
     }
-    private val pool2 = Executors.newCachedThreadPool()
+    private val pool2 = AppExecutors.network
 
     private fun totalOf(url: String, from: Long): Long = withConnection(
         url = url,
@@ -494,5 +494,40 @@ private class AuraDataSource(
             entry = null
             if (started) { started = false; spec?.let { d -> listeners.forEach { it.onTransferEnd(this, d, true) } } }
         }
+    }
+}
+
+/**
+ * Предиктивная политика прогрева кэша: строит компактную очередь предзагрузки
+ * (очередь -> частые недавние -> любимое) с жёстким учётом экономии трафика и батареи.
+ */
+internal object PredictiveCachePolicy {
+    fun selectWarmupCandidates(
+        queueAhead: List<Track>,
+        recent: List<Track>,
+        favorites: List<Track>,
+        isMetered: Boolean,
+        isEco: Boolean,
+        maxCount: Int = 6,
+    ): List<Track> {
+        val cap = when {
+            isEco -> minOf(maxCount, 2)
+            isMetered -> minOf(maxCount, 3)
+            else -> maxCount
+        }.coerceAtLeast(0)
+        if (cap == 0) return emptyList()
+        val seen = HashSet<String>(cap * 2)
+        val out = ArrayList<Track>(cap)
+        for (src in listOf(queueAhead, recent, favorites)) {
+            for (t in src) {
+                if (t.title.isBlank()) continue
+                val key = "${t.title.trim().lowercase()}|${t.artist.trim().lowercase()}"
+                if (seen.add(key)) {
+                    out += t
+                    if (out.size >= cap) return out
+                }
+            }
+        }
+        return out
     }
 }

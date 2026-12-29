@@ -20,6 +20,8 @@ object Taste {
     private const val ARTIST_COOLDOWN_MS = 2 * 3_600_000.0
 
     private lateinit var file: File
+    @Volatile private var loaded = false
+    private val loadLock = Any()
     private val daily = java.util.TreeMap<String, Int>()
     internal fun dayKey(time: Long): String =
         java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date(time))
@@ -29,7 +31,7 @@ object Taste {
     private val exclusions = hashSetOf<String>()
     internal fun exclusionKey(t: Track, version: Boolean) = if (version)
         "v|" + Match.norm(t.artist) + "|" + Match.norm(t.title) else "t|" + Library.key(t)
-    @Synchronized fun hidden(t: Track, version: Boolean) = exclusionKey(t, version) in exclusions
+    @Synchronized fun hidden(t: Track, version: Boolean): Boolean { ensureLoaded(); return exclusionKey(t, version) in exclusions }
     @Synchronized fun toggleHidden(ctx: Context, t: Track, version: Boolean) {
         val k = exclusionKey(t, version)
         if (!exclusions.add(k)) exclusions.remove(k)
@@ -78,10 +80,28 @@ object Taste {
         return 0.5.pow(ageMs.toDouble() / HALF_LIFE_MS)
     }
 
+    /** Асинхронная инициализация без чтения JSON с диска на главном потоке. */
+    fun initAsync(ctx: Context) {
+        file = File(ctx.filesDir, "taste.json")
+        AppExecutors.io.execute { ensureLoaded() }
+    }
+
+    private fun ensureLoaded() {
+        if (loaded || !::file.isInitialized) return
+        synchronized(loadLock) {
+            if (loaded) return
+            val o = runCatching { JSONObject(file.readText()) }.getOrNull()
+            if (o != null) merge(o)
+            loaded = true
+        }
+    }
+
     fun init(ctx: Context) {
         file = File(ctx.filesDir, "taste.json")
-        val o = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return
-        merge(o)
+        loaded = false
+        val o = runCatching { JSONObject(file.readText()) }.getOrNull()
+        if (o != null) merge(o)
+        loaded = true
     }
 
     @Synchronized private fun merge(o: JSONObject) {
@@ -144,6 +164,7 @@ object Taste {
         if (recent) 1.0 else 1.0 / (1.0 + position.coerceAtLeast(0) / 12.0)
 
     @Synchronized fun favoriteArtists(n: Int): List<String> {
+        ensureLoaded()
         val fav = Library.favorites
         favMemo?.let { (size, nn, r) -> if (size == fav.size && nn >= n && System.currentTimeMillis() - memoAt < 60_000) return r.take(n) }
         val w = HashMap<String, Double>()
@@ -189,6 +210,7 @@ object Taste {
     @Synchronized fun finishes(t: Track) = tracks[Library.key(t)]?.finishes ?: 0
 
     @Synchronized fun played(t: Track, finished: Boolean = false) {
+        ensureLoaded()
         val s = tracks.getOrPut(Library.key(t)) { Stat() }
         s.plays++
         if (finished) s.finishes++
@@ -207,12 +229,14 @@ object Taste {
             artistSkips.remove(k)
             artistSkipCounts.remove(k)
             if (sk.isNotEmpty()) artistSkipCounts.remove(sk)
+            CoListeningGraph.recordPlay(t.artist, s.last)
         }
         save()
     }
 
     /** Переключили в первые 30 секунд — минус. */
     @Synchronized fun skipped(t: Track) {
+        ensureLoaded()
         val now = System.currentTimeMillis()
         val s = tracks.getOrPut(Library.key(t)) { Stat() }
         favMemo = null
@@ -255,6 +279,7 @@ object Taste {
 
     /** Исполнитель скрыт пользователем или его стабильно пролистывают — больше не подкидываем в подборки. */
     @Synchronized fun artistDisliked(artist: String): Boolean {
+        ensureLoaded()
         if (artist.isBlank()) return false
         val ak = artistKey(artist)
         val sk = soundKey(artist)
@@ -269,6 +294,7 @@ object Taste {
 
     /** Насколько песня «моя»: прослушивания с затуханием, слот суток, ♥, любимый исполнитель, пропуски и cooldown. */
     @Synchronized fun score(t: Track): Double {
+        ensureLoaded()
         val now = System.currentTimeMillis()
         val s = tracks[Library.key(t)]
         val profile = windows.profile(now)
@@ -366,5 +392,117 @@ object Taste {
             val json = backup().toString()
             runCatching { File(file.path + ".tmp").apply { writeText(json) }.renameTo(file) }
         }
+    }
+}
+
+/**
+ * Граф со-прослушиваний в рамках одной сессии (окно 30 минут), плюс cold-start и анти-усталость.
+ * Работает полностью локально без сброса алгоритма: старые/редкие рёбра вытесняются сами,
+ * а усталость от переслушанных треков автоматически затухает.
+ */
+internal object CoListeningGraph {
+    private const val SESSION_WINDOW_MS = 30L * 60_000L
+    private const val MAX_EDGES = 300
+    private const val MAX_PER_ARTIST_COLD_START = 2
+
+    private val artistSplit = Regex("""\s*(,|&| feat\.? | ft\.? )\s*""", RegexOption.IGNORE_CASE)
+    private val whitespace = Regex("""\s+""")
+    private val edgeWeights = LinkedHashMap<String, Int>()
+    private val degrees = HashMap<String, Int>()
+    private var lastArtist: String = ""
+    private var lastPlayMs: Long = 0L
+
+    private fun normalizeArtist(raw: String): String =
+        raw.split(artistSplit).firstOrNull().orEmpty().trim().replace(whitespace, " ").lowercase(java.util.Locale.ROOT)
+
+    private fun trackKey(t: Track): String =
+        "${t.title.trim().replace(whitespace, " ").lowercase(java.util.Locale.ROOT)}|${normalizeArtist(t.artist)}"
+
+    /** Записывает переход между исполнителями, если между стартами прошло не больше 30 минут. */
+    @Synchronized fun recordPlay(artist: String, nowMs: Long = System.currentTimeMillis()) {
+        val cur = normalizeArtist(artist)
+        if (cur.isEmpty()) return
+        if (lastArtist.isNotEmpty() && lastArtist != cur && nowMs - lastPlayMs in 0L..SESSION_WINDOW_MS) {
+            val (a, b) = if (lastArtist < cur) lastArtist to cur else cur to lastArtist
+            val key = "$a|$b"
+            edgeWeights[key] = (edgeWeights[key] ?: 0) + 1
+            degrees[a] = (degrees[a] ?: 0) + 1
+            degrees[b] = (degrees[b] ?: 0) + 1
+            if (edgeWeights.size > MAX_EDGES) {
+                pruneWeakest()
+            }
+        }
+        lastArtist = cur
+        lastPlayMs = nowMs
+    }
+
+    private fun pruneWeakest() {
+        val weakest = edgeWeights.entries.minByOrNull { it.value } ?: return
+        edgeWeights.remove(weakest.key)
+        val sep = weakest.key.indexOf('|')
+        if (sep > 0) {
+            decrementDegree(weakest.key.substring(0, sep), weakest.value)
+            decrementDegree(weakest.key.substring(sep + 1), weakest.value)
+        }
+    }
+
+    private fun decrementDegree(artist: String, delta: Int) {
+        val next = (degrees[artist] ?: 0) - delta
+        if (next <= 0) degrees.remove(artist) else degrees[artist] = next
+    }
+
+    /** Ближайшие исполнители по косинусно-нормированному весу со-прослушиваний w / sqrt(degA * degB). */
+    @Synchronized fun relatedArtists(seedArtist: String, limit: Int = 5): List<Pair<String, Double>> {
+        val seed = normalizeArtist(seedArtist)
+        if (seed.isEmpty() || limit <= 0) return emptyList()
+        val degSeed = degrees[seed] ?: return emptyList()
+        val result = ArrayList<Pair<String, Double>>()
+        for ((key, weight) in edgeWeights) {
+            val sep = key.indexOf('|')
+            if (sep <= 0) continue
+            val a = key.substring(0, sep)
+            val b = key.substring(sep + 1)
+            val other = when {
+                a == seed -> b
+                b == seed -> a
+                else -> continue
+            }
+            val degOther = degrees[other] ?: continue
+            val norm = weight.toDouble() / kotlin.math.sqrt((degSeed.toLong() * degOther.toLong()).toDouble().coerceAtLeast(1.0))
+            result.add(other to norm)
+        }
+        return result.sortedByDescending { it.second }.take(limit)
+    }
+
+    /** Холодный старт: объединяет библиотеку и чарт без дублей и не более 2 треков на одного артиста. */
+    fun coldStartSeeds(libraryTracks: List<Track>, chartTracks: List<Track>, limit: Int = 8): List<Track> {
+        if (limit <= 0) return emptyList()
+        val seenTracks = HashSet<String>()
+        val artistCounts = HashMap<String, Int>()
+        val seeds = ArrayList<Track>(limit)
+        for (source in listOf(libraryTracks, chartTracks)) {
+            for (t in source) {
+                if (seeds.size >= limit) return seeds
+                val tk = trackKey(t)
+                if (!seenTracks.add(tk)) continue
+                val ak = normalizeArtist(t.artist)
+                val cnt = artistCounts[ak] ?: 0
+                if (ak.isNotEmpty() && cnt >= MAX_PER_ARTIST_COLD_START) continue
+                if (ak.isNotEmpty()) artistCounts[ak] = cnt + 1
+                seeds.add(t)
+            }
+        }
+        return seeds
+    }
+
+    /** Множитель анти-усталости: прижимает переслушанный трек и сам восстанавливается за ~72 часа. */
+    fun fatigueFactor(playsLast24h: Int, hoursSinceLastPlay: Double): Double =
+        1.0 / (1.0 + 0.45 * playsLast24h.coerceAtLeast(0) * kotlin.math.exp(-hoursSinceLastPlay.coerceAtLeast(0.0) / 18.0))
+
+    @Synchronized fun resetForTest() {
+        edgeWeights.clear()
+        degrees.clear()
+        lastArtist = ""
+        lastPlayMs = 0L
     }
 }

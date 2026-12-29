@@ -17,6 +17,7 @@
         android:importantForAccessibility="no" />
 
     <LinearLayout
+        android:id="@+id/mainContentColumn"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
@@ -218,4 +219,15 @@
                 android:minHeight="@dimen/section_nav_height" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- Единая встроенная сцена плеера поверх одной общей спирали (0 перезагрузок Главной). -->
+    <FrameLayout
+        android:id="@+id/playerStageHost"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:focusable="true"
+        android:visibility="gone" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

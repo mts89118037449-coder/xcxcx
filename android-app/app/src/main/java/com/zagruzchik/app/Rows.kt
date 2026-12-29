@@ -34,9 +34,11 @@ object Rows {
         beforePlay: () -> Unit = {},
     ): View {
         val row = LayoutInflater.from(act).inflate(R.layout.item_search, parent, false)
+        // Храним Track на строке для мгновенного точечного обновления (без home.removeAllViews()).
+        row.setTag(R.id.srTitle, t)
         // Песня из каталога (не файл и не конкретная страница) — помечаем: пока строка на экране, готовим её к мгновенному старту.
         if (local == null && pageUrl == null && directUrl == null && !video) row.setTag(R.id.libContent, t)
-        Images.intoTrack(row.findViewById(R.id.srCover), t, R.drawable.ph_cover)
+        Images.intoTrack(row.findViewById(R.id.srCover), t, R.drawable.ph_cover, localUri = local?.uri)
         row.findViewById<TextView>(R.id.srTitle).text = t.title + if (t.explicit) "  🅴" else ""
         row.findViewById<TextView>(R.id.srNumber).apply { isVisible = number != null; text = number?.toString() }
         val d = if (t.durationSec > 0) "%d:%02d".format(t.durationSec / 60, t.durationSec % 60) else null
@@ -194,6 +196,42 @@ object Rows {
         return row
     }
 
+    /** Точечное обновление состояния строки песни (подсветка, EqBars, сердечко) без пересоздания View. */
+    fun updateRowLiveState(act: Activity, row: View) {
+        val t = row.getTag(R.id.srTitle) as? Track ?: return
+        val eq = row.findViewById<EqBarsView?>(R.id.srEq) ?: return
+        val titleView = row.findViewById<TextView?>(R.id.srTitle) ?: return
+        val likedView = row.findViewById<android.widget.ImageView?>(R.id.srLiked)
+        val playingNow = Playback.nowPlayingKey == Library.key(t)
+        if (playingNow) {
+            val acc = AuraDesign.accent(act)
+            row.background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x30),
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x0A),
+                ),
+            ).apply {
+                cornerRadius = act.dp(14).toFloat()
+            }
+            titleView.setTextColor(AuraDesign.readableAccent(act))
+        } else {
+            val out = android.util.TypedValue()
+            if (act.theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)) {
+                row.setBackgroundResource(out.resourceId)
+            } else {
+                row.background = null
+            }
+            titleView.setTextColor(AuraDesign.TEXT_PRIMARY)
+        }
+        eq.isVisible = playingNow
+        eq.playing(playingNow)
+        if (likedView != null) {
+            likedView.imageTintList = android.content.res.ColorStateList.valueOf(AuraDesign.accent(act))
+            likedView.isVisible = Library.isSaved(t)
+        }
+    }
+
     /** Чистая подпись кнопки действия в заголовке секции (без дублирования стрелки «›»). */
     internal fun formatActionLabel(action: String): String {
         val clean = action.trim().trimEnd('›').trim()
@@ -262,6 +300,17 @@ object Rows {
             img.strokeWidth = 0f
         }
         Images.into(img, image, if (round) R.drawable.ph_artist else R.drawable.ph_cover)
+        if (image.isNullOrBlank()) {
+            if (round) {
+                Images.resolveArtistPhoto(title) { pic ->
+                    if (!act.isFinishing && !act.isDestroyed && !pic.isNullOrBlank()) {
+                        Images.into(img, pic, R.drawable.ph_artist)
+                    }
+                }
+            } else {
+                Images.intoTrack(img, Track(title, sub.orEmpty()), R.drawable.ph_cover)
+            }
+        }
         v.findViewById<TextView>(R.id.cardTitle).apply {
             text = title
             textAlignment = if (round) View.TEXT_ALIGNMENT_CENTER else View.TEXT_ALIGNMENT_VIEW_START

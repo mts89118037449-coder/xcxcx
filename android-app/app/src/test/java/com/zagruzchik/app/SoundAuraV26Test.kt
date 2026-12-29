@@ -28,7 +28,8 @@ class SoundAuraV26Test {
     @Test
     fun auroraShaderHasReadabilityClamps() {
         val src = CosmicAuroraHeaderView.AGSL_AURORA_SHADER
-        assertTrue(src.contains("topSafe"))
-        assertTrue(src.contains("leftSafe"))
+        assertTrue(src.contains("titleMask"))
+        assertTrue(src.contains("u_film"))
+        assertFalse(src.contains("leftSafe"))
     }
 }

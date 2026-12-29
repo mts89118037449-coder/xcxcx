@@ -53,7 +53,7 @@ object OpenMusic {
                         Streams.pin(track, if (direct) "direct:$url" else url)
                         dialog.dismiss()
                         Library.addFavorites(listOf(track))
-                        Toast.makeText(activity, "Песня в медиатеке", Toast.LENGTH_SHORT).show()
+                        activity.auraSnack("Песня в медиатеке")
                     }
                 }
             }

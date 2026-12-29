@@ -198,7 +198,7 @@ object TagEditor {
             shapeAppearanceModel = ShapeAppearanceModel.builder()
                 .setAllCornerSizes(a.dp(Ui.RADIUS_M).toFloat())
                 .build()
-            Images.into(this, current.cover, R.drawable.ph_cover)
+            Images.intoTrack(this, current, R.drawable.ph_cover)
         }
         header.addView(previewImg, LinearLayout.LayoutParams(a.dp(54), a.dp(54)))
 
@@ -274,9 +274,10 @@ object TagEditor {
             typeface = fontSemi
             setPadding(a.dp(14), a.dp(11), a.dp(14), a.dp(11))
             background = GradientDrawable().apply {
+                val acc = AuraDesign.accent(a)
                 cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
-                setColor(0x247C3AED)
-                setStroke(a.dp(1), 0x66A03EE0)
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x24))
+                setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x66))
             }
         }
         findCoverBtn.setOnClickListener {

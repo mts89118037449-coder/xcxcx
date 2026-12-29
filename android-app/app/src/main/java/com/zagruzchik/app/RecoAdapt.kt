@@ -35,32 +35,91 @@ object RecoAdapt {
     var switchCount: Int = 0
         private set
 
+    /** Временной слот суток для контекстного бандита (без ручного выбора/сброса). */
+    enum class TimeSlot { MORNING, DAY, EVENING, NIGHT }
+
+    internal fun timeSlotOf(hour: Int): TimeSlot = when (hour) {
+        in 5..11 -> TimeSlot.MORNING
+        in 12..17 -> TimeSlot.DAY
+        in 18..22 -> TimeSlot.EVENING
+        else -> TimeSlot.NIGHT
+    }
+
     // Bandit-память: какая стратегия реально давала дослушивания (0..1, EMA). Живёт между запусками.
     private val strategyScore = HashMap<Strategy, Double>()
+    // Контекстные апостериорные параметры Beta(alpha, beta) по ключу (TimeSlot, Strategy).
+    private val slotAlpha = HashMap<Pair<TimeSlot, Strategy>, Double>()
+    private val slotBeta = HashMap<Pair<TimeSlot, Strategy>, Double>()
     private var prefs: android.content.SharedPreferences? = null
 
     fun init(ctx: Context) {
         prefs = ctx.getSharedPreferences("reco_adapt", Context.MODE_PRIVATE)
         val p = prefs ?: return
         strategy = runCatching { Strategy.valueOf(p.getString("strategy", "") ?: "") }.getOrDefault(Strategy.BALANCED)
-        for (s in Strategy.entries) strategyScore[s] = p.getFloat("score_${s.name}", 0.5f).toDouble()
+        for (s in Strategy.entries) {
+            strategyScore[s] = p.getFloat("score_${s.name}", 0.5f).toDouble()
+            for (slot in TimeSlot.entries) {
+                val key = slot to s
+                slotAlpha[key] = p.getFloat("a_${slot.name}_${s.name}", 1.0f).toDouble().coerceAtLeast(1.0)
+                slotBeta[key] = p.getFloat("b_${slot.name}_${s.name}", 1.0f).toDouble().coerceAtLeast(1.0)
+            }
+        }
         switchCount = p.getInt("switches", 0)
     }
 
     private fun save() {
         val p = prefs ?: return
         val e = p.edit().putString("strategy", strategy.name).putInt("switches", switchCount)
-        for (s in Strategy.entries) e.putFloat("score_${s.name}", (strategyScore[s] ?: 0.5).toFloat())
+        for (s in Strategy.entries) {
+            e.putFloat("score_${s.name}", (strategyScore[s] ?: 0.5).toFloat())
+            for (slot in TimeSlot.entries) {
+                val key = slot to s
+                e.putFloat("a_${slot.name}_${s.name}", (slotAlpha[key] ?: 1.0).toFloat())
+                e.putFloat("b_${slot.name}_${s.name}", (slotBeta[key] ?: 1.0).toFloat())
+            }
+        }
         e.apply()
     }
 
     /** Только для юнит-тестов: чистое состояние без диска. */
     internal fun resetForTest() {
         strategy = Strategy.BALANCED; skipStreak = 0.0; switchCount = 0
-        strategyScore.clear(); prefs = null
+        strategyScore.clear(); slotAlpha.clear(); slotBeta.clear(); prefs = null
     }
 
     internal fun scoreOf(s: Strategy): Double = strategyScore[s] ?: 0.5
+
+    internal fun recordSlotOutcome(slot: TimeSlot, s: Strategy, rewardWeight: Double) {
+        val key = slot to s
+        if (rewardWeight >= 0.0) {
+            slotAlpha[key] = (slotAlpha[key] ?: 1.0) + rewardWeight.coerceIn(0.05, 1.5)
+        } else {
+            slotBeta[key] = (slotBeta[key] ?: 1.0) + (-rewardWeight).coerceIn(0.05, 1.5)
+        }
+    }
+
+    /** Оценка UCB1 по контексту времени суток (баланс использования и исследования). */
+    internal fun ucbScore(slot: TimeSlot, s: Strategy): Double {
+        val a = slotAlpha[slot to s] ?: 1.0
+        val b = slotBeta[slot to s] ?: 1.0
+        val mean = a / (a + b)
+        val pulls = (a + b - 2.0).coerceAtLeast(0.0)
+        val total = Strategy.entries.sumOf { st ->
+            val sa = slotAlpha[slot to st] ?: 1.0
+            val sb = slotBeta[slot to st] ?: 1.0
+            (sa + sb - 2.0).coerceAtLeast(0.0)
+        }
+        return mean + 0.30 * kotlin.math.sqrt(kotlin.math.ln(total + 2.0) / (pulls + 1.0))
+    }
+
+    /** Выбор следующей стратегии по контекстному бандиту (UCB1 + глобальный EMA + бонус проверенного). */
+    internal fun selectContextualStrategy(slot: TimeSlot, exclude: Strategy): Strategy =
+        Strategy.entries
+            .filter { it != exclude }
+            .maxByOrNull { st ->
+                val tieFav = if (st == Strategy.FAVORITES) 0.05 else 0.0
+                0.55 * ucbScore(slot, st) + 0.45 * scoreOf(st) + tieFav
+            } ?: Strategy.FAVORITES
 
     /**
      * Вес сигнала со знаком: минус — скип, плюс — зашло.
@@ -93,6 +152,8 @@ object RecoAdapt {
     @Synchronized
     fun onSignal(listenedMs: Long, durationMs: Long, skipped: Boolean, finished: Boolean = false, liked: Boolean = false): Boolean {
         val w = signalWeight(listenedMs, durationMs, skipped, finished, liked)
+        val slot = timeSlotOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+        recordSlotOutcome(slot, strategy, w)
         if (w >= 0) {
             // Зашло: серия скипов тает, текущая стратегия получает награду в bandit-память.
             skipStreak = maxOf(0.0, skipStreak - (0.6 + w))
@@ -104,12 +165,9 @@ object RecoAdapt {
         skipStreak += -w
         // Порог 2.0: два уверенных скипа, или три средних, или восемь перелистываний.
         if (skipStreak < 2.0) return false
-        // Рекомендации плохие: текущая стратегия штрафуется и уступаем место лучшей из остальных.
+        // Рекомендации плохие: текущая стратегия штрафуется и уступаем место лучшей из остальных по контекстному бандиту.
         strategyScore[strategy] = scoreOf(strategy) * 0.65
-        strategy = Strategy.entries
-            .filter { it != strategy }
-            .maxByOrNull { scoreOf(it) + if (it == Strategy.FAVORITES) 0.05 else 0.0 } // при равенстве — проверенное
-            ?: Strategy.FAVORITES
+        strategy = selectContextualStrategy(slot, exclude = strategy)
         switchCount++
         // Гистерезис: не обнуляем серию полностью, чтобы повторная неудача переключала быстрее,
         // но и не дёргались от одного следующего скипа.

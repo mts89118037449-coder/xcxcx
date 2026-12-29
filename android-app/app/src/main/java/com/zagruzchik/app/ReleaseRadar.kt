@@ -837,7 +837,7 @@ object ReleaseRadar {
                             o.setRoundRect(0, 0, v.width, v.height, a.dp(10).toFloat())
                         }
                     }
-                    Images.into(this, item.cover, R.drawable.ph_cover)
+                    Images.intoTrack(this, Track(item.title, item.artist, cover = item.cover), R.drawable.ph_cover)
                 }, LinearLayout.LayoutParams(a.dp(50), a.dp(50)))
 
                 val col = LinearLayout(a).apply {

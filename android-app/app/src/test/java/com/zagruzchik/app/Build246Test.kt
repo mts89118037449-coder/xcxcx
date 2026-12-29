@@ -183,14 +183,16 @@ class Build246Test {
     fun outputParamsLogic() {
         val speaker = SoundRestore.paramsFor(SoundRestore.Mode.AUTO, SoundRestore.Output.SPEAKER, false, false)
         val wired = SoundRestore.paramsFor(SoundRestore.Mode.AUTO, SoundRestore.Output.WIRED_HEADPHONES, false, false)
+        val wiredMax = SoundRestore.paramsFor(SoundRestore.Mode.MAX, SoundRestore.Output.WIRED_HEADPHONES, false, false)
         val btPhones = SoundRestore.paramsFor(SoundRestore.Mode.AUTO, SoundRestore.Output.BLUETOOTH, false, false)
         val btSpeaker = SoundRestore.paramsFor(SoundRestore.Mode.AUTO, SoundRestore.Output.BLUETOOTH, true, false)
         val eco = SoundRestore.paramsFor(SoundRestore.Mode.MAX, SoundRestore.Output.WIRED_HEADPHONES, false, true)
         println("246 params: speaker cf=${speaker.crossfeed} wired cf=${wired.crossfeed} " +
             "bt ceil=${btPhones.topCeilingHz} btSpeaker cf=${btSpeaker.crossfeed} eco strength=${eco.strength}")
         assertEquals(0f, speaker.crossfeed)
-        assertTrue(wired.crossfeed > 0f && wired.topCeilingHz == 20000.0)
-        assertTrue(btPhones.crossfeed > 0f && btPhones.topCeilingHz == 13000.0)
+        assertTrue(wired.crossfeed == 0f && wired.topCeilingHz == 20000.0)
+        assertTrue(wiredMax.crossfeed > 0f)
+        assertTrue(btPhones.crossfeed == 0f && btPhones.topCeilingHz == 17500.0)
         assertEquals(0f, btSpeaker.crossfeed)
         assertEquals(0.75f, eco.strength)  // Максимум 1.5, эко урезает вдвое
         assertTrue(SoundRestore.looksLikeSpeaker("JBL Flip 6"))

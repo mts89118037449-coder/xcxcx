@@ -195,8 +195,9 @@ object RingtoneMaker {
             view.background = GradientDrawable().apply {
                 cornerRadius = a.dp(radiusDp).toFloat()
                 if (active) {
-                    setColor(0x3C8B5CF6)
-                    setStroke(a.dp(1), 0xCC9D7AFF.toInt())
+                    val acc = AuraDesign.accent(a)
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x3C))
+                    setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.readableAccent(a), 0xCC))
                 } else {
                     setColor(0x14FFFFFF)
                     setStroke(a.dp(1), 0x20FFFFFF)
@@ -289,9 +290,10 @@ object RingtoneMaker {
             gravity = Gravity.CENTER
             setPadding(a.dp(16), a.dp(9), a.dp(16), a.dp(9))
             background = GradientDrawable().apply {
+                val acc = AuraDesign.accent(a)
                 cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                setColor(0x4C8B5CF6)
-                setStroke(a.dp(1), 0xCC9D7AFF.toInt())
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(acc, 0x4C))
+                setStroke(a.dp(1), androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.readableAccent(a), 0xCC))
             }
         }
         previewRow.addView(rangeTexts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -931,14 +933,16 @@ private class RingtoneWaveView(ctx: Context, seed: Int) : View(ctx) {
 
     private val dimBarPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x2EFFFFFF }
     private val activeBarPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val windowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x248B5CF6 }
+    private val windowFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(ctx), 0x24)
+    }
     private val windowBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = 0xAA9D7AFF.toInt()
+        color = androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.readableAccent(ctx), 0xAA)
         strokeWidth = 1.5f * ctx.resources.displayMetrics.density
     }
     private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-    private val handleGripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Aura.VIOLET }
+    private val handleGripPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AuraDesign.accent(ctx) }
     private val playheadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         strokeWidth = 2.2f * ctx.resources.displayMetrics.density

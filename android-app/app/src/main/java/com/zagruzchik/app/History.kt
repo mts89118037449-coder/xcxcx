@@ -19,6 +19,8 @@ object History {
     )
 
     private lateinit var file: File
+    @Volatile private var loaded = false
+    private val loadLock = Any()
     private val list = mutableListOf<Entry>()
     private val revision = java.util.concurrent.atomic.AtomicLong()
     val version: Long get() = revision.get()
@@ -26,13 +28,49 @@ object History {
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "history-io") }
     private const val MAX = 200
 
+    /** Асинхронная инициализация без дискового I/O на главном потоке. */
+    fun initAsync(ctx: Context) {
+        file = File(ctx.filesDir, "history.json")
+        AppExecutors.io.execute { ensureLoaded() }
+    }
+
+    private fun ensureLoaded() {
+        if (loaded || !::file.isInitialized) return
+        val loadedList = synchronized(loadLock) {
+            if (loaded) return@synchronized null
+            val arr = runCatching { JSONArray(file.readText()) }.getOrNull()
+            val out = ArrayList<Entry>(arr?.length() ?: 0)
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    out += Entry(
+                        Track(o.getString("title"), o.optString("artist"), cover = o.optString("cover").ifEmpty { null }),
+                        runCatching { Kind.valueOf(o.getString("kind")) }.getOrDefault(Kind.MUSIC),
+                        o.optString("page").ifEmpty { null }, o.optString("source").ifEmpty { null },
+                        o.optString("localUri").takeIf { it.isNotEmpty() }?.let { SavedFile(it, o.optString("localName"), o.optString("localMime")) },
+                        o.optLong("time"),
+                    )
+                }
+            }
+            loaded = true
+            out
+        } ?: return
+        synchronized(list) {
+            list.clear()
+            list.addAll(loadedList)
+        }
+        revision.incrementAndGet()
+        android.os.Handler(android.os.Looper.getMainLooper()).post { listeners.forEach { it() } }
+    }
+
     fun init(ctx: Context) {
         file = File(ctx.filesDir, "history.json")
-        val arr = runCatching { JSONArray(file.readText()) }.getOrNull() ?: return
-        val loaded = ArrayList<Entry>(arr.length())
+        loaded = false
+        val arr = runCatching { JSONArray(file.readText()) }.getOrNull() ?: run { loaded = true; return }
+        val loadedList = ArrayList<Entry>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            loaded += Entry(
+            loadedList += Entry(
                 Track(o.getString("title"), o.optString("artist"), cover = o.optString("cover").ifEmpty { null }),
                 runCatching { Kind.valueOf(o.getString("kind")) }.getOrDefault(Kind.MUSIC),
                 o.optString("page").ifEmpty { null }, o.optString("source").ifEmpty { null },
@@ -40,12 +78,14 @@ object History {
                 o.optLong("time"),
             )
         }
-        synchronized(list) { list.clear(); list.addAll(loaded) }
+        synchronized(list) { list.clear(); list.addAll(loadedList) }
+        loaded = true
     }
 
-    val all: List<Entry> get() = synchronized(list) { list.toList() }
+    val all: List<Entry> get() { ensureLoaded(); return synchronized(list) { list.toList() } }
 
     fun add(e: Entry) {
+        ensureLoaded()
         val k = Library.key(e.track)
         val snapshot = synchronized(list) {
             list.removeAll { Library.key(it.track) == k && it.kind == e.kind }

@@ -299,7 +299,7 @@ object MusicRecognizer {
             setPadding(a.dp(20), a.dp(14), a.dp(20), a.dp(14))
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0xFF7C3AED.toInt(), Ui.PINK),
+                intArrayOf(AuraDesign.accent(a), AuraDesign.accent2(a)),
             ).apply {
                 cornerRadius = a.dp(22).toFloat()
             }
@@ -389,8 +389,8 @@ object MusicRecognizer {
                 setPadding(a.dp(12), a.dp(12), a.dp(16), a.dp(12))
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(Ui.RADIUS_L).toFloat()
-                    setColor(0xCC120E21.toInt())
-                    setStroke(a.dp(1).coerceAtLeast(1), 0x338B5CF6)
+                    setColor(AuraDesign.SURFACE_GLASS)
+                    setStroke(a.dp(1).coerceAtLeast(1), androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(a), 0x40))
                 }
             }
 
@@ -401,8 +401,8 @@ object MusicRecognizer {
                     gradientType = GradientDrawable.RADIAL_GRADIENT
                     gradientRadius = a.dp(44).toFloat()
                     colors = intArrayOf(
-                        0x668B5CF6,
-                        0x33FF4D94,
+                        androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(a), 0x66),
+                        androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent2(a), 0x33),
                         Color.TRANSPARENT,
                     )
                 }
@@ -411,7 +411,7 @@ object MusicRecognizer {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = GradientDrawable().apply {
                     cornerRadius = a.dp(Ui.RADIUS_M).toFloat()
-                    setColor(0x288B5CF6)
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(AuraDesign.accent(a), 0x28))
                 }
                 clipToOutline = true
                 outlineProvider = object : android.view.ViewOutlineProvider() {

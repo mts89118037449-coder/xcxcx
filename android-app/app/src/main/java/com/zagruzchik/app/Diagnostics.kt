@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * Результат пишется в журнал ([AppLog]) — по нему видно, что именно не работает, без догадок.
  */
 object Diagnostics {
-    private val pool = Executors.newCachedThreadPool()
+    private val pool = AppExecutors.network
     private val SONGS = listOf(Track("Стилево", "Макс Корж", 110), Track("Numb", "Linkin Park", 185))
 
     fun run(ctx: Context, line: (String) -> Unit) {

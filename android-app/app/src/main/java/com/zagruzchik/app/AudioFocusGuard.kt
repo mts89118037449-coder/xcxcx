@@ -124,6 +124,22 @@ internal object AudioFocusPolicy {
         otherActiveAudioCount: Int,
         elapsedSinceDuckMs: Long,
     ): Boolean = state.ducked && otherActiveAudioCount <= 0 && elapsedSinceDuckMs >= IDLE_DUCK_RESTORE_MS
+
+    /**
+     * Фильтр конкурирующих аудиопотоков: системные клики UI/клавиатуры (`USAGE_ASSISTANCE_SONIFICATION`)
+     * и неизвестные служебные звуки не должны мешать автовосстановлению громкости из ducking.
+     */
+    fun isBlockingAudioUsage(usage: Int): Boolean = when (usage) {
+        SysAudioAttributes.USAGE_MEDIA,
+        SysAudioAttributes.USAGE_VOICE_COMMUNICATION,
+        SysAudioAttributes.USAGE_ALARM,
+        SysAudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+        SysAudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
+        SysAudioAttributes.USAGE_ASSISTANT,
+        SysAudioAttributes.USAGE_GAME,
+        SysAudioAttributes.USAGE_NOTIFICATION -> true
+        else -> false
+    }
 }
 
 /**
@@ -241,7 +257,8 @@ class AudioFocusGuard(
             override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
                 if (released || !state.ducked) return
                 val selfCount = if (player.isPlaying) 1 else 0
-                val otherActive = (configs.size - selfCount).coerceAtLeast(0)
+                val blockingCount = configs.count { AudioFocusPolicy.isBlockingAudioUsage(it.audioAttributes.usage) }
+                val otherActive = (blockingCount - selfCount).coerceAtLeast(0)
                 main.removeCallbacks(idleDuckRestoreTask)
                 if (otherActive <= 0) {
                     main.postDelayed(idleDuckRestoreTask, AudioFocusPolicy.IDLE_DUCK_RESTORE_MS)
@@ -361,7 +378,9 @@ class AudioFocusGuard(
         val manager = am ?: return 0
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return 0
         return runCatching {
-            val total = manager.activePlaybackConfigurations.size
+            val total = manager.activePlaybackConfigurations.count {
+                AudioFocusPolicy.isBlockingAudioUsage(it.audioAttributes.usage)
+            }
             val selfCount = if (player.isPlaying) 1 else 0
             (total - selfCount).coerceAtLeast(0)
         }.getOrDefault(0)

@@ -51,10 +51,11 @@
 
     <application
         android:name=".App"
+        android:allowBackup="false"
         android:banner="@drawable/tv_banner"
         android:icon="@mipmap/ic_launcher"
         android:label="SoundAura"
-        tools:replace="android:label"
+        tools:replace="android:label,android:allowBackup"
         android:extractNativeLibs="true"
         android:networkSecurityConfig="@xml/network_security"
         android:theme="@style/AppTheme">

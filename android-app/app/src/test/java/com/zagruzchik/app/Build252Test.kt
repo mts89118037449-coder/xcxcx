@@ -12,8 +12,8 @@ class Build252Test {
     @Test fun homeSpiralOutweighsSmoke() {
         // Build 253 перекрутила баланс ещё сильнее: дым чуть-чуть, спираль главная
         // и на главной, и в плеере (подробности — Build253Test).
-        assertTrue(shader.contains("mix(0.01, 0.016, u_player_mode)")) // build 254: дым почти до минимума
-        assertTrue(shader.contains("mix(1.08, 0.95, u_player_mode)"))
+        assertTrue(shader.contains("mix(0.005, 0.010, u_player_mode)")) // build 268: дым сведён к следу, главная — спираль
+        assertTrue(shader.contains("mix(1.04, 0.92, u_player_mode)"))
     }
 
     @Test fun readabilityVeilRemovedOnHome() {

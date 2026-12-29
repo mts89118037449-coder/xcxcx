@@ -96,11 +96,19 @@ object SoundRestore {
         bypassSoftCeil: Boolean,
         hiResBt: Boolean = false,
         lavaActive: Boolean = false,
+        sourceKbps: Int = 0,
+        isLossless: Boolean = false,
     ): SoundRestoreDsp.Params {
         val baseStrength = (if (mode == Mode.MAX) 1.5f else 0.85f) * (if (eco) 0.5f else 1f)
-        // Если LavaSR активно достраивает ВЧ, в режиме «Авто» слегка приглушаем SoundRestore,
-        // чтобы не накладывать двойную яркость и сибилянты поверх нейросети.
-        val strength = if (lavaActive && mode == Mode.AUTO) baseStrength * 0.55f else baseStrength
+        // Адаптивная сила под реальное качество источника: lossless почти не трогаем, 320 kbps смягчаем.
+        val qualityFactor = when {
+            isLossless -> 0.35f
+            sourceKbps >= 320 -> 0.75f
+            sourceKbps in 1..192 -> 1.0f
+            else -> 1.0f
+        }
+        val lavaFactor = if (lavaActive && mode == Mode.AUTO) 0.55f else 1f
+        val strength = baseStrength * qualityFactor * lavaFactor
         val headphones = output == Output.WIRED_HEADPHONES ||
             (output == Output.BLUETOOTH && !btSpeaker)
         return SoundRestoreDsp.Params(
@@ -167,6 +175,8 @@ class SoundRestoreProcessor(private val ctx: Context) : BaseAudioProcessor() {
             SoundRestore.mode, output, name.startsWith("speaker:"), eco,
             bypassSoftCeil = isFloat, hiResBt = hiResBt,
             lavaActive = LiveUpscale.isActivelyUpscaling,
+            sourceKbps = SoundDesk.measuredKbps ?: 0,
+            isLossless = LiveUpscale.isCurrentSourceLossless,
         )
         // Отпечаток текущего трека из скрытых тегов (BeatSink -> Tags), если уже слушали.
         engine.portrait = Playback.nowPlayingKey?.let { key ->

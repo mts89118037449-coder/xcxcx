@@ -14,10 +14,42 @@ import kotlin.math.ln
  * (их бывает 5, 6 или 10 — с разными частотами), поэтому пресеты звучат одинаково на любом устройстве.
  */
 object AudioFx {
-    /** Опорные частоты кривой, Гц. */
+    /** Опорные частоты кривой, Гц (5-полосный режим по умолчанию). */
     val FREQS = floatArrayOf(60f, 230f, 910f, 3600f, 14000f)
     val LABELS = listOf("60 Гц", "230 Гц", "910 Гц", "3,6 кГц", "14 кГц")
+    /** Октавные частоты расширенного 10-полосного режима, Гц. */
+    val FREQS_10 = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+    val LABELS_10 = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
     const val MAX_DB = 12f
+
+    /** Интерполирует кривую эквалайзера между наборами частот (например, 5 ↔ 10 полос) по шкале ln(Hz). */
+    internal fun resampleGains(srcGains: FloatArray, srcFreqs: FloatArray, dstFreqs: FloatArray): FloatArray {
+        if (srcGains.isEmpty() || srcFreqs.isEmpty() || dstFreqs.isEmpty()) return FloatArray(dstFreqs.size)
+        val n = minOf(srcGains.size, srcFreqs.size)
+        return FloatArray(dstFreqs.size) { j ->
+            val x = ln(dstFreqs[j].coerceAtLeast(1f))
+            val firstX = ln(srcFreqs[0].coerceAtLeast(1f))
+            val lastX = ln(srcFreqs[n - 1].coerceAtLeast(1f))
+            val db = when {
+                x <= firstX -> srcGains[0]
+                x >= lastX -> srcGains[n - 1]
+                else -> {
+                    var res = srcGains[n - 1]
+                    for (i in 1 until n) {
+                        val rx = ln(srcFreqs[i].coerceAtLeast(1f))
+                        if (x <= rx) {
+                            val lx = ln(srcFreqs[i - 1].coerceAtLeast(1f))
+                            val t = if (rx > lx) (x - lx) / (rx - lx) else 0f
+                            res = srcGains[i - 1] + (srcGains[i] - srcGains[i - 1]) * t
+                            break
+                        }
+                    }
+                    res
+                }
+            }
+            db.coerceIn(-MAX_DB, MAX_DB)
+        }
+    }
 
     class Preset(val name: String, val gains: FloatArray, val bass: Int, val virt: Int)
 
@@ -87,23 +119,36 @@ object AudioFx {
         val device = currentOutputDevice(ctx)
         val p = prefs(ctx)
         p.edit().putString("fx_dev_$device",preset(ctx))
+            .putBoolean("fx_10_$device", bandMode10(ctx))
             .putString("curve_$device",gains(ctx).joinToString(","))
+            .putString("curve10_$device",gains10(ctx).joinToString(","))
             .putInt("bass_$device",bass(ctx)).putInt("virt_$device",virt(ctx)).apply()
     }
 
     private fun restoreDeviceProfile(ctx: Context) {
         val dev = currentOutputDevice(ctx)
-        val saved = prefs(ctx).getString("fx_dev_$dev", null) ?: return
         val pref = prefs(ctx)
+        val saved = pref.getString("fx_dev_$dev", null) ?: return
+        val saved10 = pref.getBoolean("fx_10_$dev", false)
         if (saved == CUSTOM) {
-            val curve = pref.getString("curve_$dev",null) ?: return
-            pref.edit().putString("fx_gains",curve).putString("fx_preset",CUSTOM)
-                .putInt("fx_bass",pref.getInt("bass_$dev",0)).putInt("fx_virt",pref.getInt("virt_$dev",0)).apply()
+            val curve = pref.getString("curve_$dev", null) ?: return
+            val edit = pref.edit()
+                .putString("fx_gains", curve)
+                .putBoolean("fx_mode10", saved10)
+                .putString("fx_preset", CUSTOM)
+                .putInt("fx_bass", pref.getInt("bass_$dev", 0))
+                .putInt("fx_virt", pref.getInt("virt_$dev", 0))
+            pref.getString("curve10_$dev", null)?.let { edit.putString("fx_gains10", it) }
+            edit.apply()
             return
         }
         val p = PRESETS.firstOrNull { it.name == saved } ?: return
-        if (preset(ctx) != p.name) {
-            prefs(ctx).edit().putString("fx_gains", p.gains.joinToString(",")).putInt("fx_bass", p.bass)
+        if (preset(ctx) != p.name || bandMode10(ctx) != saved10) {
+            val g10 = resampleGains(p.gains, FREQS, FREQS_10)
+            pref.edit().putString("fx_gains", p.gains.joinToString(","))
+                .putString("fx_gains10", g10.joinToString(","))
+                .putBoolean("fx_mode10", saved10)
+                .putInt("fx_bass", p.bass)
                 .putInt("fx_virt", p.virt).putString("fx_preset", p.name).putBoolean("fx_on", true).apply()
             AppLog.add("ЭКВАЛАЙЗЕР: автопрофиль «${p.name}» для $dev")
         }
@@ -118,6 +163,22 @@ object AudioFx {
     fun gains(ctx: Context): FloatArray =
         prefs(ctx).getString("fx_gains", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 5 }?.toFloatArray()
             ?: (PRESETS.firstOrNull { it.name == preset(ctx) } ?: PRESETS.first { it.name == "Обычный" }).gains.copyOf()
+    fun bandMode10(ctx: Context): Boolean = prefs(ctx).getBoolean("fx_mode10", false)
+    fun setBandMode10(ctx: Context, enable10: Boolean) {
+        if (bandMode10(ctx) == enable10) return
+        val p = prefs(ctx)
+        val edit = p.edit().putBoolean("fx_mode10", enable10)
+        if (enable10) {
+            edit.putString("fx_gains10", resampleGains(gains(ctx), FREQS, FREQS_10).joinToString(","))
+        } else {
+            edit.putString("fx_gains", resampleGains(gains10(ctx), FREQS_10, FREQS).joinToString(","))
+        }
+        edit.apply()
+        saveManual(ctx)
+    }
+    fun gains10(ctx: Context): FloatArray =
+        prefs(ctx).getString("fx_gains10", null)?.split(',')?.mapNotNull { it.toFloatOrNull() }?.takeIf { it.size == 10 }?.toFloatArray()
+            ?: resampleGains(gains(ctx), FREQS, FREQS_10)
     fun protectPeaks(ctx: Context) = prefs(ctx).getBoolean("fx_protect_peaks", true)
     fun setProtectPeaks(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_protect_peaks", on).apply()
 
@@ -148,7 +209,18 @@ object AudioFx {
 
     fun setEnabled(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("fx_on", on).apply()
     fun setGains(ctx: Context, g: FloatArray, presetName: String = CUSTOM) {
-        prefs(ctx).edit().putString("fx_gains", g.joinToString(",")).putString("fx_preset", presetName).apply()
+        val g10 = resampleGains(g, FREQS, FREQS_10)
+        prefs(ctx).edit().putString("fx_gains", g.joinToString(","))
+            .putString("fx_gains10", g10.joinToString(","))
+            .putString("fx_preset", presetName).apply()
+        saveManual(ctx)
+    }
+    fun setGains10(ctx: Context, g: FloatArray, presetName: String = CUSTOM) {
+        val clamped = FloatArray(10) { i -> g.getOrElse(i) { 0f }.coerceIn(-MAX_DB, MAX_DB) }
+        val g5 = resampleGains(clamped, FREQS_10, FREQS)
+        prefs(ctx).edit().putString("fx_gains10", clamped.joinToString(","))
+            .putString("fx_gains", g5.joinToString(","))
+            .putString("fx_preset", presetName).apply()
         saveManual(ctx)
     }
     fun setBass(ctx: Context, v: Int) {
@@ -161,7 +233,10 @@ object AudioFx {
     }
 
     fun applyPreset(ctx: Context, p: Preset) {
-        prefs(ctx).edit().putString("fx_gains", p.gains.joinToString(",")).putInt("fx_bass", p.bass).putInt("fx_virt", p.virt)
+        val g10 = resampleGains(p.gains, FREQS, FREQS_10)
+        prefs(ctx).edit().putString("fx_gains", p.gains.joinToString(","))
+            .putString("fx_gains10", g10.joinToString(","))
+            .putInt("fx_bass", p.bass).putInt("fx_virt", p.virt)
             .putString("fx_preset", p.name).putBoolean("fx_on", true).apply()
         saveDeviceProfile(ctx, p.name)
     }
@@ -291,7 +366,7 @@ object AudioFx {
     @Synchronized fun apply(ctx: Context) {
         val bypass = bypass(ctx)
         val on = !bypass && enabled(ctx)
-        val gNow = gains(ctx)
+        val gNow = if (bandMode10(ctx)) gains10(ctx) else gains(ctx)
         val bassNow = bass(ctx)
         val virtNow = virt(ctx)
         val protectNow = protectPeaks(ctx)
