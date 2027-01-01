@@ -52,20 +52,34 @@ public class RenderHarness {
         meta.verbs[0]=true; meta.verbs[3]=true; meta.lastDeathWagon=14;
         Game g=new Game(meta,7);
         shot(g,dir+"/01-menu.png");
+        g.state=Game.HELP; shot(g,dir+"/02-help.png");
+        g.state=Game.JOURNAL; shot(g,dir+"/03-journal.png");
         g.startRun(); g.scenario=2;
-        shot(g,dir+"/02-intro.png");
-        g.state=Game.PLAY; g.enterWagon(g.wagon); g.bannerT=0; g.msgT=0;
+        shot(g,dir+"/04-intro.png");
+        g.state=Game.PLAY; g.enterWagon(g.wagon); g.bannerT=0; g.msgT=0; g.transitionT=0;
+        g.px=420; g.displayPx=420; // герой у двери купе 2
+        shot(g,dir+"/05-corridor.png");
         g.cur().enemies.add(new Game.Enemy(-1,g.px+260,50,0,10));
         g.mWagon=g.wagon; g.mLoc=-1; g.mX=g.px+430; g.bannerT=0; g.msgT=0;
-        shot(g,dir+"/03-corridor.png");
-        g.comp=1; g.px=500; g.hidden=true;
-        g.mWagon=g.wagon; g.mLoc=1; g.mX=640;
-        shot(g,dir+"/04-compartment-hide.png");
-        g.hidden=false; g.triggerEvent();
-        shot(g,dir+"/05-event.png");
-        g.state=Game.PLAY; g.wagon=1; g.locomotive();
-        shot(g,dir+"/06-locomotive.png");
+        Game.Enemy foe=g.cur().enemies.get(g.cur().enemies.size()-1);
+        foe.flashT=0.25f; foe.staggerT=0.3f; g.attackT=0.2f; g.facing=1;
+        g.floatText(foe.x,235,"-18",0xFFFFD94D);
+        shot(g,dir+"/06-combat.png");
+        g.attackT=0; g.comp=1; g.px=500; g.displayPx=500; g.hidden=false;
+        g.mWagon=g.wagon+3; g.cur().loot.add(new Game.Loot(1,430,"key"));
+        shot(g,dir+"/07-compartment.png");
+        g.hidden=true; g.mWagon=g.wagon; g.mLoc=1; g.mX=640;
+        shot(g,dir+"/08-hide.png");
+        g.hidden=false; g.flashlight=false; g.battery=0; g.mWagon=g.wagon+3;
+        shot(g,dir+"/09-dark.png");
+        g.flashlight=true; g.battery=70; g.triggerEvent(); g.eventT=0;
+        shot(g,dir+"/10-event.png");
+        g.state=Game.PLAY; g.comp=-1; g.wagon=1; g.locomotive(); g.eventT=0;
+        shot(g,dir+"/11-locomotive.png");
         g.chooseEvent(0);
-        shot(g,dir+"/07-end.png");
+        shot(g,dir+"/12-end-win.png");
+        Game g2=new Game(new Game.Meta(),3); g2.startRun(); g2.state=Game.PLAY;
+        g2.die("Контролёр нашёл тебя в купе.");
+        shot(g2,dir+"/13-end-death.png");
     }
 }

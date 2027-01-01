@@ -28,6 +28,10 @@ public class MainActivity extends Activity {
         if(id==null)return;
         switch(id){
             case "start": game.startRun(); break;
+            case "continue": if(game.hasActiveRun) game.state=Game.PLAY; break;
+            case "help": game.state=Game.HELP; break;
+            case "back": game.state=Game.MENU; break;
+            case "pause": game.state=Game.MENU; break;
             case "go": game.state=Game.PLAY; game.enterWagon(game.wagon); break;
             case "keepsake": cycleKeepsake(); break;
             case "menu": game.state=Game.MENU; break;
@@ -40,7 +44,7 @@ public class MainActivity extends Activity {
             case "listen": game.listen(); break;
             case "lock": game.lockDoor(); break;
             case "barricade": game.barricade(); break;
-            case "journal": game.msg("Билет из пяти обрывков: ветеран ✦"+game.meta.truth[0]+" · жена ✦"+game.meta.truth[1]+" · дочь ✦"+game.meta.truth[2]+" · машинист ✦"+game.meta.truth[3]+" · труп ✦"+game.meta.truth[4]); break;
+            case "journal": if(game.state==Game.MENU){ game.state=Game.JOURNAL; break; } game.msg("Билет из пяти обрывков: ветеран ✦"+game.meta.truth[0]+" · жена ✦"+game.meta.truth[1]+" · дочь ✦"+game.meta.truth[2]+" · машинист ✦"+game.meta.truth[3]+" · труп ✦"+game.meta.truth[4]); break;
             case "food": game.useFood(); break;
             case "med": game.useMed(); break;
             case "ev0": game.chooseEvent(0); break;
@@ -101,6 +105,7 @@ public class MainActivity extends Activity {
             if("left".equals(pressed))game.move(-1,dt);
             if("right".equals(pressed))game.move(1,dt);
             game.tick(dt);
+            if(game.vibrateMs>0){ vibrate(game.vibrateMs); game.vibrateMs=0; }
             float scale=Math.min(getWidth()/(float)Render.W,getHeight()/(float)Render.H);
             float ox=(getWidth()-Render.W*scale)/2, oy=(getHeight()-Render.H*scale)/2;
             cv.drawColor(0xFF05070A);
@@ -145,23 +150,39 @@ public class MainActivity extends Activity {
                 float gx=x/Render.W*1000f;
                 // Тап по врагу — удар. Тап по Контролёру — ничего хорошего.
                 if(game.cur()!=null) for(Game.Enemy en:game.cur().enemies){
-                    if(!en.dead&&en.loc==game.comp&&Math.abs(en.x-gx)<95&&y>260){
-                        game.facing=en.x>=game.px?1:-1; press("attack"); return true;
+                    if(!en.dead&&en.loc==game.comp&&Math.abs(en.x-gx)<110&&y>220){
+                        game.tapEnemy(en); saveMeta(); return true;
                     }
                 }
                 if(game.hidden){ game.action(); return true; } // тап — вылезти
                 // Тап по двери купе / выходу / полке / предмету: герой идёт туда и делает.
                 if(game.comp<0){
-                    for(int i=0;i<4;i++) if(Math.abs(Game.DOOR_X[i]-gx)<95&&y>150){
-                        game.goTo(Game.DOOR_X[i],true); return true;
+                    // Тап по двери: издалека герой только подходит и останавливается,
+                    // входит лишь повторным тапом, когда стоит у двери и видна кнопка «Войти».
+                    for(int i=0;i<4;i++) if(Math.abs(Game.DOOR_X[i]-gx)<105&&y>110&&y<580){
+                        if(Math.abs(game.px-Game.DOOR_X[i])<110){ game.action(); saveMeta(); }
+                        else game.goTo(Game.DOOR_X[i],false);
+                        return true;
                     }
-                    if(gx>905||gx<95){ game.goTo(gx>905?945:55,true); return true; }
-                } else {
-                    if(y>430&&x<430){ game.hide(); return true; }        // полка/иконка слева
-                    if(x>520&&x<760&&y>340&&y<470){ game.readNote(); return true; } // записка на столе
-                    if(Math.abs(gx-500)<160&&y<300){ game.goTo(500,true); return true; } // дверь/иконка
+                    if(gx>905||gx<95){
+                        float end=gx>905?915:85;
+                        if(Math.abs(game.px-end)<60){ game.action(); saveMeta(); }
+                        else game.goTo(end,false);
+                        return true;
+                    }
                     if(game.cur()!=null) for(Game.Loot l:game.cur().loot)
-                        if(!l.taken&&l.comp==game.comp&&Math.abs(l.x-gx)<95&&y>380){ game.goTo(l.x,true); return true; }
+                        if(!l.taken&&l.comp==game.comp&&Math.abs(l.x-gx)<95&&y>340){ game.goTo(l.x,true); return true; }
+                } else {
+                    // Дверь ВЫХОД справа: издалека подойти, у двери тап — выйти.
+                    if(x>1010&&y>90){
+                        if(game.px>Game.EXIT_X-160){ game.action(); saveMeta(); }
+                        else game.goTo(Game.EXIT_X,false);
+                        return true;
+                    }
+                    if(y>400&&x<430){ game.hide(); return true; }        // полка/иконка слева
+                    if(x>520&&x<760&&y>260&&y<470){ if(!game.compActionLabel().isEmpty())game.doCompAction(); else game.readNote(); saveMeta(); return true; } // действие купе
+                    if(game.cur()!=null) for(Game.Loot l:game.cur().loot)
+                        if(!l.taken&&l.comp==game.comp&&Math.abs(l.x-gx)<95&&y>340){ game.goTo(l.x,true); return true; }
                 }
                 // Бока экрана: нажал слева — идёшь влево, справа — вправо.
                 // В бою короткий тап в сторону от врага — уклонение.
@@ -171,7 +192,8 @@ public class MainActivity extends Activity {
                     for(Game.Enemy en:game.cur().enemies) if(!en.dead&&en.loc==game.comp&&Math.abs(en.x-game.px)<bd){bd=Math.abs(en.x-game.px);near=en;}
                     if(near!=null&&bd<230&&dir==(near.x>game.px?-1:1)){ game.dodge(dir); vibrate(25); return true; }
                 }
-                pressed=dir<0?"left":"right"; game.destX=-1;
+                pressed=dir<0?"left":"right"; game.destX=-1; game.pendingAttack=false;
+                game.move(dir,0.045f); // мгновенный отклик, без ожидания кадра
             } else if(e.getAction()==MotionEvent.ACTION_MOVE){
                 // Удержание без свайпов: в бою блок, в прятках не дышать.
                 if(!longFired&&System.currentTimeMillis()-downT>450){

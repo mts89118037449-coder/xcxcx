@@ -128,7 +128,7 @@ public class TestMain {
 
         // Монстр не софтлочит: после поимки отходит, игра продолжается.
         Game g7=new Game(new Game.Meta(),19); g7.startRun(); g7.state=Game.PLAY; g7.enterWagon(g7.wagon);
-        g7.hp=100; g7.mWagon=g7.wagon; g7.mLoc=-1; g7.mX=g7.px;
+        g7.hp=100; g7.graceT=0; g7.mWagon=g7.wagon; g7.mLoc=-1; g7.mX=g7.px;
         for(int i=0;i<30;i++)g7.tick(0.1f);
         check("монстр ловит, ранит и отходит (нет вечной блокировки)",
             g7.hp<100&&g7.mWagon>g7.wagon&&g7.state==Game.PLAY);
