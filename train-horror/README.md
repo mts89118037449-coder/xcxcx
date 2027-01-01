@@ -63,41 +63,37 @@
 
 ## Сборка и тесты
 ```bash
-./build.sh   # APK в ~/workspace/your_files/train-horror/, ключ вне репозитория
-export JAVA_HOME=$HOME/workspace/toolchain/jdk-17.0.21.1+2; export PATH=$JAVA_HOME/bin:$PATH
+bash build.sh   # APK и ZIP в /storage/emulated/0/Download/ (Vagon0-1.0+<N>.apk/.zip)
 javac -encoding UTF-8 -d build/classes \
   app/src/main/java/com/danil/trainhorror/Content.java \
   app/src/main/java/com/danil/trainhorror/Game.java \
   app/src/main/java/com/danil/trainhorror/DrawCmd.java \
   app/src/main/java/com/danil/trainhorror/Render.java \
-  tests/TestMain.java tools/RenderHarness.java
+  tests/TestMain.java tools/BotTest.java tools/RenderDump.java tools/RenderHarness.java
 java -Dfile.encoding=UTF-8 -cp build/classes TestMain
-java -Djava.awt.headless=true -cp build/classes RenderHarness build/renders
+java -Dfile.encoding=UTF-8 -cp build/classes BotTest
+java -Dfile.encoding=UTF-8 -cp build/classes RenderDump build/render_json
+python3 tools/render_preview.py build/render_json build/renders
 ```
 Логика (`Game`, `Content`) не зависит от Android; отрисовка (`Render`) —
-список команд, который исполняют и телефон (Canvas), и офскрин-рендер (AWT),
-поэтому скриншоты в `build/renders` — та же картинка, что на телефоне.
-Ключ подписи: `~/workspace/train-horror-signing/` (вне репозитория, не терять —
-иначе обновление поверх не встанет). versionCode растёт из `build-number.txt`.
+единый список команд (`DrawCmd`, включая скруглённые прямоугольники и рамки),
+который исполняют телефон (`Canvas`), `RenderDump`/`tools/render_preview.py`
+(работает без AWT `libfontmanager.so`, использует реальные шрифты Android) и
+`tools/RenderHarness.java` (AWT).
+Ключ подписи: `$HOME/train-horror-signing/train-horror.keystore` (вне репозитория,
+не терять — иначе обновление поверх не встанет). `versionCode` растёт из `build-number.txt` (после сборки №9 — `10`).
 
 ## Структура
-- `app/src/main/java/com/danil/trainhorror/` — Game, Content, Render, MainActivity
-- `tests/TestMain.java` — тесты логики и мета-прогресса
-- `tools/RenderHarness.java` — офскрин-рендер экранов
+- `app/src/main/java/com/danil/trainhorror/` — `Game`, `Content`, `DrawCmd`, `Render`, `SoundEngine`, `MainActivity`
+- `app/src/main/assets/` — все 28 pixel-art PNG-ассетов (фоны коридора, 5 уникальных купе, курилка, локомотив, меню, `logo.png`, очищенные спрайты героя, Контролёра и 5 врагов)
+- `tests/TestMain.java` — 34 теста логики, контента, защиты от софтлока, сохранения забега и геометрии кнопок
+- `tools/BotTest.java` — автопрохождение (8 забегов, 0 провалов проверок, победа до вагона 1 достижима)
+- `tools/RenderDump.java` + `tools/render_preview.py` — офскрин-рендер 19 экранов без AWT
+- `tools/fix_sprites.py`, `tools/process_assets.py` — очистка спрайтов и подготовка фонов/логотипа
 - `PLAN.md` — план и чеклист первой версии
 
-## Ассеты и передача в Antigravity
-Финальный эскиз для Antigravity: VAGON 0 латиницей в меню, уникальные фоны купе
-(bg_comp_kid/wedding/military/burnt + bg_compartment), вперёд всегда вправо,
-переход только большой кнопкой действия. Правила — RULES.md (0-34).
-
-Бинарные PNG-ассеты (фоны, спрайты героя, Контролёра и врагов, logo.png) в GitHub
-не лежат: snapshot-push принимает только UTF-8 текст. Ассеты хранятся
-локально в `app/src/main/assets/` и внутри собранного APK
-(`TrainHorror-1.0+6.apk`). Для доработки в Antigravity нужны исходники
-из этой ветки плюс папка `app/src/main/assets/` с локальной машины
-или распакованный APK. Скрипты генерации ассетов: `tools/make_assets.py`,
-`tools/preview.py`.
-Правила проекта — `RULES.md`, каждое изменение сверять с ними.
-Проверка перед сдачей: тесты `tests/TestMain.java` (25/25) и
-автопрохождение `tools/BotTest.java` (8 забегов, 0 провалов проверок).
+## Что доведено до ума в сборке 1.0+9
+- **Ассеты (28 PNG в репозитории):** очищены `hero0..3`, `conductor0..3`, `enemy0..4` (`bottom_gap=0`, убран мусор и ореол хромакея); добавлены `logo.png` (`VAGON 0`), `bg_comp_kid.png`, `bg_comp_wedding.png`, `bg_comp_military.png`, `bg_comp_burnt.png`, `bg_smoking.png`, `bg_locomotive.png`.
+- **Точная геометрия и интерфейс:** `DOOR_X={118,345,567,790}` точно по центрам деревянных дверей коридора; `0` пересечений кнопок во всех состояниях; убраны отсутствующие в `DroidSans.ttf` глифы; `worldButtons` для прямого тапа по дверям, луту, врагам, укрытию и объектам; сообщение не перекрывает лицо героя под полкой.
+- **Логика, баланс и защита от софтлока:** честная ориентация курилки (назад слева, вперёд справа), все 5 памятных вещей и 6 аномалий работают, физическое сопротивление при проталкивании мимо врагов, прятки защищают от обычных врагов, Контролёр входит в купе у правой двери и уходит через неё; `ensureLockedKey` и защита «Стука изнутри» не дают остаться без ключа; `serializeRun`/`restoreRun` для кнопки «Продолжить».
+- **Звук:** процедурный `SoundEngine` (`AudioTrack`): стук колёс, гул вагона, ветер в курилке, сердцебиение при близости Контролёра и SFX всех действий (кнопка «ЗВУК»/«ТИХО»).

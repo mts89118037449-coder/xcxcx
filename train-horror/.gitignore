@@ -1,4 +1,5 @@
 build/
+art-src/
 *.apk
 *.keystore
 *.jks
