@@ -87,7 +87,11 @@ java -Djava.awt.headless=true -cp build/classes RenderHarness build/renders
 - `PLAN.md` — план и чеклист первой версии
 
 ## Ассеты и передача в Antigravity
-Бинарные PNG-ассеты (фоны, спрайты героя, Контролёра и врагов) в GitHub
+Финальный эскиз для Antigravity: VAGON 0 латиницей в меню, уникальные фоны купе
+(bg_comp_kid/wedding/military/burnt + bg_compartment), вперёд всегда вправо,
+переход только большой кнопкой действия. Правила — RULES.md (0-34).
+
+Бинарные PNG-ассеты (фоны, спрайты героя, Контролёра и врагов, logo.png) в GitHub
 не лежат: snapshot-push принимает только UTF-8 текст. Ассеты хранятся
 локально в `app/src/main/assets/` и внутри собранного APK
 (`TrainHorror-1.0+6.apk`). Для доработки в Antigravity нужны исходники

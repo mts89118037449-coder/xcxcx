@@ -368,7 +368,7 @@ public class Game {
                 if(rnd.nextFloat()<0.55f) triggerEvent(); }
             return;
         }
-        msg("Коридор. Двери купе перед тобой — тап по двери, чтобы войти.");
+        msg("Коридор. Подойди к двери купе — появится кнопка ВОЙТИ.");
     }
     public int lastComp=0;
 

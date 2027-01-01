@@ -57,6 +57,9 @@ public class Render {
             b.add(new Btn("med","Лечиться ✚"+g.med,520,648,190,60));
             if(g.gun&&g.ammo>0) b.add(new Btn("shoot","Стрелять "+g.ammo,720,648,190,60));
             if(g.meta.verbs[0]) b.add(new Btn("listen","Слушать",10,162,150,56));
+            String hint=g.actionHint();
+            if(!hint.isEmpty()&&!hint.equals("Осмотреться"))
+                b.add(new Btn("action",hint,440,548,400,76));
             if(g.enemyHere()&&!g.smoking){
                 b.add(new Btn("attackbtn","👊 УДАРИТЬ",W-270,596,250,92));
                 b.add(new Btn("blockbtn","🛡 Блок",W-450,620,165,68));
@@ -201,70 +204,35 @@ public class Render {
 
     // ---------- Коридор: стена с дверями купе, никаких окон ----------
     static void corridor(Game g,List<DrawCmd> o,Game.Wagon w){
-        // Стена: тёмное дерево, панели, потолок с лампами, пол с ковровой дорожкой.
-        r(o,0,86,W,470,0xFF2A1D16);
-        for(int x=0;x<W;x+=64){ r(o,x,86,3,470,0xFF1D130E); r(o,x+30,86,1,470,0xFF3A281C); }
-        r(o,0,86,W,44,0xFF17100C);
-        for(int i=0;i<3;i++){ float lx=375+i*265;
-            o.add(DrawCmd.circle(lx,146,34,0x26FFBE5A));
-            o.add(DrawCmd.circle(lx,146,10,0xFFFFD98A));
-            r(o,lx-2,130,4,8,0xFF0D0A08);
-        }
-        r(o,0,556,W,164,0xFF1C1410);                       // пол
-        for(int x=0;x<W;x+=90) o.add(DrawCmd.line(x,556,x-40,H,0xFF2E2018,3));
-        r(o,0,612,W,58,0xFF4A1620);                        // ковровая дорожка
-        r(o,0,612,W,5,0xFFC8A05A); r(o,0,665,W,5,0xFFC8A05A);
-        // Двери купе: каждая видна, с номером, ручкой и светом в щели.
+        // Детализированный фон коридора: дерево, двери, окна, ковёр.
+        img(o,"bg_corridor",0,0,W,H,false,255);
+        r(o,0,0,W,H,0x18000A14);
+        // Вперёд — всегда вправо, к локомотиву.
+        r(o,W-212,300,200,44,0xD8141822);
+        tc(o,g.wagon==1?"ЛОКОМОТИВ →":"вагон "+(g.wagon-1)+" →",W-112,330,24,GOLD);
+        r(o,12,300,200,44,0xD8141822);
+        tc(o,"← вагон "+Math.min(Game.WAGONS,g.wagon+1),112,330,24,DIM);
         for(int i=0;i<4;i++){
-            float cx=sx(Game.DOOR_X[i]); float dw=196, dx=cx-dw/2, dy=196, dh=364;
+            float cx=sx(Game.DOOR_X[i]);
             boolean near=Math.abs(g.px-Game.DOOR_X[i])<110;
-            if(near) glow(o,cx,dy+dh/2,190,0xFFBE5A,60);
-            r(o,dx-12,dy-14,dw+24,dh+14,0xFF120C09);       // наличник
-            r(o,dx,dy,dw,dh,near?0xFF5A3A22:0xFF46301F);   // дверь
-            r(o,dx+18,dy+64,dw-36,150,0xFF38261A);         // верхняя филёнка
-            r(o,dx+18,dy+238,dw-36,120,0xFF38261A);        // нижняя филёнка
-            r(o,dx+30,dy+76,dw-60,126,0xFF241A12);
-            r(o,dx+30,dy+250,dw-60,96,0xFF241A12);
-            // Матовое стекло с тёплым светом из купе.
-            r(o,dx+58,dy+88,dw-116,86,near?0xFFFFC978:0xFFB98A4E);
-            r(o,dx+58,dy+88,dw-116,86,0x33FFFFFF);
-            o.add(DrawCmd.line(cx,dy+88,cx,dy+174,0xFF46301F,5));
-            // Номер купе на латунной табличке.
-            r(o,cx-72,dy+8,144,40,0xFFC8A05A);
-            tc(o,"КУПЕ "+(i+1),cx,dy+37,26,0xFF1D130E);
-            // Ручка и замочная скважина.
-            o.add(DrawCmd.circle(dx+dw-34,dy+226,11,0xFFE8B34B));
-            r(o,dx+dw-46,dy+220,26,9,0xFFC8A05A);
-            o.add(DrawCmd.circle(dx+dw-34,dy+252,5,0xFF120C09));
-            // Табличка купе: у каждой двери своя.
-            if(w!=null){ r(o,cx-66,dy+186,132,28,0xD8141822);
-                tc(o,Content.COMP_SIGNS[w.sign[i]],cx,dy+206,17,DIM); }
-            // Следы и повреждения двери.
-            if(w!=null) for(int k=0;k<w.doorDamage[i];k++){
-                float sxp=dx+24+k*44, syp=dy+268+k*22;
-                o.add(DrawCmd.line(sxp,syp,sxp+30,syp+16,0xFF1D130E,3));
-                o.add(DrawCmd.line(sxp+6,syp+4,sxp+34,syp+20,0xFF6E4A2E,2));
-            }
-            // Свет в щели под дверью: цвет зависит от купе.
-            int[] doorGlow={0xFFFFD98A,0xFF9FD8C9,0xFFFF8A6E,0xFFB7C9FF};
-            r(o,dx+6,dy+dh-4,dw-12,4,w!=null?doorGlow[(w.decor[i])%4]:0xFFFFD98A);
             if(near){
-                o.add(DrawCmd.line(dx-12,dy-14,dx+dw+12,dy-14,0xFFFFD94D,4));
-                o.add(DrawCmd.line(dx-12,dy+dh,dx+dw+12,dy+dh,0xFFFFD94D,4));
-                o.add(DrawCmd.line(dx-12,dy-14,dx-12,dy+dh,0xFFFFD94D,4));
-                o.add(DrawCmd.line(dx+dw+12,dy-14,dx+dw+12,dy+dh,0xFFFFD94D,4));
+                glow(o,cx,380,210,0xFFBE5A,55);
+                o.add(DrawCmd.line(cx-105,150,cx+105,150,0xFFFFD94D,4));
+                o.add(DrawCmd.line(cx-105,600,cx+105,600,0xFFFFD94D,4));
+                o.add(DrawCmd.line(cx-105,150,cx-105,600,0xFFFFD94D,4));
+                o.add(DrawCmd.line(cx+105,150,cx+105,600,0xFFFFD94D,4));
             }
-            if(w!=null&&w.chalk[i]) tc(o,"✕ был здесь",cx,dy+dh+30,20,0xFFFFFFFF);
+            // Латунная табличка с номером поверх нарисованной двери.
+            r(o,cx-72,158,144,42,0xFFC8A05A);
+            tc(o,"КУПЕ "+(i+1),cx,188,26,0xFF1D130E);
+            if(w!=null){ r(o,cx-80,548,160,30,0xD8141822);
+                tc(o,Content.COMP_SIGNS[w.sign[i]],cx,570,17,DIM); }
+            if(w!=null&&w.chalk[i]) tc(o,"✕ был здесь",cx,612,20,0xFFFFFFFF);
             boolean enemyInside=false;
             if(w!=null) for(Game.Enemy e:w.enemies) if(!e.dead&&e.loc==i) enemyInside=true;
-            if(enemyInside){ r(o,cx-86,dy+222,172,30,0xD85A1414); tc(o,"⚠ внутри кто-то есть",cx,dy+243,17,0xFFFFB0A0); }
-            if(near) icon(g,o,"↪","ВОЙТИ",cx,dy+92);
+            if(enemyInside){ r(o,cx-92,206,184,32,0xD85A1414); tc(o,"⚠ внутри кто-то есть",cx,229,17,0xFFFFB0A0); }
         }
-        // Торцевые двери переходов между вагонами.
-        boolean locked=w!=null&&w.locked&&!w.unlocked;
-        endDoor(g,o,52,"←","вагон "+Math.min(Game.WAGONS,g.wagon+1),false);
-        endDoor(g,o,W-52,"→",g.wagon==1?"ЛОКОМОТИВ":locked?"ЗАКРЫТО ⚿":"вагон "+(g.wagon-1),locked);
-        if(w!=null&&w.shortcut){ tc(o,"СЛУЖ. ПЕРЕХОД",640,128,20,GOLD); icon(g,o,"⇪","сокращалка",640,205); }
+        if(w!=null&&w.shortcut) tc(o,"СЛУЖЕБНЫЙ ПЕРЕХОД ↑",640,128,20,GOLD);
     }
     static void endDoor(Game g,List<DrawCmd> o,float cx,String arrow,String label,boolean locked){
         r(o,cx-34,190,68,370,0xFF120C09);
@@ -274,26 +242,32 @@ public class Render {
     }
 
     // ---------- Купе: фон + очевидная дверь выхода справа ----------
+    // Фон купе по его обстановке: каждое купе выглядит по-своему.
+    static String compBg(Game g){
+        Game.Wagon w=g.cur(); if(w==null||g.comp<0)return "bg_compartment";
+        switch(w.decor[g.comp]){
+            case 3: return "bg_comp_kid";       // детская игрушка
+            case 5: case 9: return "bg_comp_wedding"; // цветы / свадебное платье
+            case 8: return "bg_comp_military";  // медицинский саквояж
+            case 4: case 11: return "bg_comp_burnt";  // фото к стене / пустая клетка
+            default: return "bg_compartment";
+        }
+    }
     static void compartment(Game g,List<DrawCmd> o){
-        img(o,"bg_compartment",0,0,W,H,false,255);
+        img(o,compBg(g),0,0,W,H,false,255);
         r(o,0,0,W,H,0x30000A14);
-        // Дверь выхода: нарисована поверх фона справа, подписана, всегда видна.
-        float dx=1046,dy=150,dw=196,dh=430;
+        // Выход справа: табличка поверх детализированного фона, без схематичной двери.
         boolean near=g.px>Game.EXIT_X-160;
-        if(near) glow(o,dx+dw/2,dy+dh/2,200,0xFFBE5A,70);
-        r(o,dx-12,dy-14,dw+24,dh+14,0xFF120C09);
-        r(o,dx,dy,dw,dh,near?0xFF5A3A22:0xFF46301F);
-        r(o,dx+18,dy+70,dw-36,150,0xFF38261A);
-        r(o,dx+18,dy+248,dw-36,130,0xFF38261A);
-        r(o,dx+52,dy+92,dw-104,104,0xFFFFC978);
-        o.add(DrawCmd.line(dx+dw/2,dy+92,dx+dw/2,dy+196,0xFF46301F,5));
-        r(o,dx+8,dy+8,dw-16,46,0xFF1E5A34);
-        tc(o,"ВЫХОД →",dx+dw/2,dy+41,27,0xFFFFFFFF);
-        o.add(DrawCmd.circle(dx+34,dy+238,11,0xFFE8B34B));
-        r(o,dx+22,dy+232,26,9,0xFFC8A05A);
-        r(o,dx+6,dy+dh-4,dw-12,4,0xFFFFD98A);
-        tc(o,"в коридор",dx+dw/2,dy+dh+32,21,GOLD);
-        if(near) icon(g,o,"↪","ВЫЙТИ",dx+dw/2,dy+330);
+        if(near) glow(o,1140,380,210,0xFFBE5A,60);
+        r(o,1046,150,196,54,0xFF1E5A34);
+        tc(o,"ВЫХОД →",1144,188,28,0xFFFFFFFF);
+        tc(o,"в коридор",1144,232,21,GOLD);
+        if(near){
+            o.add(DrawCmd.line(1046,150,1242,150,0xFFFFD94D,4));
+            o.add(DrawCmd.line(1046,600,1242,600,0xFFFFD94D,4));
+            o.add(DrawCmd.line(1046,150,1046,600,0xFFFFD94D,4));
+            o.add(DrawCmd.line(1242,150,1242,600,0xFFFFD94D,4));
+        }
         Game.Wagon w=g.cur();
         if(w!=null&&g.comp>=0){
             // Уникальная обстановка и пассажир этого купе.
@@ -487,13 +461,13 @@ public class Render {
         if(g.state!=Game.PLAY&&g.state!=Game.EVENT) return "";
         if(g.smoking) return "Курилка. Передохни. Дверь справа — вагон "+g.smokeNext+", слева — обратно в вагон "+g.wagon+".";
         if(g.hidden) return "Ты под полкой. Удержание — не дышать. Тап — вылезти.";
-        if(g.enemyHere()) return "Враг! Тап по врагу — герой подойдёт и ударит. Тап от врага — уклонение.";
+        if(g.enemyHere()) return "Враг рядом! Кнопка УДАРИТЬ справа внизу.";
         if(g.mWagon==g.wagon&&g.mLoc==g.comp) return "ОН ЗДЕСЬ. Уходи в другой вагон или прячься в купе под полку!";
-        if(g.comp>=0) return "Купе "+(g.comp+1)+". Осмотрись: тап по предмету — взять. Дверь ВЫХОД справа — в коридор.";
+        if(g.comp>=0) return "Купе "+(g.comp+1)+". Выход справа. Держи палец справа — идти вправо.";
         Game.Wagon w=g.cur();
-        if(w!=null&&w.locked&&!w.unlocked) return "Переход дальше закрыт. Ключ в одном из купе этого вагона — заходи в двери.";
-        if(g.wagonsPassed==0) return "Нажимай справа/слева, чтобы идти. Тап по двери купе — войти. Цель — локомотив справа.";
-        return "Вагон "+g.wagon+". Иди вправо к локомотиву. Тап по двери — войти в купе.";
+        if(w!=null&&w.locked&&!w.unlocked) return "Переход закрыт. Ключ в одном из купе этого вагона.";
+        if(g.wagonsPassed==0) return "Держи палец справа — идти к локомотиву. У двери купе кнопка ВОЙТИ.";
+        return "Вагон "+g.wagon+". Вперёд — вправо, к локомотиву.";
     }
 
     static void bar(List<DrawCmd> o,float x,float y,float w,float frac,int c,String label){
@@ -531,8 +505,8 @@ public class Render {
         glow(o,1065,430,150,0xFFBE5A,90);
         actor(o,"conductor0",1065,668,430,220f/292,true,240);
         vignette(o,110);
-        tc(o,"ВАГОН 0",640,132,96,TEXT);
-        tc(o,"Он уже пробил твой билет. Дойди до локомотива.",640,186,27,DIM);
+        img(o,"logo",340,28,600,167,false,255);
+        tc(o,"Он уже пробил твой билет. Дойди до локомотива.",640,222,27,DIM);
         tc(o,"журнал",W-150,52,19,DIM);
     }
     static void help(Game g,List<DrawCmd> o){
@@ -543,10 +517,10 @@ public class Render {
         tc(o,"КАК ИГРАТЬ",640,96,54,TEXT);
         String[] lines={
             "Цель: дойти через вагоны до локомотива (вагон 1).",
-            "Нажал справа по экрану — герой идёт вправо. Слева — влево.",
-            "В коридоре четыре двери купе. Тап по двери — войти.",
-            "В купе дверь ВЫХОД справа — обратно в коридор.",
-            "Тап по предмету — взять. Тап по врагу — герой подойдёт и ударит.",
+            "Держишь палец справа — герой идёт вправо, к локомотиву. Слева — влево.",
+            "В коридоре четыре двери купе. У двери — большая кнопка ВОЙТИ.",
+            "В купе табличка ВЫХОД справа, у неё кнопка ВЫЙТИ в коридор.",
+            "Предмет рядом — кнопка ВЗЯТЬ. Враг рядом — кнопка УДАРИТЬ.",
             "Тап в сторону от врага — уклонение. Удержание — блок.",
             "Контролёра убить нельзя. Прячься в купе под полку,",
             "удержание под полкой — не дышать. Он может угадать.",
