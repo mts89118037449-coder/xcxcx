@@ -25,7 +25,7 @@ public class BotTest {
             List<Integer> wagonTypes=new ArrayList<>();
             int lastType=-1, steps=0, fights=0, hides=0, pickups=0, compActions=0, doors=0;
             boolean exercisedFirstWagon=false; Set<Integer> triedComps=new HashSet<>();
-            float prevPx=g.px; int prevComp=g.comp, prevWagon=g.wagon;
+            float prevPx=g.px; int prevComp=g.comp, prevWagon=g.wagon; boolean prevSmoking=g.smoking;
             while(g.state!=Game.END&&steps<60000){
                 steps++;
                 float dt=0.05f;
@@ -46,6 +46,8 @@ public class BotTest {
                 for(int d:w.decor) decor.add(d);
                 if(decor.size()!=4) fail("seed "+seed+": обстановка купе повторяется в вагоне "+g.wagon);
 
+                if(g.smoking){ if(g.destX<0)g.goTo(880,true); g.tick(dt);
+                    prevPx=g.px; prevComp=g.comp; prevWagon=g.wagon; prevSmoking=g.smoking; continue; }
                 boolean enemyHere=g.enemyHere();
                 if(g.hidden){
                     // Под полкой ждём, пока монстр уйдёт или проверит.
@@ -103,10 +105,10 @@ public class BotTest {
                 }
                 // Проверки каждый тик: герой на экране, без телепортов вне переходов.
                 if(g.px<60||g.px>940) fail("seed "+seed+": герой за экраном px="+g.px);
-                boolean transition=(g.comp!=prevComp)||(g.wagon!=prevWagon);
+                boolean transition=(g.comp!=prevComp)||(g.wagon!=prevWagon)||(g.smoking!=prevSmoking);
                 if(!transition&&Math.abs(g.px-prevPx)>40)
                     fail("seed "+seed+": телепорт героя "+prevPx+" -> "+g.px);
-                prevPx=g.px; prevComp=g.comp; prevWagon=g.wagon;
+                prevPx=g.px; prevComp=g.comp; prevWagon=g.wagon; prevSmoking=g.smoking;
                 if(g.hp>100||g.sanity>100) fail("seed "+seed+": ресурсы вне диапазона");
             }
             if(g.state!=Game.END) fail("seed "+seed+": забег не завершился за "+steps+" шагов (тупик?)");

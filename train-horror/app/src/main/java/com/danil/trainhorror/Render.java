@@ -50,13 +50,18 @@ public class Render {
             b.add(new Btn("","",0,0,0,0).zone("left",0,86,430,H-86));
             b.add(new Btn("","",0,0,0,0).zone("right",850,86,430,H-86));
             b.add(new Btn("","",0,0,0,0).zone("center",430,86,420,H-86));
-            b.add(new Btn("pause","☰",10,96,58,58));
-            b.add(new Btn("flash",g.flashlight?"☀":"☾",W-70,96,58,58));
-            b.add(new Btn("journal","✦",W-70,162,58,58));
-            b.add(new Btn("food","♥"+g.food,W-70,228,58,58));
-            b.add(new Btn("med","✚"+g.med,W-70,294,58,58));
-            if(g.gun&&g.ammo>0) b.add(new Btn("shoot","✹"+g.ammo,W-70,360,58,58));
-            if(g.meta.verbs[0]) b.add(new Btn("listen","♪",10,162,58,58));
+            b.add(new Btn("pause","Меню",10,96,120,56));
+            b.add(new Btn("flash",g.flashlight?"Фонарь вкл":"Фонарь",10,648,170,60));
+            b.add(new Btn("journal","Журнал",190,648,150,60));
+            b.add(new Btn("food","Есть ♥"+g.food,350,648,160,60));
+            b.add(new Btn("med","Лечиться ✚"+g.med,520,648,190,60));
+            if(g.gun&&g.ammo>0) b.add(new Btn("shoot","Стрелять "+g.ammo,720,648,190,60));
+            if(g.meta.verbs[0]) b.add(new Btn("listen","Слушать",10,162,150,56));
+            if(g.enemyHere()&&!g.smoking){
+                b.add(new Btn("attackbtn","👊 УДАРИТЬ",W-270,596,250,92));
+                b.add(new Btn("blockbtn","🛡 Блок",W-450,620,165,68));
+                b.add(new Btn("dodgebtn","↩ Уклонение",W-640,620,175,68));
+            }
         }
         return b;
     }
@@ -96,15 +101,62 @@ public class Render {
     }
     // Крупная читаемая иконка действия с подписью: тап по ней/объекту — действие.
     static void icon(Game g,List<DrawCmd> o,String emoji,String label,float x,float y){
-        float bob=(float)Math.sin(g.time*3.2f+x*0.01f)*4;
-        o.add(DrawCmd.circle(x,y+bob,34,0xE610141E));
-        o.add(DrawCmd.line(x-34,y+bob,x+34,y+bob,0xE6C8A05A,2));
-        tc(o,emoji,x,y+bob+12,34,TEXT);
+        float bob=(float)Math.sin(g.time*3.2f+x*0.01f)*3;
+        o.add(DrawCmd.circle(x,y+bob,36,0xE610141E));
+        o.add(DrawCmd.line(x-36,y+bob,x+36,y+bob,0xE6C8A05A,2));
+        drawPictogram(o,label==null?"":label,x,y+bob);
         if(label!=null&&!label.isEmpty()){
-            float lx=Math.max(76,Math.min(W-76,x));
-            r(o,lx-72,y+bob+38,144,30,0xD810141E);
-            tc(o,label,lx,y+bob+60,19,GOLD);
+            float lx=Math.max(92,Math.min(W-92,x));
+            r(o,lx-88,y+bob+40,176,36,0xE610141E);
+            tc(o,label,lx,y+bob+66,23,GOLD);
         }
+    }
+    // Пиктограмма рисует само действие: рука, дверь, книга, кулак, щит, аптечка, фонарь.
+    static void drawPictogram(List<DrawCmd> o,String label,float x,float y){
+        int c=TEXT, gold=GOLD;
+        if(label.contains("ВОЙТИ")||label.contains("ВЫЙТИ")||label.contains("вагон")||label.contains("ЗАКРЫТО")||label.contains("ЛОКОМОТИВ")){
+            r(o,x-13,y-20,26,40,0xFF46301F); o.add(DrawCmd.line(x-13,y-20,x+13,y-20,gold,3));
+            o.add(DrawCmd.line(x-13,y+20,x+13,y+20,gold,3)); o.add(DrawCmd.circle(x+7,y,3,gold));
+            o.add(DrawCmd.line(x+16,y,x+26,y,gold,4));
+        } else if(label.contains("СПРЯТАТЬСЯ")){
+            r(o,x-22,y+8,44,8,c); o.add(DrawCmd.circle(x-8,y-2,7,c)); o.add(DrawCmd.circle(x+8,y-2,7,c));
+            o.add(DrawCmd.line(x-22,y-16,x+22,y+16,RED,4));
+        } else if(label.contains("ЗАПИСКА")||label.contains("ЗАГАДКА")){
+            r(o,x-16,y-18,32,36,0xFFF2EDE4); o.add(DrawCmd.line(x,y-18,x,y+18,0xFF8A7A5A,3));
+            o.add(DrawCmd.line(x-11,y-8,x-3,y-8,0xFF333333,3)); o.add(DrawCmd.line(x+3,y+2,x+11,y+2,0xFF333333,3));
+        } else if(label.contains("БИТЬ")){
+            o.add(DrawCmd.circle(x,y-4,15,c));
+            for(int i=-1;i<=1;i++) o.add(DrawCmd.line(x+i*9,y-16,x+i*9,y-24,c,5));
+            r(o,x-10,y+8,20,14,c);
+        } else if(label.contains("ОБЫСКАТЬ")||label.contains("ПРОВЕРИТЬ")||label.contains("ключ")||label.contains("оружие")||label.contains("еда")||label.contains("лекарство")||label.contains("батарейки")||label.contains("фрагмент")||label.contains("рюкзак")||label.contains("пистолет")||label.contains("патроны")){
+            // Рука, которая подбирает предмет.
+            o.add(DrawCmd.line(x-18,y+16,x-2,y-2,c,7));
+            o.add(DrawCmd.line(x-2,y-2,x+12,y-12,c,6));
+            o.add(DrawCmd.line(x-2,y-2,x+16,y-4,c,6));
+            o.add(DrawCmd.line(x-2,y-2,x+12,y+6,c,6));
+            o.add(DrawCmd.circle(x+14,y+14,7,gold));
+        } else if(label.contains("ПОМОЧЬ")){
+            tc(o,"♥",x,y+14,36,RED);
+        } else if(label.contains("ПОГОВОРИТЬ")){
+            r(o,x-20,y-16,40,26,0xFFF2EDE4); o.add(DrawCmd.line(x-8,y+10,x-14,y+22,0xFFF2EDE4,5));
+            tc(o,"…",x,y+4,28,0xFF222222);
+        } else if(label.contains("АНОМАЛИЯ")){
+            tc(o,"✦",x,y+14,38,gold);
+        } else {
+            tc(o,"↪",x,y+12,32,c);
+        }
+    }
+    // Красивый фонарь: клетка, тёплое стекло, ручка. Качается при ходьбе и развороте.
+    static void lantern(List<DrawCmd> o,float x,float y,float sway,boolean lit){
+        float lx=x+sway;
+        o.add(DrawCmd.line(x,y-34,lx,y-16,0xFF8A7A5A,3));       // ручка-дуга
+        r(o,lx-11,y-16,22,6,0xFF3A2E22);                        // крышка
+        r(o,lx-13,y-10,26,30,0xFF241A12);                       // клетка
+        if(lit){ glow(o,lx,y+5,34,0xFFBE5A,90); r(o,lx-7,y-6,14,22,0xFFFFD98A); r(o,lx-3,y-2,6,14,0xFFFFF2D2); }
+        else r(o,lx-7,y-6,14,22,0xFF4A4238);
+        o.add(DrawCmd.line(lx-13,y-10,lx-13,y+20,0xFF8A7A5A,3));
+        o.add(DrawCmd.line(lx+13,y-10,lx+13,y+20,0xFF8A7A5A,3));
+        r(o,lx-11,y+20,22,5,0xFF3A2E22);                        // дно
     }
     static void dust(Game g,List<DrawCmd> o){
         Random rr=new Random(7);
@@ -119,6 +171,8 @@ public class Render {
 
     public static List<DrawCmd> frame(Game g){
         List<DrawCmd> o=new ArrayList<>();
+        float shakeX=g.shakeT>0?(float)Math.sin(g.time*90)*7*(g.shakeT/0.22f):0;
+        float shakeY=g.shakeT>0?(float)Math.cos(g.time*110)*4*(g.shakeT/0.22f):0;
         switch(g.state){
             case Game.MENU: menu(g,o); break;
             case Game.HELP: help(g,o); break;
@@ -132,6 +186,7 @@ public class Render {
             int a=(int)(170*Math.min(1f,g.transitionT/0.45f));
             r(o,0,0,W,H,(a<<24));
         }
+        if(shakeX!=0||shakeY!=0) for(DrawCmd d:o){ d.x+=shakeX; d.y+=shakeY; if(d.pts!=null)for(int i=0;i<d.pts.length;i++)d.pts[i]+=i%2==0?shakeX:shakeY; }
         for(Btn b:buttons(g)){ if(!b.draw)continue;
             r(o,b.x,b.y,b.w,b.h,BTN);
             o.add(DrawCmd.line(b.x,b.y,b.x+b.w,b.y,0xE6C8A05A,2));
@@ -264,7 +319,7 @@ public class Render {
     static void hero(Game g,List<DrawCmd> o,float hx,float floor){
         float bob=0, squash=1f, lean=0, alpha=255;
         String iconTop=null;
-        if(g.moving&&!g.hidden) bob=Math.abs((float)Math.sin(g.walkT*Math.PI*2))*7;
+        if(g.moving&&!g.hidden) bob=Math.abs((float)Math.sin(g.walkT*Math.PI*2))*3; // ноги почти на полу
         else bob=(float)Math.sin(g.time*2.2f)*2.5f; // дыхание на месте
         if(g.animT>0){
             float p=1f-g.animT/g.animDur, curve=(float)Math.sin(p*Math.PI);
@@ -279,6 +334,9 @@ public class Render {
                 case "dodge": squash=1f-0.28f*curve; lean=g.facing*26*curve; break;
                 case "hurt": lean=-g.facing*20*curve; squash=1f-0.08f*curve; break;
                 case "death": squash=1f-0.55f*p; alpha=255-(int)(70*p); break;
+                case "no": lean=(float)Math.sin(p*Math.PI*4)*7; break;      // качает головой: нельзя
+                case "smoke": squash=1f-0.18f*curve; iconTop="~"; break;   // сидит и курит
+                case "turn": break;
             }
         }
         if(g.hidden){
@@ -299,8 +357,12 @@ public class Render {
             lunge=g.facing*(p<0.35f?-18*(p/0.35f):44*(float)Math.sin((p-0.35f)/0.65f*Math.PI));
         } else fr=g.moving?((int)(g.walkT*8))%4:0;
         float h=312*squash;
+        float turnScale=g.turnT>0?Math.abs((float)Math.cos((1f-g.turnT/0.24f)*Math.PI)):1f;
         glow(o,hx+lean,floor-160,120,0xFFE9B0,42); // тёплый контур: герой читается в темноте
-        actor(o,"hero"+fr,hx+lean+lunge,floor-bob,h,171f/240,g.facing<0,(int)alpha);
+        actor(o,"hero"+fr,hx+lean+lunge,floor-bob,h,(171f/240)*(0.35f+0.65f*turnScale),g.facing<0,(int)alpha);
+        // Фонарь в руке героя, качается при ходьбе и развороте.
+        float sway=(g.moving?(float)Math.sin(g.walkT*Math.PI*2)*9:0)+(g.turnT>0?g.facing*14*(g.turnT/0.24f):0);
+        lantern(o,hx+lean+lunge+g.facing*58,floor-150-bob,sway,g.flashlight&&g.battery>0);
         if(g.attackT>0){ // дуга удара
             float p=1f-g.attackT/0.38f;
             if(p>0.3f){
@@ -322,7 +384,8 @@ public class Render {
         boolean comp=g.comp>=0;
         float floor=comp?660:648;
         Game.Wagon w=g.cur();
-        if(comp) compartment(g,o); else corridor(g,o,w);
+        if(g.smoking) smokingRoom(g,o);
+        else if(comp) compartment(g,o); else corridor(g,o,w);
         // Находки: тёплое свечение, крупная иконка и подпись.
         if(w!=null) for(Game.Loot l:w.loot){
             if(l.taken||l.comp!=g.comp)continue;
@@ -373,9 +436,11 @@ public class Render {
         hero(g,o,hx,floor);
         // Конус фонаря поверх, но прозрачный: героя не закрывает.
         if(g.flashlight&&g.battery>0&&!g.hidden){
-            float fx=hx+g.facing*70, fy=floor-170;
-            o.add(DrawCmd.poly(new float[]{fx,fy,fx+g.facing*360,fy-120,fx+g.facing*360,fy+150},0x24FFDC96));
-            glow(o,fx,fy,80,0xFFE9B0,70);
+            float fx=hx+g.facing*58, fy=floor-145;
+            // Тёплый мягкий свет: слои эллипсов, никакого грубого треугольника.
+            for(int i=5;i>=1;i--)
+                o.add(DrawCmd.ellipse(fx+g.facing*i*52,fy+6,i*78,i*46,((26-i*3)<<24)|0xFFDC96));
+            glow(o,fx,fy,72,0xFFE9B0,80);
         }
         if(g.sanity<30){ // галлюцинации по краям, полупрозрачные
             int si=ENEMY_SPRITE[g.scenario];
@@ -385,6 +450,8 @@ public class Render {
         dust(g,o);
         vignette(o,90);
         if(g.hurtT>0) r(o,0,0,W,H,0x3DAA1111);
+        for(Game.Particle pt:g.particles)
+            o.add(DrawCmd.circle(sx(pt.x),pt.y,4,((int)(255*Math.min(1f,pt.t/0.4f))<<24)|(pt.color&0xFFFFFF)));
         // Всплывающие цифры и тексты результата действий.
         for(Game.FloatText f:g.floats){
             int a=(int)(255*Math.min(1f,f.t/0.5f));
@@ -394,8 +461,31 @@ public class Render {
         hud(g,o);
     }
 
+    // Тамбур-курилка: сейф-зона, тёплый свет, морозное окно, пепельница.
+    static void smokingRoom(Game g,List<DrawCmd> o){
+        r(o,0,86,W,470,0xFF33241A);
+        for(int x=0;x<W;x+=64) r(o,x,86,3,470,0xFF241810);
+        glow(o,640,300,340,0xFFBE5A,60);
+        // Окно с морозом.
+        r(o,500,140,280,240,0xFF1A2A3A); r(o,500,140,280,240,0x33FFFFFF);
+        o.add(DrawCmd.line(640,140,640,380,0xFF46301F,8));
+        for(int i=0;i<26;i++){ float x=520+(i*47)%240, y=160+(i*61)%200; tc(o,"✳",x,y,20,0xB3FFFFFF); }
+        tc(o,"КУРИЛКА",640,124,34,GOLD);
+        // Лавка и пепельница.
+        r(o,430,520,420,26,0xFF5A3A22); r(o,460,546,24,90,0xFF38261A); r(o,796,546,24,90,0xFF38261A);
+        r(o,612,492,56,16,0xFF8A8A8A); tc(o,"пепельница",640,486,18,DIM);
+        float smokeY=470-(g.time*22)%90;
+        tc(o,"~ ~ ~",640,smokeY,26,0x99FFFFFF);
+        r(o,0,556,W,164,0xFF1C1410); r(o,0,612,W,58,0xFF3A2A1A);
+        // Двери с номерами вагонов.
+        endDoor(g,o,120,"←","вагон "+g.wagon,false);
+        endDoor(g,o,W-120,"→","вагон "+g.smokeNext,false);
+        tc(o,"сейф-зона: здесь не тронут. Рассудок и силы восстанавливаются.",640,432,23,0xFF9FD8C9);
+        icon(g,o,"~","ПЕРЕДОХНУТЬ",640,470);
+    }
     static String objective(Game g){
         if(g.state!=Game.PLAY&&g.state!=Game.EVENT) return "";
+        if(g.smoking) return "Курилка. Передохни. Дверь справа — вагон "+g.smokeNext+", слева — обратно в вагон "+g.wagon+".";
         if(g.hidden) return "Ты под полкой. Удержание — не дышать. Тап — вылезти.";
         if(g.enemyHere()) return "Враг! Тап по врагу — герой подойдёт и ударит. Тап от врага — уклонение.";
         if(g.mWagon==g.wagon&&g.mLoc==g.comp) return "ОН ЗДЕСЬ. Уходи в другой вагон или прячься в купе под полку!";
@@ -429,7 +519,7 @@ public class Render {
             tc(o,obj,640,120,21,GOLD);
         }
         if(g.bannerT>0){ r(o,240,140,800,50,0xE62A2118); tc(o,g.banner,640,173,23,GOLD); }
-        if(g.msgT>0){ r(o,190,640,900,46,0xE6141822); tc(o,g.message,640,670,22,TEXT); }
+        if(g.msgT>0){ r(o,190,592,900,46,0xE6141822); tc(o,g.message,640,622,22,TEXT); }
     }
 
     static void menu(Game g,List<DrawCmd> o){

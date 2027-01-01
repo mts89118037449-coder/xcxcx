@@ -85,3 +85,15 @@ java -Djava.awt.headless=true -cp build/classes RenderHarness build/renders
 - `tests/TestMain.java` — тесты логики и мета-прогресса
 - `tools/RenderHarness.java` — офскрин-рендер экранов
 - `PLAN.md` — план и чеклист первой версии
+
+## Ассеты и передача в Antigravity
+Бинарные PNG-ассеты (фоны, спрайты героя, Контролёра и врагов) в GitHub
+не лежат: snapshot-push принимает только UTF-8 текст. Ассеты хранятся
+локально в `app/src/main/assets/` и внутри собранного APK
+(`TrainHorror-1.0+6.apk`). Для доработки в Antigravity нужны исходники
+из этой ветки плюс папка `app/src/main/assets/` с локальной машины
+или распакованный APK. Скрипты генерации ассетов: `tools/make_assets.py`,
+`tools/preview.py`.
+Правила проекта — `RULES.md`, каждое изменение сверять с ними.
+Проверка перед сдачей: тесты `tests/TestMain.java` (25/25) и
+автопрохождение `tools/BotTest.java` (8 забегов, 0 провалов проверок).

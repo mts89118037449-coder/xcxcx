@@ -38,6 +38,17 @@ public class MainActivity extends Activity {
             case "wagon0": game.wagonZero(); break;
             case "action": game.action(); break;
             case "attack": game.attack(); vibrate(30); break;
+            case "attackbtn": { Game.Enemy near=null; float bd=1e9f;
+                if(game.cur()!=null) for(Game.Enemy e:game.cur().enemies)
+                    if(!e.dead&&e.loc==game.comp&&Math.abs(e.x-game.px)<bd){bd=Math.abs(e.x-game.px);near=e;}
+                if(near!=null) game.tapEnemy(near);
+                else { game.setAnim("no",0.45f); game.msg("Врага рядом нет."); }
+                break; }
+            case "blockbtn": game.block(); vibrate(20); break;
+            case "dodgebtn": { Game.Enemy near=null; float bd=1e9f;
+                if(game.cur()!=null) for(Game.Enemy e:game.cur().enemies)
+                    if(!e.dead&&e.loc==game.comp&&Math.abs(e.x-game.px)<bd){bd=Math.abs(e.x-game.px);near=e;}
+                game.dodge(near!=null&&near.x>game.px?-1:1); vibrate(25); break; }
             case "shoot": game.shoot(); vibrate(70); break;
             case "flash": game.toggleFlashlight(); break;
             case "hide": game.hide(); break;
@@ -156,6 +167,11 @@ public class MainActivity extends Activity {
                 }
                 if(game.hidden){ game.action(); return true; } // тап — вылезти
                 // Тап по двери купе / выходу / полке / предмету: герой идёт туда и делает.
+                if(game.smoking){
+                    if(x>Render.W-260){ game.goTo(880,false); if(game.px>780){game.action(); saveMeta();} return true; }
+                    if(x<260){ game.goTo(120,false); if(game.px<220){game.action(); saveMeta();} return true; }
+                    game.action(); saveMeta(); return true;
+                }
                 if(game.comp<0){
                     // Тап по двери: издалека герой только подходит и останавливается,
                     // входит лишь повторным тапом, когда стоит у двери и видна кнопка «Войти».
