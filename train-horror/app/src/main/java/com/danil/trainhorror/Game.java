@@ -57,7 +57,7 @@ public class Game {
     public static final String[] UPGRADE_NAMES={"Фонарь дольше","Тихие шаги","Рюкзак больше","Крепкие нервы"};
     public static final String[] VERB_NAMES={"Слушать через стену","Запирать дверь купе","Держать дыхание","Метки мелом","Баррикада двери"};
     public static final int[] VERB_COST={4,6,5,3,8};
-    public static final String[] KEEPSAKE_NAMES={"Служебный билет","Фотография дочери","Жетон друга","Обручальное кольцо","Билет без даты"};
+    public static final String[] KEEPSAKE_NAMES={"Жетон друга","Обручальное кольцо","Фотография дочери","Служебный билет","Билет без даты"};
 
     // ---------- Мир ----------
     public static class Enemy{ public int loc; public float x,hp,maxHp,speed,dmg,atkCd=0,windup=0; public boolean dead=false;
@@ -90,7 +90,8 @@ public class Game {
     // Монстр: вагон (расстояние до локомотива), локация, x. Медленный, неубиваемый.
     public int mWagon=30, mLoc=-1; public float mX=60, mTimer=0, mEnterT=0, mCheckT=0;
     public boolean mChecked=false, mWarned=false;
-    public float noise=0, muzzleT=0, hurtT=0, listenT=0;
+    public float noise=0, muzzleT=0, hurtT=0, listenT=0, walkT=0, attackT=0;
+    public float destX=-1, blockT=0, dodgeT=0, breathT=0; public boolean destAction=false;
     public boolean backpackSpawned=false;
     public int directorPressure=0; // -1 подыгрывает, 0 ровно, +1 давит
 
@@ -227,6 +228,7 @@ public class Game {
         if(sanity<35)c+=0.12f;
         c-=meta.upgrades[1]*0.04f;              // тихие шаги из воспоминаний
         if(meta.verbs[2])c-=0.10f;              // держать дыхание
+        if(breathT>0)c-=0.18f;                  // удержание: не дышать
         if(doorLocked)c-=0.08f;
         if(barricaded)c-=0.15f;
         if(meta.chosenKeepsake==scenario)c-=0.05f;
@@ -238,7 +240,7 @@ public class Game {
         if(state!=PLAY||hidden)return;
         facing=dir;
         float sp=265f*(stamina<15?0.55f:1f);
-        px=Math.max(30,Math.min(970,px+dir*sp*dt));
+        px=Math.max(30,Math.min(970,px+dir*sp*dt)); walkT+=dt;
         noise=Math.max(0,noise-dt*0.25f);
     }
 
@@ -321,7 +323,7 @@ public class Game {
 
     public void attack(){
         if(state!=PLAY||hidden||stamina<12)return;
-        stamina-=12; noise+=1f;
+        stamina-=12; noise+=1f; attackT=0.28f;
         Enemy best=null; float bd=150;
         for(Enemy e:cur().enemies) if(!e.dead&&e.loc==comp&&Math.abs(e.x-px)<bd){bd=Math.abs(e.x-px);best=e;}
         if(best==null){ msg(weapon.isEmpty()?"Ты машешь кулаком в темноту.":"Взмах в пустоту."); return; }
@@ -339,6 +341,25 @@ public class Game {
         for(Enemy e:cur().enemies) if(!e.dead&&e.loc==comp&&(e.x-px)*facing>0&&Math.abs(e.x-px)<bd){bd=Math.abs(e.x-px);best=e;}
         if(best!=null){ best.hp-=65; if(best.hp<=0){best.dead=true;msg("Выстрел. Оно падает. Поезд вздрагивает.");} }
         else msg("Выстрел в темноту. Монстр услышал.");
+    }
+    // Управление нажатиями без свайпов и больших кнопок.
+    public void goTo(float x,boolean act){ if(state==PLAY&&!hidden){ destX=Math.max(30,Math.min(970,x)); destAction=act; } }
+    public void dodge(int dir){
+        if(state!=PLAY||hidden||stamina<10)return;
+        stamina-=10; dodgeT=0.45f; destX=-1;
+        px=Math.max(30,Math.min(970,px+dir*130)); facing=dir; noise+=0.4f;
+        msg("Уклонение.");
+    }
+    public void block(){ if(state==PLAY&&!hidden){ blockT=0.7f; msg("Блок. Держись."); } }
+    public void holdBreath(){ if(state==PLAY&&hidden){ breathT=2.2f; msg("Не дышишь. Фонарь качается рядом."); } }
+    public boolean enemyHere(){
+        if(cur()==null)return false;
+        for(Enemy e:cur().enemies) if(!e.dead&&e.loc==comp)return true;
+        return false;
+    }
+    public void readNote(){
+        if(state!=PLAY||comp<0)return;
+        msg(sc().notes[rnd.nextInt(sc().notes.length)]); sanity=clamp(sanity-2);
     }
     public void toggleFlashlight(){ if(state==PLAY){ flashlight=!flashlight; msg(flashlight?"Фонарь включён. Тебя видно лучше.":"Темно. Рассудок тает, но ты тише."); } }
     public void hide(){
@@ -374,7 +395,7 @@ public class Game {
     public void wagonZero(){
         trueEnding=true; endingChoice=true; state=EVENT;
         currentEvent=new Content.Event("Вагон 0",
-            "Все пять историй — одна катастрофа поезда №7. Каждый помнил свою вину.\nКонтролёр погиб, проверяя билеты, и поезд зациклил тех, кто не признал правду.\nТвой билет наконец в твоих руках. Он не пробит.",
+            "Пять историй — одна жизнь. Твоя. Ветеран, муж, отец, машинист, труп.\nПоезд №7 разрезал твою память, а он — Смерть, Перевозчик, Компостер —\nсобирал твой билет из пяти обрывков. Теперь билет целый. И не пробит.",
             "Пробить свой билет и сойти","Занять место Контролёра","","");
     }
     public void chooseEvent(int idx){
@@ -407,7 +428,7 @@ public class Game {
     public void finishTrueEnding(int idx){
         trueEnding=false; endingChoice=false; won=true; state=END;
         if(idx==0){ endTitle="БИЛЕТ ПРОБИТ"; endText="Компостер щёлкает. Дыра в билете — как рассвет.\nТы сходишь на станции, которой не было на карте.\nПять пассажиров машут тебе из окон. Поезд уходит. Наконец — без тебя."; }
-        else if(idx==1){ endTitle="НОВЫЙ КОНТРОЛЁР"; endText="Ты берёшь фонарь и связку ключей. Лицо становится билетом.\nТеперь ты проверяешь чужие вины и ищешь непробитые.\nШаги медленные. Поезд доволен."; }
+        else if(idx==1){ endTitle="НОВЫЙ КОНТРОЛЁР"; endText="Ты берёшь фонарь перевозчика и связку ключей. Лицо становится тьмой.\nТеперь пассажиры будут звать тебя по-разному и никогда — по имени.\nШаги медленные. Река широкая. Поезд доволен."; }
         else { endTitle="РАСПИСАНИЕ РАЗОРВАНО"; endText="Ты рвёшь расписание на пять частей — по одной на историю.\nПоезд останавливается между станциями, между винами, между жизнями.\nВсе выходят. Даже Контролёр. Особенно Контролёр."; }
         ticketsEarned=25; meta.tickets+=25; meta.wins++;
     }
@@ -431,8 +452,13 @@ public class Game {
     public void tick(float dt){
         time+=dt;
         if(msgT>0)msgT-=dt; if(bannerT>0)bannerT-=dt;
-        if(muzzleT>0)muzzleT-=dt; if(hurtT>0)hurtT-=dt; if(listenT>0)listenT-=dt;
+        if(muzzleT>0)muzzleT-=dt; if(hurtT>0)hurtT-=dt; if(listenT>0)listenT-=dt; if(attackT>0)attackT-=dt; if(blockT>0)blockT-=dt; if(dodgeT>0)dodgeT-=dt; if(breathT>0)breathT-=dt;
         if(state!=PLAY)return;
+        if(destX>=0&&!hidden){
+            float dist=destX-px;
+            if(Math.abs(dist)<14){ destX=-1; if(destAction){destAction=false; action();} }
+            else move(dist>0?1:-1,dt);
+        }
         float d=difficulty(wagon);
         Wagon w=cur();
         // Ресурсы тают: честно и тяжело.
@@ -460,7 +486,7 @@ public class Game {
                 e.windup+=dt;
                 float need=recognized?0.85f:0.45f;
                 if(e.windup>=need){
-                    e.windup=0; e.atkCd=1.15f; hp-=e.dmg; sanity=clamp(sanity-3); hurtT=0.35f;
+                    e.windup=0; e.atkCd=1.15f; float dmg=dodgeT>0?0:(blockT>0?e.dmg*0.25f:e.dmg); hp-=dmg; sanity=clamp(sanity-(dmg>0?3:0)); hurtT=dmg>0?0.35f:0; if(dmg==0)msg("Мимо. Ты успел уйти."); else if(blockT>0)msg("Блок принял удар.");
                     msg(sc().enemyName+" бьёт. Больно и обидно.");
                     if(hp<=0){ die(sc().enemyName+" оказался последним пассажиром."); return; }
                 }
@@ -489,7 +515,7 @@ public class Game {
                 if(Math.abs(mX-door)>10)mX+=Math.signum(door-mX)*(52f+d*46f)*speedBoost*dt;
                 else{
                     mEnterT+=dt*(barricaded?0.4f:1f)*(doorLocked?0.6f:1f);
-                    if(!mWarned){ mWarned=true; msg(sc().monsterName+" у двери купе. Прячься под полку!"); }
+                    if(!mWarned){ mWarned=true; msg("Он у двери купе. Фонарь качается. Прячься под полку!"); }
                     if(mEnterT>2.6f){ mLoc=comp; mX=500; mEnterT=0; mWarned=false; mChecked=false; mCheckT=0; }
                 }
             } else if(mLoc==comp){
@@ -498,7 +524,7 @@ public class Game {
                     if(mCheckT>1.6f&&!mChecked){
                         mChecked=true;
                         if(rnd.nextFloat()<detectionChance()){ monsterCatch(); return; }
-                        msg("Он наклоняется… и уходит. Ты научился дышать тихо.");
+                        msg("Тьма наклоняется над полкой… и уходит. Ты научился дышать тихо.");
                         mLoc=-1; mX=DOOR_X[comp]; mWagon=Math.min(WAGONS,wagon+1); mTimer=0;
                     }
                 } else {
@@ -511,7 +537,7 @@ public class Game {
     }
     void monsterCatch(){
         hp-=34; sanity=clamp(sanity-18); hurtT=0.6f; hidden=false;
-        msg(sc().monsterName+" нашёл тебя. Больно. Он отходит — пока что.");
+        msg("Он нашёл тебя. Больно и холодно, как речная вода. Он отходит — пока что.");
         mWagon=Math.min(WAGONS,wagon+2); mLoc=-1; mX=60; mTimer=0; mChecked=false;
         if(hp<=0)die(sc().monsterName+" не оставил тебе следующего вагона.");
     }

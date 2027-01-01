@@ -24,7 +24,7 @@ WORK="$HERE/build/manual"; rm -rf "$WORK"; mkdir -p "$WORK/gen" "$WORK/classes" 
 sed -e "s/<manifest /<manifest android:versionCode=\"$BUILD_NO\" android:versionName=\"1.0+$BUILD_NO\" /" \
     "$HERE/app/src/main/AndroidManifest.xml" > "$WORK/AndroidManifest.xml"
 "$BT/aapt2" link -o "$WORK/unsigned.apk" -I "$ANDROID_JAR" --manifest "$WORK/AndroidManifest.xml" \
-    --java "$WORK/gen" "$WORK/res.zip"
+    -A "$HERE/app/src/main/assets" --java "$WORK/gen" "$WORK/res.zip"
 find "$HERE/app/src/main/java" "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
 javac -encoding UTF-8 -source 17 -target 17 -cp "$ANDROID_JAR" -d "$WORK/classes" @"$WORK/sources.txt"
 "$BT/d8" --lib "$ANDROID_JAR" --output "$WORK/dex" $(find "$WORK/classes" -name '*.class')
