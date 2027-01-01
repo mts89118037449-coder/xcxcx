@@ -58,7 +58,7 @@ def main():
     hero_items = []
     for f in hero_files:
         lbl = f[len("hero_"):-5]
-        cbox = (80, 360, 380, 620) if "hide" in lbl else (440, 290, 860, 655)
+        cbox = (40, 390, 440, 665) if "hide" in lbl else (440, 290, 860, 655)
         hero_items.append((lbl, f, cbox))
     make_sheet("HERO RIG ANIMATIONS (16 poses)", hero_items, 4, (440, 290, 860, 655), (260, 220), "anim_hero.png")
 
@@ -73,6 +73,31 @@ def main():
         cbox = (330, 230, 760, 655) if "search" in lbl else (510, 230, 940, 655)
         cond_items.append((lbl, f, cbox))
     make_sheet("CONDUCTOR RIG ANIMATIONS (7 poses)", cond_items, 4, (510, 230, 940, 655), (260, 250), "anim_conductor.png")
+
+    idle_files = [f for f in files if f.startswith("idle_")]
+    if idle_files:
+        idle_items = []
+        for f in idle_files:
+            lbl = f[len("idle_"):-5]
+            cbox = (520, 240, 900, 655) if lbl.startswith(("c", "m")) else (480, 300, 800, 655)
+            idle_items.append((lbl, f, cbox))
+        make_sheet("ALL CHARACTERS AT REST (IDLE CHECK — Hero, Controller, 5 Monsters)", idle_items, 4, (480, 260, 860, 655), (240, 240), "anim_idle_all.png")
+
+    tr_files = [f for f in files if f.startswith("tr_")]
+    if tr_files:
+        tr_items = []
+        for f in tr_files:
+            lbl = f[len("tr_"):-5]
+            if lbl.startswith("hide"):
+                cbox = (40, 390, 440, 665)
+            elif lbl.startswith("door"):
+                cbox = (340, 240, 670, 655)
+            elif lbl.startswith("pick"):
+                cbox = (460, 310, 820, 655)
+            else:
+                cbox = (420, 245, 900, 655)
+            tr_items.append((lbl, f, cbox))
+        make_sheet("PHYSICAL TRANSITIONS (Hide Climb, Door 4-Phase, Pickup, Combat)", tr_items, 6, (420, 245, 900, 655), (200, 195), "anim_transitions.png")
 
 
 if __name__ == "__main__":

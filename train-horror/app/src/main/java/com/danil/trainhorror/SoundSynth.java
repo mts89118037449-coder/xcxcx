@@ -27,14 +27,17 @@ public class SoundSynth {
     public volatile int monsterDist = 99;
     public volatile int mState = Game.M_COOLDOWN;
     public volatile float sanity = 100f;
+    public volatile int weather = Game.W_SNOW;
+    public volatile float nightDepth = 0f;
+    public volatile boolean quietMoment = false;
 
     private final ConcurrentLinkedQueue<String> queue = new ConcurrentLinkedQueue<>();
     private final Random rnd = new Random(1337L);
     private final ArrayList<Voice> voices = new ArrayList<>();
 
     private long sample = 0;
-    private float lpNoise = 0f, windLp = 0f, dronePhase = 0f;
-    private float curRailVol = 0.3f, curWindVol = 0.08f, curHeartVol = 0f;
+    private float lpNoise = 0f, windLp = 0f, rainLp = 0f, dronePhase = 0f;
+    private float curRailVol = 0.3f, curWindVol = 0.08f, curRainVol = 0f, curHeartVol = 0f;
     private double cycleTimer = 0.0, cycleLen = 1.46;
 
     static class Voice {
@@ -55,6 +58,9 @@ public class SoundSynth {
         monsterDist = g.monsterDistance();
         mState = g.mState;
         sanity = g.sanity;
+        weather = g.weather;
+        nightDepth = g.nightDepth();
+        quietMoment = g.quietMomentT > 0f;
         Game.Wagon w = g.cur();
         silenceAnomaly = (g.state == Game.PLAY && w != null && w.anomaly == 0);
         warnHush = (g.state == Game.PLAY && !g.smoking && g.mState == Game.M_WARNING && g.mStateT < 2.2f);
@@ -85,8 +91,9 @@ public class SoundSynth {
 
         boolean quietWorld = silenceAnomaly || paused || trainStopped;
         float tgtRail = (quietWorld || warnHush) ? 0f : (inGame ? (inComp ? 0.44f : (inSmoking ? 0.34f : 0.72f)) : 0.28f);
-        float tgtWind = quietWorld ? 0f : (inSmoking ? 0.16f : (!inGame ? 0.09f : 0.015f));
-        boolean heartOn = inGame && !paused && !silenceAnomaly && (monsterDist <= 1 || mState == Game.M_WARNING || mState >= Game.M_ENTER || sanity < 30f || hidden);
+        float tgtWind = quietWorld ? 0f : (inSmoking ? 0.16f : (!inGame ? 0.09f : (weather == Game.W_TUNNEL ? 0.10f : 0.015f)));
+        float tgtRain = (quietWorld || !inGame || weather != Game.W_RAIN) ? 0f : (inComp ? 0.07f : 0.04f);
+        boolean heartOn = inGame && !paused && !silenceAnomaly && !quietMoment && (monsterDist <= 1 || mState == Game.M_WARNING || mState >= Game.M_ENTER || sanity < 30f || hidden);
         float tgtHeart = heartOn ? ((mState >= Game.M_ENTER && mState != Game.M_LEAVE) ? 0.30f : (mState == Game.M_WARNING ? 0.22f : (monsterDist <= 1 ? 0.16f : 0.11f))) : 0f;
         double beatPeriod = (mState >= Game.M_ENTER && mState != Game.M_LEAVE) ? 0.48
             : (mState == Game.M_WARNING ? 0.68 : (sanity < 30f ? 0.88 : 1.24));
@@ -98,9 +105,11 @@ public class SoundSynth {
             float white = rnd.nextFloat() * 2f - 1f;
             lpNoise += 0.075f * (white - lpNoise);
             windLp += 0.016f * (white - windLp);
+            rainLp += 0.26f * (white - rainLp);
 
             curRailVol += (tgtRail - curRailVol) * envLerp;
             curWindVol += (tgtWind - curWindVol) * envLerp;
+            curRainVol += (tgtRain - curRainVol) * envLerp;
             curHeartVol += (tgtHeart - curHeartVol) * envLerp;
 
             cycleTimer += 1.0 / RATE;
@@ -111,10 +120,11 @@ public class SoundSynth {
 
             float out = 0f;
 
-            // Низкий гул старого вагона.
-            dronePhase += (inSmoking ? 46f : 54f) / RATE;
+            // Низкий гул старого вагона (углубляется с ночью и в тоннеле).
+            float baseDroneHz = (inSmoking ? 46f : (54f - nightDepth * 10f)) - (weather == Game.W_TUNNEL ? 4f : 0f);
+            dronePhase += baseDroneHz / RATE;
             if (dronePhase >= 1f) dronePhase -= 1f;
-            float hum = ((float) Math.sin(dronePhase * Math.PI * 2.0) * 0.032f
+            float hum = ((float) Math.sin(dronePhase * Math.PI * 2.0) * (weather == Game.W_TUNNEL ? 0.048f : 0.032f)
                 + (float) Math.sin(dronePhase * Math.PI * 4.0) * 0.010f) * curRailVol;
             out += hum;
 
@@ -128,10 +138,15 @@ public class SoundSynth {
                 out += (clack + lpNoise * 0.048f * (inSmoking ? 0.85f : 0.45f)) * curRailVol;
             }
 
-            // Зимний ветер за стенами.
+            // Зимний ветер / тоннель за стенами.
             if (curWindVol > 0.002f) {
                 float wMod = 0.62f + 0.38f * (float) Math.sin(t * 0.48 + 0.25 * Math.sin(t * 0.17));
                 out += windLp * wMod * curWindVol;
+            }
+
+            // Стук дождя по стеклу (#14).
+            if (curRainVol > 0.002f) {
+                out += (rainLp - lpNoise) * curRainVol * (0.75f + 0.25f * (float) Math.sin(t * 1.3));
             }
 
             // Сердцебиение.
@@ -152,7 +167,7 @@ public class SoundSynth {
                 // В меню паузы разрешён только тихий клик UI.
                 for (int vIdx = voices.size() - 1; vIdx >= 0; vIdx--) {
                     Voice v = voices.get(vIdx);
-                    if ("ui".equals(v.kind)) {
+                    if (v.kind.startsWith("ui")) {
                         out += renderVoice(v, white, lpNoise);
                         v.pos++;
                         if (v.pos >= v.len) voices.remove(vIdx);
@@ -195,6 +210,17 @@ public class SoundSynth {
             case "smoke": voices.add(new Voice("smoke", (int) (RATE * 0.50), 0.22f)); break;
             case "no": voices.add(new Voice("no", (int) (RATE * 0.18), 0.28f)); break;
             case "ui": voices.add(new Voice("ui", (int) (RATE * 0.06), 0.22f)); break;
+            case "ui_main": voices.add(new Voice("ui_main", (int) (RATE * 0.075), 0.26f)); break;
+            case "ui_combat": voices.add(new Voice("ui_combat", (int) (RATE * 0.065), 0.28f)); break;
+            case "ui_toggle": voices.add(new Voice("ui_toggle", (int) (RATE * 0.055), 0.22f)); break;
+            case "ui_soft": voices.add(new Voice("ui_soft", (int) (RATE * 0.045), 0.18f)); break;
+            case "step_ctrl": voices.add(new Voice("step_ctrl", (int) (RATE * 0.24), 0.34f)); break;
+            case "step_pass": voices.add(new Voice("step_pass", (int) (RATE * 0.14), 0.16f)); break;
+            case "step_enemy": voices.add(new Voice("step_enemy", (int) (RATE * 0.22), 0.28f)); break;
+            case "bell": voices.add(new Voice("bell", (int) (RATE * 0.72), 0.22f)); break;
+            case "tea": voices.add(new Voice("tea", (int) (RATE * 0.48), 0.26f)); break;
+            case "glass": voices.add(new Voice("glass", (int) (RATE * 0.32), 0.38f)); break;
+            case "hum": voices.add(new Voice("hum", (int) (RATE * 1.10), 0.20f)); break;
             case "monster_catch": voices.add(new Voice("monster_catch", (int) (RATE * 0.78), 0.70f)); break;
             case "win": voices.add(new Voice("win", (int) (RATE * 1.15), 0.44f)); break;
             case "death": voices.add(new Voice("death", (int) (RATE * 1.20), 0.50f)); break;
@@ -281,6 +307,67 @@ public class SoundSynth {
                 // Механический щелчок латунного тумблера.
                 s = white * (float) Math.exp(-p * 20f) * 0.55f + (float) Math.sin(t * 2 * Math.PI * 740f) * (float) Math.exp(-p * 28f) * 0.45f;
                 break;
+            case "ui_main":
+                // Уверенный латунный щелчок главной кнопки.
+                s = white * (float) Math.exp(-p * 18f) * 0.42f + (float) Math.sin(t * 2 * Math.PI * 520f) * (float) Math.exp(-p * 22f) * 0.55f
+                    + (float) Math.sin(t * 2 * Math.PI * 880f) * (float) Math.exp(-p * 32f) * 0.22f;
+                break;
+            case "ui_combat":
+                // Жёсткий низкий удар-щелчок боевой кнопки.
+                s = white * (float) Math.exp(-p * 15f) * 0.65f + (float) Math.sin(t * 2 * Math.PI * (240f - 110f * p)) * (float) Math.exp(-p * 18f) * 0.65f;
+                break;
+            case "ui_toggle":
+                // Сухой двойной клик тумблера.
+                s = white * (float) Math.exp(-p * 26f) * 0.48f + (float) Math.sin(t * 2 * Math.PI * 1040f) * (float) Math.exp(-p * 32f) * 0.42f;
+                break;
+            case "ui_soft":
+                // Тихий мягкий тап вспомогательной кнопки.
+                s = lp * (float) Math.exp(-p * 18f) * 0.45f + (float) Math.sin(t * 2 * Math.PI * 440f) * (float) Math.exp(-p * 26f) * 0.35f;
+                break;
+            case "step_ctrl": {
+                // Тяжёлый сапог Контролёра + тихий звон ключей на поясе.
+                float boot = (float) Math.sin(t * 2 * Math.PI * 68f) * (float) Math.exp(-p * 11f) * 0.9f + lp * (float) Math.exp(-p * 9f) * 0.65f;
+                float keys = ((float) Math.sin(t * 2 * Math.PI * 1760f) + (float) Math.sin(t * 2 * Math.PI * 2420f) * 0.4f)
+                    * (float) Math.exp(-p * 12f) * (t > 0.04f ? 0.22f : 0f);
+                s = boot + keys;
+                break;
+            }
+            case "step_pass":
+                // Мягкое шарканье пассажира.
+                s = lp * (float) Math.sin(p * Math.PI) * 0.65f;
+                break;
+            case "step_enemy":
+                // Тяжёлый волочащийся шаг врага.
+                s = (float) Math.sin(t * 2 * Math.PI * 52f) * (float) Math.exp(-p * 8f) * 0.75f + lp * (1f - p) * 0.65f;
+                break;
+            case "bell": {
+                // Далёкий звон железнодорожного переезда.
+                float env = (float) Math.exp(-p * 3.4f);
+                s = ((float) Math.sin(t * 2 * Math.PI * 698f) * 0.55f + (float) Math.sin(t * 2 * Math.PI * 1396f) * 0.26f) * env;
+                break;
+            }
+            case "tea": {
+                // Тёплый звон подстаканника и тихий плеск.
+                float clink = ((float) Math.sin(t * 2 * Math.PI * 1180f) + (float) Math.sin(t * 2 * Math.PI * 1790f) * 0.35f) * (float) Math.exp(-p * 10f) * 0.38f;
+                float pour = lp * (float) Math.sin(p * Math.PI) * 0.65f;
+                s = clink + pour;
+                break;
+            }
+            case "glass": {
+                // Звон разбитой бутылки/стекла.
+                float shards = white * (float) Math.exp(-p * 10f) * 0.75f;
+                float ring = ((float) Math.sin(t * 2 * Math.PI * 2240f) * 0.30f + (float) Math.sin(t * 2 * Math.PI * 3180f) * 0.22f)
+                    * (float) Math.exp(-p * 6.5f);
+                s = shards + ring;
+                break;
+            }
+            case "hum": {
+                // Тихое далёкое напевание пассажира в спокойный момент.
+                float env = (float) Math.sin(p * Math.PI);
+                float mel = p < 0.45f ? 293.7f : (p < 0.75f ? 329.6f : 261.6f);
+                s = ((float) Math.sin(t * 2 * Math.PI * mel) * 0.42f + (float) Math.sin(t * 2 * Math.PI * (mel * 2f)) * 0.10f) * env;
+                break;
+            }
             case "monster_catch": {
                 // Щелчок компостера + глубокий удар в грудь.
                 float snap = t < 0.04f ? white * (float) Math.exp(-t * 110f) * 1.1f : 0f;

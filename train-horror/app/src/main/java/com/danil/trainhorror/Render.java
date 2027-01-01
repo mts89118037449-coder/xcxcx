@@ -113,67 +113,47 @@ public class Render {
             b.add(new Btn("retry", "ЗАНОВО", 300, 568, 320, 84).style(1));
             b.add(new Btn("menu", "В МЕНЮ", 660, 568, 320, 84));
         } else if (g.state == Game.PAUSE) {
-            b.add(new Btn("resume", "ПРОДОЛЖИТЬ", 430, 198, 420, 68).style(1));
-            b.add(new Btn("mute", g.meta.muted ? "ЗВУК: ВЫКЛ" : "ЗВУК: ВКЛ", 430, 278, 420, 68)
+            // Единое окно: Рюкзак, Навыки, Настройки и Самопроверка (в меню допускается >3 кнопок).
+            // Левая колонка: Рюкзак и выживание (x=104, w=486).
+            b.add(new Btn("food", "ЕДА (" + g.food + ") · +ЗД и сытость", 104, 154, 486, 62)
+                .disabled(g.food <= 0));
+            b.add(new Btn("med", "ЛЕКАРСТВО (" + g.med + ") · кровь/хромота", 104, 226, 486, 62)
+                .disabled(g.med <= 0));
+            b.add(new Btn("battery", "БАТАРЕЙКА (" + g.batteries + ") · +45%", 104, 298, 486, 62)
+                .style(g.battery < 25f && g.batteries > 0 ? 1 : 0)
+                .disabled(g.batteries <= 0 || g.battery >= 95f));
+            b.add(new Btn("tool", g.toolUseLabel(), 104, 370, 486, 62)
+                .style(!g.tool.isEmpty() ? 1 : 0).disabled(g.tool.isEmpty()));
+            b.add(new Btn("listen", "СЛУШАТЬ", 104, 446, 154, 64)
+                .style(g.listenT > 0 ? 3 : 4).disabled(!g.meta.verbs[0]));
+            b.add(new Btn("lock", g.doorLocked ? "ОТКРЫТЬ" : "ЗАПЕРЕТЬ", 270, 446, 154, 64)
+                .style(g.doorLocked ? 3 : 4).disabled(g.comp < 0 || (!g.meta.verbs[1] && !"belt".equals(g.tool))));
+            b.add(new Btn("barricade", g.barricaded ? "СТОИТ" : "БАРРИК.", 436, 446, 154, 64)
+                .style(g.barricaded ? 3 : 4).disabled(g.comp < 0 || !g.meta.verbs[4] || (!g.barricaded && g.food <= 0 && g.weaponDur <= 0)));
+            b.add(new Btn("journal", "ЖУРНАЛ И УРОКИ", 104, 526, 486, 66));
+
+            // Правая колонка: Игра и настройки (x=632, w=544).
+            b.add(new Btn("resume", "ПРОДОЛЖИТЬ", 632, 154, 544, 68).style(1));
+            b.add(new Btn("mute", g.meta.muted ? "ЗВУК: ВЫКЛ" : "ЗВУК: ВКЛ", 632, 232, 544, 62)
                 .style(g.meta.muted ? 2 : 3));
-            b.add(new Btn("vibrate", g.meta.vibrate ? "ВИБРАЦИЯ: ВКЛ" : "ВИБРАЦИЯ: ВЫКЛ", 430, 358, 420, 68)
+            b.add(new Btn("vibrate", g.meta.vibrate ? "ВИБРАЦИЯ: ВКЛ" : "ВИБРАЦИЯ: ВЫКЛ", 632, 304, 544, 62)
                 .style(g.meta.vibrate ? 3 : 2));
-            b.add(new Btn("help", "КАК ИГРАТЬ", 430, 438, 420, 68));
-            b.add(new Btn("menu", "ВЫЙТИ В МЕНЮ", 430, 518, 420, 68).style(2));
+            b.add(new Btn("help", "КАК ИГРАТЬ", 632, 376, 544, 62));
+            b.add(new Btn("audit", "САМОПРОВЕРКА (АУДИТ)", 632, 448, 544, 62).style(3));
+            b.add(new Btn("menu", "ВЫЙТИ В МЕНЮ", 632, 526, 544, 66).style(2));
         } else if (g.state == Game.NOTE) {
             b.add(new Btn("close_note", "СВЕРНУТЬ", 470, 608, 340, 78).style(1));
         } else if (g.state == Game.PLAY) {
-            // Верхняя правая кнопка паузы и настроек.
-            b.add(new Btn("pause", "ПАУЗА", 1132, 10, 134, 56).style(4));
-
-            // Доп. ряд слева (слушать/блок/запереть/баррикада) — фиксированные слоты y=556..626.
-            if (g.meta.verbs[0]) {
-                b.add(new Btn("listen", "СЛУШАТЬ", 14, 556, 148, 70)
-                    .style(g.listenT > 0 ? 3 : 4));
-            }
-            if (!g.hidden && !g.smoking) {
-                b.add(new Btn("blockbtn", "БЛОК", 170, 556, 134, 70)
-                    .style(g.blockT > 0 ? 3 : 0));
-            }
-            if (g.comp >= 0 && !g.smoking && g.meta.verbs[1]) {
-                b.add(new Btn("lock", g.doorLocked ? "ОТКРЫТЬ" : "ЗАПЕРЕТЬ", 312, 556, 152, 70)
-                    .style(g.doorLocked ? 3 : 4));
-            }
-            if (g.comp >= 0 && !g.smoking && g.meta.verbs[4]) {
-                b.add(new Btn("barricade", g.barricaded ? "СТОИТ" : "БАРРИК.", 472, 556, 148, 70)
-                    .style(g.barricaded ? 3 : 4).disabled(!g.barricaded && g.food <= 0 && g.weaponDur <= 0));
-            }
-
-            // Нижний левый док выживания y=636..710 (чуть ниже линии пола 636, двери не закрывает).
-            b.add(new Btn("food", "ЕДА " + g.food, 14, 636, 128, 74).disabled(g.food <= 0));
-            b.add(new Btn("med", "ЛЕЧ. " + g.med, 150, 636, 128, 74).disabled(g.med <= 0));
-            b.add(new Btn("battery", "БАТ. " + g.batteries, 286, 636, 140, 74)
-                .style(g.battery < 25f && g.batteries > 0 ? 1 : 0)
-                .disabled(g.batteries <= 0 || g.battery >= 95f));
-            b.add(new Btn("journal", "ЖУРНАЛ", 434, 636, 140, 74));
-
-            // ФИКСИРОВАННАЯ правая зона действий x=806..1266 (ни одна кнопка не прыгает!).
-            boolean lit = g.flashlight && g.battery > 0;
-            b.add(new Btn("flash", lit ? "СВЕТ ВКЛ" : "СВЕТ ВЫКЛ", 806, 556, 148, 70)
-                .style(lit ? 1 : 0).disabled(!lit && g.battery <= 0 && g.batteries <= 0));
-            b.add(new Btn("dodgebtn", "УКЛОН.", 962, 556, 144, 70)
-                .disabled(g.hidden || g.stamina < 10));
-            b.add(new Btn("shoot", g.gun ? "ОГОНЬ " + g.ammo : "ПИСТОЛЕТ", 1114, 556, 152, 70)
-                .style(g.gun && g.ammo > 0 ? 2 : 0)
-                .disabled(g.hidden || !g.gun || g.ammo <= 0));
-
-            if (g.hidden) {
-                b.add(new Btn("breath", g.breathT > 0 ? "ТИШЕ..." : "ДЫХАНИЕ", 806, 636, 198, 74)
-                    .style(g.breathT > 0 ? 3 : 0));
-            } else {
-                boolean nearEnemy = g.enemyHere();
-                b.add(new Btn("attackbtn", "БИТЬ", 806, 636, 198, 74)
-                    .style(nearEnemy ? 2 : 0)
-                    .disabled(g.stamina < 9));
-            }
-            boolean actOk = g.mainActionAvailable();
-            b.add(new Btn("action", g.mainActionLabel(), 1012, 636, 254, 74)
-                .style(actOk ? 1 : 0).disabled(!actOk));
+            // СТРОГО 3 КНОПКИ В ИГРЕ (никогда не больше!):
+            // 1) ПАУЗА (верхний правый угол — открывает рюкзак, навыки, настройки и аудит).
+            b.add(new Btn("pause", "ПАУЗА", 1076, 12, 190, 62)
+                .style(g.bleeding || g.hp < 35f ? 2 : 4));
+            // 2) Вспомогательная фиксированная кнопка (СВЕТ / БАТАР. / УКЛОН. / БЛОК / ДЫХАНИЕ).
+            b.add(new Btn("sec", g.secButtonLabel(), 652, 584, 256, 116)
+                .style(g.secButtonStyle()).disabled(g.secButtonDisabled()));
+            // 3) Огромная главная контекстная кнопка под большой палец.
+            b.add(new Btn("action", g.mainActionLabel(), 924, 576, 342, 124)
+                .style(g.mainActionStyle()).disabled(!g.mainActionAvailable()));
         }
         return b;
     }
@@ -433,8 +413,23 @@ public class Render {
         return new float[]{yOff, torsoRot, headRot, legF, legB, lungeX, scaleX, scaleY, alpha, extraTilt};
     }
 
+    // Нейтральные углы покоя для ног монстров (e0..e4): в Y-down координатах "-" двигает ногу вперёд (вправо), "+" назад (влево).
+    static final float[][] ENEMY_IDLE_LEGS = {
+        {-18f, 16f}, // e0 passenger
+        {-9f,   9f}, // e1 daughter
+        {-21f, 19f}, // e2 soldier
+        {-12f, 11f}, // e3 wife
+        {-20f, 18f}, // e4 double
+    };
+
     static void drawEnemyRig(List<DrawCmd> o, int scenario, int animState, float cx, float floorY,
                              float baseH, boolean flip, float time, float walkPhase, float stateT, float alphaMul) {
+        float mb = (animState == Game.E_WALK || animState == Game.E_SEARCH || animState == Game.E_WINDUP || animState == Game.E_STRIKE) ? 1f : 0f;
+        drawEnemyRig(o, scenario, animState, cx, floorY, baseH, flip, time, walkPhase, stateT, alphaMul, mb);
+    }
+
+    static void drawEnemyRig(List<DrawCmd> o, int scenario, int animState, float cx, float floorY,
+                             float baseH, boolean flip, float time, float walkPhase, float stateT, float alphaMul, float moveBlend) {
         int si = ENEMY_SPRITE[Math.max(0, Math.min(4, scenario))];
         float[] sp = ENEMY_RIG[si];
         float refW = sp[0], refH = sp[1], neck = sp[2], hip = sp[3], split = sp[4], ov = sp[5], legOv = sp[6];
@@ -443,6 +438,17 @@ public class Render {
         float lungeX = pose[5], scaleX = pose[6], scaleY = pose[7], alpha = pose[8] * alphaMul, extraTilt = pose[9];
         int a = Math.max(0, Math.min(255, (int) alpha));
         if (a <= 2) return;
+
+        // Плавное сведение ног в покое (ноль замершего полушага!).
+        float mb = Math.max(0f, Math.min(1f, moveBlend));
+        boolean inCombatPose = (animState == Game.E_WINDUP || animState == Game.E_STRIKE || animState == Game.E_STAGGER || animState == Game.E_DEATH || animState == Game.E_MISS);
+        if (!inCombatPose) {
+            float idleB = ENEMY_IDLE_LEGS[si][0];
+            float idleF = ENEMY_IDLE_LEGS[si][1];
+            legB = idleB * (1f - mb) + legB * mb;
+            legF = idleF * (1f - mb) + legF * mb;
+            yOff += 3f * (1f - mb);
+        }
 
         float drawH = baseH * scaleY;
         float drawW = baseH * (refW / refH) * scaleX;
@@ -472,24 +478,33 @@ public class Render {
 
     static void drawConductorRig(List<DrawCmd> o, float cx, float floorY, float baseH, boolean flip,
                                  float time, float walkPhase, int mState, float stateT, int alpha, int auraRgb) {
+        float mb = (mState == Game.M_ENTER || mState == Game.M_STALK || mState == Game.M_LEAVE) ? 1f : 0f;
+        drawConductorRig(o, cx, floorY, baseH, flip, time, walkPhase, mState, stateT, alpha, auraRgb, mb);
+    }
+
+    static void drawConductorRig(List<DrawCmd> o, float cx, float floorY, float baseH, boolean flip,
+                                 float time, float walkPhase, int mState, float stateT, int alpha, int auraRgb, float moveBlend) {
         if (alpha <= 2) return;
         float refW = 162f, refH = 292f, neck = 52f, hip = 163f, split = 77f, ov = 7f, legOv = 12f;
         float s = (float) Math.sin(walkPhase * Math.PI * 2.0);
         float legF = 0f, legB = 0f, torsoRot = 0f, headRot = 0f, yOff = 0f, lanternTilt = 0f, keySwing = 0f;
         float br = (float) Math.sin(time * 1.9f);
+        float mb = Math.max(0f, Math.min(1f, moveBlend));
 
         if (mState == Game.M_ENTER || mState == Game.M_STALK || mState == Game.M_LEAVE) {
-            legF = 16f * s; legB = -16f * s;
-            torsoRot = 5f + 2f * s;
-            headRot = -2f * s;
-            yOff = -Math.abs(s) * 4f;
-            lanternTilt = -12f * s + (float) Math.sin(time * 2.4f) * 6f;
-            keySwing = 14f * s;
+            legF = 16f * s * mb + 19f * (1f - mb);
+            legB = -16f * s * mb + (-21f) * (1f - mb);
+            torsoRot = (5f + 2f * s) * mb + 1.4f * br * (1f - mb);
+            headRot = -2f * s * mb - 2.0f * br * (1f - mb);
+            yOff = -Math.abs(s) * 4f * mb + 4f * (1f - mb);
+            lanternTilt = -12f * s * mb + (float) Math.sin(time * 2.4f) * 6f;
+            keySwing = 14f * s * mb;
         } else if (mState == Game.M_SEARCH) {
             // Заглядывает под нижнюю полку, светит фонарём.
             float look = (float) Math.sin(time * 2.5f);
             torsoRot = 24f + 4f * look;
             headRot = 14f + 8f * look;
+            legB = -16f; legF = 14f;
             yOff = 18f;
             lanternTilt = -28f + 12f * look;
             keySwing = 10f * look;
@@ -506,8 +521,9 @@ public class Render {
             legF = 18f; legB = -18f;
             lanternTilt = 26f;
         } else {
-            // Меню / пауза: медленное тяжёлое дыхание и покачивание фонаря.
-            yOff = br * 2.5f;
+            // Меню / пауза / покой: стоит ровно (ноги вместе!), медленно дышит и покачивает фонарь.
+            legB = -21f; legF = 19f;
+            yOff = 4f + br * 2.5f;
             torsoRot = 1.6f * br;
             headRot = -2.2f * br;
             lanternTilt = (float) Math.sin(time * 2.0f) * 10f;
@@ -592,36 +608,56 @@ public class Render {
     static void drawHeroRig(List<DrawCmd> o, float cx, float floorY, float baseH, boolean flip,
                             float time, float walkT, boolean moving, float squash, float leanDeg,
                             float headRot, float scarfWave, int alpha, boolean deadPose) {
+        drawHeroRig(o, cx, floorY, baseH, flip, time, walkT, moving ? 1f : 0f, squash, leanDeg, headRot, scarfWave, alpha, deadPose, false);
+    }
+
+    static void drawHeroRig(List<DrawCmd> o, float cx, float floorY, float baseH, boolean flip,
+                            float time, float walkT, float moveBlend, float squash, float leanDeg,
+                            float headRot, float scarfWave, int alpha, boolean deadPose, boolean limping) {
         if (alpha <= 2) return;
         float refW = 136f, refH = 211f, neck = 50f, hip = 130f, split = 62f, ov = 6f, legOv = 10f;
-        float s = moving ? (float) Math.sin(walkT * Math.PI * 2.0) : 0f;
+        float mb = Math.max(0f, Math.min(1f, moveBlend));
+        float s = (float) Math.sin(walkT * Math.PI * 2.0);
         float br = (float) Math.sin(time * 2.2f);
-        float legF = moving ? 21f * s : 0f;
-        float legB = moving ? -21f * s : 0f;
-        float bob = moving ? Math.abs(s) * 4.5f : br * 2.0f;
-        float drawH = baseH * squash * (moving ? 1f : 1f + 0.015f * br);
-        float drawW = baseH * (refW / refH) * (1f + (1f - squash) * 0.25f);
-        float torsoRot = deadPose ? -42f : leanDeg + (moving ? 4f + 2.5f * s : 1.0f * br);
-        float rx = Math.max(drawW * 0.45f + 4f, Math.min(W - drawW * 0.45f - 4f, cx));
-        float topY = floorY - drawH - bob;
-        float dirSign = flip ? -1f : 1f;
+        float weightShift = (1f - mb) * (float) Math.sin(time * 0.85f) * 1.8f;
 
-        drawShadow(o, rx, floorY, drawW, alpha);
-        // Развевающийся шарф позади торса.
-        drawRigPart(o, "rig_hero_scarf", 5, 40, 54, 31,
-            refW, refH, rx, topY, drawW, drawH, flip, alpha,
-            torsoRot * 0.5f + scarfWave, 54f, 48f);
-        drawRigPart(o, "rig_hero_leg_b", 0, hip - ov, split + legOv, refH - (hip - ov),
-            refW, refH, rx, topY, drawW, drawH, flip, alpha, legB, split * 0.55f, hip);
-        drawRigPart(o, "rig_hero_leg_f", split - legOv, hip - ov, refW - (split - legOv), refH - (hip - ov),
-            refW, refH, rx, topY, drawW, drawH, flip, alpha, legF, split + (refW - split) * 0.45f, hip);
-        drawRigPart(o, "rig_hero_torso", 0, neck - ov, refW, (hip + ov) - (neck - ov),
-            refW, refH, rx, topY, drawW, drawH, flip, alpha, torsoRot, refW * 0.5f, hip);
+        // В покое (mb < 0.22) используем rig_hero_idle_legs (ноги ровно вместе, обе подошвы на полу!).
+        // При разгоне плавно переходим к шагающим ногам (в Y-down: -18° заднюю вперёд, +18° переднюю назад).
+        float legF = limping ? (20f * s * mb) : (21f * s * mb + 18f * (1f - mb));
+        float legB = limping ? (-8f * Math.max(0f, -s) * mb) : (-21f * s * mb + (-18f) * (1f - mb));
+        float bob = (Math.abs(s) * (limping ? 2.5f : 4.5f) * mb) + (br * 2.0f * (1f - mb));
+        float limpDip = (limping && mb > 0.2f) ? Math.max(0f, s) * 7f * mb : 0f;
+        float drawH = baseH * squash * (1f + 0.014f * br * (1f - mb));
+        float drawW = baseH * (refW / refH) * (1f + (1f - squash) * 0.25f);
+        float torsoRot = deadPose ? -42f : leanDeg + ((limping ? 7f : 4f) + 2.5f * s) * mb + (1.4f * br + (float) Math.sin(time * 1.1f) * 0.9f) * (1f - mb);
+        float rx = Math.max(drawW * 0.45f + 4f, Math.min(W - drawW * 0.45f - 4f, cx + weightShift));
+        float topY = floorY - drawH - bob + limpDip;
+        float dirSign = flip ? -1f : 1f;
 
         float torsoRad = (float) Math.toRadians(torsoRot);
         float spineLen = ((hip - neck) / refH) * drawH;
         float hxOff = (float) Math.sin(torsoRad) * spineLen * dirSign;
         float hyOff = (1f - (float) Math.cos(torsoRad)) * spineLen;
+
+        // Шарф: приклеен к вороту шеи (rx + hxOff, topY + hyOff) — НИКОГДА не отрывается в бою и приседании!
+        float effectiveScarf = (-56f + (float) Math.sin(time * 1.6f) * 3.5f) * (1f - mb)
+            + (-10f + scarfWave) * mb;
+
+        drawShadow(o, rx, floorY, drawW, alpha);
+        drawRigPart(o, "rig_hero_scarf", 5, 40, 54, 31,
+            refW, refH, rx + hxOff, topY + hyOff, drawW, drawH, flip, alpha,
+            torsoRot * 0.85f + effectiveScarf, 50f, 44f);
+        if (mb < 0.22f && !deadPose) {
+            drawRigPart(o, "rig_hero_idle_legs", 0, hip - ov, refW, refH - (hip - ov),
+                refW, refH, rx, topY, drawW, drawH, flip, alpha, 0f, refW * 0.5f, hip);
+        } else {
+            drawRigPart(o, "rig_hero_leg_b", 0, hip - ov, split + legOv, refH - (hip - ov),
+                refW, refH, rx, topY, drawW, drawH, flip, alpha, legB, split * 0.55f, hip);
+            drawRigPart(o, "rig_hero_leg_f", split - legOv, hip - ov, refW - (split - legOv), refH - (hip - ov),
+                refW, refH, rx, topY, drawW, drawH, flip, alpha, legF, split + (refW - split) * 0.45f, hip);
+        }
+        drawRigPart(o, "rig_hero_torso", 0, neck - ov, refW, (hip + ov) - (neck - ov),
+            refW, refH, rx, topY, drawW, drawH, flip, alpha, torsoRot, refW * 0.5f, hip);
         drawRigPart(o, "rig_hero_head", 0, 0, refW, neck + ov,
             refW, refH, rx + hxOff, topY + hyOff, drawW, drawH, flip, alpha,
             torsoRot * 0.5f + headRot, refW * 0.5f, neck);
@@ -631,10 +667,54 @@ public class Render {
     static void drawBtnPictogram(List<DrawCmd> o, String id, String label, float cx, float cy, int col) {
         if (id == null) return;
         if (id.equals("action") || id.equals("door") || id.equals("go")) {
-            r(o, cx - 9, cy - 12, 18, 24, 0xFF3E2918);
-            rrs(o, cx - 9, cy - 12, 18, 24, 2, col, 2);
-            o.add(DrawCmd.circle(cx + 4, cy, 2.3f, col));
-            o.add(DrawCmd.line(cx + 10, cy, cx + 15, cy, col, 2));
+            String L = label == null ? "" : label;
+            if (L.contains("БИТЬ")) {
+                o.add(DrawCmd.line(cx - 10, cy + 10, cx + 10, cy - 10, col, 4));
+                o.add(DrawCmd.line(cx - 10, cy - 10, cx + 10, cy + 10, col, 3));
+                o.add(DrawCmd.circle(cx, cy, 4, col));
+            } else if (L.contains("ОГОНЬ")) {
+                r(o, cx - 11, cy - 6, 22, 7, col);
+                r(o, cx - 10, cy, 7, 11, col);
+                o.add(DrawCmd.circle(cx + 13, cy - 3, 2.5f, GOLD));
+            } else if (L.contains("ВЗЯТЬ")) {
+                // Рука / ладонь захвата предмета
+                rr(o, cx - 8, cy - 2, 16, 12, 4, col);
+                r(o, cx - 7, cy - 11, 3, 10, col);
+                r(o, cx - 2, cy - 13, 3, 12, col);
+                r(o, cx + 3, cy - 12, 3, 11, col);
+                r(o, cx + 8, cy - 8, 3, 9, col);
+            } else if (L.contains("СПРЯТАТЬСЯ") || L.contains("ВЫЛЕЗТИ") || L.contains("ОТМЕНА") || L.contains("ВЫЛЕЗАЕШЬ")) {
+                r(o, cx - 13, cy + 3, 26, 4, col);
+                r(o, cx - 13, cy - 8, 3, 17, col);
+                r(o, cx + 10, cy - 8, 3, 17, col);
+                o.add(DrawCmd.circle(cx - 4, cy - 2, 3.2f, col));
+                o.add(DrawCmd.circle(cx + 4, cy - 2, 3.2f, col));
+            } else if (L.contains("ЧАЙ")) {
+                rr(o, cx - 9, cy - 5, 16, 13, 4, col);
+                rrs(o, cx + 6, cy - 3, 5, 7, 2, col, 2);
+                o.add(DrawCmd.line(cx - 4, cy - 8, cx - 2, cy - 13, col, 2));
+                o.add(DrawCmd.line(cx + 2, cy - 8, cx + 4, cy - 13, col, 2));
+            } else if (L.contains("ОТДОХНУТЬ") || L.contains("ПЕРЕДОХНУТЬ")) {
+                o.add(DrawCmd.circle(cx - 5, cy + 2, 5, col));
+                o.add(DrawCmd.circle(cx + 4, cy - 3, 6, col));
+                r(o, cx - 11, cy + 7, 22, 4, col);
+            } else if (L.contains("ЗАПИСКА")) {
+                rr(o, cx - 9, cy - 11, 18, 22, 2, col);
+                o.add(DrawCmd.line(cx - 5, cy - 5, cx + 5, cy - 5, 0xFF241A12, 2));
+                o.add(DrawCmd.line(cx - 5, cy + 1, cx + 5, cy + 1, 0xFF241A12, 2));
+                o.add(DrawCmd.line(cx - 5, cy + 6, cx + 2, cy + 6, 0xFF241A12, 2));
+            } else if (L.contains("ПОГОВОРИТЬ") || L.contains("ПОМОЧЬ")) {
+                rr(o, cx - 12, cy - 9, 24, 15, 5, col);
+                o.add(DrawCmd.poly(new float[]{cx - 5, cy + 6, cx + 2, cy + 6, cx - 7, cy + 12}, col));
+            } else if (L.contains("ОБЫСКАТЬ") || L.contains("ПРОВЕРИТЬ") || L.contains("ЗАГАДКА") || L.contains("АНОМАЛИЯ")) {
+                rrs(o, cx - 9, cy - 10, 14, 14, 7, col, 2);
+                o.add(DrawCmd.line(cx + 2, cy + 2, cx + 11, cy + 11, col, 3));
+            } else {
+                r(o, cx - 9, cy - 12, 18, 24, 0xFF3E2918);
+                rrs(o, cx - 9, cy - 12, 18, 24, 2, col, 2);
+                o.add(DrawCmd.circle(cx + 4, cy, 2.3f, col));
+                o.add(DrawCmd.line(cx + 10, cy, cx + 15, cy, col, 2));
+            }
         } else if (id.equals("attackbtn")) {
             o.add(DrawCmd.line(cx - 10, cy + 10, cx + 10, cy - 10, col, 4));
             o.add(DrawCmd.line(cx - 10, cy - 10, cx + 10, cy + 10, col, 3));
@@ -650,9 +730,30 @@ public class Render {
             r(o, cx - 11, cy - 6, 22, 7, col);
             r(o, cx - 10, cy, 7, 11, col);
             o.add(DrawCmd.circle(cx + 13, cy - 3, 2.5f, GOLD));
-        } else if (id.equals("flash")) {
-            r(o, cx - 12, cy - 4, 12, 8, col);
-            o.add(DrawCmd.poly(new float[]{cx, cy - 4, cx + 12, cy - 10, cx + 12, cy + 10, cx, cy + 4}, GOLD));
+        } else if (id.equals("flash") || id.equals("sec")) {
+            if (label != null && (label.contains("ДЫХАНИЕ") || label.contains("ТИШЕ"))) {
+                o.add(DrawCmd.circle(cx - 5, cy + 2, 5, col));
+                o.add(DrawCmd.circle(cx + 5, cy + 2, 5, col));
+                o.add(DrawCmd.line(cx, cy - 10, cx, cy - 1, col, 3));
+            } else if (label != null && (label.contains("УКЛОН") || label.contains("БЛОК"))) {
+                o.add(DrawCmd.line(cx - 12, cy - 4, cx + 4, cy - 4, col, 3));
+                o.add(DrawCmd.line(cx - 9, cy + 4, cx + 10, cy + 4, col, 3));
+                o.add(DrawCmd.poly(new float[]{cx + 13, cy + 4, cx + 5, cy - 2, cx + 5, cy + 10}, col));
+            } else if (label != null && label.contains("БАТАР")) {
+                rrs(o, cx - 7, cy - 10, 14, 21, 2, col, 2);
+                r(o, cx - 3, cy - 13, 6, 3, col);
+                r(o, cx - 4, cy - 3, 8, 11, col);
+            } else {
+                r(o, cx - 12, cy - 4, 12, 8, col);
+                o.add(DrawCmd.poly(new float[]{cx, cy - 4, cx + 12, cy - 10, cx + 12, cy + 10, cx, cy + 4}, GOLD));
+            }
+        } else if (id.equals("tool")) {
+            rrs(o, cx - 10, cy - 10, 20, 20, 4, col, 2);
+            o.add(DrawCmd.line(cx - 5, cy + 5, cx + 5, cy - 5, col, 3));
+        } else if (id.equals("audit")) {
+            rrs(o, cx - 9, cy - 11, 18, 22, 3, col, 2);
+            o.add(DrawCmd.line(cx - 5, cy + 1, cx - 1, cy + 5, GREEN, 3));
+            o.add(DrawCmd.line(cx - 1, cy + 5, cx + 6, cy - 4, GREEN, 3));
         } else if (id.equals("battery")) {
             rrs(o, cx - 7, cy - 10, 14, 21, 2, col, 2);
             r(o, cx - 3, cy - 13, 6, 3, col);
@@ -805,6 +906,20 @@ public class Render {
             o.add(DrawCmd.poly(new float[]{x, y - 15, x + 16, y + 13, x - 16, y + 13}, GOLD));
             r(o, x - 2, y - 5, 4, 10, 0xFF141822);
             o.add(DrawCmd.circle(x, y + 9, 2.2f, 0xFF141822));
+        } else if (k.equals("bottle")) {
+            rr(o, x - 6, y - 5, 12, 19, 3, 0xFF6BA8B8);
+            r(o, x - 3, y - 14, 6, 10, 0xFF8CCAD8);
+        } else if (k.equals("belt")) {
+            rrs(o, x - 14, y - 5, 28, 10, 3, 0xFFB8864B, 3);
+            rrs(o, x - 5, y - 7, 10, 14, 2, gold, 2);
+        } else if (k.equals("rod")) {
+            o.add(DrawCmd.line(x - 14, y + 12, x + 14, y - 12, gold, 5));
+        } else if (k.equals("glass")) {
+            o.add(DrawCmd.poly(new float[]{x - 10, y + 10, x, y - 14, x + 11, y + 6}, 0xFFC8E8FF));
+        } else if (k.equals("tea")) {
+            rr(o, x - 10, y - 6, 20, 16, 4, 0xFFFFC95C);
+            r(o, x - 7, y - 4, 14, 5, 0xFF8A4418);
+            rrs(o, x + 8, y - 3, 6, 9, 3, gold, 2);
         } else {
             rrs(o, x - 12, y - 12, 18, 18, 9, c, 3);
             o.add(DrawCmd.line(x + 3, y + 3, x + 15, y + 15, gold, 4));
@@ -895,11 +1010,17 @@ public class Render {
             }
         }
 
-        // Отрисовка кнопок поверх сцены: непрозрачный контрастный фон, яркая рамка, пиктограмма, крупный шрифт.
+        // Отрисовка кнопок поверх сцены: непрозрачный контрастный фон, живой пружинный отклик при нажатии (#3).
         float btnSlideY = (g.screenAnimT > 0 && g.state != Game.PLAY) ? (g.screenAnimT / 0.28f) * 20f : 0f;
         for (Btn b : buttons(g)) {
             if (!b.draw) continue;
             boolean isPressed = b.id != null && b.id.equals(g.pressedId);
+            boolean isBounce = !isPressed && b.id != null && b.id.equals(g.bounceId) && g.btnBounceT > 0f;
+            float sc = isPressed ? 0.93f : (isBounce ? (1.0f + 0.045f * (float) Math.sin((1f - g.btnBounceT / 0.18f) * Math.PI)) : 1.0f);
+            float bw = b.w * sc, bh = b.h * sc;
+            float bx0 = b.x + (b.w - bw) * 0.5f;
+            float by = b.y + (b.h - bh) * 0.5f + btnSlideY + (isPressed ? 3f : 0f);
+
             int fill = b.disabled ? BTN_DIS
                 : (b.style == 1 ? (isPressed ? BTN_GOLD_HI : BTN_GOLD)
                 : (b.style == 2 ? (isPressed ? BTN_ATK_HI : BTN_ATK)
@@ -912,36 +1033,35 @@ public class Render {
                 : 0xFFE0B05C)));
             int txtCol = b.disabled ? 0xCCB8B0A0 : (b.style == 1 ? 0xFFFFF0C4 : TEXT);
             int icoCol = b.disabled ? 0xAA9A9284 : (b.style == 1 ? GOLD : (b.style == 2 ? RED : (b.style == 3 ? GREEN : AMBER)));
-            float rad = b.style == 4 ? 10f : 12f;
-            float dy = btnSlideY + (isPressed ? 3f : 0f);
-            float by = b.y + dy;
+            float rad = b.style == 4 ? 10f : 14f;
 
             // Тень кнопки для чёткого отделения от фона на расстоянии вытянутой руки.
-            rr(o, b.x - 1, b.y + btnSlideY + 4, b.w + 2, b.h + 1, rad + 1, 0x99000000);
-            rr(o, b.x, by, b.w, b.h, rad, fill);
-            // Верхний световой блик на активной кнопке.
-            if (!b.disabled && !isPressed) {
-                rr(o, b.x + 4, by + 2, b.w - 8, 5, 3, 0x26FFFFFF);
+            rr(o, bx0 - 1, by + (isPressed ? 2f : 5f), bw + 2, bh + 1, rad + 1, 0xA6000000);
+            rr(o, bx0, by, bw, bh, rad, fill);
+            // Световой блик (ярче при нажатии — мгновенный тактильный отклик).
+            if (!b.disabled) {
+                rr(o, bx0 + 4, by + 2, bw - 8, isPressed ? bh - 4 : 6, isPressed ? rad - 2 : 3,
+                    isPressed ? 0x22FFE8B0 : 0x28FFFFFF);
             }
-            rrs(o, b.x, by, b.w, b.h, rad, stroke, b.style == 1 || b.style == 2 || b.style == 3 ? 3 : 2);
+            rrs(o, bx0, by, bw, bh, rad, stroke, (b.style == 1 || b.style == 2 || b.style == 3 || isPressed) ? 3 : 2);
 
-            boolean showIcon = b.w >= 120f && !b.id.startsWith("up") && !b.id.startsWith("verb")
+            boolean showIcon = bw >= 120f && !b.id.startsWith("up") && !b.id.startsWith("verb")
                 && !b.id.equals("keepsake") && !b.id.equals("wagon0") && !b.id.startsWith("ev");
             float txtX, maxTxtW;
             if (showIcon) {
-                float icx = b.x + (b.w <= 156 ? 21f : 32f);
-                drawBtnPictogram(o, b.id, b.label, icx, by + b.h / 2f, icoCol);
-                float padLeft = (b.w <= 156 ? 37f : 56f);
-                maxTxtW = b.w - padLeft - 8f;
-                txtX = b.x + padLeft + maxTxtW / 2f;
+                float icx = bx0 + (bw <= 160 ? 22f : 34f);
+                drawBtnPictogram(o, b.id, b.label, icx, by + bh / 2f, icoCol);
+                float padLeft = (bw <= 160 ? 38f : 58f);
+                maxTxtW = bw - padLeft - 10f;
+                txtX = bx0 + padLeft + maxTxtW / 2f;
             } else {
-                maxTxtW = b.w - 20f;
-                txtX = b.x + b.w / 2f;
+                maxTxtW = bw - 20f;
+                txtX = bx0 + bw / 2f;
             }
-            int maxSz = (b.h >= 80 ? 28 : (b.h >= 66 ? 23 : 20));
+            int maxSz = (bh >= 96 ? 30 : (bh >= 76 ? 26 : (bh >= 60 ? 22 : 19)));
             if (b.style == 4) maxSz = 21;
             int size = fitFont(b.label, maxTxtW, maxSz, 13);
-            tsc(o, b.label, txtX, by + b.h / 2f + size * 0.35f, size, txtCol);
+            tsc(o, b.label, txtX, by + bh / 2f + size * 0.35f, size, txtCol);
         }
 
         // Круги от касаний.
@@ -973,10 +1093,14 @@ public class Render {
             float dy0 = DOOR_TOP_CORR + swayY;
             boolean near = Math.abs(g.px - Game.DOOR_X[i]) < 54f;
 
-            // Степень открытия сдвижной двери (0..1).
+            // Степень открытия сдвижной двери (0..1) по 4-фазной сцене двери (#5).
             float openAmt = 0f;
             if (g.doorAnimT > 0 && g.doorAnimKind == 0 && g.doorAnimTarget == i) {
-                openAmt = 1f - g.doorAnimT / Math.max(0.01f, g.doorAnimDur);
+                float dp = 1f - g.doorAnimT / Math.max(0.01f, g.doorAnimDur);
+                if (dp < 0.24f) openAmt = 0f;
+                else if (dp < 0.62f) openAmt = (dp - 0.24f) / 0.38f;
+                else if (dp < 0.86f) openAmt = 1f;
+                else openAmt = Math.max(0f, 1f - (dp - 0.86f) / 0.14f);
             } else if (g.doorOpenT > 0 && g.doorOpenIdx == i) {
                 openAmt = Math.min(1f, g.doorOpenT / 0.45f);
             } else if (g.anomalyDoorT > 0 && g.anomalyDoorIdx == i) {
@@ -1061,24 +1185,27 @@ public class Render {
         String bg = compBg(g);
         img(o, bg, 0, swayY, W, H, false, 255);
         r(o, 0, 0, W, H, 0x1A000810);
-        // Снег и бегущие телеграфные столбы за окном купе.
-        snow(g, o, 18, 520f, 198f + swayY, 240f, 210f, 44f, 110);
-        passingPoles(g, o, 520f, 198f + swayY, 240f, 210f);
+        // Погода за окном (#14: снег / дождь / тоннель / станция).
+        windowWeather(g, o, 520f, 198f + swayY, 240f, 210f);
 
         Game.Wagon w = g.cur();
         // Аномалия «Окна-зеркала»: едва заметный призрачный силуэт отражается в окне.
         if (w != null && w.anomaly == 2) {
             float reflA = 0.14f + 0.10f * (float) Math.sin(g.time * 2.1f);
-            drawEnemyRig(o, g.scenario, Game.E_IDLE, 640f, 404f + swayY, 150f, true, g.time, 0f, 0f, reflA);
+            drawEnemyRig(o, g.scenario, Game.E_IDLE, 640f, 404f + swayY, 150f, true, g.time, 0f, 0f, reflA, 0f);
         }
-        // Тонкий пар от латунного термоса/самовара в классическом купе.
+        // Тонкий пар от латунного самовара + интерактивная чашка чая в классическом купе (#15, #22).
         if ("bg_compartment".equals(bg)) {
-            for (int si = 0; si < 4; si++) {
-                float ph = (g.time * 0.52f + si * 0.25f) % 1f;
-                float py = 338f + swayY - ph * 56f;
+            boolean teaAvail = w != null && g.comp >= 0 && !w.teaDone[g.comp];
+            for (int si = 0; si < (teaAvail ? 5 : 3); si++) {
+                float ph = (g.time * 0.52f + si * 0.20f) % 1f;
+                float py = 338f + swayY - ph * 64f;
                 float px = 556f + (float) Math.sin(g.time * 2.0f + si * 1.7f) * (4f + ph * 8f);
-                int a = (int) (55 * (1f - ph));
+                int a = (int) ((teaAvail ? 68 : 42) * (1f - ph));
                 o.add(DrawCmd.circle(px, py, 4f + ph * 9f, (a << 24) | 0xE6EEF2));
+            }
+            if (teaAvail && !g.hidden && g.hideBlend < 0.05f) {
+                icon(g, o, "tea", "ЧАЙ", 436, 338);
             }
         }
 
@@ -1102,7 +1229,7 @@ public class Render {
             tc(o, Content.COMP_PASSENGER[w.passenger[g.comp]], 640, 172, 15, DIM);
         }
 
-        if (!g.hidden) {
+        if (!g.hidden && g.hideBlend < 0.05f) {
             icon(g, o, "hide", "СПРЯТАТЬСЯ", 150, 444);
             String act = g.compActionLabel();
             if (!act.isEmpty()) {
@@ -1123,8 +1250,7 @@ public class Render {
         float swayY = (float) Math.sin(g.time * 4.2f) * 1.1f;
         img(o, "bg_smoking", 0, swayY, W, H, false, 255);
         r(o, 0, 0, W, H, 0x14180C06);
-        snow(g, o, 18, 496f, 200f + swayY, 290f, 180f, 48f, 125);
-        passingPoles(g, o, 496f, 200f + swayY, 290f, 180f);
+        windowWeather(g, o, 496f, 200f + swayY, 290f, 180f);
         glow(o, 640, 165, 220, 0xFFBE5A, 55);
 
         for (int i = 0; i < 6; i++) {
@@ -1151,43 +1277,149 @@ public class Render {
         icon(g, o, "smoke", g.smokeRested ? "ПЕРЕДОХНУТЬ" : "ОТДЫХ (+ЗД)", 640, 290);
     }
 
-    // ---------- Герой: артикулированный риг + подшаг атаки + фонарь ----------
+    // Погода за окнами вагонов и курилки (#14).
+    static void windowWeather(Game g, List<DrawCmd> o, float x0, float y0, float w, float h) {
+        if (g.weather == Game.W_TUNNEL) {
+            r(o, x0, y0, w, h, 0xE6040508);
+            // Редкий тусклый фонарь стены тоннеля.
+            float tx = x0 + ((w + 160f) - ((g.time * 420f) % (w + 160f))) - 80f;
+            if (tx > x0 + 6 && tx < x0 + w - 12) glow(o, tx, y0 + h * 0.42f, 24, 0xFF9A52, 55);
+            return;
+        }
+        if (g.weather == Game.W_RAIN) {
+            r(o, x0, y0, w, h, 0x3308121E);
+            Random rr = new Random(99);
+            for (int i = 0; i < 24; i++) {
+                float rx = x0 + ((rr.nextFloat() * w + g.time * 110f) % w);
+                float ry = y0 + ((rr.nextFloat() * h + g.time * 340f) % h);
+                float ex = Math.max(x0, rx - 8f);
+                float ey = Math.min(y0 + h, ry + 18f);
+                o.add(DrawCmd.line(rx, ry, ex, ey, 0x88B8D4F0, 2));
+            }
+            passingPoles(g, o, x0, y0, w, h);
+            return;
+        }
+        if (g.weather == Game.W_STATION) {
+            r(o, x0, y0, w, h, 0x2220140A);
+            for (int i = 0; i < 3; i++) {
+                float lx = x0 + ((w + 220f) - ((g.time * 360f + i * 165f) % (w + 220f))) - 110f;
+                if (lx > x0 + 4 && lx < x0 + w - 4) {
+                    glow(o, lx, y0 + h * 0.35f, 44, 0xFFD990, 95);
+                    r(o, lx - 2, y0 + h * 0.35f, 4, h * 0.65f, 0x881A1818);
+                }
+            }
+            r(o, x0, y0 + h * 0.78f, w, h * 0.22f, 0x552E2822);
+            return;
+        }
+        // Снег по умолчанию.
+        snow(g, o, 18, x0, y0, w, h, 46f, 118);
+        passingPoles(g, o, x0, y0, w, h);
+    }
+
+    // ---------- Герой: артикулированный риг, физические прятки, подшаг атаки, дрожь от холода ----------
     static void hero(Game g, List<DrawCmd> o, float hx, float floor) {
         float squash = 1f, leanDeg = g.visualTilt * 7f, headRot = 0f, alpha = 255f;
-        float scarfWave = (g.moving ? -14f + (float) Math.sin(g.walkT * 18f) * 14f : (float) Math.sin(g.time * 2.5f) * 5f);
+        float scarfWave = (g.moveBlend > 0.1f ? (float) Math.sin(g.walkT * 18f) * 14f : 0f);
         String badge = null;
         boolean deadPose = false;
+
+        // Редкое оглядывание через плечо в покое (#4).
+        if (g.glanceT > 0f && g.moveBlend < 0.2f && !g.hidden) {
+            float gp = (float) Math.sin((1f - g.glanceT / 1.0f) * Math.PI);
+            headRot += g.glanceDir * 16f * gp;
+        }
+
+        // 4-фазная сцена двери (#5: рука к ручке -> дверь -> шаг внутрь -> закрывается).
+        float doorScale = 1f, doorShiftX = 0f;
+        if (g.doorAnimT > 0f) {
+            float dp = 1f - g.doorAnimT / Math.max(0.01f, g.doorAnimDur);
+            if (dp < 0.24f) {
+                float p = dp / 0.24f;
+                leanDeg += 14f * p; headRot += 8f * p;
+            } else if (dp < 0.62f) {
+                leanDeg += 10f;
+            } else if (dp < 0.86f) {
+                float p = (dp - 0.62f) / 0.24f;
+                doorScale = 1f - 0.14f * p;
+                alpha = 255f - 95f * p;
+                float targetDoorX = g.doorAnimKind == 0 ? sx(Game.DOOR_X[g.doorAnimTarget])
+                    : (g.doorAnimKind == 1 ? sx(Game.EXIT_X + 20f) : hx + g.facing * 26f);
+                doorShiftX = (targetDoorX - hx) * p * 0.65f;
+                leanDeg += 12f;
+            } else {
+                doorScale = 0.86f;
+                alpha = 115f;
+            }
+        }
+
+        // Физический наклон при подборе предмета (#5: тянется -> берёт в руку -> выпрямляется).
+        float pickupP = g.pickupBlend > 0f ? (1f - g.pickupBlend / 0.48f) : -1f;
+        if (pickupP >= 0f) {
+            float curve = (float) Math.sin(pickupP * Math.PI);
+            squash = Math.min(squash, 1f - 0.26f * curve);
+            leanDeg += 24f * curve;
+            headRot += 16f * curve;
+        }
 
         if (g.animT > 0) {
             float p = 1f - g.animT / g.animDur, curve = (float) Math.sin(p * Math.PI);
             switch (g.anim) {
-                case "pickup": squash = 1f - 0.24f * curve; leanDeg += 22f * curve; headRot = 14f * curve; badge = "+"; break;
-                case "door": leanDeg += 14f * curve; alpha = 255f - 70f * curve; break;
-                case "hide": case "unhide": squash = 1f - 0.44f * curve; break;
-                case "eat": headRot = -10f * curve; badge = "+ЗД"; break;
-                case "med": headRot = -6f * curve; badge = "++"; break;
-                case "battery": leanDeg += 8f * curve; headRot = 10f * curve; badge = "БАТ."; break;
-                case "note": leanDeg += 10f * curve; headRot = 12f * curve; badge = "..."; break;
-                case "block": squash = 1f - 0.10f * curve; leanDeg -= 12f * curve; break;
-                case "dodge": squash = 1f - 0.26f * curve; leanDeg += 28f * curve; break;
-                case "hurt": leanDeg -= 24f * curve; headRot = -18f * curve; break;
+                case "eat": headRot -= 10f * curve; badge = "+ЗД"; break;
+                case "med": headRot -= 6f * curve; badge = "++"; break;
+                case "battery": leanDeg += 8f * curve; headRot += 10f * curve; badge = "БАТ."; break;
+                case "note": leanDeg += 10f * curve; headRot += 12f * curve; badge = "..."; break;
+                case "block": squash = Math.min(squash, 1f - 0.10f * curve); leanDeg -= 12f * curve; break;
+                case "dodge": squash = Math.min(squash, 1f - 0.26f * curve); leanDeg += 28f * curve; break;
+                case "hurt": leanDeg -= 24f * curve; headRot -= 18f * curve; break;
                 case "death": squash = 1f - 0.45f * p; deadPose = true; break;
-                case "no": headRot = (float) Math.sin(p * Math.PI * 4) * 12f; break;
-                case "smoke": squash = 1f - 0.14f * curve; headRot = -8f * curve; badge = "отдых"; break;
+                case "no": headRot += (float) Math.sin(p * Math.PI * 4) * 12f; break;
+                case "smoke": squash = Math.min(squash, 1f - 0.14f * curve); headRot -= 8f * curve; badge = "тепло"; break;
             }
         }
 
-        if (g.hidden) {
-            // Герой виден под нижней полкой без перекрывающего тёмного прямоугольника; индикатор дыхания строго сверху.
-            float ex = 228f;
-            glow(o, ex, 496, 78, 0xFFE9B0, 34);
-            drawHeroRig(o, ex, 548, 134f, g.facing < 0, g.time, 0f, false, 0.90f, 18f, 12f, 0f, 255, false);
-            rr(o, ex - 110, 372, 220, 34, 8, 0xF20E131D);
-            rrs(o, ex - 110, 372, 220, 34, 8, g.breathT > 0 ? TEAL : GOLD, 2);
-            tsc(o, g.breathT > 0 ? "НЕ ДЫШИШЬ" : "ПОД ПОЛКОЙ", ex, 396, 18, g.breathT > 0 ? TEAL : GOLD);
-            if (g.breathT > 0) {
-                rr(o, ex - 92, 412, 184, 10, 4, 0xEE181C26);
-                rr(o, ex - 92, 412, 184 * Math.min(1f, g.breathT / 2.4f), 10, 4, TEAL);
+        // Физический переход залезания под НИЖНЮЮ полку на пол (#5: 0 standing -> 0.34 crouch -> 0.80 crawl under -> 1.0 breathing).
+        float hb = g.hidden ? 1f : Math.max(0f, Math.min(1f, g.hideBlend));
+        if (hb > 0.01f) {
+            float startScrX = sx(g.hideStartX);
+            float hcx, hfl, hbh, hsq, hlean, hhead;
+            if (hb < 0.34f) {
+                float p = hb / 0.34f;
+                hcx = startScrX + (252f - startScrX) * p;
+                hfl = floor;
+                hbh = 286f - 66f * p;
+                hsq = 1f - 0.32f * p;
+                hlean = 34f * p;
+                hhead = 14f * p;
+            } else if (hb < 0.80f) {
+                float p = (hb - 0.34f) / 0.46f;
+                hcx = 252f + (196f - 252f) * p;
+                hfl = floor + (630f - floor) * p;
+                hbh = 220f + (126f - 220f) * p;
+                hsq = 0.68f + 0.10f * p;
+                hlean = 34f + 10f * (float) Math.sin(p * Math.PI);
+                hhead = 14f;
+            } else {
+                hcx = 196f; hfl = 630f; hbh = 126f;
+                float br = (float) Math.sin(g.time * (g.breathT > 0 ? 1.4f : 3.2f));
+                hsq = 0.78f + 0.03f * br;
+                hlean = 34f; hhead = 14f;
+            }
+            glow(o, hcx, hfl - 36, 68, 0xFFE9B0, 26);
+            drawHeroRig(o, hcx, hfl, hbh, hb > 0.75f ? (g.facing < 0) : true, g.time, g.walkT,
+                hb < 0.32f ? 0.35f : 0f, hsq, hlean, hhead, 0f, 255, false, false);
+            if (hb >= 0.45f) {
+                // Тень и край рамы нижней полки ПОВЕРХ героя — видно, что он именно ПОД полкой!
+                r(o, 58, 526, 250, 22, 0xCC0A0706);
+                r(o, 58, 524, 250, 4, 0xAA3A2416);
+            }
+            if (hb >= 0.80f) {
+                rr(o, 196f - 110, 456, 220, 34, 8, 0xF20E131D);
+                rrs(o, 196f - 110, 456, 220, 34, 8, g.breathT > 0 ? TEAL : GOLD, 2);
+                tsc(o, g.breathT > 0 ? "НЕ ДЫШИШЬ" : "ПОД ПОЛКОЙ", 196f, 480, 18, g.breathT > 0 ? TEAL : GOLD);
+                if (g.breathT > 0) {
+                    rr(o, 196f - 92, 496, 184, 10, 4, 0xEE181C26);
+                    rr(o, 196f - 92, 496, 184 * Math.min(1f, g.breathT / 2.4f), 10, 4, TEAL);
+                }
             }
             return;
         }
@@ -1195,7 +1427,7 @@ public class Render {
         // След уклонения.
         if (g.dodgeT > 0.12f) {
             int ga = (int) (110 * (g.dodgeT / 0.48f));
-            drawHeroRig(o, sx(g.dodgeGhostX), floor, 286f, g.dodgeDir < 0, g.time, g.walkT, true, 0.92f, 22f, 0f, -18f, ga, false);
+            drawHeroRig(o, sx(g.dodgeGhostX), floor, 286f, g.dodgeDir < 0, g.time, g.walkT, 1f, 0.92f, 22f, 0f, -18f, ga, false, false);
         }
 
         // Плавный подшаг -> удар -> возврат (Game.attackOffsetX, без телепорта!).
@@ -1205,16 +1437,24 @@ public class Render {
             leanDeg += (p < 0.35f ? -12f : 26f * (float) Math.sin(Math.min(1f, (p - 0.3f) / 0.7f) * Math.PI));
         }
 
-        float drawX = Math.max(58f, Math.min(W - 58f, hx + lunge));
+        float drawX = Math.max(58f, Math.min(W - 58f, hx + lunge + doorShiftX));
         boolean lit = g.flashlight && g.battery > 0;
         float flick = flashlightFlicker(g);
         boolean warn = g.monsterWarningLevel() > 0f;
         glow(o, drawX, floor - 148, 120, warn ? 0x9CD4FF : 0xFFE9B0, (int) (lit ? 42 * flick : 16));
-        drawHeroRig(o, drawX, floor, 286f, g.facing < 0, g.time, g.walkT, g.moving, squash, leanDeg, headRot, scarfWave, (int) alpha, deadPose);
+        drawHeroRig(o, drawX, floor, 286f * doorScale, g.facing < 0, g.time, g.walkT, g.moveBlend, squash, leanDeg, headRot, scarfWave, (int) alpha, deadPose, g.limp);
 
-        // Фонарь в руке с двойным мерцанием (севшая батарея vs Контролёр).
-        float sway = (g.moving ? (float) Math.sin(g.walkT * Math.PI * 2) * 8f : (float) Math.sin(g.time * 2f) * 2f);
-        lantern(o, drawX + g.facing * 50f, floor - 140f, sway, lit, flick, warn && lit);
+        // Предмет в руке при подборе (#5).
+        if (pickupP >= 0.25f && pickupP <= 0.78f && !g.pickupKind.isEmpty()) {
+            float lift = (pickupP - 0.25f) / 0.53f;
+            drawPictogram(o, g.pickupKind.equals("memory") ? "anomaly" : g.pickupKind,
+                drawX + g.facing * 42f, floor - 102f - lift * 62f);
+        }
+
+        // Фонарь в руке с дрожью от холода (#15) и двойным мерцанием (батарея vs Контролёр).
+        float coldShiver = g.cold > 45f ? (float) Math.sin(g.time * 34f) * (3.2f * (g.cold - 45f) / 55f) : 0f;
+        float sway = (g.moveBlend > 0.1f ? (float) Math.sin(g.walkT * Math.PI * 2) * 8f * g.moveBlend : (float) Math.sin(g.time * 2f) * 2f) + coldShiver;
+        lantern(o, drawX + g.facing * 50f * doorScale, floor - 140f * doorScale, sway, lit, flick, warn && lit);
 
         // Дуга удара вынесена вперёд, чтобы не перекрывать лицо героя.
         if (g.attackT > 0) {
@@ -1273,11 +1513,14 @@ public class Render {
             }
         }
 
-        // Темнота (до актёров, чтобы герой, враги и дверь оставались читаемыми без софтлока).
+        // Глубина ночи (#20 — напряжение без таймера) и темнота.
         if (!g.smoking) {
+            float nd = g.nightDepth();
+            if (nd > 0.08f) r(o, 0, 80, W, H - 80, (((int) (nd * 46)) << 24) | 0x040B1A);
             if (!(g.flashlight && g.battery > 0)) {
-                r(o, 0, 80, W, H - 80, (w != null && w.anomaly == 3) ? 0xAC00000C : 0x9600000A);
-                if (comp) glow(o, 640, 295, 210, 0x7BA4D8, 42); // холодный лунный свет из окна купе
+                int darkA = g.weather == Game.W_TUNNEL ? 0xB8 : ((w != null && w.anomaly == 3) ? 0xAC : 0x96);
+                r(o, 0, 80, W, H - 80, (darkA << 24) | 0x00000A);
+                if (comp && g.weather != Game.W_TUNNEL) glow(o, 640, 295, 210, 0x7BA4D8, 42); // лунный свет из окна
                 float hxRim = sx(g.displayPx);
                 glow(o, hxRim, floor - 140, 96, 0xA8C8E8, 32); // мягкий контурный свет вокруг героя
             } else if (w != null && w.anomaly == 3) {
@@ -1285,9 +1528,27 @@ public class Render {
             } else if (w != null && w.anomaly == 5) {
                 r(o, 0, 80, W, H - 80, 0x22181028);
             }
+            // #19 Свет фонаря Контролёра пробивается из-за угла/двери ДО его появления!
+            boolean lanternSpill = (g.mState == Game.M_WARNING && g.mStateT < 3.6f)
+                || (g.mWagon == g.wagon && g.mState >= Game.M_ENTER && g.mLoc != g.comp && g.mState != Game.M_LEAVE);
+            if (lanternSpill) {
+                float spillX = comp ? 1140f : (g.px > 500 ? 70f : W - 70f);
+                float spillDir = comp ? -1f : (g.px > 500 ? 1f : -1f);
+                float pSp = 0.65f + 0.35f * (float) Math.sin(g.time * 6.5f);
+                glow(o, spillX, floor - 140f, 210f, 0x9CD4FF, (int) (85 * pSp));
+                for (int si = 1; si <= 4; si++) {
+                    o.add(DrawCmd.ellipse(spillX + spillDir * si * 62f, floor - 115f, si * 58f, si * 34f,
+                        (((int) (26 * pSp)) << 24) | 0xFFCC78));
+                }
+            }
         }
 
-        // Враги сценария — артикулированные риги, ТОЛЬКО HP-бар над головой (БЕЗ кнопки "БИТЬ"!).
+        // #22 Тихий момент: мягкий тёплый отсвет покоя.
+        if (g.quietMomentT > 0f) {
+            glow(o, 640, 320, 420, 0xFFCC78, (int) (22 * Math.min(1f, g.quietMomentT / 2f)));
+        }
+
+        // Враги сценария — артикулированные риги, ТОЛЬКО HP-бар над головой (БЕЗ плавающих кнопок!).
         if (w != null && !g.smoking) {
             for (Game.Enemy e : w.enemies) {
                 if (e.loc != g.comp) continue;
@@ -1306,7 +1567,7 @@ public class Render {
                     o.add(DrawCmd.circle(x, floor - baseH * 0.5f, 98 + 20 * wp, 0x55FF4030));
                     rrs(o, x - 64, floor - baseH - 18, 128, baseH + 16, 12, RED, 3);
                 }
-                drawEnemyRig(o, g.scenario, aState, x, floor, baseH, e.facing < 0, g.time, e.walkPhase, sT, 1f);
+                drawEnemyRig(o, g.scenario, aState, x, floor, baseH, e.facing < 0, g.time, e.walkPhase, sT, 1f, e.moveBlend);
 
                 if (!e.dead) {
                     rr(o, x - 60, floor - baseH - 28, 120, 14, 6, 0xF01C1820);
@@ -1314,9 +1575,9 @@ public class Render {
                     rrs(o, x - 60, floor - baseH - 28, 120, 14, 6, 0xAAFFE2D8, 1);
                     tsc(o, "" + (int) Math.ceil(Math.max(0, e.hp)), x, floor - baseH - 36, 19, TEXT);
                     if (e.animState == Game.E_WINDUP) {
-                        rr(o, x - 54, floor - baseH - 92, 108, 30, 7, 0xF25A1414);
-                        rrs(o, x - 54, floor - baseH - 92, 108, 30, 7, RED, 2);
-                        tsc(o, "ЗАМАХ!", x, floor - baseH - 70, 21, 0xFFFFE6E0);
+                        rr(o, x - 54, floor - baseH - 74, 108, 28, 7, 0xF25A1414);
+                        rrs(o, x - 54, floor - baseH - 74, 108, 28, 7, RED, 2);
+                        tsc(o, "ЗАМАХ!", x, floor - baseH - 53, 20, 0xFFFFE6E0);
                     } else if (e.animState == Game.E_ALERT) {
                         tsc(o, "!", x, floor - baseH - 62, 34, GOLD);
                     }
@@ -1330,12 +1591,12 @@ public class Render {
             float h = 362f;
             boolean flip = g.mFacing < 0;
             glow(o, x, floor - h * 0.5f, 165, 0x0A162E, 100);
-            drawConductorRig(o, x, floor, h, flip, g.time, g.mWalkPhase, g.mState, g.mStateT, 255, g.sc().accent);
+            drawConductorRig(o, x, floor, h, flip, g.time, g.mWalkPhase, g.mState, g.mStateT, 255, g.sc().accent, g.mMoveBlend);
             String mLbl = g.mState == Game.M_LEAVE ? "ОН УХОДИТ..."
                 : (g.mState == Game.M_WINDUP ? "ЗАМАХ! УКЛОНЯЙСЯ!"
                 : (g.mState == Game.M_SEARCH ? "ОН ИЩЕТ ПОД ПОЛКОЙ..."
                 : "ОН · билет не пробит"));
-            float tx = Math.max(300f, Math.min(W - 356f, x));
+            float tx = Math.max(300f, Math.min(W - 410f, x));
             rr(o, tx - 140, 174, 280, 32, 7, 0xF22D0D0D);
             rrs(o, tx - 140, 174, 280, 32, 7, RED, 2);
             tsc(o, mLbl, tx, 197, 18, 0xFFFFD8D0);
@@ -1345,23 +1606,52 @@ public class Render {
         float hx = sx(g.displayPx);
         hero(g, o, hx, floor);
 
-        // Конус фонаря с двойным мерцанием.
-        if (g.flashlight && g.battery > 0 && !g.hidden && !g.smoking) {
+        // Конус фонаря с дрожью от холода, пылью и глазами в темноте (#19).
+        if (g.flashlight && g.battery > 0 && !g.hidden && g.hideDir == 0 && !g.smoking) {
             float flick = flashlightFlicker(g);
             boolean warn = g.monsterWarningLevel() > 0f;
             int coneRgb = warn ? 0xB8DCFF : 0xFFDC96;
-            float fx = hx + g.facing * 50f, fy = floor - 140f;
+            float shiverY = g.cold > 45f ? (float) Math.sin(g.time * 32f) * 3.5f : 0f;
+            float fx = hx + g.facing * 50f, fy = floor - 140f + shiverY;
             for (int i = 5; i >= 1; i--) {
                 int a = (int) ((26 - i * 3) * flick);
                 o.add(DrawCmd.ellipse(fx + g.facing * i * 50f, fy + 4, i * 74f, i * 44f, (a << 24) | coneRgb));
             }
             glow(o, fx, fy, 70, warn ? 0xA8D8FF : 0xFFE9B0, (int) (75 * flick));
-            // Светящиеся пылинки внутри конуса фонаря.
             for (int di = 0; di < 9; di++) {
                 float dist = 34f + ((g.time * 18f + di * 37f) % 240f);
                 float spread = (float) Math.sin(g.time * 1.9f + di * 2.1f) * (10f + dist * 0.14f);
                 int da = (int) ((150 * flick) * (1f - dist / 280f));
                 if (da > 10) r(o, fx + g.facing * dist, fy + spread, 2.5f, 2.5f, (da << 24) | coneRgb);
+            }
+        }
+        // Глаза в темноте при высокой тревоге / выключенном свете (#6, #19).
+        if (!g.smoking && (!g.flashlight || g.fearLightSec >= 100f) && g.sanity < 65f) {
+            float blink = (float) Math.sin(g.time * 1.7f) > -0.75f ? 1f : 0f;
+            if (blink > 0f) {
+                float ex = (g.facing > 0 ? W - 92f : 92f);
+                o.add(DrawCmd.circle(ex - 7f, 326f, 2.8f, 0xCCFFDC88));
+                o.add(DrawCmd.circle(ex + 7f, 326f, 2.8f, 0xCCFFDC88));
+            }
+        }
+
+        // Направленные звуковые волны (#9 — полная играбельность без наушников!).
+        if (g.soundCueT > 0f) {
+            float sa = Math.min(1f, g.soundCueT / 0.8f);
+            int scA = ((int) (225 * sa) << 24) | (g.soundCueColor & 0xFFFFFF);
+            float cxW = g.soundCueDir < 0 ? 48f : (g.soundCueDir > 0 ? W - 48f : 640f);
+            float cyW = g.soundCueDir == 0 ? 204f : 368f;
+            for (int ri = 1; ri <= 3; ri++) {
+                float pulse = ((g.time * 2.4f + ri * 0.33f) % 1f);
+                float rad = 18f + pulse * 44f;
+                int ra = ((int) (180 * sa * (1f - pulse)) << 24) | (g.soundCueColor & 0xFFFFFF);
+                rrs(o, cxW - rad, cyW - rad, rad * 2, rad * 2, rad, ra, 3);
+            }
+            if (!g.soundCueLabel.isEmpty()) {
+                float lx = g.soundCueDir < 0 ? 156f : (g.soundCueDir > 0 ? W - 156f : 640f);
+                rr(o, lx - 120, cyW - 18, 240, 34, 8, ((int) (220 * sa) << 24) | 0x0E131D);
+                rrs(o, lx - 120, cyW - 18, 240, 34, 8, scA, 2);
+                tsc(o, g.soundCueLabel, lx, cyW + 6, 16, scA);
             }
         }
 
@@ -1409,21 +1699,26 @@ public class Render {
 
     public static String objective(Game g) {
         if (g.state != Game.PLAY && g.state != Game.EVENT) return "";
-        if (g.mState == Game.M_WARNING && !g.smoking) return "ФОНАРЬ МИГАЕТ! ОН БЛИЗКО — спрячься в купе под полку и выключи свет!";
+        if (g.hidden) {
+            if (g.mWagon == g.wagon && g.mLoc == g.comp && g.mState >= Game.M_ENTER && g.mState != Game.M_LEAVE)
+                return "ОН ИЩЕТ ПОД ПОЛКОЙ! Жми ДЫХАНИЕ и держи свет выключенным!";
+            return "Под полкой. Слева: ДЫХАНИЕ. Справа: ВЫЛЕЗТИ. В ПАУЗА — рюкзак.";
+        }
+        if (g.mState == Game.M_WARNING && !g.smoking) return "ФОНАРЬ МИГАЕТ! ОН БЛИЗКО — в купе под полку, выключи свет (кнопка слева)!";
         if (g.mWagon == g.wagon && g.mLoc == g.comp && g.mState >= Game.M_ENTER && g.mState != Game.M_LEAVE)
-            return "ОН ЗДЕСЬ! Уклоняйся от замаха или прячься под полку!";
-        if (g.smoking) return "Курилка · сейф-зона. Вперёд (вагон " + g.smokeRightWagon + ") — вправо.";
-        if (g.hidden) return "Под полкой. Держи «ДЫХАНИЕ», выключи свет. Вылезти — кнопка справа.";
-        if (g.enemyHere()) return "Бой! Кнопки справа: БИТЬ, УКЛОН., ОГОНЬ. Слева: БЛОК.";
-        if (g.comp >= 0) return "Купе " + (g.comp + 1) + ". Выход — справа. Под полкой слева — укрытие.";
+            return "ОН ЗДЕСЬ! Справа: УКЛОН. и главная кнопка. Или прячься под полку!";
+        if (g.smoking) return "Курилка · тепло и сейф-зона. Вперёд (вагон " + g.smokeRightWagon + ") — вправо.";
+        if (g.hideDir > 0) return "Залезаешь под полку… Нажми ОТМЕНА, если передумал.";
+        if (g.enemyHere()) return "Бой! Справа: УКЛОН./БЛОК и БИТЬ/ОГОНЬ. Лечение — в ПАУЗА.";
+        if (g.comp >= 0) return "Купе " + (g.comp + 1) + ". Выход — справа. Слева — под полку. Рюкзак — ПАУЗА.";
         Game.Wagon w = g.cur();
         if (w != null && w.locked && !w.unlocked) {
             return g.keys > 0
-                ? "Переход закрыт — у тебя есть ключ! Иди вправо и открой дверь."
+                ? "Переход закрыт — есть ключ! Иди вправо и открой дверь."
                 : "Переход закрыт. Найди ключ в одном из купе этого вагона.";
         }
-        if (g.wagonsPassed == 0) return "Удерживай правую сторону — идти к локомотиву. Подойди к двери -> ВОЙТИ.";
-        return "Вагон " + g.wagon + " из " + Game.WAGONS + ". Вперёд к локомотиву — вправо.";
+        if (g.wagonsPassed == 0) return "Держи правую сторону — идти к локомотиву. У двери жми ВОЙТИ.";
+        return "Вагон " + g.wagon + " из " + Game.WAGONS + ". Вперёд — вправо. Рюкзак и настройки — ПАУЗА.";
     }
 
     static void smoothBar(List<DrawCmd> o, float x, float y, float w, float dispFrac, float ghostFrac, int c, String label) {
@@ -1440,41 +1735,44 @@ public class Render {
         r(o, 0, 0, W, 76, 0xF4080C12);
         o.add(DrawCmd.line(0, 76, W, 76, AMBER, 2));
 
-        // Строка 1 (y=12..34).
-        String loc = g.smoking ? "КУРИЛКА · " + g.smokeLeftWagon + " - " + g.smokeRightWagon
-            : "ВАГОН " + g.wagon + "/" + Game.WAGONS + (g.comp >= 0 ? " · КУПЕ " + (g.comp + 1) : " · КОРИДОР");
-        tb(o, loc, 18, 29, 21, TEXT);
+        // Строка 1 (y=12..34): локация + погода + компактный рюкзак.
+        String wTag = Content.WEATHER_NAMES[Math.max(0, Math.min(3, g.weather))];
+        String loc = (g.smoking ? "КУРИЛКА " + g.smokeLeftWagon + "-" + g.smokeRightWagon
+            : "ВАГОН " + g.wagon + "/" + Game.WAGONS + (g.comp >= 0 ? " · К" + (g.comp + 1) : " · КОРИД."))
+            + " · " + wTag;
+        tb(o, loc, 18, 29, 20, TEXT);
 
-        String inv = "Ключи: " + g.keys + "  ·  Память: " + g.memories + "/5  ·  "
-            + (g.weapon.isEmpty() ? "Кулаки" : g.weapon + " x" + g.weaponDur);
-        tsc(o, inv, 540, 29, 18, DIM);
+        String inv = "Еда:" + g.food + "  Леч:" + g.med + "  Бат:" + g.batteries + "  Кл:" + g.keys
+            + (g.tool.isEmpty() ? "" : "  · " + g.toolName(g.tool))
+            + (g.weapon.isEmpty() ? "" : "  · " + g.weapon + "x" + g.weaponDur);
+        tsc(o, inv, 598, 29, 17, DIM);
 
-        // Крупный индикатор состояния Контролёра.
+        // Крупный индикатор состояния Контролёра (смещён левее кнопки ПАУЗА x=1076).
         String mBadge;
         int mCol;
         if (g.smoking) { mBadge = "БЕЗОПАСНО"; mCol = TEAL; }
         else if (g.mState == Game.M_WARNING) { mBadge = "! ОН БЛИЗКО"; mCol = ICE; }
         else if (g.mState >= Game.M_ENTER && g.mState != Game.M_LEAVE) { mBadge = "! В ВАГОНЕ"; mCol = RED; }
         else if (g.mState == Game.M_LEAVE) { mBadge = "УХОДИТ..."; mCol = GOLD; }
+        else if (g.quietMomentT > 0f) { mBadge = "ТИХО · ПОКОЙ"; mCol = GREEN; }
         else { mBadge = "ТИХО"; mCol = DIM; }
-        rr(o, 888, 10, 224, 56, 9, g.mState == Game.M_WARNING ? 0xF0122A44 : (g.mState >= Game.M_ENTER && g.mState != Game.M_LEAVE ? 0xF0441616 : 0xEE141B26));
-        rrs(o, 888, 10, 224, 56, 9, mCol, 2);
-        tsc(o, mBadge, 1000, 45, 20, mCol);
+        rr(o, 864, 12, 198, 56, 9, g.mState == Game.M_WARNING ? 0xF0122A44 : (g.mState >= Game.M_ENTER && g.mState != Game.M_LEAVE ? 0xF0441616 : 0xEE141B26));
+        rrs(o, 864, 12, 198, 56, 9, mCol, 2);
+        tsc(o, mBadge, 963, 47, 19, mCol);
 
-        // Строка 2 (y=40..66): 4 плавные шкалы + крупный значок батареи.
-        smoothBar(o, 18, 42, 194, g.dispHp / 100f, g.ghostHp / 100f, 0xFFD94A4A, "ЗД. " + (int) Math.ceil(Math.max(0, g.hp)));
-        smoothBar(o, 222, 42, 194, g.dispSanity / 100f, g.dispSanity / 100f, 0xFF8C6CC7, "РАСС. " + (int) Math.ceil(Math.max(0, g.sanity)));
-        // Батарейка с иконкой корпуса и резервом xN.
-        int bx = 428;
+        // Строка 2 (y=42..68): 4 плавные шкалы + крупный значок батареи.
+        smoothBar(o, 18, 42, 188, g.dispHp / 100f, g.ghostHp / 100f, 0xFFD94A4A, "ЗД. " + (int) Math.ceil(Math.max(0, g.hp)));
+        smoothBar(o, 216, 42, 188, g.dispSanity / 100f, g.dispSanity / 100f, 0xFF8C6CC7, "РАСС. " + (int) Math.ceil(Math.max(0, g.sanity)));
+        int bx = 414;
         rrs(o, bx, 43, 28, 24, 3, g.battery < 25f ? RED : GOLD, 2);
         r(o, bx + 28, 49, 4, 12, g.battery < 25f ? RED : GOLD);
         r(o, bx + 3, 46, 22 * Math.max(0f, Math.min(1f, g.dispBattery / 100f)), 18, g.battery < 25f ? RED : GOLD);
-        smoothBar(o, bx + 38, 42, 186, g.dispBattery / 100f, g.dispBattery / 100f,
+        smoothBar(o, bx + 38, 42, 182, g.dispBattery / 100f, g.dispBattery / 100f,
             g.battery < 25f ? 0xFFD85238 : 0xFFC9922A,
             (int) Math.ceil(Math.max(0, g.battery)) + "%  ·  x" + g.batteries);
-        smoothBar(o, 662, 42, 208, g.dispStamina / 100f, g.dispStamina / 100f, 0xFF56A85C, "СИЛЫ " + (int) Math.ceil(Math.max(0, g.stamina)));
+        smoothBar(o, 646, 42, 206, g.dispStamina / 100f, g.dispStamina / 100f, 0xFF56A85C, "СИЛЫ " + (int) Math.ceil(Math.max(0, g.stamina)));
 
-        // Единственная верхняя полоса-подсказка (непрозрачна с первого кадра, плавный сдвиг).
+        // Единственная верхняя полоса-подсказка.
         String obj = objective(g);
         if (!obj.isEmpty() && g.state == Game.PLAY) {
             if (!obj.equals(g.lastObj)) { g.lastObj = obj; g.hintAnimT = 0.25f; }
@@ -1484,7 +1782,28 @@ public class Render {
             tsc(o, obj, 640, hy + 26, fitFont(obj, 1010, 19, 14), g.mState == Game.M_WARNING ? ICE : GOLD);
         }
 
-        // Баннер или тост сообщения (строго выше табличек купе y=244, не закрывают героя и двери!).
+        // Значки состояния тела (#15) слева под подсказкой (не кнопки!).
+        if (g.state == Game.PLAY) {
+            List<String> pills = new ArrayList<>();
+            List<Integer> pCols = new ArrayList<>();
+            if (g.bleeding) { pills.add("КРОВЬ"); pCols.add(RED); }
+            if (g.limp) { pills.add("ХРОМОТА"); pCols.add(0xFFFF9A5C); }
+            if (g.hurtHand) { pills.add("РУКА"); pCols.add(0xFFFF9A5C); }
+            if (g.cold > 50f) { pills.add("ХОЛОД"); pCols.add(ICE); }
+            if (g.hunger > 60f) { pills.add("ГОЛОД"); pCols.add(AMBER); }
+            float pxPill = 16f;
+            for (int pi = 0; pi < pills.size(); pi++) {
+                String lbl = pills.get(pi);
+                float pw = lbl.length() * 11.5f + 24f;
+                int pc = pCols.get(pi);
+                rr(o, pxPill, 126, pw, 30, 7, 0xEC16121A);
+                rrs(o, pxPill, 126, pw, 30, 7, pc, 2);
+                tsc(o, lbl, pxPill + pw * 0.5f, 147, 15, pc);
+                pxPill += pw + 8f;
+            }
+        }
+
+        // Баннер, тост или подсказка чувств/запаха (#16 — строго в одной полосе y=126..164).
         if (g.msgT > 0 && g.state == Game.PLAY) {
             int ma = (int) (242 * Math.min(1f, g.msgT / 0.5f));
             rr(o, 170, 126, 940, 38, 9, (ma << 24) | 0x131924);
@@ -1495,6 +1814,15 @@ public class Render {
             rr(o, 190, 126, 900, 36, 9, (ba << 24) | 0x241B12);
             rrs(o, 190, 126, 900, 36, 9, (Math.min(255, ba) << 24) | (AMBER & 0xFFFFFF), 1);
             tsc(o, g.banner, 640, 151, fitFont(g.banner, 870, 18, 14), (Math.min(255, ba + 20) << 24) | (GOLD & 0xFFFFFF));
+        } else if (g.state == Game.PLAY) {
+            String sc = g.senseCue();
+            if (!sc.isEmpty()) {
+                int sCol = g.senseColor();
+                float sw = Math.max(240f, sc.length() * 12.5f + 44f);
+                rr(o, W - sw - 16f, 126, sw, 32, 8, 0xE60E131D);
+                rrs(o, W - sw - 16f, 126, sw, 32, 8, sCol, 1);
+                tsc(o, sc, W - sw * 0.5f - 16f, 148, 16, sCol);
+            }
         }
     }
 
@@ -1527,12 +1855,12 @@ public class Render {
         rrs(o, 272, 114, 956, 488, 14, 0xCCFFC95C, 2);
         String[] lines = {
             "Цель — дойти до локомотива (вагон 1).",
-            "Держи палец справа — идёшь вперёд, слева — назад.",
-            "Все действия — справа: БИТЬ, УКЛОН., ОГОНЬ, СВЕТ и главная.",
-            "Двери открываются только кнопкой ВОЙТИ / ВЫЙТИ.",
-            "Фонарь нервно мигает? Это ОН — прячься под полку!",
-            "Батарейки меняются кнопкой БАТ. внизу слева.",
-            "В курилке между вагонами — безопасно и сохранение."
+            "Держи палец справа — идти вперёд, слева — назад.",
+            "В игре всегда только 3 кнопки: ПАУЗА, Свет/Уклон. и Главная.",
+            "Кнопки никогда не двигают героя; можно держать шаг и жать.",
+            "Фонарь нервно мигает? Это ОН — прячься и туши свет!",
+            "Рюкзак, еда, лекарство, подручное и самопроверка — в ПАУЗА.",
+            "В курилке между вагонами тепло, безопасно и сохранение."
         };
         float y = 178;
         for (String s : lines) { ts(o, "•  " + s, 308, y, 27, TEXT); y += 60; }
@@ -1558,7 +1886,9 @@ public class Render {
         tsc(o, "Обрывков билета: " + g.meta.tickets + "    Забегов: " + g.meta.runs
             + "    Побед: " + g.meta.wins + "    Смертей: " + g.meta.deaths, 640, 222, 23, GOLD);
         if (g.meta.lastDeathWagon > 0)
-            tsc(o, "Поезд помнит: рюкзак ждёт в стартовом вагоне (погиб у вагона " + g.meta.lastDeathWagon + ").", 640, 254, 18, TEAL);
+            tsc(o, "Поезд помнит: рюкзак у старта (погиб у вагона " + g.meta.lastDeathWagon + ") · уроков: " + g.meta.learnedHints.size(), 640, 254, 18, TEAL);
+        else if (!g.meta.learnedHints.isEmpty())
+            tsc(o, "Уроков поезда в журнале: " + g.meta.learnedHints.size(), 640, 254, 18, TEAL);
         tsc(o, "Улучшения и навыки — за обрывки билета:", 640, 280, 18, DIM);
         if (g.msgT > 0) {
             rr(o, 320, 622, 920, 64, 10, 0xF210151F);
@@ -1568,10 +1898,21 @@ public class Render {
     }
 
     static void pauseModal(Game g, List<DrawCmd> o) {
-        r(o, 0, 0, W, H, 0xB804060A);
-        rr(o, 380, 106, 520, 514, 16, 0xF60F151F);
-        rrs(o, 380, 106, 520, 514, 16, GOLD, 3);
-        tser(o, "ПАУЗА И НАСТРОЙКИ", 640, 164, 34, GOLD, true);
+        r(o, 0, 0, W, H, 0xC804060A);
+        rr(o, 70, 56, 1140, 616, 18, 0xF60F151F);
+        rrs(o, 70, 56, 1140, 616, 18, GOLD, 3);
+        tser(o, "ПАУЗА · РЮКЗАК И НАСТРОЙКИ", 640, 108, 34, GOLD, true);
+        String body = "ЗД " + (int) Math.ceil(g.hp) + " · РАСС " + (int) Math.ceil(g.sanity)
+            + " · БАТ " + (int) Math.ceil(g.battery) + "% · ХОЛОД " + (int) g.cold + "% · ГОЛОД " + (int) g.hunger + "%"
+            + (g.bleeding ? " · КРОВЬ!" : "") + (g.limp ? " · ХРОМОТА" : "") + (g.hurtHand ? " · РУКА" : "");
+        tsc(o, body, 640, 138, fitFont(body, 1060, 18, 14), g.bleeding ? RED : TEAL);
+        // Вертикальный разделитель колонок.
+        o.add(DrawCmd.line(611, 156, 611, 592, 0x55C8A05A, 2));
+        if (g.msgT > 0) {
+            rr(o, 110, 612, 1060, 44, 9, 0xF2151C28);
+            rrs(o, 110, 612, 1060, 44, 9, GOLD, 2);
+            tsc(o, g.message, 640, 641, fitFont(g.message, 1020, 19, 14), GOLD);
+        }
     }
 
     static void noteScroll(Game g, List<DrawCmd> o) {
@@ -1642,7 +1983,13 @@ public class Render {
         rr(o, px0, 70, pw, 474, 14, 0xF20C1018);
         rrs(o, px0, 70, pw, 474, 14, g.won ? GOLD : RED, 3);
         tser(o, g.endTitle, px0 + pw / 2f, 136, g.won ? 48 : 38, g.won ? GOLD : RED, true);
-        wrap(o, g.endText, px0 + 36, 198, g.won ? 26 : 23, TEXT, g.won ? 44 : 33, 35);
+        wrap(o, g.endText, px0 + 36, 192, g.won ? 26 : 22, TEXT, g.won ? 44 : 35, g.won ? 35 : 30);
+        if (!g.won && g.lastDeathLesson != null && !g.lastDeathLesson.isEmpty()) {
+            rr(o, px0 + 24, 326, pw - 48, 118, 10, 0xF01C1810);
+            rrs(o, px0 + 24, 326, pw - 48, 118, 10, GOLD, 2);
+            tsc(o, "УРОК ПОЕЗДА (записан в Журнал):", px0 + pw / 2f, 353, 17, GOLD);
+            wrap(o, g.lastDeathLesson, px0 + 40, 382, 18, TEXT, 46, 23);
+        }
         tsc(o, "Вагонов пройдено: " + g.wagonsPassed + "   ·   Память: " + g.memories + "/5   ·   Обрывков: +" + g.ticketsEarned,
             px0 + pw / 2f, 474, 21, GOLD);
         tsc(o, g.won ? "Поезд остановлен. Журнал сохранил твою историю." : "Попробуй ещё раз — рюкзак и журнал ждут тебя.",

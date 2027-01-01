@@ -37,6 +37,29 @@ public class Game {
         public boolean[] scenarioWin=new boolean[5];
         public boolean muted=false;
         public boolean vibrate=true;
+        // #8 Память поезда между забегами.
+        public int[] chalkWagons={-1,-1,-1};
+        public int[] chalkComps={-1,-1,-1};
+        public int droppedWagon=-1;
+        public String droppedKind="";
+        public String playerHandwriting="";
+        public int controllerMemory=0; // 0=нет, 1=прячется, 2=спешит, 3=держит свет
+        // #21 Уроки смертей (навсегда пишутся в журнал, до 8 уникальных).
+        public List<String> learnedHints=new ArrayList<>();
+        public void addLearnedHint(String h){
+            if(h==null||h.trim().isEmpty()) return;
+            h=h.trim();
+            if(!learnedHints.contains(h)){
+                learnedHints.add(h);
+                if(learnedHints.size()>8) learnedHints.remove(0);
+            }
+        }
+        public void rememberChalk(int wNum, int cIdx){
+            for(int k=0;k<3;k++) if(chalkWagons[k]==wNum&&chalkComps[k]==cIdx) return;
+            chalkWagons[2]=chalkWagons[1]; chalkComps[2]=chalkComps[1];
+            chalkWagons[1]=chalkWagons[0]; chalkComps[1]=chalkComps[0];
+            chalkWagons[0]=wNum; chalkComps[0]=cIdx;
+        }
         public String serialize(){
             StringBuilder s=new StringBuilder();
             s.append(tickets).append(',').append(runs).append(',').append(wins).append(',').append(deaths);
@@ -50,12 +73,22 @@ public class Game {
              .append(',').append(lostFood).append(',').append(lostMed).append(',').append(lostBat);
             for(boolean b:scenarioWin)s.append(',').append(b?1:0);
             s.append(',').append(muted?1:0).append(',').append(vibrate?1:0);
+            // Расширение 1.0+11 (#8, #21) — старые сохранения читаются с дефолтами.
+            for(int k=0;k<3;k++) s.append(',').append(chalkWagons[k]).append(',').append(chalkComps[k]);
+            s.append(',').append(droppedWagon).append(',').append(enc(droppedKind))
+             .append(',').append(enc(playerHandwriting)).append(',').append(controllerMemory);
+            StringBuilder hs=new StringBuilder();
+            for(int k=0;k<learnedHints.size();k++){
+                if(k>0) hs.append(';');
+                hs.append(enc(learnedHints.get(k)));
+            }
+            s.append(',').append(hs.length()==0?"-":hs.toString());
             return s.toString();
         }
         public static Meta parse(String str){
             Meta m=new Meta(); if(str==null||str.isEmpty())return m;
             try{
-                String[] p=str.split(","); int i=0;
+                String[] p=str.split(",",-1); int i=0;
                 m.tickets=Integer.parseInt(p[i++]); m.runs=Integer.parseInt(p[i++]);
                 m.wins=Integer.parseInt(p[i++]); m.deaths=Integer.parseInt(p[i++]);
                 for(int k=0;k<4;k++)m.upgrades[k]=Integer.parseInt(p[i++]);
@@ -69,12 +102,33 @@ public class Game {
                 for(int k=0;k<5&&i<p.length;k++)m.scenarioWin[k]=p[i++].equals("1");
                 if(i<p.length) m.muted=p[i++].equals("1");
                 if(i<p.length) m.vibrate=p[i++].equals("1");
+                if(i+5<p.length){
+                    for(int k=0;k<3;k++){
+                        m.chalkWagons[k]=Integer.parseInt(p[i++]);
+                        m.chalkComps[k]=Integer.parseInt(p[i++]);
+                    }
+                }
+                if(i<p.length) m.droppedWagon=Integer.parseInt(p[i++]);
+                if(i<p.length) m.droppedKind=dec(p[i++]);
+                if(i<p.length) m.playerHandwriting=dec(p[i++]);
+                if(i<p.length) m.controllerMemory=Integer.parseInt(p[i++]);
+                if(i<p.length){
+                    String hs=p[i++];
+                    if(!hs.equals("-")&&!hs.isEmpty()){
+                        for(String encH:hs.split(";")){
+                            String dh=dec(encH);
+                            if(!dh.isEmpty()) m.addLearnedHint(dh);
+                        }
+                    }
+                }
                 m.tickets=Math.max(0,m.tickets); m.runs=Math.max(0,m.runs);
                 m.wins=Math.max(0,m.wins); m.deaths=Math.max(0,m.deaths);
                 for(int k=0;k<4;k++) m.upgrades[k]=Math.max(0,Math.min(3,m.upgrades[k]));
                 for(int k=0;k<5;k++) m.truth[k]=Math.max(0,Math.min(5,m.truth[k]));
                 m.chosenKeepsake=Math.max(-1,Math.min(4,m.chosenKeepsake));
                 m.lastDeathWagon=Math.max(-1,Math.min(WAGONS,m.lastDeathWagon));
+                m.droppedWagon=Math.max(-1,Math.min(WAGONS,m.droppedWagon));
+                m.controllerMemory=Math.max(0,Math.min(3,m.controllerMemory));
                 m.lostFood=Math.max(0,m.lostFood); m.lostMed=Math.max(0,m.lostMed); m.lostBat=Math.max(0,m.lostBat);
             }catch(Exception e){ return new Meta(); }
             return m;
@@ -98,9 +152,13 @@ public class Game {
         public float x,hp,maxHp,speed,dmg,atkCd=0,windup=0,flashT=0,staggerT=0;
         public float vx=0, deathT=0, lungeT=0;
         public boolean dead=false;
-        public int animState=E_APPEAR;
+        public int animState=E_APPEAR, prevAnimState=E_APPEAR;
         public int facing=-1;
-        public float stateT=0.65f, walkPhase=0f, noticeT=0f;
+        public float stateT=0.65f, walkPhase=0f, noticeT=0f, moveBlend=0f, blendT=0f, lureT=0f, lureX=500f;
+        public void setAnimState(int st, float stT){
+            if(st!=animState){ prevAnimState=animState; animState=st; blendT=0.14f; }
+            stateT=stT;
+        }
         public Enemy(int loc,float x,float hp,float sp,float dmg){
             this.loc=loc;this.x=x;this.hp=hp;maxHp=hp;speed=sp;this.dmg=dmg;
         }
@@ -122,6 +180,11 @@ public class Game {
         public List<Loot> loot=new ArrayList<>();
         public boolean[] compEventDone=new boolean[4];
         public boolean[] chalk=new boolean[4];
+        public boolean[] oldChalk=new boolean[4];
+        public boolean[] justLeft=new boolean[4];
+        public boolean[] noteContinued=new boolean[4];
+        public boolean[] teaDone=new boolean[4];
+        public boolean doorStuck=false;
         Wagon(int n){num=n;}
     }
     public static class FloatText{
@@ -177,9 +240,53 @@ public class Game {
     public float vx=0, visualTilt=0, stepDustT=0, stepSfxT=0;
     public int dodgeDir=1; public float dodgeGhostX=500;
 
+    // Погода за окном (#14).
+    public static final int W_SNOW=0, W_RAIN=1, W_TUNNEL=2, W_STATION=3;
+    public int weather=W_SNOW;
+    public float weatherT=36f, stationFlashT=0f;
+
+    // Тело героя как система (#15).
+    public float cold=0f, hunger=0f;
+    public boolean bleeding=false, limp=false, hurtHand=false;
+    public float bleedParticleT=0f, breathVaporT=0f;
+
+    // Подручный предмет (#18): "", "bottle", "belt", "rod", "glass".
+    public String tool="";
+
+    // Режиссёр страха (#6).
+    public int fearHideCount=0, fearRushCount=0;
+    public float fearLightSec=0f;
+    public boolean fearHideWarned=false, fearRushWarned=false, fearLightWarned=false;
+
+    // Живой поезд (#7), отношения и выборы (#10, #17, #11), тихие моменты (#22).
+    public float livingTrainT=18f;
+    public int passTrust=0, passFear=0, passGrudge=0;
+    public int helpedCount=0, stoleCount=0, abandonedCount=0;
+    public int hidTotalCount=0, mostHiddenWagon=-1;
+    public float keptLightOffSec=0f, quietMomentT=0f;
+    public String lastDeathLesson="";
+    public boolean wagonVisitedAnyComp=false;
+
+    // Визуальные/тактильные подсказки звука (#9 — равенство без наушников).
+    public float soundCueT=0f;
+    public int soundCueDir=0, soundCueColor=0xFFE8B34B;
+    public String soundCueLabel="";
+
+    // Плавное смешивание поз и физические переходы (idle <-> walk, hide climb, pickup, door).
+    public float moveBlend=0f, mMoveBlend=0f;
+    public float hideBlend=0f; public int hideDir=0; public float hideStartX=228f;
+    public float pickupBlend=0f; public String pickupKind=""; public float pickupSrcX=500f;
+    public float idleTimer=0f, glanceT=0f; public int glanceDir=-1;
+
+    // Отклик кнопок (#3) и замер производительности (#24).
+    public String pressedId=null, bounceId=null;
+    public int pressedBtnStyle=0;
+    public float btnPressT=0f, btnBounceT=0f, btnFlashT=0f;
+    public float avgFrameMs=0f; public long coldStartMs=0L;
+
     // Сцены дверей и аномалий
     public float doorOpenT=0; public int doorOpenIdx=-1; public String transitionLabel="";
-    public float doorAnimT=0f, doorAnimDur=0.42f; public int doorAnimKind=-1, doorAnimTarget=0;
+    public float doorAnimT=0f, doorAnimDur=0.60f; public int doorAnimKind=-1, doorAnimTarget=0;
     public float lockedRattleT=0f; public int lockedRattleIdx=-1;
     public float anomalyPulseT=0f, anomalyDoorT=0f; public int anomalyDoorIdx=-1;
 
@@ -188,8 +295,6 @@ public class Game {
     public float screenAnimT=0.3f, hintAnimT=0f; public String lastObj="";
     public float noteAnim=0f; public boolean noteClosing=false;
     public String noteTitle="", noteBody="";
-    public String pressedId=null;
-    public int pressedBtnStyle=0;
 
     public List<FloatText> floats=new ArrayList<>();
     public List<Particle> particles=new ArrayList<>();
@@ -264,6 +369,22 @@ public class Game {
         mChecked=false; mWarned=false; mLeaving=false; mFacing=-1; mDodgeCount=0;
         mState=M_COOLDOWN; mCooldown=52f; mStateT=0f; mWarnDur=9.0f; mWalkPhase=0f; mAppearances=0; lastWarnLeadSec=0f;
         graceT=12f;
+        // Сброс систем 1.0+11.
+        weather=rnd.nextBoolean()?W_SNOW:W_RAIN; weatherT=34f; stationFlashT=0f;
+        cold=0f; hunger=0f; bleeding=false; limp=false; hurtHand=false; tool="";
+        fearHideCount=0; fearRushCount=0; fearLightSec=0f;
+        fearHideWarned=false; fearRushWarned=false; fearLightWarned=false;
+        livingTrainT=18f; passTrust=0; passFear=0; passGrudge=0;
+        helpedCount=0; stoleCount=0; abandonedCount=0; hidTotalCount=0; mostHiddenWagon=-1;
+        keptLightOffSec=0f; quietMomentT=0f; lastDeathLesson=""; wagonVisitedAnyComp=false;
+        soundCueT=0f; soundCueDir=0; soundCueLabel="";
+        moveBlend=0f; mMoveBlend=0f; hideBlend=0f; hideDir=0; hideStartX=228f;
+        pickupBlend=0f; pickupKind=""; idleTimer=0f; glanceT=0f;
+        pressedId=null; bounceId=null; btnPressT=0f; btnBounceT=0f; btnFlashT=0f;
+        // #8 Контролёр помнит привычку из прошлого забега (тонкий намёк).
+        if(meta.controllerMemory==1) fearHideCount=1;
+        else if(meta.controllerMemory==2) fearRushCount=1;
+        else if(meta.controllerMemory==3) fearLightSec=35f;
         if(meta.chosenKeepsake==scenario){ sanity=100; keys=1; }
         else if(meta.chosenKeepsake>=0){ food+=1; }
         genWagon(wagon);
@@ -332,6 +453,21 @@ public class Game {
         if(w.anomaly==2){
             w.loot.add(new Loot(rnd.nextInt(4), 380+rnd.nextInt(320), rnd.nextBoolean()?"med":"battery"));
         }
+        // #18 Подручные предметы поезда (бутылка, ремень, штанга, осколок) — не заменяют ключи!
+        if(rnd.nextFloat()<0.34f){
+            String[] tools={"bottle","belt","rod","glass"};
+            w.loot.add(new Loot(rnd.nextInt(4), 240+rnd.nextInt(480), tools[rnd.nextInt(tools.length)]));
+        }
+        // #8 Память поезда: старые метки мелом и оброненный предмет из прошлых забегов.
+        for(int k=0;k<3;k++){
+            if(meta.chalkWagons[k]==num&&meta.chalkComps[k]>=0&&meta.chalkComps[k]<4){
+                w.chalk[meta.chalkComps[k]]=true;
+                w.oldChalk[meta.chalkComps[k]]=true;
+            }
+        }
+        if(meta.droppedWagon==num&&meta.droppedKind!=null&&!meta.droppedKind.isEmpty()){
+            w.loot.add(new Loot(rnd.nextInt(4), 460f, meta.droppedKind));
+        }
         if(num==startWagon && meta.lastDeathWagon>0 && !backpackSpawned){
             w.loot.add(new Loot(rnd.nextInt(4),500,"backpack")); backpackSpawned=true;
         }
@@ -357,10 +493,12 @@ public class Game {
         if(mState!=M_COOLDOWN){ mState=M_COOLDOWN; mCooldown=Math.max(mCooldown,45f); mLoc=-1; mLeaving=false; }
         boolean forward=(next<from);
         px=forward?135f:865f; displayPx=px; facing=forward?1:-1;
+        hideBlend=0f; hideDir=0;
         transitionT=0.52f; transitionLabel="КУРИЛКА · "+smokeLeftWagon+" - "+smokeRightWagon;
         setAnim("door",0.52f); sfx("door"); saveDirty=true;
+        quietMomentT=Math.max(quietMomentT,6.0f);
         banner("Курилка между вагонами "+smokeLeftWagon+" и "+smokeRightWagon+". Безопасно.");
-        msg("Передохни: здесь не тронут. Забег сохранён.");
+        msg("Передохни: здесь тепло и не тронут. Забег сохранён.");
         if(rnd.nextFloat()<0.28f&&!smokeLootDone){
             smokeLootDone=true;
             String[] finds={"сигареты","зажигалка","записка","патрон"};
@@ -380,14 +518,44 @@ public class Game {
 
     public void enterWagon(int num){
         num=Math.max(1,Math.min(WAGONS,num));
-        wagon=num; comp=-1; smoking=false; hidden=false; doorLocked=false; barricaded=false;
+        int prevWagon=wagon;
+        wagon=num; comp=-1; smoking=false; hidden=false; hideBlend=0f; hideDir=0; doorLocked=false; barricaded=false;
         mLeaving=false; mEnterT=0; mCheckT=0; mWarned=false;
         transitionT=0.48f; transitionLabel="ВАГОН "+num;
         Wagon w=genWagon(num);
         ensureLockedKey(w);
         // Сброс появления врагов при входе в новый вагон.
-        for(Enemy e:w.enemies) if(!e.dead&&e.loc==-1){ e.animState=E_APPEAR; e.stateT=0.65f; }
+        for(Enemy e:w.enemies) if(!e.dead&&e.loc==-1){ e.setAnimState(E_APPEAR,0.65f); }
         if(w.anomaly>=0){ anomalyPulseT=2.2f; if(w.anomaly==0||w.anomaly==4){ anomalyDoorIdx=rnd.nextInt(4); anomalyDoorT=1.4f; } }
+        // #15 Голод растёт между вагонами; #6 спешка запоминается режиссёром страха.
+        if(prevWagon!=num){
+            hunger=clamp(hunger+4f);
+            if(!wagonVisitedAnyComp&&wagonsPassed>0){
+                fearRushCount++;
+                if(fearRushCount>=3){
+                    w.doorStuck=true;
+                    if(!fearRushWarned){
+                        fearRushWarned=true;
+                        msg("Поезд не любит спешку — следующие двери начинают заедать.");
+                    }
+                }
+            }
+            wagonVisitedAnyComp=false;
+            // #17 Доверие/обида пассажиров срабатывают через вагоны!
+            if(passTrust>=2&&w.locked&&!w.unlocked){
+                w.unlocked=true; passTrust-=2;
+                floatText(px,255,"ПАССАЖИР ОТКРЫЛ ДВЕРЬ",0xFF7CE08A);
+                msg("Пассажир, которому ты помог, тихо отпирает тамбур изнутри!");
+            } else if(passTrust>=1&&mState==M_COOLDOWN&&mCooldown<14f){
+                msg("Кто-то шепчет из купе: «Он скоро войдёт — береги фонарь».");
+            } else if(passGrudge>=2){
+                passGrudge-=2; noise+=1.2f; w.doorStuck=true;
+                floatText(px,255,"ТЕБЯ УЗНАЛИ!",0xFFFF6E64);
+                msg("Тебя запомнили по прошлому вагону — дверь захлопывают прямо перед носом!");
+            }
+        }
+        // Смена погоды при переходе с небольшой вероятностью.
+        if(prevWagon!=num&&rnd.nextFloat()<0.35f) cycleWeather();
         saveDirty=true;
         if(!w.visited){
             w.visited=true;
@@ -485,6 +653,7 @@ public class Game {
         if(flashlight&&battery>0) c+=0.26f;
         c+=noise*0.06f;
         if(sanity<35) c+=0.12f;
+        if(fearHideCount>=3) c+=0.06f; // #6 режиссёр страха: проверяет полки внимательнее
         c-=meta.upgrades[1]*0.04f;
         if(meta.verbs[2]) c-=0.10f;
         if(breathT>0) c-=0.20f;
@@ -493,6 +662,343 @@ public class Game {
         if(meta.chosenKeepsake==scenario) c-=0.05f;
         if(!(flashlight&&battery>0)&&breathT>0) c*=0.45f; // темно + не дышишь = почти незаметен
         return Math.max(0.02f,Math.min(0.85f,c));
+    }
+
+    // ---------- Живой отклик кнопок (#3) ----------
+    public void onButtonDownVisual(String id, int style, boolean disabled){
+        pressedId=id; pressedBtnStyle=style; bounceId=id;
+        btnPressT=1f; btnFlashT=0.16f;
+        if(disabled){ sfx("no"); vibrateMs=Math.max(vibrateMs,14); return; }
+        if(style==2){ sfx("ui_combat"); vibrateMs=Math.max(vibrateMs,26); }
+        else if(style==1){ sfx("ui_main"); vibrateMs=Math.max(vibrateMs,20); }
+        else if("sec".equals(id)){ sfx("ui_toggle"); vibrateMs=Math.max(vibrateMs,15); }
+        else { sfx("ui_soft"); vibrateMs=Math.max(vibrateMs,12); }
+    }
+    public void onButtonUpVisual(){
+        if(pressedId!=null){
+            bounceId=pressedId;
+            pressedId=null;
+            btnBounceT=0.18f;
+        }
+        btnPressT=0f;
+    }
+
+    // ---------- Контекстные хелперы 3-кнопочного HUD ----------
+    public boolean anyWindupHere(){
+        if(cur()!=null){
+            for(Enemy e:cur().enemies) if(!e.dead&&e.loc==comp&&e.animState==E_WINDUP) return true;
+        }
+        return mWagon==wagon&&mLoc==comp&&mState==M_WINDUP;
+    }
+    public Enemy nearestEnemy(){
+        Enemy near=null; float bd=1e9f;
+        if(cur()!=null){
+            for(Enemy e:cur().enemies) if(!e.dead&&e.loc==comp&&Math.abs(e.x-px)<bd){ bd=Math.abs(e.x-px); near=e; }
+        }
+        return near;
+    }
+    public float nearestEnemyDist(){
+        Enemy e=nearestEnemy(); return e==null?9999f:Math.abs(e.x-px);
+    }
+    public boolean isClassicComp(){
+        Wagon w=cur(); if(w==null||comp<0) return false;
+        int d=w.decor[comp];
+        return d==1||d==2||d==7;
+    }
+    public float nightDepth(){
+        return Math.max(0f,Math.min(1f,((WAGONS-wagon)/29f)*0.7f+Math.min(1f,time/420f)*0.3f));
+    }
+    public void cycleWeather(){
+        int prev=weather;
+        int r=rnd.nextInt(10);
+        weather=r<4?W_SNOW:(r<7?W_RAIN:(r<9?W_TUNNEL:W_STATION));
+        if(weather==prev) weather=(weather+1)%4;
+        weatherT=30f+rnd.nextFloat()*18f;
+        if(weather==W_STATION){
+            stationFlashT=10f;
+            sfx("bell");
+            recordSoundCue(1,"ПЕРЕЕЗД",0xFFFFC95C,"bell");
+            msg("За окном проносится станция... Поезд не останавливается.");
+        } else if(weather==W_TUNNEL){
+            msg("Тоннель глотает свет из окон — теперь решает фонарь.");
+        }
+    }
+    public void recordSoundCue(int dir, String label, int color, String sfxId){
+        soundCueDir=dir; soundCueLabel=label; soundCueColor=color; soundCueT=2.4f;
+        if(sfxId!=null&&!sfxId.isEmpty()) sfx(sfxId);
+        vibrateMs=Math.max(vibrateMs, dir==0?18:24);
+    }
+    public String senseCue(){
+        if(state!=PLAY) return "";
+        if(smoking) return "ТАБАК И ТЕПЛО";
+        if(monsterWarningLevel()>0.2f||mState==M_WARNING) return "ОЗОН И РЕЧНОЙ ХОЛОД";
+        Wagon w=cur(); if(w==null) return "";
+        if(comp<0){
+            for(int i=0;i<4;i++){
+                if(Math.abs(DOOR_X[i]-px)<66f){
+                    for(Enemy e:w.enemies) if(!e.dead&&e.loc==i) return "ЗАПАХ ГНИЛИ ЗА ДВЕРЬЮ";
+                    if(w.justLeft[i]) return "ЧУЖИЕ ДУХИ ВНУТРИ";
+                    if(w.decor[i]==4||w.decor[i]==15) return "ГАРЬ И ЗОЛА";
+                }
+            }
+            if(px>830) return "СКВОЗНЯК И СНЕГ";
+            if(px<150) return "ДЫМ ИЗ КУРИЛКИ";
+            return "";
+        }
+        if(bleeding) return "ЗАПАХ КРОВИ";
+        if(isClassicComp()&&!w.teaDone[comp]) return "ГОРЯЧИЙ ЧАЙ";
+        if(w.justLeft[comp]) return "ДУХИ · КТО-ТО ВЫШЕЛ";
+        if(w.decor[comp]==4||w.decor[comp]==15) return "ГАРЬ И ПЕПЕЛ";
+        return "";
+    }
+    public int senseColor(){
+        if(monsterWarningLevel()>0.2f||mState==M_WARNING) return 0xFFA8D8FF;
+        if(smoking) return 0xFF9FE4D6;
+        if(bleeding) return 0xFFFF6E64;
+        String s=senseCue();
+        if(s.contains("ГНИЛ")) return 0xFFFF7A70;
+        if(s.contains("ЧАЙ")) return 0xFFFFC95C;
+        if(s.contains("ДУХИ")) return 0xFFF2B8C6;
+        return 0xFFD8D0C0;
+    }
+
+    public boolean combatActive(){
+        return !smoking && !hidden && hideDir==0 && enemyHere() && nearestEnemyDist()<=220f;
+    }
+    public String secButtonLabel(){
+        if(hidden||hideDir>0) return breathT>0?"ТИШЕ...":"ДЫХАНИЕ";
+        if(combatActive()||(mWagon==wagon&&mLoc==comp&&mState==M_WINDUP)){
+            if(dodgeCd<=0&&stamina>=16) return "УКЛОН.";
+            return "БЛОК";
+        }
+        if(battery<=14f&&batteries>0) return "БАТАР. x"+batteries;
+        boolean lit=flashlight&&battery>0;
+        return lit?"СВЕТ ВКЛ":"СВЕТ ВЫКЛ";
+    }
+    public int secButtonStyle(){
+        if(hidden||hideDir>0) return breathT>0?3:0;
+        if(combatActive()||(mWagon==wagon&&mLoc==comp&&mState==M_WINDUP)){
+            return anyWindupHere()?2:0;
+        }
+        if(battery<=14f&&batteries>0) return 1;
+        return (flashlight&&battery>0)?1:0;
+    }
+    public boolean secButtonDisabled(){
+        if(hidden||hideDir>0) return false;
+        if(combatActive()||(mWagon==wagon&&mLoc==comp&&mState==M_WINDUP)) return stamina<8;
+        if(battery<=14f&&batteries>0) return false;
+        boolean lit=flashlight&&battery>0;
+        return !lit&&battery<=0&&batteries<=0;
+    }
+    public void pressSecondary(){
+        if(state!=PLAY) return;
+        if(hidden||hideDir>0){ holdBreath(); return; }
+        if(combatActive()||(mWagon==wagon&&mLoc==comp&&mState==M_WINDUP)){
+            if(dodgeCd<=0&&stamina>=16){
+                Enemy near=nearestEnemy();
+                int dir=(mWagon==wagon&&mLoc==comp&&mState==M_WINDUP)?(mX>px?-1:1):(near!=null?(near.x>px?-1:1):-facing);
+                dodge(dir);
+            } else {
+                block();
+            }
+            return;
+        }
+        if(battery<=14f&&batteries>0){ swapBattery(); return; }
+        toggleFlashlight();
+    }
+
+    public String toolName(String t){
+        switch(t){
+            case "bottle": return "Бутылка";
+            case "belt": return "Ремень";
+            case "rod": return "Штанга";
+            case "glass": return "Осколок";
+            default: return "";
+        }
+    }
+    public String toolUseLabel(){
+        switch(tool){
+            case "bottle": return "БУТЫЛКА · отвлечь";
+            case "belt": return bleeding?"РЕМЕНЬ · перевязать":"РЕМЕНЬ · стянуть дверь";
+            case "rod": return "ШТАНГА · вооружиться";
+            case "glass": return "ОСКОЛОК · удар/ловушка";
+            default: return "ПОДРУЧНОЕ: ПУСТО";
+        }
+    }
+    public void useTool(){
+        if(state!=PLAY&&state!=PAUSE) return;
+        if(tool==null||tool.isEmpty()){ setAnim("no",0.35f); sfx("no"); msg("Подручных предметов нет. Ищи в купе."); return; }
+        boolean wasPause=(state==PAUSE);
+        if(wasPause) setState(PLAY);
+        switch(tool){
+            case "bottle": {
+                tool=""; sfx("glass"); vibrateMs=36; shakeT=0.14f;
+                float lurePos=Math.max(MIN_PX,Math.min(MAX_PX,px+facing*240f));
+                burst(lurePos,560,0xFFA8D8FF,14);
+                floatText(lurePos,360,"ЗВОН!",0xFFA8D8FF);
+                if(cur()!=null){
+                    for(Enemy e:cur().enemies) if(!e.dead&&e.loc==comp){ e.lureT=4.5f; e.lureX=lurePos; e.setAnimState(E_SEARCH,4.5f); }
+                }
+                if(mWagon==wagon&&mLoc==comp&&mState>=M_ENTER&&mState!=M_LEAVE){
+                    mX=Math.max(MIN_PX,Math.min(MAX_PX,mX+(mX>=px?95f:-95f)));
+                    mState=M_LEAVE; mLeaving=true;
+                    msg("Бутылка разбивается вдалеке — Он поворачивается на звон!");
+                } else {
+                    noise+=1.2f;
+                    msg("Бутылка разбилась — враги отвлеклись на звук.");
+                }
+                break;
+            }
+            case "belt": {
+                if(bleeding){
+                    tool=""; bleeding=false; sfx("med");
+                    floatText(px,265,"ПЕРЕВЯЗАНО",0xFF7CE08A);
+                    msg("Ты стянул рану ремнём — кровь остановилась.");
+                } else if(comp>=0){
+                    tool=""; doorLocked=true; sfx("lock");
+                    floatText(px,265,"ДВЕРЬ СТЯНУТА",0xFFE8B34B);
+                    msg("Ремень стянул ручку двери. Он задержится дольше.");
+                } else {
+                    setAnim("no",0.35f); sfx("no");
+                    msg("Ремень: остановит кровотечение или стянет дверь в купе.");
+                    if(wasPause) setState(PAUSE);
+                }
+                break;
+            }
+            case "rod": {
+                tool=""; weapon="Штанга"; weaponDmg=20; weaponDur=7; sfx("pickup");
+                Wagon w=cur(); if(w!=null) w.doorStuck=false;
+                floatText(px,265,"ШТАНГА В РУКАХ",0xFFE8B34B);
+                msg("Снял латунную штангу занавески — крепкое оружие (+20 урон).");
+                break;
+            }
+            case "glass": {
+                Enemy near=nearestEnemy();
+                if(near!=null&&Math.abs(near.x-px)<180f){
+                    tool=""; near.hp-=22; near.staggerT=0.9f; near.setAnimState(E_STAGGER,0.9f); near.flashT=0.3f;
+                    sfx("glass"); vibrateMs=48; hitStopT=0.06f; shakeT=0.20f;
+                    burst(near.x,490,0xFFB03030,14); floatText(near.x,225,"-22",0xFFFFD94D);
+                    if(near.hp<=0){ near.dead=true; near.deathT=0.85f; near.setAnimState(E_DEATH,0.85f); floatText(near.x,190,"УБИТ",0xFFFF6E64); }
+                    msg("Осколок режет — враг отшатывается!");
+                } else {
+                    tool=""; noise+=0.3f; sfx("glass");
+                    if(cur()!=null) for(Enemy e:cur().enemies) if(!e.dead&&e.loc==comp){ e.lureT=2.5f; e.lureX=px-facing*140f; }
+                    floatText(px,265,"ОСКОЛКИ НА ПОЛУ",0xFFA8D8FF);
+                    msg("Рассыпал осколки позади — враг сбивается с шага.");
+                }
+                break;
+            }
+        }
+        saveDirty=true;
+    }
+
+    public void drinkTea(){
+        Wagon w=cur();
+        if(state!=PLAY||comp<0||w==null||w.teaDone[comp]||!isClassicComp()) return;
+        w.teaDone[comp]=true;
+        cold=0f; hunger=Math.max(0f,hunger-25f); sanity=clamp(sanity+10f);
+        stamina=Math.min(100f,stamina+25f);
+        quietMomentT=7.0f;
+        setAnim("eat",0.7f); sfx("tea");
+        floatText(px,265,"ТЕПЛО · +10 РАСС.",0xFFFFC95C);
+        msg("Горячий чай из самовара. Холод уходит. На минуту стало тихо.");
+        saveDirty=true;
+    }
+
+    public void explainDisabled(String id){
+        sfx("no"); vibrateMs=Math.max(vibrateMs,14);
+        if("action".equals(id)){ msg("Подойди к двери купе, тамбуру, самовару или предмету."); return; }
+        if("sec".equals(id)){ msg("Фонарь сел и запас пуст — ищи батарейки в купе."); return; }
+        if("food".equals(id)){ msg("Еды нет. Ищи в купе."); return; }
+        if("med".equals(id)){ msg("Лекарства нет. Ищи в купе."); return; }
+        if("battery".equals(id)){ msg(batteries<=0?"Запасных батареек нет.":"Фонарь почти полный ("+(int)battery+"%)."); return; }
+        if("tool".equals(id)){ msg("Подручных предметов нет (бутылка, ремень, штанга, осколок)."); return; }
+        if("listen".equals(id)){ msg("Навык «Слушать» открывается в Журнале за обрывки билета."); return; }
+        if("lock".equals(id)){ msg(comp<0?"Запереть можно только дверь купе.":"Нужен навык «Запирать» или ремень."); return; }
+        if("barricade".equals(id)){ msg(comp<0?"Баррикада ставится в купе.":"Нужен навык и еда/оружие."); return; }
+    }
+
+    // Единый диспетчер кнопок для MainActivity, TestMain и SelfAudit.
+    public boolean handleButton(String id){
+        if(id==null) return false;
+        switch(id){
+            case "pause": togglePause(); return true;
+            case "resume": if(state==PAUSE) togglePause(); return true;
+            case "start": case "retry": startRun(); return true;
+            case "continue":
+                if(hasActiveRun){
+                    setState(PLAY);
+                    if(cur()==null) genWagon(wagon);
+                    banner("Возвращение: вагон "+wagon+(smoking?" (курилка)":(comp>=0?" · купе "+(comp+1):"")));
+                }
+                return true;
+            case "help": prevState=state; setState(HELP); return true;
+            case "back": setState(prevState==PAUSE?PAUSE:(prevState==PLAY?PLAY:MENU)); return true;
+            case "menu": setState(MENU); return true;
+            case "go": setState(PLAY); enterWagon(wagon); sfx("door"); return true;
+            case "close_note": closeNote(); return true;
+            case "sec": pressSecondary(); return true;
+            case "action": action(); return true;
+            case "food": useFood(); return true;
+            case "med": useMed(); return true;
+            case "battery": swapBattery(); return true;
+            case "tool": useTool(); return true;
+            case "listen": listen(); return true;
+            case "lock": lockDoor(); return true;
+            case "barricade": barricade(); return true;
+            case "audit": {
+                SelfAudit.Report rep=SelfAudit.run(this);
+                openNote("Самопроверка · VAGON 0", rep.toRussianText());
+                return true;
+            }
+            case "journal":
+                if(state==MENU||state==PAUSE){
+                    prevState=state; setState(JOURNAL); sfx("scroll");
+                } else {
+                    String tip=sc().enemyHints[Math.min(sc().enemyHints.length-1,meta.truth[scenario]>=2?0:1)];
+                    String ks=meta.chosenKeepsake>=0?KEEPSAKE_NAMES[meta.chosenKeepsake]+" ("+KEEPSAKE_BONUS[meta.chosenKeepsake]+")":"нет";
+                    String learned=meta.learnedHints.isEmpty()?"Пока нет записей о гибели.":String.join("\n• ",meta.learnedHints);
+                    openNote("Журнал · "+sc().title,
+                        "Память: Вет. "+meta.truth[0]+"/5 · Жена "+meta.truth[1]+"/5 · Дочь "+meta.truth[2]+"/5\n"
+                        +"Маш. "+meta.truth[3]+"/5 · Труп "+meta.truth[4]+"/5 | Обрывков: "+meta.tickets+"\n"
+                        +"Вещь: "+ks+"\n\nСовет:\n"+tip+"\n\nУроки смертей:\n• "+learned);
+                }
+                return true;
+            case "wagon0": wagonZero(); return true;
+            case "ev0": chooseEvent(0); return true;
+            case "ev1": chooseEvent(1); return true;
+            case "ev2": chooseEvent(2); return true;
+            case "mute": meta.muted=!meta.muted; saveDirty=true; return true;
+            case "vibrate": meta.vibrate=!meta.vibrate; saveDirty=true; return true;
+            case "keepsake": {
+                boolean any=false; for(boolean k:meta.keepsake) if(k) any=true;
+                if(!any){ meta.chosenKeepsake=-1; sfx("no"); return true; }
+                for(int i=1;i<=6;i++){
+                    int n=meta.chosenKeepsake+i; if(n>4) n=-1;
+                    if(n==-1||meta.keepsake[n]){ meta.chosenKeepsake=n; break; }
+                }
+                saveDirty=true; return true;
+            }
+            default:
+                if(id.startsWith("up")&&id.length()==3){
+                    int idx=id.charAt(2)-'0';
+                    if(idx>=0&&idx<4){
+                        int cost=5+meta.upgrades[idx]*5;
+                        if(meta.upgrades[idx]<3&&meta.tickets>=cost){ meta.tickets-=cost; meta.upgrades[idx]++; sfx("pickup"); saveDirty=true; }
+                        else { sfx("no"); msg(meta.upgrades[idx]>=3?"Улучшение уже на максимуме.":"Не хватает обрывков: нужно "+cost+"."); }
+                    }
+                    return true;
+                }
+                if(id.startsWith("verb")&&id.length()==5){
+                    int idx=id.charAt(4)-'0';
+                    if(idx>=0&&idx<5){
+                        if(!meta.verbs[idx]&&meta.tickets>=VERB_COST[idx]){ meta.tickets-=VERB_COST[idx]; meta.verbs[idx]=true; sfx("pickup"); saveDirty=true; }
+                        else { sfx("no"); msg(meta.verbs[idx]?"Навык уже открыт.":"Не хватает обрывков: нужно "+VERB_COST[idx]+"."); }
+                    }
+                    return true;
+                }
+                return false;
+        }
     }
 
     // ---------- Свиток записки ----------
@@ -522,12 +1028,12 @@ public class Game {
 
     // ---------- Действия игрока ----------
     public void move(int dir,float dt){
-        if(state!=PLAY||hidden||doorAnimT>0||dir==0)return;
+        if(state!=PLAY||hidden||hideDir!=0||doorAnimT>0||dir==0)return;
         if(dir!=facing){
             lastFacing=facing; facing=dir; turnT=0.22f; setAnim("turn",0.22f);
             burst(px,636,0xFFC8B89A,3);
         }
-        float targetSp=350f*(stamina<15?0.62f:1f);
+        float targetSp=350f*(stamina<15?0.62f:1f)*(limp?0.78f:1f);
         float nextPx=px+dir*targetSp*dt;
         if(!smoking&&dodgeT<=0&&cur()!=null){
             for(Enemy e:cur().enemies){
@@ -546,7 +1052,7 @@ public class Game {
         vx+=(desiredVx-vx)*Math.min(1f,dt*14f);
         px=Math.max(MIN_PX,Math.min(MAX_PX,nextPx));
         walkT+=dt*(targetSp/350f);
-        moving=true; moveT=0.18f;
+        moving=true; moveT=0.18f; idleTimer=0f; glanceT=0f;
         visualTilt+=(dir*1f-visualTilt)*Math.min(1f,dt*12f);
         Wagon w=cur();
         float silenceMul=(w!=null&&w.anomaly==0)?0.6f:1f;
@@ -555,24 +1061,43 @@ public class Game {
         stepDustT-=dt;
         if(stepDustT<=0){ stepDustT=0.24f; particles.add(new Particle(px-dir*12,636,-dir*38,-22-rnd.nextFloat()*18,0x88CFC7B8,0.38f,3.2f)); }
         stepSfxT-=dt;
-        if(stepSfxT<=0){ stepSfxT=0.34f; sfx("step"); }
+        if(stepSfxT<=0){ stepSfxT=limp?0.44f:0.34f; sfx("step"); }
+    }
+
+    public int mainActionStyle(){
+        if(state!=PLAY) return 0;
+        if(hideDir!=0||hidden) return 1;
+        if(smoking) return 1;
+        if(combatActive()) return 2;
+        if(comp>=0&&px>EXIT_X-130) return 3;
+        if(comp>=0&&isClassicComp()&&cur()!=null&&!cur().teaDone[comp]&&Math.abs(px-455)<80) return 3;
+        return mainActionAvailable()?1:0;
     }
 
     public String mainActionLabel(){
         if(state!=PLAY) return "ДЕЙСТВИЕ";
+        if(hideDir>0) return "ОТМЕНА";
+        if(hideDir<0) return "ВЫЛЕЗАЕШЬ";
         if(hidden) return "ВЫЛЕЗТИ";
         if(smoking){
             if(px>=780) return "ВАГОН "+smokeRightWagon+" >";
             if(px<=220) return "< ВАГОН "+smokeLeftWagon;
             return smokeRested?"ПЕРЕДОХНУТЬ":"ОТДОХНУТЬ";
         }
+        if(combatActive()){
+            if(gun&&ammo>0&&nearestEnemyDist()>155f) return "ОГОНЬ · "+ammo;
+            return weapon.isEmpty()?"БИТЬ":"БИТЬ · "+weapon;
+        }
         if(comp>=0){
             for(Loot l:cur().loot) if(!l.taken&&l.comp==comp&&Math.abs(l.x-px)<90) return "ВЗЯТЬ: "+lootName(l.kind).toUpperCase();
             if(px>EXIT_X-130) return "ВЫЙТИ >";
             if(px<330) return "СПРЯТАТЬСЯ";
+            if(isClassicComp()&&!cur().teaDone[comp]&&Math.abs(px-455)<80) return "ВЫПИТЬ ЧАЙ";
             if(!compActionLabel().isEmpty()&&Math.abs(px-540)<135) return compActionLabel();
             return "ЗАПИСКА";
         }
+        if(bleeding&&"belt".equals(tool)) return "ПЕРЕВЯЗАТЬ";
+        if(mWagon==wagon&&mLoc==comp&&mState>=M_ENTER&&"bottle".equals(tool)) return "БРОСИТЬ";
         if(px>=892) return wagon==1?"ЛОКОМОТИВ >":(cur().locked&&!cur().unlocked?"ОТКРЫТЬ":"ВАГОН "+(wagon-1)+" >");
         if(px<=88) return wagon<WAGONS?"< ВАГОН "+(wagon+1):"ТУПИК";
         for(int i=0;i<4;i++) if(Math.abs(DOOR_X[i]-px)<54) return "ВОЙТИ · К"+(i+1);
@@ -582,15 +1107,19 @@ public class Game {
 
     public boolean mainActionAvailable(){
         if(state!=PLAY) return false;
-        if(hidden) return true;
+        if(hideDir!=0||hidden) return true;
         if(smoking) return true;
+        if(combatActive()) return (gun&&ammo>0&&nearestEnemyDist()>155f)||stamina>=9;
         if(comp>=0){
             for(Loot l:cur().loot) if(!l.taken&&l.comp==comp&&Math.abs(l.x-px)<90) return true;
             if(px>EXIT_X-130) return true;
             if(px<330) return true;
+            if(isClassicComp()&&!cur().teaDone[comp]&&Math.abs(px-455)<80) return true;
             if(!compActionLabel().isEmpty()&&Math.abs(px-540)<135) return true;
             return true; // осмотреть записку в купе
         }
+        if(bleeding&&"belt".equals(tool)) return true;
+        if(mWagon==wagon&&mLoc==comp&&mState>=M_ENTER&&"bottle".equals(tool)) return true;
         if(px>=892) return true; // либо переход, либо объясняет про ключ
         if(px<=88) return wagon<WAGONS;
         for(int i=0;i<4;i++) if(Math.abs(DOOR_X[i]-px)<54) return true;
@@ -599,31 +1128,15 @@ public class Game {
     }
 
     public String actionHint(){
-        if(state!=PLAY)return "";
-        if(smoking){
-            if(px>=780) return "В вагон "+smokeRightWagon+" >";
-            if(px<=220) return "< В вагон "+smokeLeftWagon;
-            return smokeRested?"Передохнуть":"ОТДОХНУТЬ";
-        }
-        if(hidden)return "ВЫЛЕЗТИ";
-        if(comp>=0){
-            for(Loot l:cur().loot) if(!l.taken&&l.comp==comp&&Math.abs(l.x-px)<90) return "ВЗЯТЬ: "+lootName(l.kind);
-            if(px>EXIT_X-130) return "ВЫЙТИ в коридор >";
-            if(!compActionLabel().isEmpty()&&Math.abs(px-540)<135) return compActionLabel();
-            return "Осмотреться";
-        }
-        if(px>=892) return wagon==1?"В ЛОКОМОТИВ >":(cur().locked&&!cur().unlocked?"Закрыто · нужен ключ":"В вагон "+(wagon-1)+" >");
-        if(px<=88) return wagon<WAGONS?"< В вагон "+(wagon+1):"Тупик";
-        for(int i=0;i<4;i++) if(Math.abs(DOOR_X[i]-px)<54)
-            return "ВОЙТИ · КУПЕ "+(i+1)+(cur().chalk[i]?" +":"");
-        if(cur().shortcut&&Math.abs(px-SHORTCUT_X)<44&&wagon>1) return "СЛУЖЕБНЫЙ ПЕРЕХОД";
-        return "Осмотреться";
+        return mainActionLabel();
     }
 
     public String lootName(String k){
         switch(k){case "battery":return "батарейки";case "food":return "еда";case "med":return "лекарство";
             case "key":return "ключ";case "weapon":return "оружие";case "gun":return "пистолет";
             case "ammo":return "патроны";case "memory":return "фрагмент";
+            case "bottle":return "бутылка";case "belt":return "ремень";
+            case "rod":return "штанга";case "glass":return "осколок";
             case "backpack":return "рюкзак";default:return k;}
     }
 
@@ -639,10 +1152,23 @@ public class Game {
     private void completeDoorScene(int kind, int target){
         if(kind==0){
             comp=target; lastComp=target; px=800; displayPx=800; facing=-1; vx=0;
+            hideBlend=0f; hideDir=0; wagonVisitedAnyComp=true;
             transitionT=0.38f; transitionLabel="КУПЕ "+(target+1)+" · ВАГОН "+wagon;
-            banner("Купе "+(target+1)+". Дверь выхода — справа.");
-            if(meta.verbs[3]) cur().chalk[target]=true;
-            for(Enemy e:cur().enemies) if(!e.dead&&e.loc==target){ e.animState=E_APPEAR; e.stateT=0.65f; }
+            if(cur().oldChalk[target]){
+                banner("Купе "+(target+1)+". На двери — твоя прошлая метка мелом.");
+                msg("Ты уже отмечал это купе в другом забеге.");
+            } else if(cur().justLeft[target]){
+                banner("Купе "+(target+1)+". Полка ещё тёплая.");
+                msg("Кто-то вышел из этого купе за мгновение до тебя.");
+            } else {
+                banner("Купе "+(target+1)+". Дверь выхода — справа.");
+            }
+            if(meta.verbs[3]){ cur().chalk[target]=true; meta.rememberChalk(wagon,target); }
+            for(Enemy e:cur().enemies) if(!e.dead&&e.loc==target){ e.setAnimState(E_APPEAR,0.65f); }
+            // #22 Редкий спокойный момент в пустом купе.
+            if(!enemyHere()&&isClassicComp()&&!cur().teaDone[target]&&quietMomentT<=0f){
+                quietMomentT=5.5f; sfx("hum");
+            }
             if(!cur().compEventDone[target]){
                 cur().compEventDone[target]=true;
                 if(rnd.nextFloat()<0.36f) triggerEvent();
@@ -672,32 +1198,52 @@ public class Game {
 
     public void action(){
         if(state!=PLAY||doorAnimT>0)return;
+        if(hideDir!=0){ hide(); return; } // честная отмена посреди залезания под полку
         if(smoking){
             if(px>=780){ startDoorScene(4,0); return; }
             if(px<=220){ startDoorScene(5,0); return; }
             setAnim("smoke",0.9f); sfx("smoke");
-            stamina=100;
+            stamina=100; cold=0f; limp=false; quietMomentT=Math.max(quietMomentT,8.0f);
             if(!smokeRested){
-                smokeRested=true; sanity=clamp(sanity+6);
-                if(hp<55f){ hp=clamp(hp+4); floatText(px,300,"Передохнул (+4 ЗД, +6 РАСС)",0xFF9FD8C9); }
-                else floatText(px,300,"Передохнул (+6 РАСС)",0xFF9FD8C9);
-            } else floatText(px,300,"Силы восстановлены",0xFF9FD8C9);
-            msg("Сидишь, куришь, слушаешь колёса. Здесь тебя не тронут. Забег сохранён.");
+                smokeRested=true; sanity=clamp(sanity+6); hunger=Math.max(0f,hunger-12f);
+                if(hp<55f){ hp=clamp(hp+4); floatText(px,300,"Передохнул (+4 ЗД, тепло)",0xFF9FD8C9); }
+                else floatText(px,300,"Согрелся (+6 РАСС)",0xFF9FD8C9);
+            } else floatText(px,300,"Силы и тепло восстановлены",0xFF9FD8C9);
+            msg("Сидишь, куришь, слушаешь колёса. Здесь тепло и тебя не тронут.");
             saveDirty=true;
             return;
         }
-        if(hidden){ hidden=false; setAnim("unhide",0.5f); sfx("hide"); msg("Ты вылезаешь из-под полки."); return; }
+        if(hidden){ hide(); return; }
+        if(combatActive()){
+            Enemy near=nearestEnemy();
+            if(gun&&ammo>0&&nearestEnemyDist()>155f){ facing=near.x>=px?1:-1; shoot(); }
+            else if(near!=null&&Math.abs(near.x-px)<=155f){ attack(); }
+            else if(near!=null){ tapEnemy(near); }
+            else { attack(); }
+            return;
+        }
         if(comp>=0){
             for(Loot l:cur().loot) if(!l.taken&&l.comp==comp&&Math.abs(l.x-px)<90){ takeLoot(l); return; }
             if(px>EXIT_X-130){ startDoorScene(1,0); return; }
             if(px<330){ hide(); return; }
+            if(isClassicComp()&&!cur().teaDone[comp]&&Math.abs(px-455)<80){ drinkTea(); return; }
             if(!compActionLabel().isEmpty()&&Math.abs(px-540)<135){ doCompAction(); return; }
             readNote(); return;
         }
+        if(bleeding&&"belt".equals(tool)){ useTool(); return; }
+        if(mWagon==wagon&&mLoc==comp&&mState>=M_ENTER&&"bottle".equals(tool)){ useTool(); return; }
         if(px>=892){
             if(wagon==1){ locomotive(); return; }
             Wagon w=cur();
             ensureLockedKey(w);
+            if(w.doorStuck){
+                w.doorStuck=false;
+                lockedRattleT=0.42f; lockedRattleIdx=4;
+                setAnim("no",0.40f); sfx("door_locked"); vibrateMs=32;
+                floatText(px,280,"РУЧКА ЗАЕЛА!",0xFFFFC95C);
+                msg("Ручка заела — поезд не любит спешку. Дёрни ещё раз!");
+                return;
+            }
             if(w.locked&&!w.unlocked){
                 if(keys>0){ keys--; w.unlocked=true; sfx("lock"); floatText(px,280,"ОТКРЫТО!",0xFFE8B34B); msg("Ключ поворачивается. Дальше — хуже."); }
                 else {
@@ -722,8 +1268,8 @@ public class Game {
             msg("Служебный переход. Поезд помнит тебя."); sfx("door");
             wagonsPassed++; enterWagon(wagon-1); px=110; displayPx=110; facing=1; return;
         }
-        setAnim("no",0.35f); sfx("no");
-        msg("Подойди к двери купе, тамбуру или предмету — кнопка справа активируется.");
+        explainDisabled("action");
+        setAnim("no",0.35f);
     }
 
     public void enterComp(int idx){
@@ -733,34 +1279,36 @@ public class Game {
     }
 
     void takeLoot(Loot l){
-        l.taken=true; vibrateMs=30; setAnim("pickup",0.55f); sfx("pickup");
+        l.taken=true; vibrateMs=30; setAnim("pickup",0.52f); sfx("pickup");
+        pickupBlend=0.48f; pickupKind=l.kind; pickupSrcX=l.x;
         floatText(l.x,415,"+ "+lootName(l.kind),0xFF9FD8C9);
         burst(l.x,515,0xFFE8B34B,10);
-        // Иконка предмета летит к своему слоту в HUD.
+        // Иконка предмета летит к кнопке ПАУЗА/РЮКЗАК или к панели сверху.
         float tx=520f, ty=40f;
         float sx0=l.x/1000f*1280f;
-        switch(l.kind){
-            case "food": tx=72f; ty=670f; break;
-            case "med": tx=192f; ty=670f; break;
-            case "battery": tx=312f; ty=670f; break;
-            case "memory": tx=432f; ty=670f; break;
-            case "gun": case "ammo": tx=1195f; ty=582f; break;
-            default: tx=580f; ty=42f; break;
+        if("food".equals(l.kind)||"med".equals(l.kind)||"battery".equals(l.kind)||"bottle".equals(l.kind)||"belt".equals(l.kind)||"rod".equals(l.kind)||"glass".equals(l.kind)){
+            tx=1170f; ty=42f;
+        } else if("gun".equals(l.kind)||"ammo".equals(l.kind)){
+            tx=1095f; ty=636f;
         }
         flyingIcons.add(new FlyingIcon(sx0,500f,tx,ty,l.kind));
         switch(l.kind){
             case "battery":
                 if(battery<40){ battery=clamp(battery+45); msg("Вставил свежие батарейки (+45%)."); }
-                else { batteries++; msg("Батарейки в запас (+1). Жми БАТАР. при разрядке."); }
+                else { batteries++; msg("Батарейки в запас (+1). Замена — в «ПАУЗА» или при разрядке."); }
                 break;
-            case "food": food++; msg("Еда. Ещё на один вагон хватит."); break;
-            case "med": med++; msg("Лекарство. Руки дрожат меньше."); break;
+            case "food": food++; msg("Еда. В рюкзаке (ПАУЗА)."); break;
+            case "med": med++; msg("Лекарство. Останавливает кровь и хромоту (ПАУЗА)."); break;
             case "key": keys++; msg("Ключ от перехода. Тяжёлый, как вина."); break;
             case "weapon": {
                 String[] ws={"Труба","Топор","Нож","Гаечный ключ"};
                 weapon=ws[rnd.nextInt(ws.length)]; weaponDmg=16+rnd.nextInt(14); weaponDur=5+rnd.nextInt(6);
                 msg(weapon+". Хватит ненадолго."); break;
             }
+            case "bottle": case "belt": case "rod": case "glass":
+                tool=l.kind;
+                msg("Подручное: "+toolName(l.kind)+". Используй через «ПАУЗА».");
+                break;
             case "gun": gun=true; ammo+=2+rnd.nextInt(3); msg("Пистолет. Патронов мало. Очень мало."); break;
             case "ammo": ammo+=1+rnd.nextInt(3); msg("Патроны. Считай каждый."); break;
             case "memory": gainMemory(); break;
@@ -774,16 +1322,14 @@ public class Game {
     }
 
     public void swapBattery(){
-        if(state!=PLAY) return;
+        if(state!=PLAY&&state!=PAUSE) return;
         if(batteries<=0){
-            setAnim("no",0.4f); sfx("no"); vibrateMs=20;
+            setAnim("no",0.4f); explainDisabled("battery");
             floatText(px,280,"НЕТ БАТАРЕЕК",0xFFFF6E64);
-            msg("Запасных батареек нет. Ищи их в купе.");
             return;
         }
         if(battery>=95f){
-            setAnim("no",0.35f); sfx("no");
-            msg("Фонарь почти полный ("+(int)battery+"%). Побереги батарейку.");
+            setAnim("no",0.35f); explainDisabled("battery");
             return;
         }
         batteries--;
@@ -822,8 +1368,9 @@ public class Game {
         facing=best.x>=px?1:-1;
         float dmg=weapon.isEmpty()?10:weaponDmg;
         if(meta.chosenKeepsake==0) dmg+=3;
+        if(hurtHand) dmg*=0.75f; // #15 повреждённая рука бьёт слабее
         best.hp-=dmg; best.flashT=0.30f; best.staggerT=0.42f; best.windup=0;
-        best.animState=E_STAGGER; best.stateT=0.42f;
+        best.setAnimState(E_STAGGER,0.42f);
         best.vx+=facing*290f;
         vibrateMs=55; hitStopT=0.07f; shakeT=0.22f; sfx("hit");
         burst(best.x,490,0xFFB03030,16); burst(best.x,545,0xFFCFC7B8,8);
@@ -928,24 +1475,27 @@ public class Game {
             case 3:
                 if(food>0){
                     setAnim("eat",0.7f); sfx("pickup"); food--; ticketsEarned+=3; sanity=clamp(sanity+10);
-                    floatText(px,300,"+3 обрывка билета",0xFFE8B34B);
-                    msg("Ты отдал еду пассажиру — он отдал обрывок твоего билета.");
+                    passTrust++; helpedCount++;
+                    floatText(px,300,"+3 билета · доверие",0xFFE8B34B);
+                    msg("Ты отдал еду пассажиру — он запомнит добро и отдал обрывок билета.");
                 } else {
-                    setAnim("no",0.5f); sfx("no"); sanity=clamp(sanity-6); floatText(px,300,"-6 рассудок",0xFFFF6E64);
+                    setAnim("no",0.5f); sfx("no"); sanity=clamp(sanity-6); passFear++; abandonedCount++;
+                    floatText(px,300,"-6 рассудок",0xFFFF6E64);
                     msg("Пассажир просит еды, а у тебя пусто. Стыдно и холодно.");
                 }
                 break;
             case 4:
                 if(rnd.nextFloat()<0.45f){
                     hp-=9; hurtT=0.5f; setAnim("hurt",0.5f); sfx("hurt"); vibrateMs=70; shakeT=0.2f;
+                    bleeding=true; hurtHand=true;
                     screenFlashT=0.14f; screenFlashColor=0x44CC2222;
-                    floatText(px,280,"-9 ЛОВУШКА",0xFFFF6E64);
-                    msg("Ловушка: чемодан падает, стекло режет руку. Шум на весь вагон."); noise+=2f;
+                    floatText(px,280,"-9 ЛОВУШКА (КРОВЬ)",0xFFFF6E64);
+                    msg("Ловушка: стекло режет руку — кровь и слабее удар. Перевяжись!"); noise+=2f;
                 } else {
                     setAnim("pickup",0.6f); sfx("pickup"); med++; floatText(px,300,"+ лекарство",0xFF9FD8C9);
                     msg("Проверил осторожно: лекарство, а не ловушка.");
                 }
-                if(hp<=0) die("Ловушка в купе "+(comp+1)+", вагон "+wagon+".");
+                if(hp<=0) die("Ловушка в купе "+(comp+1)+", вагон "+wagon+".", "Проверяя тайник, держи лекарство или ремень на случай ловушки.");
                 break;
             default:
                 if(flashlight){
@@ -968,6 +1518,13 @@ public class Game {
         if(pool.isEmpty()){ usedNotes.clear(); Collections.addAll(pool, sc().notes); }
         String text=pool.get(rnd.nextInt(pool.size()));
         usedNotes.add(text);
+        Wagon w=cur();
+        if(w!=null&&w.noteContinued[comp]){
+            text+="\n\n"+Content.NOTE_POSTSCRIPTS[(wagon+comp+scenario)%Content.NOTE_POSTSCRIPTS.length];
+        }
+        if(meta.playerHandwriting!=null&&!meta.playerHandwriting.isEmpty()&&(wagon==meta.lastDeathWagon||wagon==startWagon)){
+            text+="\n\nТвой собственный почерк:\n«"+meta.playerHandwriting+"»";
+        }
         sanity=clamp(sanity-2);
         openNote("Записка · Купе "+(comp+1), text);
     }
@@ -988,47 +1545,90 @@ public class Game {
     public void hide(){
         if(state!=PLAY)return;
         if(comp<0){ setAnim("no",0.4f); sfx("no"); msg("Прятаться можно в купе, под нижней полкой слева."); return; }
-        hidden=!hidden; destX=-1; pendingAttack=false; vx=0;
-        setAnim(hidden?"hide":"unhide",0.55f); sfx("hide");
-        msg(hidden?"Ты под полкой. Выключи фонарь и затаи дыхание.":"Ты вылезаешь из-под полки.");
+        destX=-1; pendingAttack=false; vx=0;
+        if(instantTransitions){
+            hidden=!hidden; hideDir=0; hideBlend=hidden?1f:0f;
+            if(hidden){ hidTotalCount++; mostHiddenWagon=wagon; fearHideCount++; }
+            setAnim(hidden?"hide":"unhide",0.55f); sfx("hide");
+            msg(hidden?"Ты под полкой. Выключи фонарь и затаи дыхание.":"Ты вылезаешь из-под полки.");
+            return;
+        }
+        // Плавный физический переход с возможностью честной отмены на полпути!
+        if(hideDir>0){
+            hideDir=-1; setAnim("unhide",0.42f); sfx("hide");
+            msg("Ты отменяешь прятки и возвращаешься из-под полки.");
+        } else if(hideDir<0){
+            hideDir=1; setAnim("hide",0.42f); sfx("hide");
+            msg("Снова ныряешь под нижнюю полку.");
+        } else if(!hidden){
+            hideStartX=px; hideDir=1;
+            hidTotalCount++; mostHiddenWagon=wagon; fearHideCount++;
+            if(fearHideCount>=3&&!fearHideWarned){
+                fearHideWarned=true;
+                msg("Он приседает ниже — поезд запомнил, что ты часто прячешься.");
+            } else {
+                msg("Залезаешь под нижнюю полку… Выключи свет и не дыши.");
+            }
+            setAnim("hide",0.56f); sfx("hide");
+        } else {
+            hideDir=-1; hidden=false;
+            setAnim("unhide",0.56f); sfx("hide");
+            msg("Вылезаешь из-под полки.");
+        }
     }
 
     public void useFood(){
-        if(state!=PLAY)return;
-        if(food<=0){ setAnim("no",0.45f); sfx("no"); floatText(px,300,"НЕТ ЕДЫ",0xFFFF6E64); msg("Еды нет. Ищи в купе: обыскать или находки."); vibrateMs=25; return; }
+        if(state!=PLAY&&state!=PAUSE)return;
+        if(food<=0){ explainDisabled("food"); setAnim("no",0.45f); floatText(px,300,"НЕТ ЕДЫ",0xFFFF6E64); return; }
         food--; setAnim("eat",0.7f); sfx("eat");
-        floatText(px,300,"+22 здоровье",0xFF7BC47F);
-        hp=clamp(hp+22); sanity=clamp(sanity+6);
-        msg("Ты ешь. Вкус как дома. Почти.");
+        floatText(px,300,"+22 ЗД · СЫТОСТЬ",0xFF7BC47F);
+        hp=clamp(hp+22); sanity=clamp(sanity+6); hunger=Math.max(0f,hunger-55f);
+        msg("Ты ешь. Голод отступает. Вкус как дома.");
     }
 
     public void useMed(){
-        if(state!=PLAY)return;
-        if(med<=0){ setAnim("no",0.45f); sfx("no"); floatText(px,300,"НЕТ ЛЕКАРСТВА",0xFFFF6E64); msg("Лекарства нет. Ищи в купе и у пассажиров."); vibrateMs=25; return; }
+        if(state!=PLAY&&state!=PAUSE)return;
+        if(med<=0){ explainDisabled("med"); setAnim("no",0.45f); floatText(px,300,"НЕТ ЛЕКАРСТВА",0xFFFF6E64); return; }
         med--; setAnim("med",0.7f); sfx("med");
-        floatText(px,300,"+38 здоровье",0xFF7BC47F);
+        bleeding=false; limp=false; hurtHand=false;
+        floatText(px,300,"+38 ЗД · ИСЦЕЛЁН",0xFF7BC47F);
         hp=clamp(hp+38); sanity=clamp(sanity+4);
-        msg("Лекарство. Боль отступает на вагон.");
+        msg("Лекарство остановило кровь, боль в ноге и руке отступает.");
     }
 
     public void listen(){
-        if(state!=PLAY)return;
-        if(!meta.verbs[0]){ setAnim("no",0.35f); sfx("no"); msg("Навык «Слушать» откроется в Журнале за обрывки билета."); return; }
-        listenT=3f; sfx("note");
-        int near=0; for(Enemy e:cur().enemies) if(!e.dead&&e.loc!=comp)near++;
-        msg(near>0?"За стеной: "+near+" x "+sc().enemyName.toLowerCase()+".":"За стеной тихо. Слишком тихо.");
+        if(state!=PLAY&&state!=PAUSE)return;
+        if(!meta.verbs[0]){ explainDisabled("listen"); setAnim("no",0.35f); return; }
+        listenT=3f;
+        int leftN=0, rightN=0;
+        if(cur()!=null) for(Enemy e:cur().enemies) if(!e.dead&&e.loc!=comp){
+            if(e.x<px) leftN++; else rightN++;
+        }
+        if(mWagon==wagon&&mLoc!=comp&&mState>=M_ENTER){
+            recordSoundCue(mX<px?-1:1,"ТЯЖЁЛЫЕ ШАГИ · ОН",0xFFFF6E64,"step_ctrl");
+            msg("За стеной тяжёлые сапоги и звон ключей — ОН рядом!");
+        } else if(leftN+rightN>0){
+            recordSoundCue(rightN>=leftN?1:-1,"ШАГИ ЗА СТЕНОЙ",0xFFFFC95C,"step_enemy");
+            msg("За стеной: "+(leftN+rightN)+" x "+sc().enemyName.toLowerCase()+".");
+        } else {
+            recordSoundCue(0,"ТИХО ЗА СТЕНОЙ",0xFF9FE4D6,"step_pass");
+            msg("За стеной тихо. Слишком тихо.");
+        }
     }
     public void lockDoor(){
-        if(state!=PLAY)return;
-        if(comp<0){ msg("Запереть можно только дверь купе."); return; }
-        if(!meta.verbs[1]){ setAnim("no",0.35f); sfx("no"); msg("Навык «Запирать» откроется в Журнале."); return; }
+        if(state!=PLAY&&state!=PAUSE)return;
+        if(comp<0){ explainDisabled("lock"); return; }
+        if(!meta.verbs[1]){
+            if("belt".equals(tool)){ useTool(); return; }
+            setAnim("no",0.35f); explainDisabled("lock"); return;
+        }
         doorLocked=!doorLocked; sfx("lock");
         msg(doorLocked?"Дверь купе заперта. Задержит его.":"Дверь открыта.");
     }
     public void barricade(){
-        if(state!=PLAY)return;
-        if(comp<0){ msg("Баррикаду можно поставить только у двери купе."); return; }
-        if(!meta.verbs[4]){ setAnim("no",0.35f); sfx("no"); msg("Навык «Баррикада» откроется в Журнале."); return; }
+        if(state!=PLAY&&state!=PAUSE)return;
+        if(comp<0){ explainDisabled("barricade"); return; }
+        if(!meta.verbs[4]){ setAnim("no",0.35f); explainDisabled("barricade"); return; }
         if(barricaded){ msg("Баррикада уже стоит у двери."); return; }
         if(food>0||weaponDur>0){
             if(weaponDur>0){ if(--weaponDur<=0){ weapon=""; weaponDmg=8; } }
@@ -1037,8 +1637,7 @@ public class Game {
             floatText(px,280,"БАРРИКАДА",0xFFE8B34B);
             msg("Баррикада у двери. Монстру придётся постараться.");
         } else {
-            setAnim("no",0.4f); sfx("no");
-            msg("Нечем баррикадировать дверь (нужна еда или оружие).");
+            setAnim("no",0.4f); explainDisabled("barricade");
         }
     }
 
@@ -1047,10 +1646,28 @@ public class Game {
         for(int i=0;i<5;i++){ if(meta.scenarioWin[i])wins++; truth+=meta.truth[i]; }
         return wins>=5||truth>=15;
     }
+    public String assembledWagonZeroText(){
+        StringBuilder sb=new StringBuilder();
+        sb.append("Пять историй — одна жизнь. Твоя шестая. ");
+        if(helpedCount>abandonedCount&&helpedCount>0)
+            sb.append("Ты помог пассажирам (").append(helpedCount).append(" раз) — и они стоят вдоль перрона.\n");
+        else if(stoleCount>0||abandonedCount>0)
+            sb.append("Ты оставил позади (").append(abandonedCount).append(") и брал чужое (").append(stoleCount).append(") — лица в окнах молчат.\n");
+        else
+            sb.append("Ты шёл тихо, не прося милости ни у кого в поезде.\n");
+        if(hidTotalCount>=3&&mostHiddenWagon>0)
+            sb.append("Ты прятался ").append(hidTotalCount).append(" раз — чаще всего у вагона ").append(mostHiddenWagon).append(". ");
+        if(keptLightOffSec>=25f)
+            sb.append("Ты не боялся темноты (").append((int)keptLightOffSec).append(" с без света). ");
+        else
+            sb.append("Ты держался за луч фонаря до самого конца. ");
+        sb.append("Забегов в памяти: ").append(Math.max(1,meta.runs)).append(", смертей: ").append(meta.deaths).append(".\nТеперь билет целый. И не пробит.");
+        return sb.toString();
+    }
     public void wagonZero(){
         trueEnding=true; endingChoice=true; setState(EVENT); eventT=0.32f; sfx("horn");
         currentEvent=new Content.Event("Вагон 0",
-            "Пять историй — одна жизнь. Твоя. Ветеран, муж, отец, машинист, труп.\nПоезд №7 разрезал твою память, а он — Смерть, Перевозчик, Компостер —\nсобирал твой билет из пяти обрывков. Теперь билет целый. И не пробит.",
+            assembledWagonZeroText(),
             "Пробить свой билет и сойти","Занять место Контролёра","","");
     }
     public void chooseEvent(int idx){
@@ -1083,9 +1700,17 @@ public class Game {
            (currentEvent.title.contains("Письм")||currentEvent.title.contains("Фото")||(eff!=null&&eff.contains("memory")))){
             sanity=clamp(sanity+4);
         }
+        // #10, #17 Учёт отношений с пассажирами и моральной цены выборов.
+        if(eff!=null){
+            if(eff.contains("delay+1")){ passTrust++; helpedCount++; }
+            else if(eff.contains("delay-1")){
+                if(eff.contains("food+1")||eff.contains("med+1")||eff.contains("bat+")){ passGrudge++; stoleCount++; }
+                else { passFear++; abandonedCount++; }
+            }
+        }
         applyEffect(eff);
         currentEvent=null; setState(PLAY);
-        if(hp<=0) die("Событие в вагоне "+wagon+" оказалось последним.");
+        if(hp<=0) die("Событие в вагоне "+wagon+" оказалось последним.", "Читай последствия выбора — некоторые события бьют и по здоровью.");
     }
 
     public void locomotive(){
@@ -1114,12 +1739,30 @@ public class Game {
         ticketsEarned=25; meta.tickets+=25; meta.wins++; hasActiveRun=false; saveDirty=true;
     }
     public String where(){ return (comp>=0?"купе "+(comp+1):"коридор")+", вагон "+wagon; }
-    public void die(String cause){
+    private String deriveLesson(String cause){
+        if(cause.contains("Контролёр")) return "Контролёр предупреждает нервным миганием фонаря — спрячься под полку, выключи свет и держи дыхание.";
+        if(cause.contains("Рассудок")) return "В темноте рассудок тает быстрее: береги батарейки, пей чай у самовара и отдыхай в курилке.";
+        if(cause.contains("Ловушка")) return "Проверяя тайник, держи лекарство или ремень на случай кровотечения.";
+        if(cause.contains("Кровотечение")) return "Кровотечение снимается лекарством или ремнём из рюкзака (ПАУЗА).";
+        if(cause.contains("убил тебя в бою")) return "Следи за замахом врага: кнопка УКЛОН./БЛОК справа спасает от тяжёлого удара.";
+        return "В курилке между вагонами тепло, безопасно и сохраняется забег.";
+    }
+    public void die(String cause){ die(cause, deriveLesson(cause)); }
+    public void die(String cause, String lesson){
         if(state==END)return;
         setState(END); won=false; setAnim("death",1.2f); sfx("death"); endTitle="ПОЕЗД ИДЁТ ДАЛЬШЕ";
+        lastDeathLesson=(lesson==null||lesson.isEmpty())?deriveLesson(cause):lesson;
         endText="Причина смерти: "+cause+"\nМесто: "+where()+" из "+WAGONS+".\nНо поезд запомнил тебя: рюкзак, журнал и фрагменты правды остались.";
         meta.lastDeathWagon=wagon; meta.lastDeathScenario=scenario;
         meta.lostFood=Math.min(food,2); meta.lostMed=Math.min(med,1); meta.lostBat=(int)(battery/3);
+        meta.addLearnedHint(lastDeathLesson);
+        // #8 Память поезда: оставляем след, записку своим почерком и привычку для Контролёра.
+        if(!tool.isEmpty()){ meta.droppedWagon=wagon; meta.droppedKind=tool; }
+        else if(food>0){ meta.droppedWagon=wagon; meta.droppedKind="food"; }
+        meta.playerHandwriting="Я дошёл до вагона "+wagon+". "+lastDeathLesson;
+        if(fearHideCount>=fearRushCount&&fearHideCount>=2) meta.controllerMemory=1;
+        else if(fearRushCount>=2) meta.controllerMemory=2;
+        else if(fearLightSec>=60f) meta.controllerMemory=3;
         settleRun(false);
     }
     void settleRun(boolean win){
@@ -1140,6 +1783,12 @@ public class Game {
         if(screenFlashT>0)screenFlashT-=dt; if(screenAnimT>0)screenAnimT-=dt;
         if(hintAnimT>0)hintAnimT-=dt; if(lockedRattleT>0)lockedRattleT-=dt;
         if(anomalyPulseT>0)anomalyPulseT-=dt; if(anomalyDoorT>0)anomalyDoorT-=dt;
+        if(btnBounceT>0)btnBounceT=Math.max(0f,btnBounceT-dt);
+        if(btnFlashT>0)btnFlashT=Math.max(0f,btnFlashT-dt);
+        if(soundCueT>0)soundCueT=Math.max(0f,soundCueT-dt);
+        if(stationFlashT>0)stationFlashT=Math.max(0f,stationFlashT-dt);
+        if(quietMomentT>0)quietMomentT=Math.max(0f,quietMomentT-dt);
+        if(pickupBlend>0)pickupBlend=Math.max(0f,pickupBlend-dt);
 
         // Плавная анимация подшаг -> удар -> возврат.
         if(attackT>0){
@@ -1148,6 +1797,27 @@ public class Game {
             else if(p<0.62f) attackOffsetX=facing*46f;
             else attackOffsetX=facing*(46f*(1f-(p-0.62f)/0.38f));
         } else attackOffsetX=0f;
+
+        // Плавный физический переход пряток под полку (#5 — без телепорта, отменяемый).
+        if(hideDir!=0){
+            hideBlend+=hideDir*(dt/0.56f);
+            if(hideBlend>=1f){ hideBlend=1f; hideDir=0; hidden=true; }
+            else if(hideBlend<=0f){ hideBlend=0f; hideDir=0; hidden=false; }
+        }
+
+        // Плавное смешивание idle <-> walk и редкое оглядывание героя в покое (#4).
+        float targetMove=(moving&&!hidden&&hideDir==0)?1f:0f;
+        moveBlend+=(targetMove-moveBlend)*Math.min(1f,dt*(targetMove>moveBlend?6.5f:5.5f));
+        if(Math.abs(moveBlend)<0.01f&&targetMove==0f) moveBlend=0f;
+        float mTargetMove=(mWagon==wagon&&(mState==M_ENTER||mState==M_STALK||mState==M_LEAVE||(mState==M_SEARCH&&Math.abs(340f-mX)>15f)))?1f:0f;
+        mMoveBlend+=(mTargetMove-mMoveBlend)*Math.min(1f,dt*6.0f);
+        if(state==PLAY&&!moving&&!hidden&&hideDir==0&&attackT<=0){
+            idleTimer+=dt;
+            if(glanceT>0){ glanceT=Math.max(0f,glanceT-dt); }
+            else if(idleTimer>2.6f&&(idleTimer%4.0f)<dt*1.5f){
+                glanceT=1.0f; glanceDir=rnd.nextBoolean()?-1:1;
+            }
+        } else { idleTimer=0f; glanceT=0f; }
 
         // Сглаживание шкал HUD (никаких скачков).
         dispHp+=(hp-dispHp)*Math.min(1f,dt*9f);
@@ -1181,6 +1851,11 @@ public class Game {
             if(e.flashT>0)e.flashT-=dt;
             if(e.staggerT>0)e.staggerT-=dt;
             if(e.lungeT>0)e.lungeT-=dt;
+            if(e.blendT>0)e.blendT=Math.max(0f,e.blendT-dt);
+            if(e.lureT>0)e.lureT=Math.max(0f,e.lureT-dt);
+            float eTgtMove=(!e.dead&&e.loc==comp&&(e.animState==E_WALK||e.animState==E_SEARCH))?1f:0f;
+            e.moveBlend+=(eTgtMove-e.moveBlend)*Math.min(1f,dt*6.0f);
+            if(Math.abs(e.moveBlend)<0.01f&&eTgtMove==0f) e.moveBlend=0f;
             if(e.dead&&e.deathT>0)e.deathT=Math.max(0,e.deathT-dt);
             if(Math.abs(e.vx)>1f){
                 float prevEx=e.x;
@@ -1216,8 +1891,13 @@ public class Game {
             return;
         }
 
-        if(smoking){ sanity=clamp(sanity+dt*2.2f); stamina=Math.min(100,stamina+dt*24f); }
-        if(destX>=0&&!hidden){
+        if(smoking){ sanity=clamp(sanity+dt*2.2f); stamina=Math.min(100,stamina+dt*24f); cold=Math.max(0f,cold-dt*12f); }
+        // #14 Цикл погоды за окном.
+        weatherT-=dt;
+        if(weatherT<=0f) cycleWeather();
+        // #7 Живой поезд (пассажиры двигаются, вещи и записки меняются без игрока).
+        tickLivingTrain(dt);
+        if(destX>=0&&!hidden&&hideDir==0){
             float dist=destX-px;
             if(Math.abs(dist)<14){
                 destX=-1;
@@ -1239,23 +1919,58 @@ public class Game {
         if(flashlight&&battery>0){
             float batRate=(0.28f-meta.upgrades[0]*0.04f)*(w.anomaly==3?1.5f:1f);
             battery=Math.max(0,battery-dt*batRate);
+            if(!smoking){
+                fearLightSec+=dt;
+                if(fearLightSec>=110f&&!fearLightWarned){
+                    fearLightWarned=true;
+                    msg("Темнота тянется к лучу фонаря. Иногда безопаснее идти в темноте.");
+                }
+            }
+        } else if(!smoking){
+            keptLightOffSec+=dt;
         }
         if(battery<=0&&flashlight){
             flashlight=false;
-            msg(batteries>0?"Фонарь погас! Нажми «БАТАР.» слева внизу.":"Батарейки сели. В темноте рассудок тает быстрее.");
+            msg(batteries>0?"Фонарь погас! Нажми «БАТАР.» справа внизу.":"Батарейки сели. В темноте рассудок тает быстрее.");
+        }
+
+        // #15 Система тела героя: холод, голод, кровотечение, пар изо рта.
+        if(!smoking){
+            float coldRate=(weather==W_SNOW?0.58f:(weather==W_TUNNEL?0.44f:0.32f));
+            cold=clamp(cold+dt*coldRate);
+            hunger=clamp(hunger+dt*0.22f);
+            if(cold>38f){
+                breathVaporT-=dt;
+                if(breathVaporT<=0f){
+                    breathVaporT=1.45f;
+                    particles.add(new Particle(px+facing*24,492,facing*24,-18,0x88E6F2FF,0.85f,6.5f));
+                }
+            }
+            if(bleeding){
+                hp-=dt*0.38f;
+                bleedParticleT-=dt;
+                if(bleedParticleT<=0f){
+                    bleedParticleT=0.75f;
+                    particles.add(new Particle(px,595,(rnd.nextFloat()-0.5f)*18,35,0xCCAA1E1E,0.60f,3.6f));
+                }
+            }
         }
 
         float sanDrain=(flashlight?0.08f:0.48f)+d*0.20f-meta.upgrades[3]*0.04f;
         if(!flashlight&&meta.chosenKeepsake==2) sanDrain*=0.75f;
+        if(weather==W_TUNNEL&&!flashlight) sanDrain*=1.25f;
         if(w.anomaly==1) sanDrain*=1.8f;
         if(hidden) sanDrain+=0.25f;
-        if(smoking) sanDrain=0f;
+        if(smoking||quietMomentT>0f) sanDrain=0f;
         sanity=clamp(sanity-dt*Math.max(0f,sanDrain));
         if(sanity<=0&&!smoking) hp-=dt*1.5f;
-        stamina=Math.min(100,stamina+dt*(w.anomaly==1?8f:14f));
+        float maxStam=hunger>65f?74f:100f;
+        float stamRegen=(w.anomaly==1?8f:14f)*(cold>55f?0.75f:1f);
+        stamina=Math.min(maxStam,stamina+dt*stamRegen);
         noise=Math.max(0,noise-dt*0.14f);
         if(hp<=0){
-            die(sanity<=0?"Рассудок не выдержал ("+where()+"). Темнота и аномалии съели тебя.":"Здоровье кончилось ("+where()+").");
+            String c=bleeding?"Кровотечение ("+where()+") не остановлено.":(sanity<=0?"Рассудок не выдержал ("+where()+"). Темнота и аномалии съели тебя.":"Здоровье кончилось ("+where()+").");
+            die(c);
             return;
         }
 
@@ -1280,22 +1995,59 @@ public class Game {
         tickMonster(dt,d);
     }
 
+    // #7 Живой поезд: без игрока пассажиры переходят, записки дописываются, неключевой лут сдвигается.
+    public void tickLivingTrain(float dt){
+        if(smoking||cur()==null) return;
+        livingTrainT-=dt;
+        if(livingTrainT>0f) return;
+        livingTrainT=20f+rnd.nextFloat()*12f;
+        Wagon w=cur();
+        int c=rnd.nextInt(4);
+        if(c==comp) return;
+        int roll=rnd.nextInt(3);
+        if(roll==0){
+            w.passenger[c]=(w.passenger[c]+1)%Content.COMP_PASSENGER.length;
+            w.justLeft[c]=true;
+        } else if(roll==1){
+            w.noteContinued[c]=true;
+        } else {
+            for(Loot l:w.loot){
+                if(!l.taken&&!"key".equals(l.kind)&&!"backpack".equals(l.kind)&&l.comp==c){
+                    l.comp=(c+1+rnd.nextInt(3))%4;
+                    if(l.comp!=comp) w.justLeft[c]=true;
+                    break;
+                }
+            }
+        }
+    }
+
     // Полноценная машина анимационных состояний врагов: шаг синхронизирован с walkPhase.
     boolean updateEnemy(Enemy e, float dt, Wagon w, float d){
         if(e.dead||e.loc!=comp) return false;
         e.atkCd=Math.max(0,e.atkCd-dt);
         if(e.staggerT>0){
-            e.animState=E_STAGGER; e.stateT=e.staggerT; e.windup=0; return false;
+            e.setAnimState(E_STAGGER,e.staggerT); e.windup=0; return false;
         }
         if(e.animState==E_APPEAR){
             e.stateT-=dt;
-            if(e.stateT<=0){ e.animState=E_IDLE; e.stateT=0.45f; }
+            if(e.stateT<=0){ e.setAnimState(E_IDLE,0.45f); }
+            return false;
+        }
+        if(e.lureT>0){
+            float dxL=e.lureX-e.x;
+            if(Math.abs(dxL)>16f){
+                e.setAnimState(E_WALK,e.lureT);
+                float step=Math.signum(dxL)*Math.min(Math.abs(dxL),e.speed*0.9f*dt);
+                if(Math.abs(step)>0.01f) e.facing=step>0?1:-1;
+                e.x=Math.max(75,Math.min(925,e.x+step));
+                e.walkPhase+=Math.abs(step)/52f;
+            } else { e.setAnimState(E_SEARCH,e.lureT); }
             return false;
         }
         if(hidden){
             // Под полкой враги теряют героя и бродят, ищут.
             e.windup=Math.max(0,e.windup-dt*2f);
-            e.animState=E_SEARCH;
+            e.setAnimState(E_SEARCH,0.5f);
             float patrol=(float)Math.sin(time*0.85f+e.maxHp)*e.speed*0.45f;
             float prevX=e.x;
             e.x=Math.max(360f,Math.min(890f,e.x+patrol*dt));
@@ -1306,18 +2058,18 @@ public class Game {
         }
         if(e.animState==E_STRIKE||e.animState==E_MISS){
             e.stateT-=dt;
-            if(e.stateT<=0){ e.animState=E_IDLE; e.stateT=0.25f; }
+            if(e.stateT<=0){ e.setAnimState(E_IDLE,0.25f); }
             return false;
         }
         float dist=e.x-px;
         float absDist=Math.abs(dist);
         if(e.noticeT<=0&&absDist<420f){
-            e.noticeT=1f; e.facing=px>=e.x?1:-1; e.animState=E_ALERT; e.stateT=0.35f; return false;
+            e.noticeT=1f; e.facing=px>=e.x?1:-1; e.setAnimState(E_ALERT,0.35f); return false;
         }
         if(e.animState==E_ALERT){
             e.facing=px>=e.x?1:-1;
             e.stateT-=dt;
-            if(e.stateT<=0) e.animState=E_WALK;
+            if(e.stateT<=0) e.setAnimState(E_WALK,0f);
             return false;
         }
         boolean recognized=meta.truth[scenario]>=2||meta.runs>=2;
@@ -1327,17 +2079,19 @@ public class Game {
             e.windup+=dt;
             e.stateT=Math.max(0,needWind-e.windup);
             if(absDist>115f||dodgeT>0.1f){
-                e.windup=0; e.atkCd=0.95f; e.animState=E_MISS; e.stateT=0.38f;
+                e.windup=0; e.atkCd=0.95f; e.setAnimState(E_MISS,0.38f);
                 sfx("miss");
                 floatText(px,255,"УШЁЛ!",0xFF7BC47F);
                 msg("Ты успел уйти от замаха!");
                 return false;
             }
             if(e.windup>=needWind){
-                e.windup=0; e.atkCd=1.12f; e.lungeT=0.25f; e.animState=E_STRIKE; e.stateT=0.28f;
+                e.windup=0; e.atkCd=1.12f; e.lungeT=0.25f; e.setAnimState(E_STRIKE,0.28f);
                 e.facing=px>=e.x?1:-1;
                 float dmg=blockT>0?e.dmg*0.35f:e.dmg;
                 hp-=dmg; sanity=clamp(sanity-(dmg>0?3:0));
+                if(blockT<=0&&rnd.nextFloat()<0.22f) bleeding=true;
+                if(blockT<=0&&hp<50f&&rnd.nextFloat()<0.45f) limp=true;
                 hurtT=0.45f; setAnim("hurt",0.45f); sfx("hurt");
                 screenFlashT=0.14f; screenFlashColor=0x44CC1E1E;
                 shakeT=0.18f; vibrateMs=60;
@@ -1351,27 +2105,27 @@ public class Game {
             return false;
         }
         if(absDist<=78f&&e.atkCd<=0){
-            e.facing=px>=e.x?1:-1; e.animState=E_WINDUP; e.windup=0f; e.stateT=needWind; sfx("windup"); return false;
+            e.facing=px>=e.x?1:-1; e.setAnimState(E_WINDUP,needWind); e.windup=0f; sfx("windup"); return false;
         }
         // Преследование: направление и скорость шага строго совпадают с walkPhase.
         float flashSlow=meta.chosenKeepsake==3?0.45f:0.62f;
         float sp=e.speed*(w.anomaly==1?0.62f:1f)*(flashlight&&absDist<260?flashSlow:1f);
         if(absDist>62f){
-            e.animState=E_WALK;
+            e.setAnimState(E_WALK,0f);
             float step=-Math.signum(dist)*Math.min(absDist-60f,sp*dt);
             if(Math.abs(step)>0.01f) e.facing=step>0?1:-1;
             e.x=Math.max(75,Math.min(925,e.x+step));
             e.walkPhase+=Math.abs(step)/52f;
         } else {
             e.facing=px>=e.x?1:-1;
-            e.animState=E_IDLE;
+            e.setAnimState(E_IDLE,0f);
         }
         return false;
     }
 
     // Редкое напряжённое появление Контролёра как событие с честным предупреждением фонаря.
     void tickMonster(float dt,float d){
-        if(graceT>0||smoking||wagon==startWagon){
+        if(graceT>0||smoking||wagon==startWagon||quietMomentT>0f){
             if(mState!=M_COOLDOWN&&(smoking||wagon==startWagon)){
                 mState=M_COOLDOWN; mCooldown=Math.max(mCooldown,45f); mLoc=-1; mLeaving=false;
             }
@@ -1387,7 +2141,7 @@ public class Game {
                     mStateT=mWarnDur;
                     lastWarnLeadSec=mWarnDur;
                     mWagon=Math.min(WAGONS,wagon+1); mLoc=-1; mLeaving=false;
-                    sfx("monster_warn");
+                    recordSoundCue(px>500?-1:1,"ТЯЖЁЛЫЕ ШАГИ · ОН",0xFFA8D8FF,"monster_warn");
                     msg("Фонарь нервно мигает... Это не батарейка — ОН близко!");
                 }
                 break;
@@ -1417,7 +2171,11 @@ public class Game {
                 if(comp!=mLoc){
                     float slow=(barricaded?0.4f:1f)*(doorLocked?0.6f:1f);
                     mEnterT+=dt*slow;
-                    if(!mWarned){ mWarned=true; msg("Он у двери купе. Фонарь качается. Прячься под полку!"); }
+                    if(!mWarned){
+                        mWarned=true;
+                        recordSoundCue(1,"ШАГИ И КЛЮЧИ У ДВЕРИ",0xFFFF6E64,"step_ctrl");
+                        msg("Он у двери купе. Фонарь качается. Прячься под полку!");
+                    }
                     if(mEnterT>=2.6f){
                         mEnterT=0f; mWarned=false; mLoc=comp;
                         mX=(comp>=0?EXIT_X-20f:DOOR_X[Math.max(0,Math.min(3,lastComp))]);
@@ -1425,7 +2183,7 @@ public class Game {
                         sfx("door");
                     }
                 } else if(hidden){
-                    mState=M_SEARCH; mStateT=2.2f; mChecked=false;
+                    mState=M_SEARCH; mStateT=2.2f+(fearHideCount>=3?0.7f:0f); mChecked=false;
                 } else {
                     float sp=54f+d*30f;
                     float dx=px-mX;
@@ -1520,7 +2278,7 @@ public class Game {
     public int monsterDistance(){ return Math.abs(mWagon-wagon); }
     public void clearMoving(){ moving=false; vx=0; }
 
-    // ---------- Сериализация активного забега (V2 + совместимость с V1) ----------
+    // ---------- Сериализация активного забега (V3 + совместимость с V1 и V2) ----------
     private static String enc(String s){
         if(s==null||s.isEmpty()) return "-";
         StringBuilder sb=new StringBuilder();
@@ -1537,7 +2295,7 @@ public class Game {
     public String serializeRun(){
         if(!hasActiveRun) return "";
         StringBuilder sb=new StringBuilder();
-        sb.append("V2|").append(scenario).append('|').append(wagon).append('|').append(startWagon).append('|')
+        sb.append("V3|").append(scenario).append('|').append(wagon).append('|').append(startWagon).append('|')
           .append(comp).append('|').append(px).append('|').append(facing).append('|')
           .append(hp).append('|').append(sanity).append('|').append(stamina).append('|').append(battery).append('|')
           .append(food).append('|').append(med).append('|').append(batteries).append('|').append(ammo).append('|').append(keys).append('|')
@@ -1573,6 +2331,11 @@ public class Game {
             for(int c=0;c<4;c++) sb.append(',').append(w.compActionDone[c]?1:0);
             for(int c=0;c<4;c++) sb.append(',').append(w.compEventDone[c]?1:0);
             for(int c=0;c<4;c++) sb.append(',').append(w.chalk[c]?1:0);
+            for(int c=0;c<4;c++) sb.append(',').append(w.justLeft[c]?1:0);
+            for(int c=0;c<4;c++) sb.append(',').append(w.noteContinued[c]?1:0);
+            for(int c=0;c<4;c++) sb.append(',').append(w.teaDone[c]?1:0);
+            for(int c=0;c<4;c++) sb.append(',').append(w.oldChalk[c]?1:0);
+            sb.append(',').append(w.doorStuck?1:0);
             sb.append('#');
             for(int i=0;i<w.enemies.size();i++){
                 Enemy e=w.enemies.get(i);
@@ -1589,11 +2352,23 @@ public class Game {
                 sb.append(l.comp).append('~').append(l.x).append('~').append(l.kind).append('~').append(l.taken?1:0);
             }
         }
+        // V3 хвост: сохранение mid-hide/mid-door, тела, погоды, инструмента, отношений и режиссёра страха (#23).
+        sb.append('|').append(hideBlend).append(',').append(hideDir).append(',').append(hideStartX)
+          .append(',').append(doorAnimT).append(',').append(doorAnimKind).append(',').append(doorAnimTarget)
+          .append(',').append(cold).append(',').append(hunger).append(',').append(bleeding?1:0)
+          .append(',').append(limp?1:0).append(',').append(hurtHand?1:0)
+          .append(',').append(weather).append(',').append(weatherT).append(',').append(enc(tool))
+          .append(',').append(passTrust).append(',').append(passFear).append(',').append(passGrudge)
+          .append(',').append(helpedCount).append(',').append(stoleCount).append(',').append(abandonedCount)
+          .append(',').append(fearHideCount).append(',').append(fearRushCount).append(',').append(fearLightSec)
+          .append(',').append(hidTotalCount).append(',').append(mostHiddenWagon)
+          .append(',').append(keptLightOffSec).append(',').append(quietMomentT);
         return sb.toString();
     }
     public boolean restoreRun(String data){
-        if(data==null||(!data.startsWith("V2|")&&!data.startsWith("V1|"))) return false;
-        boolean v2=data.startsWith("V2|");
+        if(data==null||(!data.startsWith("V3|")&&!data.startsWith("V2|")&&!data.startsWith("V1|"))) return false;
+        boolean v3=data.startsWith("V3|");
+        boolean v2=v3||data.startsWith("V2|");
         try{
             String[] p=data.split("\\|",-1); int i=1;
             scenario=Integer.parseInt(p[i++]); wagon=Integer.parseInt(p[i++]); startWagon=Integer.parseInt(p[i++]);
@@ -1605,6 +2380,7 @@ public class Game {
             ammo=Integer.parseInt(p[i++]); keys=Integer.parseInt(p[i++]);
             weapon=dec(p[i++]); weaponDmg=Integer.parseInt(p[i++]); weaponDur=Integer.parseInt(p[i++]); gun=p[i++].equals("1");
             flashlight=p[i++].equals("1"); hidden=p[i++].equals("1"); doorLocked=p[i++].equals("1"); barricaded=p[i++].equals("1");
+            hideBlend=hidden?1f:0f; hideDir=0;
             memories=Integer.parseInt(p[i++]); wagonsPassed=Integer.parseInt(p[i++]); ticketsEarned=Integer.parseInt(p[i++]);
             mWagon=Integer.parseInt(p[i++]); mLoc=Integer.parseInt(p[i++]); mX=Float.parseFloat(p[i++]); mTimer=Float.parseFloat(p[i++]);
             mEnterT=Float.parseFloat(p[i++]); mCheckT=Float.parseFloat(p[i++]); mChecked=p[i++].equals("1"); mWarned=p[i++].equals("1");
@@ -1644,6 +2420,13 @@ public class Game {
                     for(int c=0;c<4;c++) w.compActionDone[c]=f[j++].equals("1");
                     for(int c=0;c<4;c++) w.compEventDone[c]=f[j++].equals("1");
                     for(int c=0;c<4;c++) w.chalk[c]=f[j++].equals("1");
+                    if(v3&&j+16<f.length){
+                        for(int c=0;c<4;c++) w.justLeft[c]=f[j++].equals("1");
+                        for(int c=0;c<4;c++) w.noteContinued[c]=f[j++].equals("1");
+                        for(int c=0;c<4;c++) w.teaDone[c]=f[j++].equals("1");
+                        for(int c=0;c<4;c++) w.oldChalk[c]=f[j++].equals("1");
+                        w.doorStuck=f[j++].equals("1");
+                    }
                     if(parts.length>1&&!parts[1].isEmpty()){
                         for(String es:parts[1].split(":")){
                             String[] ef=es.split("~");
@@ -1664,6 +2447,38 @@ public class Game {
                         }
                     }
                     wagons.put(w.num,w);
+                }
+            }
+            if(v3&&i<p.length&&!p[i].isEmpty()){
+                String[] ex=p[i].split(",",-1); int k=0;
+                if(ex.length>=27){
+                    hideBlend=Math.max(0f,Math.min(1f,Float.parseFloat(ex[k++])));
+                    hideDir=Math.max(-1,Math.min(1,Integer.parseInt(ex[k++])));
+                    hideStartX=Math.max(MIN_PX,Math.min(MAX_PX,Float.parseFloat(ex[k++])));
+                    doorAnimT=Math.max(0f,Math.min(2f,Float.parseFloat(ex[k++])));
+                    doorAnimKind=Integer.parseInt(ex[k++]);
+                    doorAnimTarget=Integer.parseInt(ex[k++]);
+                    cold=clamp(Float.parseFloat(ex[k++]));
+                    hunger=clamp(Float.parseFloat(ex[k++]));
+                    bleeding=ex[k++].equals("1");
+                    limp=ex[k++].equals("1");
+                    hurtHand=ex[k++].equals("1");
+                    weather=Math.max(0,Math.min(3,Integer.parseInt(ex[k++])));
+                    weatherT=Math.max(1f,Math.min(60f,Float.parseFloat(ex[k++])));
+                    tool=dec(ex[k++]);
+                    passTrust=Math.max(0,Integer.parseInt(ex[k++]));
+                    passFear=Math.max(0,Integer.parseInt(ex[k++]));
+                    passGrudge=Math.max(0,Integer.parseInt(ex[k++]));
+                    helpedCount=Math.max(0,Integer.parseInt(ex[k++]));
+                    stoleCount=Math.max(0,Integer.parseInt(ex[k++]));
+                    abandonedCount=Math.max(0,Integer.parseInt(ex[k++]));
+                    fearHideCount=Math.max(0,Integer.parseInt(ex[k++]));
+                    fearRushCount=Math.max(0,Integer.parseInt(ex[k++]));
+                    fearLightSec=Math.max(0f,Float.parseFloat(ex[k++]));
+                    hidTotalCount=Math.max(0,Integer.parseInt(ex[k++]));
+                    mostHiddenWagon=Math.max(-1,Math.min(WAGONS,Integer.parseInt(ex[k++])));
+                    keptLightOffSec=Math.max(0f,Float.parseFloat(ex[k++]));
+                    quietMomentT=Math.max(0f,Float.parseFloat(ex[k++]));
                 }
             }
             // Валидация и жёсткий clamp всех восстановленных полей (защита от битых сохранений).

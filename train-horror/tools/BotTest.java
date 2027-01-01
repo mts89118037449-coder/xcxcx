@@ -67,12 +67,15 @@ public class BotTest {
                 // Батарейка на низком заряде.
                 if (g.battery < 22f && g.batteries > 0 && !g.hidden && g.doorAnimT <= 0) g.swapBattery();
 
-                if (g.doorAnimT > 0) {
+                if (g.doorAnimT > 0 || g.hideDir != 0) {
                     g.tick(dt);
                     prevPx = g.px; prevComp = g.comp; prevWagon = g.wagon; prevSmoking = g.smoking;
                     prevMX = g.mX; prevMLoc = g.mLoc; prevMState = g.mState;
                     continue;
                 }
+                if ((g.bleeding || g.limp) && g.med > 0) g.useMed();
+                else if (g.bleeding && "belt".equals(g.tool)) g.useTool();
+                if (g.cold > 65f && g.comp >= 0 && g.isClassicComp() && !w.teaDone[g.comp]) g.drinkTea();
 
                 if (g.smoking) {
                     if (!g.smokeRested && g.hp < 75 && g.destX < 0) {
@@ -227,7 +230,7 @@ public class BotTest {
         double ctrlPerWagon = totalWagons > 0 ? totalCtrlApps / (double) totalWagons : 0;
         double avgWarn = warnSamples > 0 ? totalWarnLead / warnSamples : 0;
 
-        System.out.println("=== FINAL BOT SUMMARY (1.0+10, 10 realistic runs) ===");
+        System.out.println("=== FINAL BOT SUMMARY (1.0+11, 10 realistic runs) ===");
         System.out.printf(Locale.US, "Runs: %d | Wins: %d (%.1f%%) | Deaths: %d | Best wagon: %d%n",
             runs, wins, winPct, deaths, bestWagon);
         System.out.printf(Locale.US, "Avg run: %.1f steps (%.2f min), %.2f wagons passed%n",

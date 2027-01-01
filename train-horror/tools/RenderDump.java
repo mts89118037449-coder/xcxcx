@@ -27,6 +27,12 @@ public class RenderDump {
 
     static void dump(Game g, File outDir, String name) throws Exception {
         List<DrawCmd> cmds = Render.frame(g);
+        List<Render.Btn> btns = Render.buttons(g);
+        int visBtns = 0;
+        for (Render.Btn b : btns) if (b.draw) visBtns++;
+        if (g.state == Game.PLAY && visBtns > 3) {
+            throw new IllegalStateException("PLAY screen " + name + " has " + visBtns + " buttons (>3)!");
+        }
         StringBuilder sb = new StringBuilder(cmds.size() * 112);
         sb.append("{\"w\":").append(Render.W).append(",\"h\":").append(Render.H).append(",\"cmds\":[");
         for (int i = 0; i < cmds.size(); i++) {
@@ -64,7 +70,7 @@ public class RenderDump {
         try (OutputStreamWriter w = new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8)) {
             w.write(sb.toString());
         }
-        System.out.println("dumped " + name + " (" + cmds.size() + " cmds)");
+        System.out.println("dumped " + name + " (" + cmds.size() + " cmds, btns=" + visBtns + ")");
     }
 
     static Game freshPlay(int seed, int scenario) {
@@ -95,22 +101,22 @@ public class RenderDump {
             g.cur().enemies.clear(); g.cur().loot.clear();
             g.px = 500; g.displayPx = 500; g.facing = 1;
             switch (i) {
-                case 0: g.time = 1.2f; break;
-                case 1: g.moving = true; g.walkT = 0.08f; break;
-                case 2: g.moving = true; g.walkT = 0.30f; break;
-                case 3: g.moving = true; g.walkT = 0.56f; break;
-                case 4: g.moving = true; g.walkT = 0.82f; break;
-                case 5: g.attackT = 0.34f; g.attackOffsetX = 32f; break;
-                case 6: g.attackT = 0.21f; g.attackOffsetX = 46f; break;
-                case 7: g.attackT = 0.08f; g.attackOffsetX = 18f; break;
-                case 8: g.blockT = 0.50f; g.setAnim("block", 0.72f); g.animT = 0.36f; break;
-                case 9: g.dodgeT = 0.30f; g.dodgeDir = 1; g.dodgeGhostX = 405; g.setAnim("dodge", 0.48f); g.animT = 0.24f; break;
-                case 10: g.setAnim("pickup", 0.55f); g.animT = 0.28f; break;
-                case 11: g.setAnim("eat", 0.70f); g.animT = 0.35f; break;
-                case 12: g.setAnim("battery", 0.65f); g.animT = 0.32f; break;
-                case 13: g.hurtT = 0.35f; g.setAnim("hurt", 0.45f); g.animT = 0.22f; break;
-                case 14: g.comp = 1; g.hidden = true; g.breathT = 1.8f; break;
-                case 15: g.setAnim("death", 1.2f); g.animT = 0.25f; break;
+                case 0: g.time = 1.2f; g.moveBlend = 0f; break;
+                case 1: g.moving = true; g.moveBlend = 1f; g.walkT = 0.08f; break;
+                case 2: g.moving = true; g.moveBlend = 1f; g.walkT = 0.30f; break;
+                case 3: g.moving = true; g.moveBlend = 1f; g.walkT = 0.56f; break;
+                case 4: g.moving = true; g.moveBlend = 1f; g.walkT = 0.82f; break;
+                case 5: g.attackT = 0.34f; g.attackOffsetX = 32f; g.moveBlend = 0.6f; break;
+                case 6: g.attackT = 0.21f; g.attackOffsetX = 46f; g.moveBlend = 0.8f; break;
+                case 7: g.attackT = 0.08f; g.attackOffsetX = 18f; g.moveBlend = 0.3f; break;
+                case 8: g.blockT = 0.50f; g.setAnim("block", 0.72f); g.animT = 0.36f; g.moveBlend = 0f; break;
+                case 9: g.dodgeT = 0.30f; g.dodgeDir = 1; g.dodgeGhostX = 405; g.setAnim("dodge", 0.48f); g.animT = 0.24f; g.moveBlend = 0.8f; break;
+                case 10: g.pickupBlend = 0.24f; g.pickupKind = "med"; g.moveBlend = 0f; break;
+                case 11: g.setAnim("eat", 0.70f); g.animT = 0.35f; g.moveBlend = 0f; break;
+                case 12: g.setAnim("battery", 0.65f); g.animT = 0.32f; g.moveBlend = 0f; break;
+                case 13: g.hurtT = 0.35f; g.setAnim("hurt", 0.45f); g.animT = 0.22f; g.moveBlend = 0f; break;
+                case 14: g.comp = 1; g.hidden = true; g.hideBlend = 1f; g.breathT = 1.8f; break;
+                case 15: g.setAnim("death", 1.2f); g.animT = 0.25f; g.moveBlend = 0f; break;
             }
             dump(g, animDir, "hero_" + labels[i]);
         }
@@ -298,6 +304,107 @@ public class RenderDump {
             "Расписание врёт. Вагон седьмой не значится ни в одной книге.\n\nКогда фонарь начинает нервно мигать — это НЕ батарейка.\nВыключи свет, залезь под полку и не дыши.\n\nКлюч от перехода всегда лежит в этом же вагоне.");
         g.noteAnim = 1.0f; g.screenAnimT = 0;
         dump(g, out, "17-note-scroll");
+
+        // Animation contact sheet: Dedicated Resting Idle Sheet (Hero, Controller, 5 Monsters)
+        String[] idLabels = {"h0_neutral", "h1_breathe", "h2_glance", "h3_cold",
+            "c0_neutral", "c1_breathe", "m0_soldier", "m1_wife", "m2_daughter", "m3_passenger", "m4_double"};
+        for (int i = 0; i < idLabels.length; i++) {
+            Game gi = freshPlay(31 + i, i >= 6 ? i - 6 : 0);
+            gi.cur().enemies.clear(); gi.cur().loot.clear();
+            gi.px = 500; gi.displayPx = 500; gi.facing = 1; gi.moveBlend = 0f;
+            if (i == 0) { gi.time = 0.0f; }
+            else if (i == 1) { gi.time = 0.75f; }
+            else if (i == 2) { gi.time = 1.2f; gi.glanceT = 0.5f; gi.glanceDir = -1; }
+            else if (i == 3) { gi.time = 1.55f; gi.cold = 85f; }
+            else if (i == 4 || i == 5) {
+                gi.px = 180; gi.displayPx = 180;
+                gi.mWagon = gi.wagon; gi.mLoc = -1; gi.mX = 560; gi.mFacing = -1;
+                gi.mState = Game.M_STALK; gi.mMoveBlend = 0f; gi.time = (i == 4 ? 0.0f : 0.8f);
+            } else {
+                gi.px = 180; gi.displayPx = 180;
+                Game.Enemy e = new Game.Enemy(-1, 560, 60, 30, 10);
+                e.facing = -1; e.animState = Game.E_IDLE; e.moveBlend = 0f; gi.time = 1.0f;
+                gi.cur().enemies.add(e);
+            }
+            dump(gi, anim, "idle_" + idLabels[i]);
+        }
+
+        // Animation contact sheet: Physical Transitions (Hide climb, Door 4-phase, Pickup, Combat)
+        // Row 1: Hide (6 frames)
+        float[] hbVals = {0.0f, 0.25f, 0.55f, 0.85f, 1.0f, 0.45f};
+        for (int i = 0; i < hbVals.length; i++) {
+            Game gh = freshPlay(41, 0);
+            gh.comp = 1; gh.cur().decor[1] = 1; gh.cur().enemies.clear(); gh.cur().loot.clear();
+            gh.hideStartX = 280f; gh.px = 280f; gh.displayPx = 280f; gh.facing = -1;
+            gh.hideBlend = hbVals[i]; gh.hideDir = (i == 5 ? -1 : (i == 4 ? 0 : 1));
+            gh.hidden = (i == 4); if (i == 4) gh.breathT = 1.8f;
+            dump(gh, anim, "tr_hide_" + i);
+        }
+        // Row 2: Door 4-phase (4 frames)
+        float[] dLeft = {0.50f, 0.34f, 0.14f, 0.03f};
+        for (int i = 0; i < dLeft.length; i++) {
+            Game gdr = freshPlay(42, 0);
+            gdr.cur().enemies.clear(); gdr.cur().loot.clear();
+            gdr.px = Game.DOOR_X[1]; gdr.displayPx = gdr.px; gdr.facing = 1;
+            gdr.doorAnimKind = 0; gdr.doorAnimTarget = 1; gdr.doorAnimDur = 0.60f; gdr.doorAnimT = dLeft[i];
+            gdr.doorOpenIdx = 1; gdr.doorOpenT = 0.4f;
+            dump(gdr, anim, "tr_door_" + i);
+        }
+        // Row 3: Pickup (4 frames)
+        float[] pkLeft = {0.42f, 0.26f, 0.14f, 0.04f};
+        for (int i = 0; i < pkLeft.length; i++) {
+            Game gpk = freshPlay(43, 0);
+            gpk.comp = 1; gpk.cur().decor[1] = 1; gpk.cur().enemies.clear(); gpk.cur().loot.clear();
+            gpk.px = 500; gpk.displayPx = 500; gpk.facing = 1; gpk.pickupBlend = pkLeft[i]; gpk.pickupKind = "med";
+            dump(gpk, anim, "tr_pick_" + i);
+        }
+        // Row 4: Combat (4 frames)
+        for (int i = 0; i < 4; i++) {
+            Game gcb = freshPlay(44, 0);
+            gcb.cur().enemies.clear(); gcb.cur().loot.clear();
+            gcb.px = 420; gcb.displayPx = 420; gcb.facing = 1; gcb.moveBlend = (i == 0 ? 0f : 0.7f);
+            Game.Enemy e = new Game.Enemy(-1, 560, 50, 30, 10); e.facing = -1;
+            if (i == 0) { e.animState = Game.E_IDLE; e.moveBlend = 0f; }
+            else if (i == 1) { gcb.attackT = 0.36f; gcb.attackOffsetX = 12f; e.animState = Game.E_WINDUP; e.windup = 0.45f; e.stateT = 0.25f; }
+            else if (i == 2) { gcb.attackT = 0.20f; gcb.attackOffsetX = 46f; e.animState = Game.E_STAGGER; e.staggerT = 0.35f; e.stateT = 0.35f; e.flashT = 0.25f; gcb.burst(560, 495, 0xFFB03030, 12); }
+            else { gcb.attackT = 0.06f; gcb.attackOffsetX = 10f; e.animState = Game.E_IDLE; e.moveBlend = 0f; }
+            gcb.cur().enemies.add(e);
+            dump(gcb, anim, "tr_cbt_" + i);
+        }
+
+        // New 1.0+11 showcase screens (18..23)
+        g = freshPlay(51, 3);
+        g.comp = 1; g.cur().decor[1] = 1; g.weather = Game.W_TUNNEL; g.flashlight = true; g.battery = 62;
+        g.cold = 72; g.bleeding = true; g.tool = "bottle"; g.px = 455; g.displayPx = 455;
+        dump(g, out, "18-weather-tunnel");
+
+        g = freshPlay(52, 0);
+        g.comp = 1; g.cur().decor[1] = 1; g.weather = Game.W_STATION; g.cur().teaDone[1] = false; g.px = 465; g.displayPx = 465;
+        g.quietMomentT = 5.0f; g.msg("За окном проносится станция... Поезд не останавливается.");
+        dump(g, out, "19-weather-station");
+
+        g = freshPlay(53, 0);
+        g.food = 2; g.med = 1; g.batteries = 2; g.tool = "belt"; g.bleeding = true; g.cold = 60; g.hunger = 45;
+        g.meta.verbs[0] = true; g.meta.verbs[1] = true; g.togglePause(); g.screenAnimT = 0;
+        dump(g, out, "20-pause-bag");
+
+        g = freshPlay(54, 0);
+        SelfAudit.Report rep = SelfAudit.run(g);
+        g.openNote("Самопроверка · VAGON 0", rep.toRussianText());
+        g.noteAnim = 1.0f; g.screenAnimT = 0;
+        dump(g, out, "21-self-audit-scroll");
+
+        g = freshPlay(55, 2);
+        g.comp = 1; g.cur().decor[1] = 1; g.cur().enemies.clear(); g.cur().teaDone[1] = false;
+        g.px = 455; g.displayPx = 455; g.quietMomentT = 6.0f;
+        dump(g, out, "22-tea-quiet-moment");
+
+        g = freshPlay(56, 1);
+        g.comp = 1; g.cur().decor[1] = 5; g.cur().enemies.clear();
+        g.mState = Game.M_WARNING; g.mWarnDur = 9.0f; g.mStateT = 2.0f; g.soundCueT = 2.0f; g.soundCueDir = 1;
+        g.soundCueLabel = "ТЯЖЁЛЫЕ ШАГИ · ОН"; g.soundCueColor = 0xFFA8D8FF;
+        g.px = 420; g.displayPx = 420;
+        dump(g, out, "23-lantern-spill-warn");
 
         // Animation contact sheet frames
         dumpAnimHero(anim);

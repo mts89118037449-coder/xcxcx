@@ -201,6 +201,7 @@ public class TestMain {
         boolean smokeDirOk = gs.smoking && gs.smokeLeftWagon==10 && gs.smokeRightWagon==9 && gs.px<300;
         gs.px=850; gs.action();
         smokeDirOk = smokeDirOk && !gs.smoking && gs.wagon==9 && gs.px<200;
+        gs.state=Game.PLAY; gs.currentEvent=null;
         gs.enterSmoking(10);
         smokeDirOk = smokeDirOk && gs.smoking && gs.smokeLeftWagon==10 && gs.smokeRightWagon==9 && gs.px>700;
         gs.px=120; gs.action();
@@ -260,7 +261,7 @@ public class TestMain {
         gm.tick(0.1f);
         check("Контролёр входит в купе у правой двери (не в центре)",gm.mLoc==1&&gm.mX>800f);
 
-        // 33. Геометрия UI во всех 14 состояниях
+        // 33. Геометрия UI во всех 14 состояниях + <= 3 кнопок в игре
         boolean uiOk=true;
         Game.Meta mu=new Game.Meta();
         for(int i=0;i<5;i++){ mu.truth[i]=3; mu.scenarioWin[i]=true; mu.keepsake[i]=true; }
@@ -271,19 +272,19 @@ public class TestMain {
         gu.state=Game.JOURNAL; uiOk &= noButtonOverlaps(gu,"JOURNAL");
         gu.startRun(); gu.state=Game.INTRO; uiOk &= noButtonOverlaps(gu,"INTRO");
         gu.state=Game.PLAY; gu.enterWagon(gu.wagon); gu.gun=true; gu.ammo=3; gu.px=Game.DOOR_X[1];
-        uiOk &= noButtonOverlaps(gu,"PLAY_CORR_DOOR");
+        uiOk &= noButtonOverlaps(gu,"PLAY_CORR_DOOR") && Render.buttons(gu).size()<=3;
         gu.cur().enemies.add(new Game.Enemy(-1,gu.px+100,40,30,10));
-        uiOk &= noButtonOverlaps(gu,"PLAY_COMBAT_WITH_ACTION");
+        uiOk &= noButtonOverlaps(gu,"PLAY_COMBAT_WITH_ACTION") && Render.buttons(gu).size()<=3;
         gu.comp=1; gu.px=Game.EXIT_X; gu.cur().enemies.add(new Game.Enemy(1,600,40,30,10));
-        uiOk &= noButtonOverlaps(gu,"PLAY_COMP_COMBAT");
-        gu.hidden=true; uiOk &= noButtonOverlaps(gu,"PLAY_HIDE");
-        gu.hidden=false; gu.enterSmoking(Math.max(1,gu.wagon-1)); uiOk &= noButtonOverlaps(gu,"PLAY_SMOKE");
+        uiOk &= noButtonOverlaps(gu,"PLAY_COMP_COMBAT") && Render.buttons(gu).size()<=3;
+        gu.hidden=true; gu.hideBlend=1f; uiOk &= noButtonOverlaps(gu,"PLAY_HIDE") && Render.buttons(gu).size()<=3;
+        gu.hidden=false; gu.hideBlend=0f; gu.enterSmoking(Math.max(1,gu.wagon-1)); uiOk &= noButtonOverlaps(gu,"PLAY_SMOKE") && Render.buttons(gu).size()<=3;
         gu.togglePause(); uiOk &= noButtonOverlaps(gu,"PAUSE");
         gu.togglePause(); gu.openNote("Тест","Текст свитка"); uiOk &= noButtonOverlaps(gu,"NOTE");
         gu.closeNote(); gu.smoking=false; gu.locomotive(); uiOk &= noButtonOverlaps(gu,"EVENT_LOCO");
         gu.wagonZero(); uiOk &= noButtonOverlaps(gu,"EVENT_WAGON0");
         gu.chooseEvent(0); uiOk &= noButtonOverlaps(gu,"END");
-        check("геометрия интерфейса: 0 пересечений во всех 14 состояниях",uiOk);
+        check("геометрия интерфейса: 0 пересечений во всех 14 состояниях и <= 3 в PLAY",uiOk);
 
         // 34. «Стук изнутри» в закрытом вагоне
         Game g34=new Game(new Game.Meta(),105); g34.startRun(); g34.enterWagon(g34.wagon); g34.state=Game.PLAY;
@@ -372,8 +373,8 @@ public class TestMain {
         Game gDr=new Game(new Game.Meta(),211); gDr.instantTransitions=false;
         gDr.startRun(); gDr.enterWagon(gDr.wagon); gDr.state=Game.PLAY; gDr.currentEvent=null;
         gDr.px=Game.DOOR_X[1]; gDr.action(); boolean animStarted=gDr.doorAnimT>0f && gDr.comp==-1;
-        for(int i=0;i<15;i++) gDr.tick(0.05f);
-        check("дверь открывается плавно перед переходом в купе",animStarted && gDr.comp==1);
+        for(int i=0;i<18;i++) gDr.tick(0.05f);
+        check("дверь открывается плавно (4 фазы) перед переходом в купе",animStarted && gDr.comp==1);
 
         Game gLk=new Game(new Game.Meta(),212); gLk.startRun(); gLk.wagon=10; gLk.enterWagon(10); gLk.state=Game.PLAY; gLk.currentEvent=null;
         gLk.cur().locked=true; gLk.cur().unlocked=false; gLk.keys=0; gLk.px=910; gLk.action();
@@ -454,9 +455,11 @@ public class TestMain {
         boolean v1Ok = gV1.restoreRun(v1) && gV1.wagon==15 && gV1.hp==80 && gV1.batteries==1 && gV1.mState==Game.M_COOLDOWN;
         check("обратная совместимость старых сохранений V1|",v1Ok);
 
-        // 57. SoundSynth: 27 SFX без NaN и клиппинга (|sample| <= 0.98), все непустые
+        // 57. SoundSynth: все 38 SFX без NaN и клиппинга (|sample| <= 0.98), все непустые
         String[] allSfx={"step","door","hit","miss","gun","hurt","block","dodge","pickup","flash","hide","eat",
-            "med","note","lock","smoke","no","ui","monster_catch","win","death","monster_warn","door_locked","scroll","battery","windup","horn"};
+            "med","note","lock","smoke","no","ui","ui_main","ui_combat","ui_toggle","ui_soft",
+            "step_ctrl","step_pass","step_enemy","bell","tea","glass","hum",
+            "monster_catch","win","death","monster_warn","door_locked","scroll","battery","windup","horn"};
         boolean dspOk=true; short[] pcm=new short[SoundSynth.CHUNK];
         for(String sfx:allSfx){
             SoundSynth ss=new SoundSynth(); ss.inGame=true; ss.silenceAnomaly=true; ss.play(sfx);
@@ -471,7 +474,7 @@ public class TestMain {
             }
             if(peak<40){ System.out.println("  QUIET SFX: "+sfx+" peak="+peak); dspOk=false; }
         }
-        check("SoundSynth DSP: все 27 SFX звучат без клиппинга и NaN",dspOk);
+        check("SoundSynth DSP: все "+allSfx.length+" SFX звучат без клиппинга и NaN",dspOk);
 
         // 58. SoundSynth: настоящая тишина при mute, паузе, победе и аномалии «Тишина»
         SoundSynth sq=new SoundSynth(); short[] spcm=new short[SoundSynth.CHUNK];
@@ -498,12 +501,265 @@ public class TestMain {
         for(int[] wh:screens){
             float scale=Math.min(wh[0]/(float)Render.W, wh[1]/(float)Render.H);
             float ox=(wh[0]-Render.W*scale)/2f, oy=(wh[1]-Render.H*scale)/2f;
-            float tx=1012+127, ty=636+37; // центр главной кнопки action
+            float tx=924+171, ty=576+62; // центр огромной кнопки action
             float sxp=ox+tx*scale, syp=oy+ty*scale;
             float backX=(sxp-ox)/scale, backY=(syp-oy)/scale;
             if(Math.abs(backX-tx)>0.1f||Math.abs(backY-ty)>0.1f) aspectOk=false;
         }
         check("точность касаний на 16:9, 20:9 и 4:3 (обратное преобразование)",aspectOk);
+
+        // === 61..84. ПОЛНЫЙ НАБОР ПРОВЕРОК 1.0+11 ===
+
+        // 61. Исчерпывающий тест InputRouter: ни одна кнопка (центр + 4 точки с запасом +18px) НЕ двигает героя!
+        int touchAsserts=0;
+        boolean allTouchOk=true;
+        int[] touchStates={Game.MENU,Game.HELP,Game.JOURNAL,Game.INTRO,Game.END,Game.PAUSE,Game.NOTE};
+        InputRouter tr=new InputRouter();
+        for(int st:touchStates){
+            Game gt=new Game(new Game.Meta(),400+st); gt.startRun(); gt.state=st;
+            if(st==Game.NOTE){ gt.noteTitle="T"; gt.noteBody="B"; gt.noteAnim=1f; }
+            for(Render.Btn b:new ArrayList<>(Render.buttons(gt))){
+                float[][] pts={{b.x+b.w/2f,b.y+b.h/2f},{Math.max(1,b.x-16),b.y+b.h/2f},{Math.min(Render.W-1,b.x+b.w+16),b.y+b.h/2f},{b.x+b.w/2f,Math.max(1,b.y-16)},{b.x+b.w/2f,Math.min(Render.H-1,b.y+b.h+16)}};
+                for(float[] pt:pts){
+                    Game gc=new Game(new Game.Meta(),400+st); gc.startRun(); gc.state=st; gc.px=500;
+                    if(st==Game.NOTE){ gc.noteTitle="T"; gc.noteBody="B"; gc.noteAnim=1f; }
+                    final int[] fired={0};
+                    tr.onPointerDown(gc,0,pt[0],pt[1],new InputRouter.ActionSink(){
+                        public void onButtonPress(String id, Render.Btn btn){ fired[0]++; }
+                        public void onRipple(float x, float y, int c){}
+                    });
+                    tr.tickMove(gc,0.1f);
+                    tr.onPointerUp(gc,0);
+                    touchAsserts++;
+                    if(Math.abs(gc.px-500f)>0.01f||gc.moving){ allTouchOk=false; System.out.println("  MOVED on "+st+" btn="+b.id); }
+                }
+            }
+        }
+        // Плюс все игровые под-состояния PLAY (включая центр + отступы +18px).
+        for(int sub=0;sub<6;sub++){
+            Game gc=new Game(new Game.Meta(),500+sub); gc.startRun(); gc.enterWagon(gc.wagon); gc.state=Game.PLAY; gc.currentEvent=null; gc.cur().enemies.clear();
+            if(sub==1){ gc.comp=1; gc.px=500; }
+            else if(sub==2){ gc.cur().enemies.add(new Game.Enemy(-1,gc.px+70,40,20,8)); }
+            else if(sub==3){ gc.comp=1; gc.hidden=true; gc.hideBlend=1f; }
+            else if(sub==4){ gc.enterSmoking(Math.max(1,gc.wagon-1)); gc.px=500; }
+            else if(sub==5){ gc.flashlight=false; gc.battery=0; gc.batteries=0; }
+            for(Render.Btn b:new ArrayList<>(Render.buttons(gc))){
+                float[][] pts={{b.x+b.w/2f,b.y+b.h/2f},{b.x-16,b.y+b.h/2f},{b.x+b.w/2f,Math.max(1,b.y-16)}};
+                for(float[] pt:pts){
+                    float px0=gc.px; final String[] gotId={null};
+                    tr.onPointerDown(gc,0,pt[0],pt[1],new InputRouter.ActionSink(){
+                        public void onButtonPress(String id, Render.Btn btn){ gotId[0]=id; }
+                        public void onRipple(float x, float y, int c){}
+                    });
+                    tr.tickMove(gc,0.08f);
+                    tr.onPointerUp(gc,0);
+                    touchAsserts++;
+                    if(Math.abs(gc.px-px0)>0.01f||gc.moving||gotId[0]==null){
+                        allTouchOk=false; System.out.println("  FAIL PLAY sub="+sub+" btn="+b.id+" got="+gotId[0]+" px="+px0+"->"+gc.px);
+                    }
+                    gc.state=Game.PLAY;
+                }
+            }
+        }
+        check("InputRouter: "+touchAsserts+" проверок касаний кнопок (+падинги), 0 сдвигов героя",allTouchOk);
+
+        // 62. Заблокированные зоны HUD/подсказки/док-зазора не двигают героя даже при перетаскивании
+        Game gz=new Game(new Game.Meta(),601); gz.startRun(); gz.enterWagon(gz.wagon); gz.state=Game.PLAY; gz.currentEvent=null; gz.cur().enemies.clear(); gz.px=500;
+        float[][] blockPts={{300,30},{640,98},{916,640},{700,565}};
+        boolean blockOk=true;
+        for(float[] pt:blockPts){
+            tr.onPointerDown(gz,0,pt[0],pt[1],null);
+            tr.onPointerMove(gz,0,100,400); // сдвиг пальца в открытое поле
+            tr.tickMove(gz,0.1f);
+            tr.onPointerUp(gz,0);
+            if(Math.abs(gz.px-500f)>0.01f||gz.moving) blockOk=false;
+        }
+        check("заблокированные зоны HUD/подсказки/панели не двигают героя при сдвиге",blockOk);
+
+        // 63. Мультитач: палец 0 держит ход вправо, палец 1 нажимает кнопку sec (свет)
+        Game gmt=new Game(new Game.Meta(),602); gmt.startRun(); gmt.enterWagon(gmt.wagon); gmt.state=Game.PLAY; gmt.currentEvent=null; gmt.cur().enemies.clear();
+        gmt.px=400; boolean initLit=gmt.flashlight;
+        final String[] secHit={null};
+        InputRouter mr=new InputRouter();
+        mr.onPointerDown(gmt,0,900,350,null); // палец 0 -> вправо
+        mr.tickMove(gmt,0.1f); float pxMid=gmt.px;
+        Render.Btn secB=findBtn(gmt,"sec");
+        mr.onPointerDown(gmt,1,secB.x+secB.w/2f,secB.y+secB.h/2f,new InputRouter.ActionSink(){
+            public void onButtonPress(String id, Render.Btn btn){ secHit[0]=id; gmt.handleButton(id); }
+            public void onRipple(float x, float y, int c){}
+        });
+        mr.onPointerUp(gmt,1);
+        mr.tickMove(gmt,0.1f); float pxAfter=gmt.px;
+        mr.onPointerUp(gmt,0);
+        check("мультитач: удержание хода + нажатие кнопки sec работают одновременно",
+            pxMid>400f && pxAfter>pxMid && "sec".equals(secHit[0]) && gmt.flashlight!=initLit);
+
+        // 64. Строгое правило: <= 3 видимых кнопок во всех 8 игровых состояниях
+        boolean max3Ok=true;
+        for(int sub=0;sub<8;sub++){
+            Game g3b=new Game(new Game.Meta(),603+sub); g3b.startRun(); g3b.enterWagon(g3b.wagon); g3b.state=Game.PLAY; g3b.currentEvent=null; g3b.cur().enemies.clear();
+            if(sub==1) g3b.comp=1;
+            else if(sub==2) g3b.cur().enemies.add(new Game.Enemy(-1,g3b.px+70,40,20,8));
+            else if(sub==3){ g3b.comp=1; g3b.hidden=true; g3b.hideBlend=1f; }
+            else if(sub==4) g3b.enterSmoking(Math.max(1,g3b.wagon-1));
+            else if(sub==5){ g3b.flashlight=false; g3b.battery=0; g3b.batteries=0; }
+            else if(sub==6){ g3b.mState=Game.M_WARNING; g3b.mStateT=4f; }
+            else if(sub==7){ g3b.comp=1; g3b.hideDir=1; g3b.hideBlend=0.5f; }
+            if(Render.buttons(g3b).size()>3) max3Ok=false;
+        }
+        check("правило 3 кнопок: ровно <= 3 кнопок во всех 8 игровых состояниях",max3Ok);
+
+        // 65. Живой отклик кнопок: scale-down, звук, вибрация и пружинный отскок
+        Game gfb=new Game(new Game.Meta(),604); gfb.startRun(); gfb.state=Game.PLAY;
+        gfb.onButtonDownVisual("action",1,false);
+        boolean downFb=gfb.pressedId.equals("action") && gfb.btnPressT>0f && gfb.vibrateMs>0 && gfb.sounds.contains("ui_main");
+        gfb.onButtonUpVisual();
+        boolean upFb=gfb.pressedId==null && gfb.btnBounceT>0f && "action".equals(gfb.bounceId);
+        check("живой отклик кнопок: нажатие (звук+вибро+пресс) и отскок при отпускании",downFb && upFb);
+
+        // 66. Плавное смешивание idle <-> walk, оглядывание и хромота
+        Game gid=new Game(new Game.Meta(),605); gid.startRun(); gid.enterWagon(gid.wagon); gid.state=Game.PLAY; gid.currentEvent=null; gid.cur().enemies.clear();
+        float mb0=gid.moveBlend;
+        for(int i=0;i<10;i++){ gid.move(1,0.05f); gid.tick(0.05f); }
+        float mbWalk=gid.moveBlend;
+        float distNorm=gid.px-500f;
+        for(int i=0;i<20;i++) gid.tick(0.05f);
+        float mbIdle=gid.moveBlend;
+        gid.px=500f; gid.limp=true;
+        for(int i=0;i<10;i++){ gid.move(1,0.05f); gid.tick(0.05f); }
+        float distLimp=gid.px-500f;
+        check("idle<->walk плавное смешивание и хромота (медленнее обычного шага)",
+            mb0==0f && mbWalk>0.7f && mbIdle<0.15f && distLimp<distNorm*0.85f);
+
+        // 67. Физический переход пряток + честная отмена на полпути
+        Game ght=new Game(new Game.Meta(),606); ght.instantTransitions=false;
+        ght.startRun(); ght.enterWagon(ght.wagon); ght.state=Game.PLAY; ght.currentEvent=null; ght.comp=1; ght.px=260;
+        ght.hide();
+        boolean started=ght.hideDir==1 && !ght.hidden;
+        for(int i=0;i<6;i++) ght.tick(0.05f); // ~0.53
+        float mid=ght.hideBlend;
+        ght.hide(); // отменяем на полпути!
+        boolean reversed=ght.hideDir==-1;
+        for(int i=0;i<15;i++) ght.tick(0.05f);
+        check("переход пряток плавный (0->mid->0) и отменяемый на полпути",started && mid>0.2f && mid<0.9f && reversed && ght.hideBlend==0f && !ght.hidden);
+
+        // 68. Режиссёр страха (#6)
+        Game gfd=new Game(new Game.Meta(),607); gfd.instantTransitions=true;
+        gfd.startRun(); gfd.enterWagon(gfd.wagon); gfd.state=Game.PLAY; gfd.currentEvent=null; gfd.comp=1;
+        float det0=gfd.detectionChance();
+        for(int i=0;i<3;i++){ gfd.hidden=false; gfd.hide(); }
+        float detHider=gfd.detectionChance();
+        gfd.wagon=12; gfd.wagonsPassed=3; gfd.wagonVisitedAnyComp=false; gfd.fearRushCount=2;
+        gfd.enterWagon(11);
+        check("режиссёр страха: частые прятки усиливают поиск, спешка клинит дверь",
+            detHider>det0 && gfd.cur().doorStuck);
+
+        // 69. Живой поезд (#7)
+        Game glt=new Game(new Game.Meta(),608); glt.startRun(); glt.enterWagon(glt.wagon); glt.state=Game.PLAY; glt.currentEvent=null;
+        glt.comp=-1; glt.cur().loot.add(new Game.Loot(2,400,"key"));
+        for(int i=0;i<20;i++){ glt.livingTrainT=0.01f; glt.tickLivingTrain(0.05f); }
+        boolean touched=false, keySafe=false;
+        for(int c=0;c<4;c++) if(glt.cur().justLeft[c]||glt.cur().noteContinued[c]) touched=true;
+        for(Game.Loot l:glt.cur().loot) if("key".equals(l.kind)) keySafe=true;
+        check("живой поезд: меняет купе/записки без игрока и не удаляет ключи",touched && keySafe);
+
+        // 70. Память поезда (#8)
+        Game.Meta mm=new Game.Meta();
+        mm.rememberChalk(14,2); mm.droppedWagon=14; mm.droppedKind="bottle";
+        mm.playerHandwriting="Помни про свет"; mm.controllerMemory=1; mm.addLearnedHint("Урок теста");
+        Game.Meta mm2=Game.Meta.parse(mm.serialize());
+        Game gmem=new Game(mm2,609); gmem.startRun(); gmem.genWagon(14);
+        boolean hasDrop=false; for(Game.Loot l:gmem.wagons.get(14).loot) if("bottle".equals(l.kind)) hasDrop=true;
+        check("память поезда: мел, оброненный предмет, почерк, привычка и уроки сохраняются",
+            mm2.chalkWagons[0]==14 && mm2.chalkComps[0]==2 && gmem.wagons.get(14).oldChalk[2] && hasDrop
+            && mm2.controllerMemory==1 && mm2.learnedHints.contains("Урок теста") && gmem.fearHideCount==1);
+
+        // 71. Звуковые подсказки без наушников (#9)
+        Game gsc=new Game(new Game.Meta(),610); gsc.meta.verbs[0]=true;
+        gsc.startRun(); gsc.enterWagon(gsc.wagon); gsc.state=Game.PLAY; gsc.currentEvent=null;
+        gsc.listen();
+        check("визуальные звуковые волны (#9): listen() задаёт cue/направление/вибро",gsc.soundCueT>0f && !gsc.soundCueLabel.isEmpty());
+
+        // 72. Отношения с пассажирами (#10, #17)
+        Game grel=new Game(new Game.Meta(),611); grel.startRun(); grel.enterWagon(15); grel.state=Game.PLAY; grel.currentEvent=null;
+        grel.passTrust=2; grel.genWagon(14).locked=true; grel.genWagon(14).unlocked=false;
+        grel.enterWagon(14);
+        boolean unlockedByFriend=grel.cur().unlocked;
+        grel.passGrudge=2; grel.genWagon(13).doorStuck=false;
+        grel.enterWagon(13);
+        check("отношения с пассажирами: доверие открывает тамбур, обида клинит дверь",unlockedByFriend && grel.cur().doorStuck);
+
+        // 73. Собранный финал Вагона 0 (#11)
+        Game gw0a=new Game(new Game.Meta(),612); gw0a.helpedCount=4; gw0a.hidTotalCount=5; gw0a.mostHiddenWagon=18; gw0a.keptLightOffSec=40f;
+        Game gw0b=new Game(new Game.Meta(),612); gw0b.stoleCount=3; gw0b.abandonedCount=2;
+        String ta=gw0a.assembledWagonZeroText(), tb=gw0b.assembledWagonZeroText();
+        check("Вагон 0 собирает персональный финал из поступков игрока",!ta.equals(tb) && ta.contains("18") && tb.contains("брал чужое"));
+
+        // 74. Встроенная самопроверка SelfAudit (#12)
+        SelfAudit.Report rep=SelfAudit.run(gfb);
+        if(rep.defects>0) System.out.println(rep.toRussianText());
+        check("встроенная самопроверка SelfAudit: 0 дефектов ("+rep.passed+"/"+rep.checks+")",rep.defects==0);
+
+        // 75. Погода (#14) и глубина ночи (#20)
+        Game gwx=new Game(new Game.Meta(),613); gwx.startRun(); gwx.state=Game.PLAY;
+        Set<Integer> wSeen=new HashSet<>();
+        for(int i=0;i<30;i++){ gwx.cycleWeather(); wSeen.add(gwx.weather); }
+        gwx.wagon=29; float nEarly=gwx.nightDepth(); gwx.wagon=2; float nLate=gwx.nightDepth();
+        check("погода (4 режима) и глубина ночи растут к локомотиву",wSeen.size()==4 && nLate>nEarly);
+
+        // 76. Тело героя (#15) и чай из самовара (#22)
+        Game gbd=new Game(new Game.Meta(),614); gbd.startRun(); gbd.enterWagon(gbd.wagon); gbd.state=Game.PLAY; gbd.currentEvent=null;
+        gbd.comp=1; gbd.cur().decor[1]=1; gbd.cur().enemies.clear(); gbd.cold=80f; gbd.hunger=80f; gbd.bleeding=true; gbd.limp=true; gbd.hurtHand=true;
+        gbd.drinkTea();
+        boolean teaOk=gbd.cold==0f && gbd.hunger<80f && gbd.quietMomentT>0f;
+        gbd.med=1; gbd.useMed();
+        check("тело героя: чай греет и даёт покой, лекарство снимает кровь/хромоту/руку",
+            teaOk && !gbd.bleeding && !gbd.limp && !gbd.hurtHand);
+
+        // 77. Подручные предметы (#18)
+        Game gtl=new Game(new Game.Meta(),615); gtl.startRun(); gtl.enterWagon(gtl.wagon); gtl.state=Game.PLAY; gtl.currentEvent=null; gtl.comp=1;
+        gtl.tool="belt"; gtl.bleeding=true; gtl.useTool(); boolean beltOk=!gtl.bleeding;
+        gtl.tool="rod"; gtl.useTool(); boolean rodOk="Штанга".equals(gtl.weapon) && gtl.weaponDmg==20;
+        Game.Enemy eg=new Game.Enemy(1,gtl.px+80,50,20,8); gtl.cur().enemies.add(eg);
+        gtl.tool="glass"; gtl.useTool(); boolean glassOk=eg.hp<50f && eg.staggerT>0f;
+        gtl.tool="bottle"; gtl.useTool(); boolean bottleOk=eg.lureT>0f;
+        check("подручные предметы: ремень/штанга/осколок/бутылка работают физически",beltOk && rodOk && glassOk && bottleOk);
+
+        // 78. Запахи (#16) и уроки смерти (#21)
+        Game gsn=new Game(new Game.Meta(),616); gsn.startRun(); gsn.enterWagon(gsn.wagon); gsn.state=Game.PLAY; gsn.currentEvent=null;
+        gsn.mState=Game.M_WARNING; boolean ozone=gsn.senseCue().contains("ОЗОН");
+        gsn.die("Контролёр догнал тебя","Тестовый урок о свете");
+        check("запахи (#16) и уроки смерти (#21) пишутся в Журнал",
+            ozone && !gsn.lastDeathLesson.isEmpty() && gsn.meta.learnedHints.contains("Тестовый урок о свете"));
+
+        // 79. Сохранение V3| mid-hide / тело / погода / инструмент / отношения
+        Game gv3=new Game(new Game.Meta(),617); gv3.startRun(); gv3.enterWagon(gv3.wagon); gv3.state=Game.PLAY; gv3.currentEvent=null;
+        gv3.comp=1; gv3.hideBlend=0.45f; gv3.hideDir=1; gv3.cold=42f; gv3.bleeding=true; gv3.weather=Game.W_TUNNEL; gv3.tool="bottle"; gv3.passTrust=3;
+        String sv3=gv3.serializeRun();
+        Game gv3b=new Game(new Game.Meta(),1);
+        boolean v3Ok=sv3.startsWith("V3|") && gv3b.restoreRun(sv3) && Math.abs(gv3b.hideBlend-0.45f)<0.01f
+            && gv3b.hideDir==1 && Math.abs(gv3b.cold-42f)<0.1f && gv3b.bleeding && gv3b.weather==Game.W_TUNNEL
+            && "bottle".equals(gv3b.tool) && gv3b.passTrust==3;
+        check("сохранение V3|: восстанавливает mid-hide, тело, погоду, инструмент и доверие",v3Ok);
+
+        // 80. Замер производительности безголового рендера (#24)
+        long tInit0=System.nanoTime();
+        Game gp=new Game(new Game.Meta(),618); gp.startRun(); gp.enterWagon(gp.wagon); gp.state=Game.PLAY; gp.currentEvent=null;
+        long coldInitMs=(System.nanoTime()-tInit0)/1_000_000L;
+        gp.cur().enemies.add(new Game.Enemy(-1,gp.px+120,50,30,10));
+        long[] times=new long[1000];
+        for(int i=0;i<1000;i++){
+            long a=System.nanoTime();
+            gp.tick(0.016f);
+            Render.frame(gp);
+            times[i]=System.nanoTime()-a;
+        }
+        Arrays.sort(times);
+        double avgMs=0; for(long v:times) avgMs+=v; avgMs/=1000.0*1e6;
+        double p95Ms=times[950]/1e6;
+        System.out.printf(Locale.US,"  PERF (#24): coldInit=%dms, avgFrame=%.3fms, p95=%.3fms, estHeadlessFPS=%.0f%n",
+            coldInitMs, avgMs, p95Ms, 1000.0/Math.max(0.01,avgMs));
+        check("производительность Render.frame + tick: avg < 5ms ("+String.format(Locale.US,"%.3f",avgMs)+"ms)",avgMs<5.0);
 
         System.out.println("\nИТОГО: "+passed+" пройдено, "+failed+" провалено");
         if(failed>0)System.exit(1);

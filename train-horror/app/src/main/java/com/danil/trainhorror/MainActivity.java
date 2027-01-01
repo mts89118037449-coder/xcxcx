@@ -8,21 +8,22 @@ import android.view.*;
 import java.io.InputStream;
 import java.util.*;
 
-// Тонкая Android-обёртка: Canvas исполняет команды Render (включая imageXform и serif),
-// касания — только видимые кнопки Render.buttons(game) + зоны непрерывной ходьбы.
-// Управляет SoundEngine, вибрацией (настройка в Meta), автосохранением забега.
+// Тонкая Android-обёртка: Canvas исполняет команды Render, касания — через чистый InputRouter
+// (мультитач, приоритет кнопок +22px, нулевой сдвиг героя от нажатий интерфейса).
+// Управляет SoundEngine, вибрацией, замером времени кадра и мгновенным сохранением mid-action.
 public class MainActivity extends Activity {
     Game game;
     GameView view;
     SharedPreferences prefs;
     SoundEngine sound;
-    String pressed = null;
-    long lastT = 0, downT = 0;
-    float downX = 0, downY = 0;
-    boolean longFired = false;
-    boolean touchStartedOnUi = false;
+    InputRouter router = new InputRouter();
+    long lastT = 0;
+    long createStartNs = 0;
+    float frameMsAcc = 0f;
+    int frameCountAcc = 0;
 
     @Override protected void onCreate(Bundle b) {
+        createStartNs = System.nanoTime();
         super.onCreate(b);
         prefs = getSharedPreferences("train_horror", MODE_PRIVATE);
         Game.Meta meta = Game.Meta.parse(prefs.getString("meta", ""));
@@ -37,6 +38,7 @@ public class MainActivity extends Activity {
         setContentView(view);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
+        game.coldStartMs = (System.nanoTime() - createStartNs) / 1_000_000L;
     }
 
     private void hideSystemBars() {
@@ -75,10 +77,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onPause() {
         super.onPause();
-        pressed = null;
-        if (game != null) { game.pressedId = null; game.clearMoving(); }
-        touchStartedOnUi = false;
-        downT = 0; lastT = 0;
+        if (game != null) router.onCancel(game);
+        lastT = 0;
         saveAll();
         if (sound != null) sound.stop();
     }
@@ -99,10 +99,10 @@ public class MainActivity extends Activity {
             game.togglePause();
         } else if (game.state == Game.HELP || game.state == Game.JOURNAL) {
             game.setState(game.prevState == Game.PAUSE ? Game.PAUSE : Game.MENU);
-            game.sfx("ui");
+            game.sfx("ui_soft");
         } else if (game.state == Game.INTRO) {
             game.setState(Game.MENU);
-            game.sfx("ui");
+            game.sfx("ui_soft");
         } else {
             super.onBackPressed();
         }
@@ -117,207 +117,24 @@ public class MainActivity extends Activity {
         }
     }
 
-    void press(String id) {
+    void press(String id, Render.Btn btn) {
         if (id == null) return;
-        switch (id) {
-            case "mute":
-                game.meta.muted = !game.meta.muted;
-                if (sound != null) sound.setMuted(game.meta.muted);
-                vibrate(15);
-                saveAll();
-                return;
-            case "vibrate":
-                game.meta.vibrate = !game.meta.vibrate;
-                if (game.meta.vibrate) vibrate(30);
-                game.sfx("ui");
-                saveAll();
-                return;
-            case "pause":
-                game.togglePause();
-                break;
-            case "resume":
-                if (game.state == Game.PAUSE) game.togglePause();
-                break;
-            case "start":
-            case "retry":
-                game.startRun();
-                game.sfx("ui");
-                break;
-            case "continue":
-                if (game.hasActiveRun) {
-                    game.setState(Game.PLAY);
-                    game.sfx("ui");
-                    if (game.cur() == null) game.genWagon(game.wagon);
-                    game.banner("Возвращение: вагон " + game.wagon + (game.smoking ? " (курилка)" : (game.comp >= 0 ? " · купе " + (game.comp + 1) : "")));
-                }
-                break;
-            case "help":
-                game.prevState = game.state;
-                game.setState(Game.HELP);
-                game.sfx("ui");
-                break;
-            case "back":
-                game.setState(game.prevState == Game.PAUSE ? Game.PAUSE : (game.prevState == Game.PLAY ? Game.PLAY : Game.MENU));
-                game.sfx("ui");
-                break;
-            case "menu":
-                game.setState(Game.MENU);
-                game.sfx("ui");
-                break;
-            case "go":
-                game.setState(Game.PLAY);
-                game.enterWagon(game.wagon);
-                game.sfx("door");
-                break;
-            case "close_note":
-                game.closeNote();
-                break;
-            case "keepsake":
-                cycleKeepsake();
-                break;
-            case "wagon0":
-                game.wagonZero();
-                break;
-            case "action":
-                game.action();
-                break;
-            case "unhide":
-                if (game.hidden) game.action();
-                break;
-            case "breath":
-                game.holdBreath();
-                vibrate(18);
-                break;
-            case "attack":
-            case "attackbtn": {
-                Game.Enemy near = nearestEnemy();
-                if (near != null && Math.abs(near.x - game.px) <= 155f) game.attack();
-                else if (near != null) game.tapEnemy(near);
-                else game.attack();
-                vibrate(30);
-                break;
-            }
-            case "blockbtn":
-                game.block();
-                vibrate(20);
-                break;
-            case "dodgebtn": {
-                Game.Enemy near = nearestEnemy();
-                int dir = near != null ? (near.x > game.px ? -1 : 1) : -game.facing;
-                game.dodge(dir);
-                vibrate(25);
-                break;
-            }
-            case "shoot":
-                game.shoot();
-                vibrate(70);
-                break;
-            case "flash":
-                game.toggleFlashlight();
-                vibrate(15);
-                break;
-            case "battery":
-                game.swapBattery();
-                break;
-            case "hide":
-                game.hide();
-                break;
-            case "listen":
-                game.listen();
-                break;
-            case "lock":
-                game.lockDoor();
-                break;
-            case "barricade":
-                game.barricade();
-                break;
-            case "journal":
-                if (game.state == Game.MENU || game.state == Game.PAUSE) {
-                    game.prevState = game.state;
-                    game.setState(Game.JOURNAL);
-                    game.sfx("scroll");
-                } else {
-                    String tip = game.sc().enemyHints[Math.min(game.sc().enemyHints.length - 1, game.meta.truth[game.scenario] >= 2 ? 0 : 1)];
-                    String ks = game.meta.chosenKeepsake >= 0
-                        ? Game.KEEPSAKE_NAMES[game.meta.chosenKeepsake] + " (" + Game.KEEPSAKE_BONUS[game.meta.chosenKeepsake] + ")"
-                        : "нет";
-                    String omen = game.delayWagons > 0 ? ("\nПредчувствие: через " + game.delayWagons + " ваг. поезд ответит.") : "";
-                    game.openNote("Журнал · " + game.sc().title,
-                        "Память: Вет. " + game.meta.truth[0] + "/5 · Жена " + game.meta.truth[1]
-                        + "/5 · Дочь " + game.meta.truth[2] + "/5 · Маш. " + game.meta.truth[3]
-                        + "/5 · Труп " + game.meta.truth[4] + "/5\n"
-                        + "Обрывков: " + game.meta.tickets + "  |  Ключи: " + game.keys + "  |  Вещь: " + ks + "\n\n"
-                        + "Совет проводника:\n" + tip + "\n"
-                        + game.sc().enemyHints[1] + omen);
-                }
-                break;
-            case "food":
-                game.useFood();
-                break;
-            case "med":
-                game.useMed();
-                break;
-            case "ev0":
-                game.chooseEvent(0);
-                break;
-            case "ev1":
-                game.chooseEvent(1);
-                break;
-            case "ev2":
-                game.chooseEvent(2);
-                break;
-            default:
-                if (id.startsWith("up")) buyUpgrade(id.charAt(2) - '0');
-                else if (id.startsWith("verb")) buyVerb(id.charAt(4) - '0');
-                break;
+        if (btn != null && btn.disabled) {
+            game.explainDisabled(id);
+            flushSounds();
+            if (game.vibrateMs > 0) { vibrate(game.vibrateMs); game.vibrateMs = 0; }
+            return;
+        }
+        game.handleButton(id);
+        if ("mute".equals(id) && sound != null) {
+            sound.setMuted(game.meta.muted);
+        }
+        if ("vibrate".equals(id) && game.meta.vibrate) {
+            vibrate(30);
         }
         flushSounds();
+        if (game.vibrateMs > 0) { vibrate(game.vibrateMs); game.vibrateMs = 0; }
         saveAll();
-    }
-
-    Game.Enemy nearestEnemy() {
-        Game.Enemy near = null;
-        float bd = 1e9f;
-        if (game.cur() != null) {
-            for (Game.Enemy e : game.cur().enemies) {
-                if (!e.dead && e.loc == game.comp && Math.abs(e.x - game.px) < bd) {
-                    bd = Math.abs(e.x - game.px);
-                    near = e;
-                }
-            }
-        }
-        return near;
-    }
-
-    void cycleKeepsake() {
-        int cur = game.meta.chosenKeepsake;
-        boolean any = false;
-        for (boolean k : game.meta.keepsake) if (k) any = true;
-        if (!any) { game.meta.chosenKeepsake = -1; game.sfx("no"); return; }
-        for (int i = 1; i <= 6; i++) {
-            int n = cur + i;
-            if (n > 4) n = -1;
-            if (n == -1 || game.meta.keepsake[n]) {
-                game.meta.chosenKeepsake = n;
-                game.sfx("ui");
-                break;
-            }
-        }
-    }
-
-    void buyUpgrade(int i) {
-        if (i < 0 || i > 3) return;
-        int cost = 5 + game.meta.upgrades[i] * 5;
-        if (game.meta.upgrades[i] >= 3) { game.sfx("no"); game.msg("Улучшение уже на максимуме."); }
-        else if (game.meta.tickets >= cost) { game.meta.tickets -= cost; game.meta.upgrades[i]++; game.sfx("pickup"); vibrate(40); }
-        else { game.sfx("no"); game.msg("Не хватает обрывков билета: нужно " + cost + "."); }
-    }
-
-    void buyVerb(int i) {
-        if (i < 0 || i > 4) return;
-        if (game.meta.verbs[i]) { game.sfx("no"); game.msg("Навык уже открыт."); }
-        else if (game.meta.tickets >= Game.VERB_COST[i]) { game.meta.tickets -= Game.VERB_COST[i]; game.meta.verbs[i] = true; game.sfx("pickup"); vibrate(40); }
-        else { game.sfx("no"); game.msg("Не хватает обрывков билета: нужно " + Game.VERB_COST[i] + "."); }
     }
 
     void vibrate(long ms) {
@@ -334,7 +151,13 @@ public class MainActivity extends Activity {
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         Paint imgPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
         RectF tmpRect = new RectF();
+        Path tmpPath = new Path();
         Map<String, Bitmap> bitmaps = new HashMap<>();
+
+        private final InputRouter.ActionSink sink = new InputRouter.ActionSink() {
+            @Override public void onButtonPress(String id, Render.Btn btn) { press(id, btn); }
+            @Override public void onRipple(float x, float y, int color) { game.addRipple(x, y, color); }
+        };
 
         Bitmap bmp(String name) {
             Bitmap b = bitmaps.get(name);
@@ -359,25 +182,11 @@ public class MainActivity extends Activity {
         GameView(Context c) { super(c); setFocusable(true); }
 
         @Override protected void onDraw(Canvas cv) {
-            long now = System.nanoTime();
-            float dt = lastT == 0 ? 0.016f : Math.min(0.05f, (now - lastT) / 1e9f);
-            lastT = now;
+            long frameStartNs = System.nanoTime();
+            float dt = lastT == 0 ? 0.016f : Math.min(0.05f, (frameStartNs - lastT) / 1e9f);
+            lastT = frameStartNs;
 
-            if (downT > 0 && !longFired && game.state == Game.PLAY
-                    && System.currentTimeMillis() - downT > 350) {
-                if (game.hidden) {
-                    longFired = true;
-                    game.holdBreath();
-                    vibrate(15);
-                } else if (!touchStartedOnUi && pressed == null && game.enemyHere()) {
-                    longFired = true;
-                    game.block();
-                }
-            }
-            if ("left".equals(pressed)) game.move(-1, dt);
-            else if ("right".equals(pressed)) game.move(1, dt);
-            else if ("breath".equals(pressed) && game.hidden && game.breathT < 0.8f) game.holdBreath();
-
+            router.tickMove(game, dt);
             game.tick(dt);
             flushSounds();
             if (game.saveDirty) saveAll();
@@ -414,16 +223,15 @@ public class MainActivity extends Activity {
                         tmpRect.set(d.x - d.w, d.y - d.h, d.x + d.w, d.y + d.h);
                         cv.drawOval(tmpRect, paint);
                         break;
-                    case DrawCmd.POLY: {
+                    case DrawCmd.POLY:
                         if (d.pts != null && d.pts.length >= 6) {
-                            Path path = new Path();
-                            path.moveTo(d.pts[0], d.pts[1]);
-                            for (int i = 2; i < d.pts.length; i += 2) path.lineTo(d.pts[i], d.pts[i + 1]);
-                            path.close();
-                            cv.drawPath(path, paint);
+                            tmpPath.reset();
+                            tmpPath.moveTo(d.pts[0], d.pts[1]);
+                            for (int i = 2; i < d.pts.length; i += 2) tmpPath.lineTo(d.pts[i], d.pts[i + 1]);
+                            tmpPath.close();
+                            cv.drawPath(tmpPath, paint);
                         }
                         break;
-                    }
                     case DrawCmd.IMAGE: {
                         Bitmap b = bmp(d.text);
                         imgPaint.setAlpha(Math.max(0, Math.min(255, d.color)));
@@ -459,6 +267,16 @@ public class MainActivity extends Activity {
                 }
             }
             cv.restore();
+
+            // Замер длительности рендера кадра (#24).
+            float fms = (System.nanoTime() - frameStartNs) / 1_000_000f;
+            frameMsAcc += fms;
+            frameCountAcc++;
+            if (frameCountAcc >= 30) {
+                game.avgFrameMs = frameMsAcc / frameCountAcc;
+                frameMsAcc = 0f;
+                frameCountAcc = 0;
+            }
             postInvalidateDelayed(16);
         }
 
@@ -466,46 +284,37 @@ public class MainActivity extends Activity {
             float scale = Math.min(getWidth() / (float) Render.W, getHeight() / (float) Render.H);
             float ox = (getWidth() - Render.W * scale) / 2f;
             float oy = (getHeight() - Render.H * scale) / 2f;
-            float x = (e.getX() - ox) / scale;
-            float y = (e.getY() - oy) / scale;
 
             int act = e.getActionMasked();
-            if (act == MotionEvent.ACTION_DOWN) {
-                downT = System.currentTimeMillis();
-                downX = x; downY = y;
-                longFired = false;
-                pressed = null;
-                touchStartedOnUi = false;
-                game.pressedId = null;
-                game.addRipple(x, y, 0xFFE8B34B);
-
-                // ТОЛЬКО видимые UI-кнопки (никаких невидимых зон!).
-                for (Render.Btn b : Render.buttons(game)) {
-                    if (b.draw && b.hit(x, y)) {
-                        touchStartedOnUi = true;
-                        pressed = b.id;
-                        game.pressedId = b.id;
-                        press(b.id);
-                        return true;
+            int idx = e.getActionIndex();
+            switch (act) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_POINTER_DOWN: {
+                    int pid = e.getPointerId(idx);
+                    float x = (e.getX(idx) - ox) / scale;
+                    float y = (e.getY(idx) - oy) / scale;
+                    router.onPointerDown(game, pid, x, y, sink);
+                    break;
+                }
+                case MotionEvent.ACTION_MOVE: {
+                    int count = e.getPointerCount();
+                    for (int p = 0; p < count; p++) {
+                        int pid = e.getPointerId(p);
+                        float x = (e.getX(p) - ox) / scale;
+                        float y = (e.getY(p) - oy) / scale;
+                        router.onPointerMove(game, pid, x, y);
                     }
+                    break;
                 }
-                if (game.state != Game.PLAY || game.hidden) return true;
-
-                // Свободная область экрана: непрерывная ходьба влево/вправо (никогда не заходит в двери!).
-                int dir = x < Render.W / 2f ? -1 : 1;
-                pressed = dir < 0 ? "left" : "right";
-                game.destX = -1;
-                game.pendingAttack = false;
-                game.move(dir, 0.045f);
-            } else if (act == MotionEvent.ACTION_MOVE) {
-                if ("left".equals(pressed) || "right".equals(pressed)) {
-                    pressed = x < Render.W / 2f ? "left" : "right";
+                case MotionEvent.ACTION_POINTER_UP:
+                case MotionEvent.ACTION_UP: {
+                    int pid = e.getPointerId(idx);
+                    router.onPointerUp(game, pid);
+                    break;
                 }
-            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                pressed = null;
-                game.pressedId = null;
-                touchStartedOnUi = false;
-                downT = 0;
+                case MotionEvent.ACTION_CANCEL:
+                    router.onCancel(game);
+                    break;
             }
             return true;
         }
