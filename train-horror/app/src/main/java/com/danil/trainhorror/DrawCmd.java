@@ -10,7 +10,7 @@ package com.danil.trainhorror;
 // ROUND_RECT / ROUND_RECT_STROKE: radius — радиус скругления углов.
 public class DrawCmd {
     public static final int RECT=0, TEXT=1, CIRCLE=2, LINE=3, IMAGE=4, POLY=5,
-        ROUND_RECT=6, ROUND_RECT_STROKE=7;
+        ROUND_RECT=6, ROUND_RECT_STROKE=7, CLIP_PUSH=8, CLIP_POP=9;
     public int type, color, size;
     public float x,y,w,h,radius;
     public String text;
@@ -37,4 +37,6 @@ public class DrawCmd {
         DrawCmd d=new DrawCmd(IMAGE,x,y,w,h,alpha); d.text=name; d.size=flip?1:0;
         d.rot=rotDeg; d.pivotX=pivotX; d.pivotY=pivotY; return d; }
     public static DrawCmd poly(float[] pts,int c){ DrawCmd d=new DrawCmd(POLY,0,0,0,0,c); d.pts=pts; return d; }
+    public static DrawCmd clipPush(float x,float y,float w,float h){ return new DrawCmd(CLIP_PUSH,x,y,w,h,0); }
+    public static DrawCmd clipPop(){ return new DrawCmd(CLIP_POP,0,0,0,0,0); }
 }

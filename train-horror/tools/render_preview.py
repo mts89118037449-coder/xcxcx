@@ -16,7 +16,7 @@ FONT_SANS_B = "/system/fonts/DroidSans-Bold.ttf"
 FONT_SERIF = "/system/fonts/NotoSerif-Regular.ttf"
 FONT_SERIF_B = "/system/fonts/NotoSerif-Bold.ttf"
 
-RECT, TEXT, CIRCLE, LINE, IMAGE, POLY, ROUND_RECT, ROUND_RECT_STROKE = range(8)
+RECT, TEXT, CIRCLE, LINE, IMAGE, POLY, ROUND_RECT, ROUND_RECT_STROKE, CLIP_PUSH, CLIP_POP = range(10)
 
 img_cache = {}
 font_cache = {}
@@ -112,6 +112,18 @@ def render_cmds(data):
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     dr = ImageDraw.Draw(overlay, "RGBA")
     dirty = False
+    clip_stack = []
+
+    def cur_clip():
+        if not clip_stack:
+            return None
+        cx0, cy0, cx1, cy1 = 0, 0, W, H
+        for (rx0, ry0, rx1, ry1) in clip_stack:
+            cx0 = max(cx0, rx0)
+            cy0 = max(cy0, ry0)
+            cx1 = min(cx1, rx1)
+            cy1 = min(cy1, ry1)
+        return (int(round(cx0)), int(round(cy0)), int(round(cx1)), int(round(cy1)))
 
     def flush():
         nonlocal overlay, dr, dirty
@@ -121,23 +133,44 @@ def render_cmds(data):
             dr = ImageDraw.Draw(overlay, "RGBA")
             dirty = False
 
+    def composite_clipped(tmp_layer):
+        cc = cur_clip()
+        if cc is None:
+            base.alpha_composite(tmp_layer)
+        else:
+            cx0, cy0, cx1, cy1 = max(0, cc[0]), max(0, cc[1]), min(W, cc[2]), min(H, cc[3])
+            if cx1 > cx0 and cy1 > cy0:
+                base.alpha_composite(tmp_layer.crop((cx0, cy0, cx1, cy1)), (cx0, cy0))
+
     for d in data["cmds"]:
         t = d["t"]
+        if t == CLIP_PUSH:
+            flush()
+            clip_stack.append((d["x"], d["y"], d["x"] + d["w"], d["y"] + d["h"]))
+            continue
+        if t == CLIP_POP:
+            flush()
+            if clip_stack:
+                clip_stack.pop()
+            continue
         if t == IMAGE:
             flush()
-            render_image_cmd(base, d)
+            if clip_stack:
+                tmp = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+                render_image_cmd(tmp, d)
+                composite_clipped(tmp)
+            else:
+                render_image_cmd(base, d)
             continue
 
         x, y, w, h = d["x"], d["y"], d["w"], d["h"]
         rgba = argb_to_rgba(d["c"])
-        # Flush per primitive only if alpha blending could overlap self? Usually fine to batch
-        # except semi-transparent layered shapes need exact over-compositing.
-        if rgba[3] < 255:
+        if rgba[3] < 255 or clip_stack:
             flush()
             tmp = Image.new("RGBA", (W, H), (0, 0, 0, 0))
             td = ImageDraw.Draw(tmp, "RGBA")
             draw_prim(td, t, d, x, y, w, h, rgba)
-            base.alpha_composite(tmp)
+            composite_clipped(tmp)
         else:
             draw_prim(dr, t, d, x, y, w, h, rgba)
             dirty = True

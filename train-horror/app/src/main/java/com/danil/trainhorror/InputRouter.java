@@ -1,18 +1,19 @@
 package com.danil.trainhorror;
 
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 // Чистый Java-маршрутизатор касаний (без зависимостей Android — тестируется в TestMain и SelfAudit).
-// Гарантии:
-// 1. Кнопки имеют абсолютный приоритет касания + расширенную зону нажатия (+22px со всех сторон).
-// 2. Касание, начавшееся на кнопке, HUD (y < 126), нижней правой панели или любом оверлее/меню,
+// Гарантии 1.0+12 (#27):
+// 1. Кнопки имеют абсолютный приоритет касания + расширенную зону нажатия (+28px со всех сторон).
+// 2. Полноценная карта мультитач-указателей (Map<Integer, String>): несколько одновременных
+//    нажатий на кнопки никогда не теряются и не перетекают в ходьбу.
+// 3. Касание, начавшееся на кнопке, HUD (y < 112), нижней правой панели или любом оверлее/меню,
 //    НИКОГДА не двигает героя — даже если палец потом сдвинуть на свободный экран.
-// 3. Полноценный мультитач: один палец удерживает ходьбу, другой одновременно нажимает кнопку.
 public class InputRouter {
-    public static final float HIT_PAD = 22f;
-    public static final float HUD_BLOCK_Y = 126f;
+    public static final float HIT_PAD = 28f;
+    public static final float HUD_BLOCK_Y = 112f;
     public static final float DOCK_BLOCK_X = 632f;
     public static final float DOCK_BLOCK_Y = 556f;
     public static final float MOVE_SPLIT_X = 640f;
@@ -26,7 +27,7 @@ public class InputRouter {
     private int moveDir = 0;
     private int uiPointerId = -1;
     private String uiBtnId = null;
-    private final Set<Integer> uiPointers = new HashSet<>();
+    private final Map<Integer, String> uiPointers = new HashMap<>();
 
     public int getMovePointerId() { return movePointerId; }
     public int getMoveDir() { return moveDir; }
@@ -36,12 +37,12 @@ public class InputRouter {
 
     public Render.Btn hitButton(Game g, float x, float y) {
         List<Render.Btn> btns = Render.buttons(g);
-        // Проход 1: точное попадание в видимую кнопку.
+        // Проход 1: точное попадание в видимую кнопку (сверху вниз).
         for (int i = btns.size() - 1; i >= 0; i--) {
             Render.Btn b = btns.get(i);
             if (b.draw && b.hit(x, y)) return b;
         }
-        // Проход 2: расширенная зона касания +22px вокруг видимой кнопки (ближайшая к центру).
+        // Проход 2: расширенная зона касания +28px вокруг видимой кнопки (ближайшая к центру).
         Render.Btn best = null;
         float bestD2 = Float.MAX_VALUE;
         for (int i = btns.size() - 1; i >= 0; i--) {
@@ -69,12 +70,12 @@ public class InputRouter {
     }
 
     public boolean onPointerDown(Game g, int pointerId, float x, float y, ActionSink sink) {
-        if (sink != null) sink.onRipple(x, y, 0xFFE8B34B);
+        if (sink != null) sink.onRipple(x, y, 0xFFFFC95C);
 
         // Абсолютный приоритет UI-кнопок.
         Render.Btn b = hitButton(g, x, y);
         if (b != null) {
-            uiPointers.add(pointerId);
+            uiPointers.put(pointerId, b.id);
             uiPointerId = pointerId;
             uiBtnId = b.id;
             g.onButtonDownVisual(b.id, b.style, b.disabled);
@@ -84,7 +85,7 @@ public class InputRouter {
 
         // Любая заблокированная зона интерфейса / HUD / оверлея / пряток не должна двигать героя.
         if (isUiBlockedZone(g, x, y)) {
-            uiPointers.add(pointerId);
+            uiPointers.put(pointerId, "");
             return true;
         }
 
@@ -100,7 +101,7 @@ public class InputRouter {
     }
 
     public void onPointerMove(Game g, int pointerId, float x, float y) {
-        if (pointerId == movePointerId && !uiPointers.contains(pointerId)
+        if (pointerId == movePointerId && !uiPointers.containsKey(pointerId)
                 && g.state == Game.PLAY && !g.hidden && g.hideBlend <= 0.05f) {
             moveDir = (x < MOVE_SPLIT_X) ? -1 : 1;
         }
@@ -111,7 +112,14 @@ public class InputRouter {
         if (pointerId == uiPointerId) {
             uiPointerId = -1;
             uiBtnId = null;
-            g.onButtonUpVisual();
+            for (Map.Entry<Integer, String> en : uiPointers.entrySet()) {
+                if (!en.getValue().isEmpty()) {
+                    uiPointerId = en.getKey();
+                    uiBtnId = en.getValue();
+                    break;
+                }
+            }
+            if (uiPointerId == -1) g.onButtonUpVisual();
         }
         if (pointerId == movePointerId) {
             movePointerId = -1;
@@ -134,10 +142,6 @@ public class InputRouter {
         if (movePointerId != -1 && moveDir != 0
                 && g.state == Game.PLAY && !g.hidden && g.hideBlend <= 0.05f) {
             g.move(moveDir, dt);
-        }
-        if (uiPointerId != -1 && "sec".equals(uiBtnId)
-                && g.state == Game.PLAY && g.hidden && g.breathT < 0.8f) {
-            g.holdBreath();
         }
     }
 }

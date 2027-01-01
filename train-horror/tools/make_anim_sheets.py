@@ -89,15 +89,25 @@ def main():
         for f in tr_files:
             lbl = f[len("tr_"):-5]
             if lbl.startswith("hide"):
-                cbox = (40, 390, 440, 665)
+                cbox = (40, 380, 460, 665)
             elif lbl.startswith("door"):
-                cbox = (340, 240, 670, 655)
+                cbox = (365, 225, 745, 655)
             elif lbl.startswith("pick"):
                 cbox = (460, 310, 820, 655)
             else:
-                cbox = (420, 245, 900, 655)
+                cbox = (290, 245, 760, 655)
             tr_items.append((lbl, f, cbox))
-        make_sheet("PHYSICAL TRANSITIONS (Hide Climb, Door 4-Phase, Pickup, Combat)", tr_items, 6, (420, 245, 900, 655), (200, 195), "anim_transitions.png")
+        make_sheet("PHYSICAL TRANSITIONS (Full-Scale Hide Climb, Door 4-Phase, Pickup, Combat)", tr_items, 6, (290, 245, 760, 655), (200, 195), "anim_transitions.png")
+
+    atk_files = [f for f in files if f.startswith("atk_")]
+    if atk_files:
+        atk_items = [(f[len("atk_"):-5], f, (340, 250, 820, 655)) for f in atk_files]
+        make_sheet("HERO ATTACK CONTACT SHEET (Pipe, Axe, Knife, Fist — Ready / Windup / Arc / Contact)", atk_items, 4, (340, 250, 820, 655), (260, 215), "anim_attack_hero.png")
+
+    hide_files = [f for f in files if f.startswith("tr_hide_")]
+    if hide_files:
+        h_items = [(f[len("tr_"):-5], f, (30, 360, 470, 665)) for f in hide_files]
+        make_sheet("FULL-SCALE HIDE UNDER BUNK (#35 — ZERO SHRINKING + OCCLUSION)", h_items, 3, (30, 360, 470, 665), (340, 235), "anim_hide_fullscale.png")
 
 
 if __name__ == "__main__":

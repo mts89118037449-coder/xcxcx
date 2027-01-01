@@ -97,8 +97,12 @@ public class MainActivity extends Activity {
             saveAll();
         } else if (game.state == Game.PAUSE) {
             game.togglePause();
-        } else if (game.state == Game.HELP || game.state == Game.JOURNAL) {
-            game.setState(game.prevState == Game.PAUSE ? Game.PAUSE : Game.MENU);
+        } else if (game.state == Game.DIALOGUE) {
+            game.activeNpcComp = -1;
+            game.setState(Game.PLAY);
+            game.sfx("ui_soft");
+        } else if (game.state == Game.HELP || game.state == Game.JOURNAL || game.state == Game.BACKPACK || game.state == Game.SETTINGS) {
+            game.handleButton("back");
             game.sfx("ui_soft");
         } else if (game.state == Game.INTRO) {
             game.setState(Game.MENU);
@@ -263,6 +267,13 @@ public class MainActivity extends Activity {
                         paint.setTypeface(tf);
                         paint.setTextAlign(d.center ? Paint.Align.CENTER : Paint.Align.LEFT);
                         cv.drawText(d.text, d.x, d.y, paint);
+                        break;
+                    case DrawCmd.CLIP_PUSH:
+                        cv.save();
+                        cv.clipRect(d.x, d.y, d.x + d.w, d.y + d.h);
+                        break;
+                    case DrawCmd.CLIP_POP:
+                        cv.restore();
                         break;
                 }
             }

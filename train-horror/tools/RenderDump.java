@@ -197,40 +197,39 @@ public class RenderDump {
         // 05 corridor (near door 2)
         g = freshPlay(7, 2);
         g.cur().enemies.clear();
-        g.cur().shortcut = true;
-        g.px = Game.DOOR_X[1]; g.displayPx = g.px; g.facing = 1;
+        g.cur().shortcut = true; g.cur().theme = 0; g.cur().fuseBroken = true; g.cur().compLocked[2] = true;
+        g.px = Game.DOOR_X[1]; g.displayPx = g.px; g.facing = 1; g.snapCamera();
         g.cur().chalk[0] = true;
         dump(g, out, "05-corridor");
 
         // 05b corridor door opening scene
         g = freshPlay(7, 2);
-        g.cur().enemies.clear();
-        g.px = Game.DOOR_X[1]; g.displayPx = g.px; g.facing = 1;
+        g.cur().enemies.clear(); g.cur().theme = 0;
+        g.px = Game.DOOR_X[1]; g.displayPx = g.px; g.facing = 1; g.snapCamera();
         g.doorAnimKind = 0; g.doorAnimTarget = 1; g.doorAnimDur = 0.42f; g.doorAnimT = 0.14f;
         g.doorOpenIdx = 1; g.doorOpenT = 0.40f;
         dump(g, out, "05b-corridor-door-open");
 
         // 05c corridor monster warning flicker
         g = freshPlay(7, 2);
-        g.cur().enemies.clear();
-        g.px = 460; g.displayPx = 460; g.facing = 1;
+        g.cur().enemies.clear(); g.cur().theme = 1;
+        g.px = 1045; g.displayPx = 1045; g.facing = 1; g.snapCamera();
         g.mState = Game.M_WARNING; g.mWarnDur = 9.0f; g.mStateT = 2.6f; g.time = 1.07f;
         g.msg("Фонарь нервно мигает... Это не батарейка — ОН близко!");
         dump(g, out, "05c-corridor-monster-warn");
 
-        // 06 combat (step-in strike, enemy windup, NO floating button above enemy!)
+        // 06 combat (real weapon in hand, step-in strike, enemy windup, counter cue!)
         g = freshPlay(7, 0);
-        g.cur().enemies.clear();
-        g.px = 380; g.displayPx = 380; g.facing = 1;
-        g.gun = true; g.ammo = 3; g.weapon = "Труба"; g.weaponDur = 4;
-        Game.Enemy foe = new Game.Enemy(-1, 560, 42, 30, 10);
+        g.cur().enemies.clear(); g.cur().theme = 3;
+        g.px = 920; g.displayPx = 920; g.facing = 1; g.snapCamera();
+        g.gun = true; g.ammo = 3; g.weapon = "Топор"; g.weaponDur = 4;
+        Game.Enemy foe = new Game.Enemy(-1, 1065, 42, 30, 10);
         foe.maxHp = 60; foe.flashT = 0.25f; foe.animState = Game.E_WINDUP; foe.windup = 0.50f; foe.stateT = 0.25f; foe.facing = -1;
         g.cur().enemies.add(foe);
-        g.mWagon = g.wagon; g.mLoc = -1; g.mX = 830; g.mState = Game.M_STALK; g.mFacing = -1;
-        g.attackT = 0.21f; g.attackOffsetX = 46f;
-        g.burst(560, 500, 0xFFB03030, 14);
-        g.floatText(600, 250, "-18", 0xFFFFD94D);
-        g.msg("Попадание! Оно отлетает назад.");
+        g.attackDur = 0.50f; g.attackT = 0.28f; g.attackOffsetX = 48f;
+        g.burst(1065, 500, 0xFFFFD87A, 14);
+        g.floatText(1105, 185, "КОНТР.! -38", 0xFFFFD87A);
+        g.msg("Точный контрудар прямо в замах!");
         dump(g, out, "06-combat");
 
         // 07 compartments (all 5 unique backgrounds)
@@ -291,11 +290,67 @@ public class RenderDump {
         g.wagonZero(); g.eventT = 0; g.screenAnimT = 0;
         dump(g, out, "15-wagon0");
 
-        // 16 pause modal
+        // 16 pause modal & new 1.0+12 screens (24..28)
         g = freshPlay(7, 0);
-        g.px = 450; g.displayPx = 450;
+        g.px = 950; g.displayPx = 950; g.snapCamera();
         g.togglePause(); g.screenAnimT = 0;
         dump(g, out, "16-pause");
+
+        g = freshPlay(7, 0); g.state = Game.SETTINGS; g.screenAnimT = 0;
+        dump(g, out, "24-settings");
+
+        g = freshPlay(7, 0); g.px = 950; g.displayPx = 950; g.snapCamera();
+        g.food = 2; g.med = 1; g.batteries = 2; g.tool = "belt"; g.bleeding = true;
+        g.state = Game.BACKPACK; g.screenAnimT = 0;
+        dump(g, out, "25-backpack");
+
+        g = freshPlay(7, 2); g.comp = 0; g.cur().decor[0] = 3; g.cur().npcIdx[0] = 0;
+        g.openDialogue(0); g.screenAnimT = 0;
+        dump(g, out, "26-dialogue-npc");
+
+        // All 6 distinct carriage visual varieties (mid-corridor showing off-screen exit arrows + 8 doors!)
+        String[] thNames = {"sleeper", "frozen", "flooded", "dining", "mail", "burnt"};
+        for (int ti = 0; ti < 6; ti++) {
+            Game gt = freshPlay(80 + ti, ti % 5);
+            gt.cur().enemies.clear(); gt.cur().loot.clear();
+            gt.cur().theme = ti; gt.cur().fuseBroken = (ti == 2 || ti == 4);
+            gt.cur().compLocked[2] = true; gt.cur().compLocked[5] = (ti % 2 == 0);
+            gt.px = 1180f; gt.displayPx = 1180f; gt.facing = 1; gt.snapCamera();
+            dump(gt, out, "theme_" + ti + "_" + thNames[ti]);
+        }
+
+        // Exact-clipped mirror reflection on burnt compartment window (#36)
+        Game gmr = freshPlay(90, 1);
+        gmr.comp = 1; gmr.cur().decor[1] = 4; gmr.cur().anomaly = 2; gmr.weather = Game.W_STATION;
+        gmr.cur().enemies.clear(); gmr.cur().loot.clear(); gmr.px = 380; gmr.displayPx = 380;
+        dump(gmr, out, "27-window-mirror-burnt");
+
+        // Finite breath reserve low pulse under bunk (#34, #35)
+        Game gbh = freshPlay(91, 0);
+        gbh.comp = 1; gbh.cur().decor[1] = 1; gbh.cur().enemies.clear();
+        gbh.hidden = true; gbh.hideBlend = 1f; gbh.holdingBreath = true; gbh.breathReserve = 22f;
+        dump(gbh, out, "28-hide-breath-low");
+
+        // Hero real weapon attack contact sheet (Pipe, Axe, Knife, Fist — 4 phases each!)
+        String[] wpns = {"Труба", "Топор", "Нож", ""};
+        String[] wtags = {"pipe", "axe", "knife", "fist"};
+        float[] atkPs = {0.0f, 0.20f, 0.44f, 0.64f};
+        for (int wi = 0; wi < wpns.length; wi++) {
+            for (int pi = 0; pi < atkPs.length; pi++) {
+                Game ga = freshPlay(120 + wi, 0);
+                ga.cur().enemies.clear(); ga.cur().loot.clear(); ga.cur().theme = 0;
+                ga.px = 500; ga.displayPx = 500; ga.facing = 1; ga.snapCamera();
+                ga.weapon = wpns[wi]; ga.weaponDur = 5;
+                ga.attackDur = 0.42f;
+                ga.attackT = atkPs[pi] <= 0f ? 0f : ga.attackDur * (1f - atkPs[pi]);
+                ga.attackOffsetX = atkPs[pi] > 0.2f ? 42f : 0f;
+                Game.Enemy e = new Game.Enemy(-1, 665, 60, 20, 8); e.facing = -1;
+                e.animState = pi == 2 ? Game.E_STAGGER : (pi == 1 ? Game.E_WINDUP : Game.E_IDLE);
+                e.stateT = 0.30f; e.windup = 0.4f;
+                ga.cur().enemies.add(e);
+                dump(ga, anim, "atk_" + wtags[wi] + "_" + pi);
+            }
+        }
 
         // 17 note scroll fully unrolled
         g = freshPlay(7, 2);
@@ -362,12 +417,12 @@ public class RenderDump {
         for (int i = 0; i < 4; i++) {
             Game gcb = freshPlay(44, 0);
             gcb.cur().enemies.clear(); gcb.cur().loot.clear();
-            gcb.px = 420; gcb.displayPx = 420; gcb.facing = 1; gcb.moveBlend = (i == 0 ? 0f : 0.7f);
+            gcb.px = 420; gcb.displayPx = 420; gcb.facing = 1; gcb.moveBlend = (i == 0 ? 0f : 0.7f); gcb.weapon = "Топор"; gcb.weaponDur = 4; gcb.snapCamera();
             Game.Enemy e = new Game.Enemy(-1, 560, 50, 30, 10); e.facing = -1;
             if (i == 0) { e.animState = Game.E_IDLE; e.moveBlend = 0f; }
-            else if (i == 1) { gcb.attackT = 0.36f; gcb.attackOffsetX = 12f; e.animState = Game.E_WINDUP; e.windup = 0.45f; e.stateT = 0.25f; }
-            else if (i == 2) { gcb.attackT = 0.20f; gcb.attackOffsetX = 46f; e.animState = Game.E_STAGGER; e.staggerT = 0.35f; e.stateT = 0.35f; e.flashT = 0.25f; gcb.burst(560, 495, 0xFFB03030, 12); }
-            else { gcb.attackT = 0.06f; gcb.attackOffsetX = 10f; e.animState = Game.E_IDLE; e.moveBlend = 0f; }
+            else if (i == 1) { gcb.attackDur = 0.42f; gcb.attackT = 0.34f; gcb.attackOffsetX = 12f; e.animState = Game.E_WINDUP; e.windup = 0.45f; e.stateT = 0.25f; }
+            else if (i == 2) { gcb.attackDur = 0.42f; gcb.attackT = 0.20f; gcb.attackOffsetX = 46f; e.animState = Game.E_STAGGER; e.staggerT = 0.35f; e.stateT = 0.35f; e.flashT = 0.25f; gcb.burst(560, 495, 0xFFB03030, 12); }
+            else { gcb.attackDur = 0.42f; gcb.attackT = 0.06f; gcb.attackOffsetX = 10f; e.animState = Game.E_IDLE; e.moveBlend = 0f; }
             gcb.cur().enemies.add(e);
             dump(gcb, anim, "tr_cbt_" + i);
         }

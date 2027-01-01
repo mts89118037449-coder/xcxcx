@@ -230,6 +230,10 @@ public class SoundSynth {
             case "battery": voices.add(new Voice("battery", (int) (RATE * 0.26), 0.38f)); break;
             case "windup": voices.add(new Voice("windup", (int) (RATE * 0.44), 0.36f)); break;
             case "horn": voices.add(new Voice("horn", (int) (RATE * 1.35), 0.34f)); break;
+            case "counter": voices.add(new Voice("counter", (int) (RATE * 0.34), 0.68f)); break;
+            case "gasp": voices.add(new Voice("gasp", (int) (RATE * 0.42), 0.48f)); break;
+            case "knock": voices.add(new Voice("knock", (int) (RATE * 0.46), 0.42f)); break;
+            case "fuse": voices.add(new Voice("fuse", (int) (RATE * 0.38), 0.38f)); break;
             default: break;
         }
     }
@@ -424,6 +428,32 @@ public class SoundSynth {
                     + (float) Math.sin(t * 2 * Math.PI * 233.1f) * 0.42f
                     + (float) Math.sin(t * 2 * Math.PI * 98f) * 0.25f;
                 s = (det + windLp * 0.25f) * env;
+                break;
+            }
+            case "counter": {
+                float punch = ((float) Math.sin(t * 2 * Math.PI * (165f - 105f * p)) + white * 0.7f) * (float) Math.exp(-p * 9f);
+                float ring = ((float) Math.sin(t * 2 * Math.PI * 840f) + (float) Math.sin(t * 2 * Math.PI * 1260f) * 0.5f) * (float) Math.exp(-p * 5.5f) * 0.45f;
+                s = punch + ring;
+                break;
+            }
+            case "gasp": {
+                float env = (float) Math.pow(Math.sin(Math.min(1f, p) * Math.PI), 0.7);
+                float breath = (white * 0.55f + lp * 0.85f) * (0.65f + 0.35f * (float) Math.sin(t * 38f));
+                s = breath * env;
+                break;
+            }
+            case "knock": {
+                float k1 = (float) Math.exp(-Math.abs(t - 0.04f) * 75f);
+                float k2 = (float) Math.exp(-Math.abs(t - 0.18f) * 75f);
+                float k3 = (float) Math.exp(-Math.abs(t - 0.32f) * 75f);
+                float tap = (k1 + k2 + k3) * (float) (Math.sin(t * 2 * Math.PI * 190f) * 0.7f + lp * 0.55f);
+                s = tap;
+                break;
+            }
+            case "fuse": {
+                float snap = t < 0.03f ? white * (float) Math.exp(-t * 140f) * 1.0f : 0f;
+                float buzz = ((float) Math.sin(t * 2 * Math.PI * 120f) + (float) Math.sin(t * 2 * Math.PI * 240f) * 0.4f) * (float) Math.sin(p * Math.PI) * 0.35f;
+                s = snap + buzz;
                 break;
             }
             default:

@@ -377,7 +377,7 @@ public class TestMain {
         check("дверь открывается плавно (4 фазы) перед переходом в купе",animStarted && gDr.comp==1);
 
         Game gLk=new Game(new Game.Meta(),212); gLk.startRun(); gLk.wagon=10; gLk.enterWagon(10); gLk.state=Game.PLAY; gLk.currentEvent=null;
-        gLk.cur().locked=true; gLk.cur().unlocked=false; gLk.keys=0; gLk.px=910; gLk.action();
+        gLk.cur().locked=true; gLk.cur().unlocked=false; gLk.keys=0; gLk.px=Game.RIGHT_EXIT_X-20f; gLk.action();
         check("запертый тамбур: тряска ручки и сообщение о ключе",gLk.lockedRattleT>0f && gLk.wagon==10 && gLk.message.toLowerCase().contains("ключ"));
 
         // --- 49-60. Новые тесты глобального аудита ---
@@ -389,10 +389,10 @@ public class TestMain {
         boolean fRight = gf.mFacing == 1;
         gf.px=200; gf.mX=700; gf.tick(0.1f);
         boolean fLeft = gf.mFacing == -1;
-        gf.mState=Game.M_LEAVE; gf.px=800; gf.mX=500; gf.tick(0.1f);
-        boolean fLeaveRight = gf.mFacing == 1; // px>500 -> уходит к правой двери (908)
+        gf.mState=Game.M_LEAVE; gf.px=1800; gf.mX=500; gf.tick(0.1f);
+        boolean fLeaveRight = gf.mFacing == 1; // px>1200 -> уходит к правому тамбуру
         gf.mState=Game.M_LEAVE; gf.px=200; gf.mX=500; gf.tick(0.1f);
-        boolean fLeaveLeft = gf.mFacing == -1; // px<=500 -> уходит к левой двери (82)
+        boolean fLeaveLeft = gf.mFacing == -1; // px<=1200 -> уходит к левому тамбуру
         gf.comp=1; gf.hidden=true; gf.mLoc=1; gf.mX=340; gf.mState=Game.M_SEARCH; gf.mStateT=1.5f; gf.tick(0.1f);
         boolean fSearch = gf.mFacing == -1;
         check("Контролёр никогда не ходит спиной вперёд (stalk/leave/search)",fRight&&fLeft&&fLeaveRight&&fLeaveLeft&&fSearch);
@@ -493,7 +493,7 @@ public class TestMain {
         gHint.keys=1;
         String hHasKey=Render.objective(gHint);
         check("подсказка закрытого вагона честная (нет ключа vs есть ключ)",
-            hNoKey.contains("Найди ключ") && hHasKey.contains("есть ключ"));
+            hNoKey.toLowerCase().contains("найди ключ") && hHasKey.toLowerCase().contains("есть ключ"));
 
         // 60. Масштабирование касаний на разных соотношениях сторон (16:9, 20:9, 4:3)
         int[][] screens={{1280,720},{2400,1080},{1024,768}};
@@ -622,7 +622,7 @@ public class TestMain {
         float mb0=gid.moveBlend;
         for(int i=0;i<10;i++){ gid.move(1,0.05f); gid.tick(0.05f); }
         float mbWalk=gid.moveBlend;
-        float distNorm=gid.px-500f;
+        float distNorm=gid.px-310f;
         for(int i=0;i<20;i++) gid.tick(0.05f);
         float mbIdle=gid.moveBlend;
         gid.px=500f; gid.limp=true;
@@ -732,15 +732,17 @@ public class TestMain {
         check("запахи (#16) и уроки смерти (#21) пишутся в Журнал",
             ozone && !gsn.lastDeathLesson.isEmpty() && gsn.meta.learnedHints.contains("Тестовый урок о свете"));
 
-        // 79. Сохранение V3| mid-hide / тело / погода / инструмент / отношения
+        // 79. Сохранение V4| mid-hide / тело / погода / инструмент / отношения / 8 купе / дыхание
         Game gv3=new Game(new Game.Meta(),617); gv3.startRun(); gv3.enterWagon(gv3.wagon); gv3.state=Game.PLAY; gv3.currentEvent=null;
         gv3.comp=1; gv3.hideBlend=0.45f; gv3.hideDir=1; gv3.cold=42f; gv3.bleeding=true; gv3.weather=Game.W_TUNNEL; gv3.tool="bottle"; gv3.passTrust=3;
+        gv3.breathReserve=61f; gv3.holdingBreath=true; gv3.cur().theme=3; gv3.cur().windowChecked[2]=true;
         String sv3=gv3.serializeRun();
         Game gv3b=new Game(new Game.Meta(),1);
-        boolean v3Ok=sv3.startsWith("V3|") && gv3b.restoreRun(sv3) && Math.abs(gv3b.hideBlend-0.45f)<0.01f
+        boolean v3Ok=sv3.startsWith("V4|") && gv3b.restoreRun(sv3) && Math.abs(gv3b.hideBlend-0.45f)<0.01f
             && gv3b.hideDir==1 && Math.abs(gv3b.cold-42f)<0.1f && gv3b.bleeding && gv3b.weather==Game.W_TUNNEL
-            && "bottle".equals(gv3b.tool) && gv3b.passTrust==3;
-        check("сохранение V3|: восстанавливает mid-hide, тело, погоду, инструмент и доверие",v3Ok);
+            && "bottle".equals(gv3b.tool) && gv3b.passTrust==3
+            && Math.abs(gv3b.breathReserve-61f)<0.5f && gv3b.holdingBreath && gv3b.cur().theme==3 && gv3b.cur().windowChecked[2];
+        check("сохранение V4|: восстанавливает 8 купе, тему, окно, дыхание, mid-hide, тело и доверие",v3Ok);
 
         // 80. Замер производительности безголового рендера (#24)
         long tInit0=System.nanoTime();
@@ -760,6 +762,170 @@ public class TestMain {
         System.out.printf(Locale.US,"  PERF (#24): coldInit=%dms, avgFrame=%.3fms, p95=%.3fms, estHeadlessFPS=%.0f%n",
             coldInitMs, avgMs, p95Ms, 1000.0/Math.max(0.01,avgMs));
         check("производительность Render.frame + tick: avg < 5ms ("+String.format(Locale.US,"%.3f",avgMs)+"ms)",avgMs<5.0);
+
+        // ===== 1.0+12: НОВЫЕ ТЕСТЫ #81-#96 (заказы #26-#44) =====
+        // 81. Исчерпывающая проверка регистрации нажатий на ВСЕХ 11 экранах (#27)
+        int[] allStates={Game.MENU,Game.SETTINGS,Game.HELP,Game.JOURNAL,Game.INTRO,Game.END,Game.PAUSE,Game.BACKPACK,Game.DIALOGUE,Game.NOTE,Game.EVENT};
+        int tapTotal=0, tapMissed=0;
+        for(int st:allStates){
+            Game gt=new Game(new Game.Meta(),700+st); gt.startRun(); gt.enterWagon(gt.wagon); gt.state=st;
+            gt.meta.tickets=40; gt.meta.keepsake[0]=true; gt.food=2; gt.med=2; gt.batteries=2;
+            if(st==Game.NOTE){ gt.noteTitle="Тест"; gt.noteBody="Проверка"; gt.noteAnim=1f; }
+            if(st==Game.EVENT) gt.currentEvent=Content.COMMON_EVENTS[0];
+            if(st==Game.DIALOGUE){ gt.cur().npcIdx[0]=0; gt.activeNpcComp=0; gt.dialogueText="Тест"; }
+            List<Render.Btn> btns=new ArrayList<>(Render.buttons(gt));
+            for(Render.Btn b:btns){
+                tapTotal++;
+                InputRouter ir=new InputRouter();
+                final String[] got={null};
+                // Проверяем центр + крайний угол с +18px допуском HIT_PAD!
+                float tx=b.x+b.w*0.5f, ty=b.y+b.h*0.5f;
+                ir.onPointerDown(gt,0,tx,ty,new InputRouter.ActionSink(){
+                    public void onButtonPress(String id, Render.Btn bb){ got[0]=id; }
+                    public void onRipple(float x, float y, int c){}
+                });
+                ir.onPointerUp(gt,0);
+                if(!b.id.equals(got[0])){ tapMissed++; System.out.println("  MISSED TAP state="+st+" btn="+b.id); }
+                tapTotal++;
+                final String[] gotEdge={null};
+                ir.onPointerDown(gt,1,b.x-18f,b.y+b.h*0.5f,new InputRouter.ActionSink(){
+                    public void onButtonPress(String id, Render.Btn bb){ gotEdge[0]=id; }
+                    public void onRipple(float x, float y, int c){}
+                });
+                ir.onPointerUp(gt,1);
+                if(gotEdge[0]==null){ tapMissed++; System.out.println("  MISSED EDGE TAP state="+st+" btn="+b.id); }
+            }
+            if(!noButtonOverlaps(gt,"state="+st)) tapMissed++;
+        }
+        check("регистрация нажатий (#27): "+tapTotal+" тапов по 11 экранам, пропущено="+tapMissed,tapMissed==0&&tapTotal>80);
+
+        // 82. Быстрые повторные тапы и буфер нажатий во время doorAnimT (#27)
+        Game gbuf=new Game(new Game.Meta(),720); gbuf.instantTransitions=false;
+        gbuf.startRun(); gbuf.enterWagon(gbuf.wagon); gbuf.state=Game.PLAY; gbuf.currentEvent=null;
+        gbuf.doorAnimT=0.25f; gbuf.doorAnimKind=0; gbuf.doorAnimTarget=0;
+        gbuf.handleButton("sec"); // во время анимации двери — НЕ должно потеряться!
+        boolean buffered="sec".equals(gbuf.queuedBtnId);
+        boolean beforeLit=gbuf.flashlight;
+        for(int i=0;i<15;i++) gbuf.tick(0.05f);
+        check("буфер нажатий (#27): тап во время анимации двери срабатывает сразу после",buffered && gbuf.queuedBtnId==null && gbuf.flashlight!=beforeLit);
+
+        // 83. Осмотр окна (#30) и отсутствие пустых действий в купе
+        Game gwin=new Game(new Game.Meta(),721); gwin.startRun(); gwin.enterWagon(gwin.wagon); gwin.state=Game.PLAY; gwin.currentEvent=null;
+        gwin.comp=1; gwin.cur().enemies.clear(); gwin.cur().loot.clear(); gwin.cur().npcIdx[1]=-1; gwin.cur().compActionDone[1]=true;
+        gwin.cur().teaDone[1]=true; gwin.px=560f;
+        boolean seesWin=gwin.mainActionLabel().contains("ОКНО");
+        gwin.action();
+        check("осмотр окна (#30): кнопка ОКНО видна и открывает свиток с описанием",seesWin && gwin.state==Game.NOTE && gwin.cur().windowChecked[1]);
+
+        // 84. Авто-подход к объекту с щедрого радиуса (#31)
+        Game gaw=new Game(new Game.Meta(),722); gaw.instantTransitions=false;
+        gaw.startRun(); gaw.enterWagon(gaw.wagon); gaw.state=Game.PLAY; gaw.currentEvent=null;
+        gaw.cur().enemies.clear(); gaw.cur().compLocked[0]=false; gaw.px=Game.DOOR_X[0]+110f; // 110px от двери!
+        boolean seesDoor=gaw.mainActionLabel().contains("К1");
+        gaw.action(); // начинает авто-подход!
+        check("щедрый радиус и авто-подход (#31): дверь берётся со 110px и герой сам идёт к ней",seesDoor && gaw.destX>0f);
+
+        // 85. Приоритет боя у двери (#33): дверь НЕ скрывает кнопку БИТЬ
+        Game gcp=new Game(new Game.Meta(),723); gcp.startRun(); gcp.enterWagon(gcp.wagon); gcp.state=Game.PLAY; gcp.currentEvent=null;
+        gcp.cur().enemies.clear(); gcp.comp=-1; gcp.px=Game.DOOR_X[0];
+        gcp.cur().enemies.add(new Game.Enemy(-1,gcp.px+320f,50,20,8));
+        boolean prio=gcp.combatActive() && gcp.mainActionLabel().contains("БИТЬ");
+        gcp.action(); // авто-подбег к врагу!
+        check("приоритет боя у двери (#33): кнопка БИТЬ видна и сразу идёт в атаку",prio && (gcp.pendingAttack||gcp.attackT>0));
+
+        // 86. Конечный запас дыхания (#34): истощение -> шумный вдох -> восстановление
+        Game gbr=new Game(new Game.Meta(),724); gbr.startRun(); gbr.enterWagon(gbr.wagon); gbr.state=Game.PLAY; gbr.currentEvent=null;
+        gbr.comp=1; gbr.hidden=true; gbr.hideBlend=1f; gbr.breathReserve=100f; gbr.noise=0f;
+        gbr.holdBreath();
+        boolean draining=gbr.holdingBreath && gbr.secButtonLabel().contains("НЕ ДЫШУ");
+        for(int i=0;i<130;i++) gbr.tick(0.05f);
+        boolean exhausted=gbr.breathExhaustT>0f && !gbr.holdingBreath && gbr.noise>1.5f && gbr.secButtonLabel().contains("ВДОХ!");
+        for(int i=0;i<90;i++) gbr.tick(0.05f);
+        check("конечный запас дыхания (#34): тратится -> срыв со звуком и шумом -> восполняется",
+            draining && exhausted && gbr.breathReserve>80f && gbr.breathExhaustT==0f);
+
+        // 87. Длинный коридор на 8 дверей + 6 визуальных тем (#38, #41)
+        Game g8d=new Game(new Game.Meta(),725); g8d.startRun();
+        Set<Integer> themes=new HashSet<>();
+        boolean prevDiff=true; int lastTh=-1;
+        for(int w=1;w<=20;w++){
+            Game.Wagon wg=g8d.genWagon(w);
+            themes.add(wg.theme);
+            if(lastTh==wg.theme) prevDiff=false;
+            lastTh=wg.theme;
+        }
+        check("8 дверей на вагон (#38) и все 6 тем без повтора подряд (#41)",
+            Game.DOOR_X.length==8 && g8d.genWagon(5).decor.length==8 && themes.size()==6 && prevDiff);
+
+        // 88. Камера скроллинга держит героя внутри экрана и показывает указатель выхода (#37)
+        g8d.enterWagon(10); g8d.state=Game.PLAY; g8d.currentEvent=null; g8d.px=1200f; g8d.displayPx=1200f; g8d.snapCamera();
+        float scrH=Render.wx(g8d,g8d.displayPx);
+        check("камера 8-дверного коридора держит героя по центру viewport",scrH>=560f && scrH<=720f && g8d.camX>0f);
+
+        // 89. Контрудар во время замаха врага (#44)
+        Game gct=new Game(new Game.Meta(),726); gct.startRun(); gct.enterWagon(gct.wagon); gct.state=Game.PLAY; gct.currentEvent=null;
+        gct.cur().enemies.clear(); gct.stamina=80f; gct.weapon="Нож"; gct.weaponDmg=20; gct.weaponDur=5;
+        Game.Enemy ce=new Game.Enemy(-1,gct.px+70f,100,20,8);
+        ce.animState=Game.E_WINDUP; ce.windup=0.35f; gct.cur().enemies.add(ce);
+        gct.attack();
+        check("контрудар КОНТР.! (#44): 1.9x урон ножом в замах и оглушение",ce.hp<65f && ce.staggerT>0.8f);
+
+        // 90. Хлопок дверью в бою (#44)
+        Game gds=new Game(new Game.Meta(),727); gds.startRun(); gds.enterWagon(gds.wagon); gds.state=Game.PLAY; gds.currentEvent=null;
+        gds.cur().enemies.clear(); gds.px=Game.DOOR_X[0];
+        Game.Enemy de=new Game.Enemy(-1,gds.px+90f,60,20,8); gds.cur().enemies.add(de);
+        boolean slamLbl=gds.secButtonLabel().contains("ХЛОПНУТЬ");
+        gds.slamDoorCombat();
+        check("хлопок дверью в бою (#44): оглушает врага и наносит урон",slamLbl && de.hp==48f && de.staggerT>=1.4f);
+
+        // 91. Уникальность врагов: щит Солдата, свет Жены, парирование Двойника (#44)
+        Game gsd=new Game(new Game.Meta(),728); gsd.startRun(); gsd.scenario=0; gsd.enterWagon(gsd.wagon); gsd.state=Game.PLAY; gsd.currentEvent=null;
+        gsd.cur().enemies.clear(); gsd.weapon="Труба"; gsd.weaponDmg=20; gsd.weaponDur=5;
+        Game.Enemy se=new Game.Enemy(-1,gsd.px+60f,100,20,8); se.guardT=2f; gsd.cur().enemies.add(se);
+        gsd.attack(); boolean guardHalved=se.hp>85f;
+        gsd.weapon="Топор"; gsd.weaponDmg=24; gsd.weaponDur=5; se.guardT=2f; float beforeAxe=se.hp;
+        gsd.attack(); boolean axeBroke=se.guardT==0f && (beforeAxe-se.hp)>=24f;
+        Game gdw=new Game(new Game.Meta(),729); gdw.startRun(); gdw.scenario=4; gdw.enterWagon(gdw.wagon); gdw.state=Game.PLAY; gdw.currentEvent=null;
+        gdw.cur().enemies.clear(); Game.Enemy dwe=new Game.Enemy(-1,gdw.px+60f,120,20,8); gdw.cur().enemies.add(dwe);
+        gdw.heroSpamCount=2; gdw.attack();
+        check("поведение врагов (#44): щит Солдата, пробитие топором и парирование Двойника",guardHalved && axeBroke && dwe.animState==Game.E_WINDUP);
+
+        // 92. Твари внутри вагона (#40): спящая на верхней полке
+        Game glk=new Game(new Game.Meta(),730); glk.startRun(); glk.enterWagon(glk.wagon); glk.state=Game.PLAY; glk.currentEvent=null;
+        glk.comp=2; glk.cur().enemies.clear();
+        Game.Enemy le=new Game.Enemy(2,250f,40,20,8); le.kind=1; le.sleeping=true; glk.cur().enemies.add(le);
+        glk.px=260f;
+        boolean seesLurker=glk.senseCue().contains("ХРИП") && glk.mainActionLabel().contains("ПРОВЕР");
+        glk.checkBunkLurker(0);
+        check("тварь на верхней полке (#40): выдаёт себя хрипом и получает удар при проверке",seesLurker && !le.sleeping && le.hp==26f);
+
+        // 93. Сюжетные NPC (#42): диалог, подсказка и обмен
+        Game gnp=new Game(new Game.Meta(),731); gnp.startRun(); gnp.enterWagon(gnp.wagon); gnp.state=Game.PLAY; gnp.currentEvent=null;
+        gnp.comp=0; gnp.cur().npcIdx[0]=0; gnp.food=2; gnp.batteries=2;
+        gnp.openDialogue(0); boolean dlgOpen=gnp.state==Game.DIALOGUE && !gnp.dialogueText.isEmpty();
+        gnp.dialogueAskHint(); boolean asked=gnp.dialogueAskedHint;
+        gnp.dialogueTrade(); boolean traded=gnp.cur().npcTraded[0];
+        gnp.handleButton("npc_leave");
+        check("сюжетный NPC (#42): диалог, подсказка, обмен и выход без штрафа",dlgOpen && asked && traded && gnp.state==Game.PLAY);
+
+        // 94. Ремонт электрощитка и стук в дверь (#39)
+        Game gfs=new Game(new Game.Meta(),732); gfs.startRun(); gfs.enterWagon(gfs.wagon); gfs.state=Game.PLAY; gfs.currentEvent=null;
+        gfs.cur().fuseBroken=true; gfs.cur().fuseFixed=false; gfs.cur().compLocked[3]=true; gfs.cur().knocked[3]=false;
+        gfs.knockDoor(3); gfs.repairFuse();
+        check("ремонт щитка и стук в дверь (#39): щиток чинит свет и отпускает замки",gfs.cur().fuseFixed && !gfs.cur().fuseBroken && !gfs.cur().compLocked[3]);
+
+        // 95. Все 4 новых SFX в SoundSynth без клиппинга
+        SoundSynth syn=new SoundSynth(); syn.muted=false; syn.inGame=true;
+        syn.play("counter"); syn.play("gasp"); syn.play("knock"); syn.play("fuse");
+        short[] pcm2=new short[SoundSynth.CHUNK]; int nz=0;
+        for(int i=0;i<12;i++){ syn.renderChunk(pcm2); for(short s:pcm2) if(s!=0) nz++; }
+        check("новые звуки counter/gasp/knock/fuse синтезируются чисто",nz>500);
+
+        // 96. Проверка чистого дерева меню (#43): MENU <= 4 кнопок, PAUSE == 5 кнопок
+        Game gmn=new Game(new Game.Meta(),733); gmn.hasActiveRun=true; gmn.state=Game.MENU; int mCnt=Render.buttons(gmn).size();
+        gmn.state=Game.PAUSE; int pCnt=Render.buttons(gmn).size();
+        gmn.state=Game.SETTINGS; int sCnt=Render.buttons(gmn).size();
+        check("чистое дерево меню (#43): MENU=4, PAUSE=5, SETTINGS=5",mCnt==4 && pCnt==5 && sCnt==5);
 
         System.out.println("\nИТОГО: "+passed+" пройдено, "+failed+" провалено");
         if(failed>0)System.exit(1);

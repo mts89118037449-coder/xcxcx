@@ -92,13 +92,14 @@ public class SelfAudit {
 
     public static Report run(Game source) {
         Report r = new Report();
-        int[] states = {Game.MENU, Game.HELP, Game.JOURNAL, Game.INTRO, Game.END, Game.PAUSE, Game.NOTE};
-        String[] sNames = {"MENU", "HELP", "JOURNAL", "INTRO", "END", "PAUSE", "NOTE"};
+        int[] states = {Game.MENU, Game.SETTINGS, Game.HELP, Game.JOURNAL, Game.INTRO, Game.END, Game.PAUSE, Game.BACKPACK, Game.DIALOGUE, Game.NOTE};
+        String[] sNames = {"MENU", "SETTINGS", "HELP", "JOURNAL", "INTRO", "END", "PAUSE", "BACKPACK", "DIALOGUE", "NOTE"};
         for (int i = 0; i < states.length; i++) {
             Game g = probeGame(100 + i);
             g.state = states[i];
             if (states[i] == Game.NOTE) { g.noteTitle = "Тест"; g.noteBody = "Проверка свитка."; g.noteAnim = 1f; }
             if (states[i] == Game.END) { g.endTitle = "ТЕСТ"; g.endText = "Конец."; }
+            if (states[i] == Game.DIALOGUE) { g.cur().npcIdx[0] = 0; g.activeNpcComp = 0; g.dialogueText = "Привет, путник."; }
             auditButtons(r, g, sNames[i], false);
         }
 
@@ -139,18 +140,35 @@ public class SelfAudit {
         }
         if (touchOk) r.ok("Приоритет касаний: кнопки не двигают героя");
 
-        // Двери и ключи: у каждого закрытого вагона есть ключ.
+        // Двери и ключи: у каждого закрытого вагона есть ключ в ОТКРЫТОМ купе (#38).
         boolean keyOk = true;
         Game gk = probeGame(444);
         for (int wNum = 1; wNum <= 20; wNum++) {
             Game.Wagon w = gk.genWagon(wNum);
             if (w.locked) {
                 boolean hasKey = false;
-                for (Game.Loot l : w.loot) if ("key".equals(l.kind)) hasKey = true;
-                if (!hasKey) { keyOk = false; r.fail("Вагон " + wNum + ": закрыт без ключа"); }
+                for (Game.Loot l : w.loot) {
+                    if ("key".equals(l.kind) && (l.comp < 0 || !w.compLocked[l.comp])) hasKey = true;
+                }
+                if (!hasKey) { keyOk = false; r.fail("Вагон " + wNum + ": закрыт без доступного ключа"); }
             }
         }
-        if (keyOk) r.ok("Проходимость: ключи есть во всех закрытых вагонах");
+        if (keyOk) r.ok("Проходимость: ключи в открытых купе (8 дверей)");
+
+        // Приоритет боя у двери (#33).
+        Game gc = probeGame(777);
+        gc.cur().enemies.clear();
+        gc.px = Game.DOOR_X[0]; gc.comp = -1;
+        gc.cur().enemies.add(new Game.Enemy(-1, gc.px + 260f, 40, 20, 8));
+        if (gc.combatActive() && gc.mainActionLabel().contains("БИТЬ")) r.ok("Бой у двери: атака главнее двери");
+        else r.fail("Бой у двери: дверь перебила атаку (" + gc.mainActionLabel() + ")");
+
+        // Конечный запас дыхания (#34).
+        Game gb = probeGame(888);
+        gb.comp = 1; gb.hidden = true; gb.hideBlend = 1f; gb.holdingBreath = true; gb.breathReserve = 100f;
+        for (int k = 0; k < 140; k++) gb.tick(0.05f);
+        if (gb.breathExhaustT > 0f && !gb.holdingBreath) r.ok("Дыхание: конечный запас и честный вдох");
+        else r.fail("Дыхание: бесконечный цикл!");
 
         // Плавный переход пряток 0 -> 1 без телепорта.
         Game gh = probeGame(555);
