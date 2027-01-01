@@ -1,11 +1,13 @@
 import com.danil.trainhorror.*;
 import java.awt.*;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.*;
 import javax.imageio.ImageIO;
 
-// Офскрин-рендер тех же команд, что рисует телефон: проверка экранов глазами.
+// Офскрин-рендер через Java AWT (для десктопного JDK).
+// На Android без libfontmanager.so используйте tools/RenderDump.java + tools/render_preview.py.
 public class RenderHarness {
     static Map<String,BufferedImage> imgs=new HashMap<>();
     static BufferedImage bmp(String name) throws Exception {
@@ -23,27 +25,34 @@ public class RenderHarness {
                 case DrawCmd.RECT: c.fillRect((int)d.x,(int)d.y,(int)d.w,(int)d.h); break;
                 case DrawCmd.ROUND_RECT: c.fillRoundRect((int)d.x,(int)d.y,(int)d.w,(int)d.h,(int)(d.radius*2),(int)(d.radius*2)); break;
                 case DrawCmd.ROUND_RECT_STROKE: {
-                    Stroke oldStroke = c.getStroke();
+                    Stroke old=c.getStroke();
                     c.setStroke(new BasicStroke(Math.max(1,d.size)));
                     c.drawRoundRect((int)d.x,(int)d.y,(int)d.w,(int)d.h,(int)(d.radius*2),(int)(d.radius*2));
-                    c.setStroke(oldStroke);
+                    c.setStroke(old);
                     break;
                 }
                 case DrawCmd.CIRCLE: c.fillOval((int)(d.x-d.w),(int)(d.y-d.h),(int)(d.w*2),(int)(d.h*2)); break;
-                case DrawCmd.POLY: { int n=d.pts.length/2; int[] xs=new int[n],ys=new int[n];
+                case DrawCmd.POLY: {
+                    int n=d.pts.length/2; int[] xs=new int[n],ys=new int[n];
                     for(int i=0;i<n;i++){xs[i]=(int)d.pts[i*2];ys[i]=(int)d.pts[i*2+1];}
-                    c.fillPolygon(xs,ys,n); break; }
-                case DrawCmd.IMAGE: { BufferedImage b=bmp(d.text);
+                    c.fillPolygon(xs,ys,n); break;
+                }
+                case DrawCmd.IMAGE: {
+                    BufferedImage b=bmp(d.text);
                     Composite old=c.getComposite();
-                    c.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,d.color/255f));
+                    AffineTransform at=c.getTransform();
+                    c.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER,Math.max(0f,Math.min(1f,d.color/255f))));
+                    if(Math.abs(d.rot)>0.01f) c.rotate(Math.toRadians(d.rot),d.pivotX,d.pivotY);
                     if(d.size==1) c.drawImage(b,(int)(d.x+d.w),(int)d.y,(int)-d.w,(int)d.h,null);
                     else c.drawImage(b,(int)d.x,(int)d.y,(int)d.w,(int)d.h,null);
-                    c.setComposite(old); break; }
+                    c.setTransform(at);
+                    c.setComposite(old); break;
+                }
                 case DrawCmd.LINE: c.setStroke(new BasicStroke(d.size)); c.drawLine((int)d.x,(int)d.y,(int)d.w,(int)d.h); break;
                 case DrawCmd.TEXT:
-                    c.setFont(new Font("SansSerif",d.bold?Font.BOLD:Font.PLAIN,d.size));
+                    c.setFont(new Font(d.serif?"Serif":"SansSerif",d.bold?Font.BOLD:Font.PLAIN,d.size));
                     int x=(int)d.x;
-                    if(d.center)x-=c.getFontMetrics().stringWidth(d.text)/2;
+                    if(d.center) x-=c.getFontMetrics().stringWidth(d.text)/2;
                     c.drawString(d.text,x,(int)d.y); break;
             }
         }
@@ -54,40 +63,20 @@ public class RenderHarness {
     }
     public static void main(String[] args) throws Exception {
         String dir=args.length>0?args[0]:"build/renders";
-        Game.Meta meta=new Game.Meta();
-        meta.tickets=23; meta.runs=4; meta.wins=1; meta.deaths=3;
+        Game.Meta meta=new Game.Meta(); meta.tickets=23; meta.runs=4; meta.wins=1; meta.deaths=3;
         meta.truth[0]=3; meta.truth[1]=2; meta.keepsake[1]=true; meta.chosenKeepsake=1;
         meta.verbs[0]=true; meta.verbs[3]=true; meta.lastDeathWagon=14;
         Game g=new Game(meta,7);
         shot(g,dir+"/01-menu.png");
-        g.state=Game.HELP; shot(g,dir+"/02-help.png");
-        g.state=Game.JOURNAL; shot(g,dir+"/03-journal.png");
+        g.setState(Game.HELP); shot(g,dir+"/02-help.png");
+        g.setState(Game.JOURNAL); shot(g,dir+"/03-journal.png");
         g.startRun(); g.scenario=2;
         shot(g,dir+"/04-intro.png");
-        g.state=Game.PLAY; g.enterWagon(g.wagon); g.bannerT=0; g.msgT=0; g.transitionT=0;
-        g.px=Game.DOOR_X[1]; g.displayPx=Game.DOOR_X[1]; // герой у двери купе 2
+        g.setState(Game.PLAY); g.enterWagon(g.wagon); g.currentEvent=null; g.bannerT=0; g.msgT=0; g.transitionT=0;
+        g.px=Game.DOOR_X[1]; g.displayPx=Game.DOOR_X[1];
         shot(g,dir+"/05-corridor.png");
-        g.cur().enemies.add(new Game.Enemy(-1,g.px+260,50,0,10));
-        g.mWagon=g.wagon; g.mLoc=-1; g.mX=g.px+430; g.bannerT=0; g.msgT=0;
-        Game.Enemy foe=g.cur().enemies.get(g.cur().enemies.size()-1);
-        foe.flashT=0.25f; foe.staggerT=0.3f; g.attackT=0.2f; g.facing=1;
-        g.floatText(foe.x,235,"-18",0xFFFFD94D);
-        shot(g,dir+"/06-combat.png");
-        g.attackT=0; g.comp=1; g.px=500; g.displayPx=500; g.hidden=false;
-        g.mWagon=g.wagon+3; g.cur().loot.add(new Game.Loot(1,430,"key"));
-        shot(g,dir+"/07-compartment.png");
-        g.hidden=true; g.mWagon=g.wagon; g.mLoc=1; g.mX=640;
-        shot(g,dir+"/08-hide.png");
-        g.hidden=false; g.flashlight=false; g.battery=0; g.mWagon=g.wagon+3;
-        shot(g,dir+"/09-dark.png");
-        g.flashlight=true; g.battery=70; g.triggerEvent(); g.eventT=0;
-        shot(g,dir+"/10-event.png");
-        g.state=Game.PLAY; g.comp=-1; g.wagon=1; g.locomotive(); g.eventT=0;
-        shot(g,dir+"/11-locomotive.png");
-        g.chooseEvent(0);
-        shot(g,dir+"/12-end-win.png");
-        Game g2=new Game(new Game.Meta(),3); g2.startRun(); g2.state=Game.PLAY;
-        g2.die("Контролёр нашёл тебя в купе.");
-        shot(g2,dir+"/13-end-death.png");
+        g.setState(Game.PAUSE); shot(g,dir+"/16-pause.png");
+        g.setState(Game.PLAY); g.openNote("Записка","«Раненых не бросать». Приказ подчёркнут трижды."); g.noteAnim=1f;
+        shot(g,dir+"/17-note-scroll.png");
     }
 }
