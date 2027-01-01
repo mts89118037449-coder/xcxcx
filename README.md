@@ -1,20 +1,30 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# «Зона» — тюремная RPG для Telegram Mini App
 
-# Run and deploy your AI Studio app
+## За что отвечает эта ветка
 
-This contains everything you need to run your app locally.
+Ветка `claude/tyuryaga-telegram-port-jignpo` репозитория `xcxcx`.
 
-View your app in AI Studio: https://ai.studio/apps/2b2f3c05-fa1f-4420-8d1d-c842ede783c9
+Проект — в папке [`zona/`](zona/). Подробно: [`zona/README.md`](zona/README.md).
 
-## Run Locally
+Коротко: браузерная RPG в жанре тюремных игр из ВК, сделанная как Telegram Mini App, весь контент свой. Внутри `src/`, `server/`, `shared/`, `tests/`, Vite + TypeScript.
 
-**Prerequisites:**  Node.js
+Секреты только в `.env` по образцу `.env.example`, в репозиторий не коммитить.
 
+## Карта репозитория xcxcx
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+| Ветка | Проект |
+|---|---|
+| `main` | Веб-приложение AI Studio в корне (`src/`, Vite + React). Не Android-проекты ниже. |
+| `antigravity` | **SoundAura**, актуальная разработка в Antigravity, код в `android-app/`, журнал `ANTIGRAVITY.md`. |
+| `work/soundaura-14` | SoundAura 14, базовая рабочая ветка до передачи Antigravity. |
+| `quest-horror` | Домашний хоррор-квест, код в `quest-horror/`. |
+| `train-horror` | Игра «Вагон 0», код в `train-horror/`. |
+| `feature/stroyka-android` | «Стройка 3D», визуализация строительства, код в `stroyka/`. |
+| `claude/tyuryaga-telegram-port-jignpo` | «Зона», тюремная RPG для Telegram Mini App, код в `zona/`. |
+| `build/*`, `feature/*`, `fix/*`, `perf/*`, `ui/*`, `speed/*`, `ccr-*` | Служебные ветки отдельных задач и сборок SoundAura. Отдельный проект не заводят, результат вливается в SoundAura. |
+
+## Общие правила
+
+- Чужие проектные ветки не трогать: у каждого проекта своя ветка и своя папка.
+- Секреты, ключи подписи и токены в репозиторий не коммитить.
+- Корень репозитория — наследие AI Studio (`src/`, `package.json`), Android-проекты живут в своих папках.
