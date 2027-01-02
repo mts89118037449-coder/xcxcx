@@ -3,14 +3,15 @@
 //!   explore D-minor pad + 8-note motif, calm harmony, escalating approach tritone/sub dread,
 //!   and combat ostinato).
 //! - Authentic `tuk-chuk-chuk-chuk` rail cadence (`0.00 / 0.13 / 0.44 / 0.57` in 1.48s cycle).
-//! - 64 distinct procedural SFX (including screamers, VATS, flashlight draw/holster, breath,
-//!   page turn, typewriter tick, light entity, suicide bell, rest sigh) mixed through `tanh`.
+//! - 88 distinct procedural SFX (including per-enemy voices, dog, radio, mirror, lockpick,
+//!   chalk, suitcase, coupling wind/brake, living locomotive, shadow, true-name shatter) with
+//!   subtle pitch micro-variation, mixed through `tanh`.
 
 use std::f32::consts::TAU;
 
 pub const SAMPLE_RATE: u32 = 22_050;
 
-pub const ALL_SFX: [&str; 64] = [
+pub const ALL_SFX: [&str; 88] = [
     "step", "step_metal", "step_water", "step_snow", "door", "door_open", "door_locked",
     "door_slam", "door_slam_heavy", "lock", "barricade", "pickup", "eat", "med", "battery",
     "flash", "flash_draw", "flash_holster", "flash_blind", "ui", "ui_soft", "no", "scroll",
@@ -21,6 +22,11 @@ pub const ALL_SFX: [&str; 64] = [
     "light_entity", "suicide_bell", "screamer_stinger", "screamer_whisper", "scream_man",
     "scream_bride", "scream_girl", "scream_conductor", "scream_burnt_man",
     "scream_doll_musicbox", "static_burst", "howl_wolf",
+    "voice_stalker", "voice_tank", "voice_swarm", "voice_mimic", "voice_thrower", "voice_boss",
+    "dog_bark", "dog_growl", "dog_whine", "radio_static", "radio_chime", "mirror_chime",
+    "lockpick_click", "key_snap", "chalk_scrape", "suitcase_tick", "suitcase_breath",
+    "coupling_wind", "uncouple_clang", "brake_screech", "loco_breath", "loco_furnace",
+    "loco_bargain", "truename_shatter",
 ];
 
 struct Voice {
@@ -54,6 +60,9 @@ pub struct SoundSynth {
     pub screamer_active: bool,
     pub silence_anomaly: bool,
     pub warn_hush: bool,
+    pub theme_amb: u8,
+    pub in_coupling: bool,
+    pub in_locomotive: bool,
     // Smoothed crossfade weights
     w_explore: f32,
     w_calm: f32,
@@ -100,6 +109,9 @@ impl SoundSynth {
             screamer_active: false,
             silence_anomaly: false,
             warn_hush: false,
+            theme_amb: 0,
+            in_coupling: false,
+            in_locomotive: false,
             w_explore: 1.0,
             w_calm: 0.0,
             w_approach: 0.0,
@@ -198,18 +210,44 @@ impl SoundSynth {
             "scream_doll_musicbox" => (0.85, 0.44, 1046.0),
             "static_burst" => (0.42, 0.48, 2200.0),
             "howl_wolf" => (1.10, 0.40, 390.0),
+            "voice_stalker" => (0.48, 0.36, 132.0),
+            "voice_tank" => (0.62, 0.48, 74.0),
+            "voice_swarm" => (0.40, 0.34, 620.0),
+            "voice_mimic" => (0.56, 0.38, 286.0),
+            "voice_thrower" => (0.34, 0.36, 390.0),
+            "voice_boss" => (0.92, 0.56, 62.0),
+            "dog_bark" => (0.24, 0.38, 340.0),
+            "dog_growl" => (0.52, 0.34, 92.0),
+            "dog_whine" => (0.45, 0.24, 690.0),
+            "radio_static" => (0.55, 0.26, 1800.0),
+            "radio_chime" => (0.58, 0.28, 523.25),
+            "mirror_chime" => (0.62, 0.30, 880.0),
+            "lockpick_click" => (0.09, 0.30, 1240.0),
+            "key_snap" => (0.22, 0.44, 980.0),
+            "chalk_scrape" => (0.24, 0.22, 1650.0),
+            "suitcase_tick" => (0.08, 0.28, 1120.0),
+            "suitcase_breath" => (0.58, 0.28, 180.0),
+            "coupling_wind" => (0.85, 0.34, 240.0),
+            "uncouple_clang" => (0.72, 0.62, 148.0),
+            "brake_screech" => (0.95, 0.52, 1480.0),
+            "loco_breath" => (0.88, 0.44, 64.0),
+            "loco_furnace" => (0.66, 0.48, 112.0),
+            "loco_bargain" => (0.78, 0.36, 220.0),
+            "truename_shatter" => (0.75, 0.56, 784.0),
             _ => (0.14, 0.22, 320.0),
         };
         let len = (dur_s * SAMPLE_RATE as f32) as usize;
         if self.voices.len() >= 20 {
             self.voices.remove(0);
         }
+        // Subtle +-5% deterministic pitch variation so repeated footsteps/hits feel alive
+        let pitch_j = 0.95 + ((self.rand() * 0.5 + 0.5) * 0.10);
         self.voices.push(Voice {
             kind: sfx,
             pos: 0,
             len: len.max(64),
             gain,
-            freq,
+            freq: freq * pitch_j,
             seed: self.noise_state.wrapping_add(17),
         });
     }
@@ -305,7 +343,26 @@ impl SoundSynth {
             if self.screamer_active {
                 music *= 0.25;
             }
-            music *= self.music_vol * 0.44 * duck;
+            // Per-theme ambient music flavor (Silence Wagon drops to near-zero sub-whisper; Chapel softens; Locomotive breathes)
+            let theme_mul = if self.silence_anomaly {
+                0.08
+            } else if self.in_coupling {
+                0.45
+            } else if self.in_locomotive {
+                1.18
+            } else if self.theme_amb == 10 {
+                0.78
+            } else {
+                1.0
+            };
+            let overtone = match self.theme_amb {
+                1 | 13 => (self.phase_f * TAU * 3.0).sin() * 0.06,          // icy crystalline
+                10 => (self.phase_d * TAU * 3.0).sin() * 0.12,              // chapel organ fifth
+                19 => (self.phase_sub * TAU * 1.5).sin() * 0.16,            // boiler rumble
+                23 => (self.phase_motif * TAU * 0.5).sin() * 0.14,          // dream warble
+                _ => 0.0,
+            };
+            music = (music + overtone * self.w_explore) * self.music_vol * 0.44 * duck * theme_mul;
 
             // --- Authentic rail clack: tuk-chuk-chuk-chuk (0.00 / 0.13 / 0.44 / 0.57 in 1.48s) ---
             let mut train = 0.0f32;
@@ -321,15 +378,17 @@ impl SoundSynth {
                     }
                 }
                 self.lp_rail += 0.14 * (n - self.lp_rail);
-                let rumble = self.lp_rail * (0.14 + 0.06 * self.night_depth);
-                let wind_gain = if self.weather == 2 {
+                let rumble = self.lp_rail * (0.14 + 0.06 * self.night_depth + if self.in_locomotive { 0.16 } else { 0.0 });
+                let wind_gain = if self.in_coupling {
+                    0.38
+                } else if self.weather == 2 {
                     0.11
                 } else if self.weather == 1 {
                     0.09
                 } else {
                     0.06
                 };
-                self.lp_wind += (if self.weather == 1 { 0.22 } else { 0.06 }) * (n - self.lp_wind);
+                self.lp_wind += (if self.weather == 1 || self.in_coupling { 0.24 } else { 0.06 }) * (n - self.lp_wind);
                 let hush = if self.warn_hush { 0.32 } else { 1.0 };
                 let comp_muffle = if self.in_comp { 0.72 } else { 1.0 };
                 train = (clack * 0.22 + rumble + self.lp_wind * wind_gain)
@@ -372,6 +431,21 @@ impl SoundSynth {
                         }
                         "screamer_whisper" | "gasp" | "breath_panic" | "static_burst" => vn * (0.4 + 0.6 * (vt * 22.0).sin().abs()) * env,
                         "light_entity" => ((vt * TAU * (v.freq - prog * 540.0)).sin() * 0.5 + vn * 0.35) * env,
+                        "dog_bark" => ((vt * TAU * (v.freq - prog * 140.0)).sin() * 0.7 + vn * 0.35) * (-vt * 14.0).exp(),
+                        "dog_growl" | "voice_tank" | "voice_boss" | "loco_breath" | "loco_furnace" => {
+                            let modf = v.freq * (1.0 + 0.12 * (vt * 28.0).sin());
+                            ((vt * TAU * modf).sin() * 0.65 + (vt * TAU * modf * 0.5).sin() * 0.35 + vn * 0.28) * env
+                        }
+                        "brake_screech" => ((vt * TAU * (v.freq + 140.0 * (vt * 9.0).sin())).sin() * 0.55 + vn * 0.45) * env,
+                        "uncouple_clang" | "truename_shatter" | "mirror_chime" | "radio_chime" => {
+                            ((vt * TAU * v.freq).sin() * 0.5 + (vt * TAU * v.freq * 2.41).sin() * 0.3 + vn * 0.2) * (-vt * 4.2).exp()
+                        }
+                        "radio_static" | "coupling_wind" | "chalk_scrape" | "suitcase_breath" => {
+                            vn * (0.45 + 0.55 * (vt * 14.0).sin().abs()) * env
+                        }
+                        "lockpick_click" | "key_snap" | "suitcase_tick" => {
+                            ((vt * TAU * v.freq).sin() * 0.6 + vn * 0.4) * (-vt * 52.0).exp()
+                        }
                         _ => (vt * TAU * (v.freq * (1.0 - prog * 0.18))).sin() * env * (1.0 - (-vt * 80.0).exp()),
                     };
                     v_sum += sample * v.gain;

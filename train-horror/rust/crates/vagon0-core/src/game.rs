@@ -28,11 +28,22 @@ pub const CUBBY_CORR_X: f32 = 1530.0;
 pub const LUGGAGE_CORR_X: f32 = 1870.0;
 pub const FUSE_X: f32 = 2210.0;
 pub const SHORTCUT_X: f32 = 2550.0;
+pub const RADIO_CORR_X: f32 = 2890.0;
 pub const EXIT_X: f32 = 880.0;
 pub const MIN_PX: f32 = 75.0;
 pub const MAX_PX: f32 = 925.0;
 pub const MIN_CORR_PX: f32 = 100.0;
 pub const MAX_CORR_PX: f32 = 3100.0;
+
+pub const ROLE_STALKER: u8 = 0;
+pub const ROLE_AMBUSHER: u8 = 1;
+pub const ROLE_BLOCKER: u8 = 2;
+pub const ROLE_THROWER: u8 = 3;
+pub const ROLE_SWARM: u8 = 4;
+pub const ROLE_TANK: u8 = 5;
+pub const ROLE_LIGHT: u8 = 6;
+pub const ROLE_MIMIC: u8 = 7;
+pub const ROLE_BOSS: u8 = 8;
 
 pub const M_COOLDOWN: u8 = 0;
 pub const M_WARNING: u8 = 1;
@@ -80,6 +91,7 @@ pub enum State {
     Combat = 12,
     Suicide = 13,
     Photo = 14,
+    Locomotive = 15,
 }
 
 impl State {
@@ -99,9 +111,37 @@ impl State {
             12 => Self::Combat,
             13 => Self::Suicide,
             14 => Self::Photo,
+            15 => Self::Locomotive,
             _ => Self::Menu,
         }
     }
+}
+
+#[derive(Clone, Debug)]
+pub struct KeyItem {
+    pub name: String,
+    pub tooth: u8,
+    pub bent: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct MutatedEnemy {
+    pub role: u8,
+    pub scar_level: u8,
+    pub missing_limb: bool,
+    pub carrying_item: String,
+    pub true_name_idx: i32,
+    pub spawn_wagon: i32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Companion {
+    pub npc_idx: usize,
+    pub sprite_idx: usize,
+    pub name: String,
+    pub hp: f32,
+    pub alive: bool,
+    pub origin_wagon: i32,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -173,6 +213,7 @@ pub struct Meta {
     pub controller_memory: i32,
     pub learned_hints: Vec<String>,
     pub stamps: [bool; 6],
+    pub ng_plus_runs: i32,
 }
 
 impl Default for Meta {
@@ -206,6 +247,7 @@ impl Default for Meta {
             controller_memory: 0,
             learned_hints: Vec::new(),
             stamps: [false; 6],
+            ng_plus_runs: 0,
         }
     }
 }
@@ -279,6 +321,7 @@ impl Meta {
             if b { st_mask |= 1 << i; }
         }
         p.push(st_mask.to_string());
+        p.push(self.ng_plus_runs.to_string());
         p.join(",")
     }
 
@@ -340,6 +383,9 @@ impl Meta {
             let mask = next_i32(&mut i, 0) as u32;
             for k in 0..6 { m.stamps[k] = (mask & (1 << k)) != 0; }
         }
+        if i < p.len() {
+            m.ng_plus_runs = next_i32(&mut i, 0).max(0);
+        }
         m
     }
 }
@@ -377,6 +423,16 @@ pub struct Enemy {
     pub bleed_t: f32,
     pub last_hit_part: i32,
     pub same_part_hits: i32,
+    pub role: u8,
+    pub true_name_idx: i32,
+    pub true_name_used: bool,
+    pub scar_level: u8,
+    pub missing_limb: bool,
+    pub carrying_item: String,
+    pub risen: bool,
+    pub boss_mod_idx: i32,
+    pub mimic_revealed: bool,
+    pub attack_variant: u8,
 }
 
 impl Enemy {
@@ -413,6 +469,16 @@ impl Enemy {
             bleed_t: 0.0,
             last_hit_part: -1,
             same_part_hits: 0,
+            role: ROLE_STALKER,
+            true_name_idx: -1,
+            true_name_used: false,
+            scar_level: 0,
+            missing_limb: false,
+            carrying_item: String::new(),
+            risen: false,
+            boss_mod_idx: -1,
+            mimic_revealed: false,
+            attack_variant: 0,
         }
     }
 
@@ -501,6 +567,20 @@ pub struct Wagon {
     pub corr_kettle_done: bool,
     pub corr_cubby_done: bool,
     pub corr_luggage_done: bool,
+    pub inner_weather: u8,
+    pub lock_tooth: u8,
+    pub comp_lock_tooth: [u8; COMPS],
+    pub chalk_forged: [bool; COMPS],
+    pub tea_state: [u8; COMPS],
+    pub has_photo: [bool; COMPS],
+    pub photo_views: [u8; COMPS],
+    pub luggage_kind: u8,
+    pub mirror_read: bool,
+    pub mirror_lying: bool,
+    pub radio_heard: bool,
+    pub coal_taken: bool,
+    pub window_stage: [u8; COMPS],
+    pub arc_beat_done: [bool; COMPS],
 }
 
 impl Wagon {
@@ -552,6 +632,20 @@ impl Wagon {
             corr_kettle_done: false,
             corr_cubby_done: false,
             corr_luggage_done: false,
+            inner_weather: 0,
+            lock_tooth: 0,
+            comp_lock_tooth: [0; COMPS],
+            chalk_forged: [false; COMPS],
+            tea_state: [0; COMPS],
+            has_photo: [false; COMPS],
+            photo_views: [0; COMPS],
+            luggage_kind: 0,
+            mirror_read: false,
+            mirror_lying: false,
+            radio_heard: false,
+            coal_taken: false,
+            window_stage: [0; COMPS],
+            arc_beat_done: [false; COMPS],
         }
     }
 
@@ -590,6 +684,12 @@ pub enum TargetKind {
     CorrCubby,
     CorrLuggage,
     Rest,
+    Mirror,
+    Radio,
+    Dog,
+    Photo,
+    CouplingCross,
+    BoilerCoal,
 }
 
 #[derive(Clone, Debug)]
@@ -941,6 +1041,54 @@ pub struct Game {
     pub combats_fled: i32,
     pub film_dark_sec: f32,
     pub film_developed: bool,
+
+    // V1-V20 systems & expanded variety (1.0+16)
+    pub mutated_returnees: Vec<MutatedEnemy>,
+    pub known_true_names: HashSet<usize>,
+    pub companion: Option<Companion>,
+    pub companions_saved: i32,
+    pub companions_lost: i32,
+    pub dog_active: bool,
+    pub dog_fed: bool,
+    pub dog_lost: bool,
+    pub dog_x: f32,
+    pub dog_warn_t: f32,
+    pub dog_met_once: bool,
+    pub ticket_holes: u8,
+    pub ticket_torn: bool,
+    pub ticket_forged: bool,
+    pub coal: i32,
+    pub chalk_uses: i32,
+    pub key_ring: Vec<KeyItem>,
+    pub mirror_lie_known: bool,
+    pub photos_compared: i32,
+    pub radio_listened: i32,
+    pub luggage_opened: i32,
+    pub sleep_debt: f32,
+    pub microsleep_t: f32,
+    pub dream_wagon_done: bool,
+    pub loco_hp: f32,
+    pub loco_favor: i32,
+    pub loco_turn: i32,
+    pub loco_log: String,
+    pub ng_plus: bool,
+    pub coupling: bool,
+    pub coupling_next_wagon: i32,
+    pub coupling_back_wagon: i32,
+    pub gust_t: f32,
+    pub gust_active: bool,
+    pub uncoupled_wagons: i32,
+    pub emergency_brakes: i32,
+    pub silence_wagon_placed: bool,
+    pub noise_rings: Vec<(f32, f32, f32, f32)>,
+    pub shadow_active: bool,
+    pub shadow_x: f32,
+    pub shadow_duel_done: bool,
+    pub npc_arc_idx: usize,
+    pub boss_mod_idx: usize,
+    pub c_enemy_pressure: f32,
+    pub c_passive_streak: i32,
+    pub last_weapon_anim: u8,
 }
 
 impl Game {
@@ -1209,6 +1357,121 @@ impl Game {
             combats_fled: 0,
             film_dark_sec: 0.0,
             film_developed: false,
+            mutated_returnees: Vec::new(),
+            known_true_names: HashSet::new(),
+            companion: None,
+            companions_saved: 0,
+            companions_lost: 0,
+            dog_active: false,
+            dog_fed: false,
+            dog_lost: false,
+            dog_x: 420.0,
+            dog_warn_t: 0.0,
+            dog_met_once: false,
+            ticket_holes: 0,
+            ticket_torn: false,
+            ticket_forged: false,
+            coal: 0,
+            chalk_uses: 3,
+            key_ring: Vec::new(),
+            mirror_lie_known: false,
+            photos_compared: 0,
+            radio_listened: 0,
+            luggage_opened: 0,
+            sleep_debt: 0.0,
+            microsleep_t: 0.0,
+            dream_wagon_done: false,
+            loco_hp: 120.0,
+            loco_favor: 0,
+            loco_turn: 0,
+            loco_log: String::new(),
+            ng_plus: false,
+            coupling: false,
+            coupling_next_wagon: 0,
+            coupling_back_wagon: 0,
+            gust_t: 0.0,
+            gust_active: false,
+            uncoupled_wagons: 0,
+            emergency_brakes: 0,
+            silence_wagon_placed: false,
+            noise_rings: Vec::new(),
+            shadow_active: false,
+            shadow_x: 680.0,
+            shadow_duel_done: false,
+            npc_arc_idx: 0,
+            boss_mod_idx: 0,
+            c_enemy_pressure: 0.0,
+            c_passive_streak: 0,
+            last_weapon_anim: 0,
+        }
+    }
+
+    pub fn theme_def(&self) -> &'static content::ThemeDef {
+        let th = self.cur().map(|w| w.theme).unwrap_or(0);
+        &content::THEME_DEFS[th.min(content::THEME_DEFS.len() - 1)]
+    }
+
+    pub fn is_silence_wagon(&self) -> bool {
+        self.cur().map(|w| w.theme == 22).unwrap_or(false)
+    }
+
+    pub fn add_key(&mut self, tooth: u8, name: impl Into<String>) {
+        self.key_ring.push(KeyItem { name: name.into(), tooth: tooth % 4, bent: false });
+        self.keys = self.key_ring.len() as i32;
+    }
+
+    pub fn sync_keys(&mut self) {
+        self.keys = self.key_ring.len() as i32;
+    }
+
+    /// Consumes a key for a locked door tooth. Returns Ok(()) on unlock, Err(true) if a wrong key bent/broke, Err(false) if no keys.
+    pub fn try_use_key(&mut self, door_tooth: u8) -> Result<(), bool> {
+        if let Some(pos) = self.key_ring.iter().position(|k| k.tooth == door_tooth && !k.bent) {
+            self.key_ring.remove(pos);
+            self.sync_keys();
+            return Ok(());
+        }
+        if !self.key_ring.is_empty() {
+            if self.rng.next_f32() < 0.65 {
+                self.key_ring.remove(0);
+                self.sync_keys();
+                return Ok(());
+            } else {
+                let broke = self.key_ring[0].bent;
+                if broke {
+                    self.key_ring.remove(0);
+                } else {
+                    self.key_ring[0].bent = true;
+                }
+                self.sync_keys();
+                return Err(true);
+            }
+        }
+        if self.keys > 0 {
+            self.keys -= 1;
+            return Ok(());
+        }
+        Err(false)
+    }
+
+    pub fn learn_true_name(&mut self, idx: usize) {
+        let i = idx % content::TRUE_NAMES.len();
+        if self.known_true_names.insert(i) {
+            let nm = content::TRUE_NAMES[i];
+            self.float_text(self.px, 240.0, format!("ИМЯ: {}", nm), 0xFFFFD166);
+            self.msg(format!("Ты узнал истинное имя: «{}» (уязвимость в бою!).", nm));
+            self.meta.add_learned_hint(&format!("Имя «{}» ослабляет врага в бою.", nm));
+        }
+    }
+
+    pub fn emit_noise(&mut self, wx: f32, wy: f32, amt: f32) {
+        let mult = if self.is_silence_wagon() { 2.0 } else { 1.0 };
+        self.noise = (self.noise + amt * mult).clamp(0.0, 4.0);
+        if self.is_silence_wagon() || amt >= 0.8 {
+            self.noise_rings.push((wx, wy, 0.0, 0.95));
+            if self.noise_rings.len() > 14 {
+                self.noise_rings.remove(0);
+            }
         }
     }
 
@@ -1427,6 +1690,12 @@ impl Game {
         } else {
             synth.silence_anomaly = false;
         }
+        synth.theme_amb = self.cur().map(|w| w.theme as u8).unwrap_or(0);
+        synth.in_coupling = self.coupling;
+        synth.in_locomotive = self.state == State::Locomotive;
+        if self.is_silence_wagon() && self.state == State::Play {
+            synth.silence_anomaly = true;
+        }
         if self.state == State::Suicide {
             app = 1.0;
         }
@@ -1468,7 +1737,17 @@ impl Game {
         if self.meta.controller_memory == 1 {
             c += 0.08;
         }
+        if self.ticket_forged {
+            c -= 0.10;
+        }
+        if self.cur().map(|w| w.theme == 21).unwrap_or(false) {
+            c += 0.08; // V1 platzkart tight hiding penalty
+        }
         c += (self.meta.upgrades[1] as f32) * -0.05;
+        // Breathing QTE sweet spot (25..80% reserve) gives cleanest stealth
+        if self.holding_breath && self.breath_reserve >= 25.0 && self.breath_reserve <= 80.0 {
+            c -= 0.08;
+        }
         c.clamp(0.05, 0.96)
     }
 
@@ -1586,6 +1865,49 @@ impl Game {
         self.combats_fled = 0;
         self.film_dark_sec = 0.0;
         self.film_developed = false;
+        self.mutated_returnees.clear();
+        self.known_true_names.clear();
+        self.companion = None;
+        self.companions_saved = 0;
+        self.companions_lost = 0;
+        self.dog_active = false;
+        self.dog_fed = false;
+        self.dog_lost = false;
+        self.dog_x = 420.0;
+        self.dog_warn_t = 0.0;
+        self.dog_met_once = false;
+        self.ticket_holes = 0;
+        self.ticket_torn = false;
+        self.ticket_forged = false;
+        self.coal = 0;
+        self.chalk_uses = 3;
+        self.key_ring.clear();
+        self.mirror_lie_known = false;
+        self.photos_compared = 0;
+        self.radio_listened = 0;
+        self.luggage_opened = 0;
+        self.sleep_debt = 0.0;
+        self.microsleep_t = 0.0;
+        self.dream_wagon_done = false;
+        self.loco_hp = 120.0;
+        self.loco_favor = 0;
+        self.loco_turn = 0;
+        self.loco_log.clear();
+        self.ng_plus = self.meta.wins > 0;
+        self.coupling = false;
+        self.gust_t = 0.0;
+        self.gust_active = false;
+        self.uncoupled_wagons = 0;
+        self.emergency_brakes = 0;
+        self.silence_wagon_placed = false;
+        self.noise_rings.clear();
+        self.shadow_active = false;
+        self.shadow_x = 680.0;
+        self.shadow_duel_done = false;
+        self.npc_arc_idx = 0;
+        self.boss_mod_idx = self.rng.next_usize(content::BOSS_MODIFIERS.len());
+        self.c_enemy_pressure = 0.0;
+        self.c_passive_streak = 0;
         self.c_enemy_idx = None;
         self.c_phase = 0;
         self.has_active_run = true;
@@ -1608,15 +1930,64 @@ impl Game {
         w.wagon_type = wt;
         self.last_wagon_type = wt as i32;
 
-        let mut th = self.rng.next_usize(content::CARRIAGE_THEMES.len());
-        if th as i32 == self.last_wagon_theme {
-            th = (th + 1) % content::CARRIAGE_THEMES.len();
-        }
+        // Pick among 22 normal themes; force Silence Wagon (22, V19) once in W7..14 and Dream Wagon (23, V16) when sleep_debt >= 55
+        let mut th = if num != self.start_wagon && !self.dream_wagon_done && self.sleep_debt >= 55.0 && num <= self.start_wagon - 3 {
+            self.dream_wagon_done = true;
+            23
+        } else if !self.silence_wagon_placed && num != self.start_wagon && (7..=14).contains(&num) && (num == 8 || self.rng.next_f32() < 0.35) {
+            self.silence_wagon_placed = true;
+            22
+        } else {
+            let mut t = self.rng.next_usize(22);
+            if t as i32 == self.last_wagon_theme {
+                t = (t + 1) % 22;
+            }
+            t
+        };
+        if th == 23 && self.last_wagon_theme == 23 { th = 0; }
         w.theme = th;
         self.last_wagon_theme = th as i32;
         w.layout = ((num.unsigned_abs() as usize + th) % 4) as u8;
         w.mood = self.rng.next_usize(content::WAGON_MOODS.len());
         w.light = self.rng.next_usize(content::WAGON_LIGHT.len());
+        w.lock_tooth = self.rng.next_i32(4) as u8;
+        for c in 0..COMPS {
+            w.comp_lock_tooth[c] = ((num.unsigned_abs() as usize + c) % 4) as u8;
+            w.window_stage[c] = (self.rng.next_i32(3)) as u8;
+            w.has_photo[c] = self.rng.next_f32() < 0.22;
+            w.tea_state[c] = match th {
+                3 | 13 | 17 => if self.rng.next_f32() < 0.35 { 2 } else if self.rng.next_f32() < 0.45 { 3 } else { 0 }, // V15 drugged tea risk in dining/morgue/lab
+                _ => if self.rng.next_f32() < 0.30 { 1 } else if self.rng.next_f32() < 0.45 { 3 } else { 0 },
+            };
+        }
+        // V9 interior weather derived from theme & outer weather
+        w.inner_weather = match th {
+            1 => 2, // creeping frost
+            2 => 1, // leaking rain
+            5 | 19 => 3, // heat shimmer
+            16 => 5, // steam fog
+            23 => 4, // dream snow drift
+            _ => if self.weather == W_RAIN && self.rng.next_f32() < 0.45 { 1 }
+                 else if self.weather == W_SNOW && self.rng.next_f32() < 0.40 { 4 }
+                 else { 0 },
+        };
+        // V11 mirror: honest everywhere except named "Кривое зеркало 4-го вагона" or circus!
+        w.mirror_lying = num == 4 || th == 8;
+        // V14 luggage kind: 0 normal, 1 breathing, 2 ticking, 3 npc-claimed
+        w.luggage_kind = match self.rng.next_i32(10) {
+            0..=4 => 0,
+            5 | 6 => 1,
+            7 | 8 => 2,
+            _ => 3,
+        };
+        // V5 rare dog passenger encounter (~25% per run, guaranteed once if sleeper/platzkart/mail at W14)
+        if !self.dog_met_once && !self.dog_lost && num != self.start_wagon
+            && ((num == 14 && (th == 0 || th == 4 || th == 21)) || self.rng.next_f32() < 0.08)
+        {
+            self.dog_active = true;
+            self.dog_met_once = true;
+            self.dog_x = (self.px - 90.0).max(MIN_CORR_PX);
+        }
 
         let mut pool: Vec<usize> = (0..content::COMP_DECOR.len()).collect();
         self.rng.shuffle(&mut pool);
@@ -1628,11 +1999,12 @@ impl Game {
             w.comp_action[c] = ((w.decor[c] + c) % 6) as u8;
         }
 
-        // 2-3 story-bound NPCs per wagon
-        let npc_count = 2 + self.rng.next_usize(2);
+        // Banded NPC density (platzkart V1 is crowded with 3-4 NPCs!)
+        let band = if num >= 26 { 0 } else if num >= 16 { 1 } else if num >= 6 { 2 } else { 3 };
+        let npc_count = if th == 21 { 3 + self.rng.next_usize(2) } else if band <= 1 { 2 + self.rng.next_usize(2) } else { 1 + self.rng.next_usize(2) };
         let mut npc_slots: Vec<usize> = (0..COMPS).collect();
         self.rng.shuffle(&mut npc_slots);
-        for n in 0..npc_count {
+        for n in 0..npc_count.min(COMPS) {
             let slot = npc_slots[n];
             w.npc_idx[slot] = self.rng.next_i32(4);
         }
@@ -1640,9 +2012,9 @@ impl Game {
         let d = Self::difficulty(num);
         let press = self.director();
         self.director_pressure = press;
-        if num != self.start_wagon && self.rng.next_f32() < 0.28 + d * 0.18 {
-            w.fuse_broken = true;
-            let locked_n = 1 + self.rng.next_usize(2);
+        if num != self.start_wagon && (th == 7 || self.rng.next_f32() < 0.28 + d * 0.18) {
+            w.fuse_broken = th != 7;
+            let locked_n = if th == 7 { 3 + self.rng.next_usize(2) } else { 1 + self.rng.next_usize(2) };
             for k in 0..locked_n {
                 let ci = (num.unsigned_abs() as usize + k * 3) % COMPS;
                 w.comp_locked[ci] = true;
@@ -1653,28 +2025,28 @@ impl Game {
             w.anomaly = a as i32;
             self.meta.seen_wagon_type[a] = true;
         }
-        w.locked = num > 1 && num != self.start_wagon && self.rng.next_f32() < 0.18 + d * 0.24;
+        w.locked = num > 1 && num != self.start_wagon && (th == 7 || self.rng.next_f32() < 0.18 + d * 0.24);
         let sc_chance = if self.meta.chosen_keepsake == 4 { 0.42 } else { 0.24 };
         w.shortcut = (self.meta.runs >= 2 || self.meta.chosen_keepsake == 4) && self.rng.next_f32() < sc_chance;
 
-        // Banded monster spawn director (N30)
-        let band = if num >= 26 { 0 } else if num >= 16 { 1 } else if num >= 6 { 2 } else { 3 };
+        // Banded monster spawn director (N30 + rebalanced for 1.0+16)
         let mut enemies = match band {
             0 => if self.rng.next_f32() < 0.45 { 1 } else { 0 },
             1 => {
-                let mut c = if self.rng.next_f32() < 0.40 { 2 } else { 1 };
+                let mut c = if self.rng.next_f32() < 0.35 { 2 } else { 1 };
                 if num % 5 == 0 { c = 0; }
                 c
             }
             2 => {
-                let mut c = if self.rng.next_f32() < 0.50 { 2 } else { 1 };
+                let mut c = if self.rng.next_f32() < 0.55 { 2 } else { 1 };
                 if num % 4 == 0 { c = 0; }
                 c
             }
-            _ => if self.rng.next_f32() < 0.40 { 3 } else { 2 },
+            _ => if self.rng.next_f32() < 0.45 { 3 } else { 2 },
         };
-        if press > 0 && band >= 1 && self.rng.next_f32() < 0.35 { enemies += 1; }
-        if press < 0 && enemies > 0 && self.rng.next_f32() < 0.40 { enemies -= 1; }
+        if th == 10 || th == 23 { enemies = enemies.min(1); } // chapel & dream calmer
+        if press > 0 && band >= 1 && self.rng.next_f32() < 0.30 { enemies += 1; }
+        if press < 0 && enemies > 0 && self.rng.next_f32() < 0.45 { enemies -= 1; }
         enemies = enemies.clamp(0, 3);
         if num == self.start_wagon { enemies = 0; }
         self.wagons_by_band[band] += 1;
@@ -1693,20 +2065,66 @@ impl Game {
                 if uc >= 0 { w.npc_idx[uc as usize] = -1; }
                 (uc, 590.0, 2u8, false, true, false)
             };
-            let hp_e = 28.0 + d * 34.0 + if press > 0 { 6.0 } else { 0.0 } - if kind == 3 { 5.0 } else { 0.0 };
+            // Assign 1 of 7 distinct combat roles (Stalker, Ambusher, Blocker, Thrower, Swarm, Tank, Mimic)
+            let role = if disguised || (th == 15 && self.rng.next_f32() < 0.45) {
+                ROLE_MIMIC
+            } else {
+                match self.rng.next_i32(12) {
+                    0..=2 => ROLE_STALKER,
+                    3 | 4 => ROLE_AMBUSHER,
+                    5 | 6 => ROLE_BLOCKER,
+                    7 => ROLE_THROWER,
+                    8 | 9 => ROLE_SWARM,
+                    _ => ROLE_TANK,
+                }
+            };
+            let rd = &content::ENEMY_ROLES[role as usize];
+            let mut hp_e = (26.0 + d * 32.0 + if press > 0 { 5.0 } else { 0.0 }) * rd.hp_mul;
+            let mut dmg_e = (8.0 + d * 9.0) * rd.dmg_mul;
+            let spd_e = (46.0 + d * 38.0) * rd.spd_mul * if th == 12 { 0.82 } else { 1.0 }; // V1 greenhouse spores slow enemies!
             for prev in &w.enemies {
                 if prev.loc == loc && (prev.x - ex).abs() < 84.0 {
                     ex = (ex + 96.0).min(if loc < 0 { MAX_CORR_PX - 80.0 } else { 860.0 });
                 }
             }
-            let mut en = Enemy::new(loc, ex, hp_e, 48.0 + d * 42.0, 9.0 + d * 10.0);
+            let mut en = Enemy::new(loc, ex, hp_e, spd_e, dmg_e);
             en.kind = kind;
+            en.role = role;
             en.sleeping = sleeping;
-            en.disguised = disguised;
+            en.disguised = disguised || role == ROLE_MIMIC;
             en.on_rack = on_rack;
-            en.anim_state = if sleeping || disguised || on_rack { E_IDLE } else { E_APPEAR };
-            en.state_t = if sleeping || disguised || on_rack { 0.0 } else { 0.65 };
+            // V3: ~40% of mid/late enemies carry a true name
+            if d > 0.25 && self.rng.next_f32() < 0.45 {
+                let base_n = self.scenario.min(4) * 4;
+                en.true_name_idx = (base_n + self.rng.next_usize(4)) as i32;
+            }
+            // V1 Lab spawns occasional mutated enemies
+            if th == 17 && self.rng.next_f32() < 0.45 {
+                en.scar_level = 1;
+                hp_e *= 1.12;
+                dmg_e *= 1.12;
+                en.hp = hp_e; en.max_hp = hp_e; en.dmg = dmg_e;
+            }
+            en.attack_variant = self.rng.next_i32(3) as u8;
+            en.anim_state = if sleeping || en.disguised || on_rack { E_IDLE } else { E_APPEAR };
+            en.state_t = if sleeping || en.disguised || on_rack { 0.0 } else { 0.65 };
             en.facing = if ex > self.px { -1 } else { 1 };
+            w.enemies.push(en);
+        }
+
+        // V2: spawn any mutated returnee scheduled for this wagon or earlier!
+        let mut ready = Vec::new();
+        self.mutated_returnees.retain(|m| {
+            if num <= m.spawn_wagon { ready.push(m.clone()); false } else { true }
+        });
+        for m in ready {
+            let mut en = Enemy::new(-1, 1450.0 + self.rng.next_i32(900) as f32, 38.0 + d * 28.0, 56.0 + d * 26.0, (11.0 + d * 9.0) * 1.18);
+            en.role = m.role;
+            en.scar_level = m.scar_level.saturating_add(1).min(3);
+            en.missing_limb = m.missing_limb;
+            en.carrying_item = m.carrying_item;
+            en.true_name_idx = m.true_name_idx;
+            en.anim_state = E_IDLE;
             w.enemies.push(en);
         }
 
@@ -1716,15 +2134,26 @@ impl Game {
             let bd = &content::BOSSES[self.scenario.min(4)];
             let mut boss = Enemy::new(-1, 2100.0, bd.hp, 66.0, bd.dmg);
             boss.kind = 4;
+            boss.role = ROLE_BOSS;
             boss.is_boss = true;
+            boss.boss_mod_idx = self.boss_mod_idx as i32;
+            boss.true_name_idx = (self.scenario.min(4) * 4) as i32;
             boss.facing = -1;
             boss.anim_state = E_IDLE;
             w.enemies.push(boss);
         }
 
-        // Loot placement across physically plausible spots (N9, N11, N20, N27)
-        let loot_chance = 0.42 + if press < 0 { 0.16 } else { 0.0 } - if press > 0 { 0.08 } else { 0.0 };
-        let kinds = ["battery", "food", "med", "weapon", "battery", "food", "bandage", "adren", "sedative"];
+        // Loot placement across physically plausible spots (N9, N11, N20, N27 + V1 theme loot!)
+        let loot_chance = 0.44 + if press < 0 { 0.16 } else { 0.0 } - if press > 0 { 0.06 } else { 0.0 }
+            + if matches!(th, 3 | 4 | 6 | 14 | 17 | 20) { 0.12 } else { 0.0 };
+        let kinds: &[&str] = match th {
+            3 => &["food", "food", "battery", "sedative", "weapon"],
+            6 => &["med", "bandage", "med", "sedative", "battery"],
+            14 => &["weapon", "ammo", "bandage", "food", "gun"],
+            17 => &["vamp", "adren", "sedative", "med", "battery"],
+            20 => &["coat", "gloves", "boots", "weapon", "key", "battery"],
+            _ => &["battery", "food", "med", "weapon", "battery", "food", "bandage", "adren", "sedative"],
+        };
         let spots = [
             (LootSpot::UnderBed, if w.layout == 1 || w.layout == 2 { 760.0 } else if w.layout == 3 { 500.0 } else { 245.0 }),
             (LootSpot::UpperBerth, if w.layout == 1 || w.layout == 2 { 760.0 } else if w.layout == 3 { 500.0 } else { 255.0 }),
@@ -1804,8 +2233,22 @@ impl Game {
             self.backpack_spawned = true;
         }
         // Ensure every locked vestibule door always has an obtainable key before it!
-        if w.locked {
+        if w.locked || th == 7 {
             Self::ensure_locked_key(&mut w, &mut self.rng);
+        }
+        // V1: Mail/Library/Boiler guaranteed theme bonuses
+        if th == 19 {
+            let mut l = Loot::new(-1, 1400.0, "coal");
+            l.spot = LootSpot::Floor;
+            w.loot.push(l);
+        }
+        if th == 11 {
+            let uc = Self::unlocked_comp_for(&w, &mut self.rng);
+            w.loot.push(Loot::new(uc, 520.0, "memory"));
+        }
+        if th == 4 {
+            let uc = Self::unlocked_comp_for(&w, &mut self.rng);
+            w.loot.push(Loot::new(uc, 620.0, "key"));
         }
         self.wagons.insert(num, w);
     }
@@ -1855,7 +2298,8 @@ impl Game {
         self.door_locked = false;
         self.barricaded = false;
         self.m_state = M_COOLDOWN;
-        self.m_cooldown = self.m_cooldown.max(40.0);
+        // Rebalance fix: do NOT reset Controller cooldown back to 40s on every vestibule crossing!
+        self.m_cooldown = self.m_cooldown.max(14.0);
         self.m_loc = -1;
         self.m_leaving = false;
         self.quiet_moment_t = 6.0;
@@ -1872,9 +2316,32 @@ impl Game {
             return;
         }
         self.smoking = false;
+        self.coupling = false;
+        // V4: Companion stays for exactly 1 wagon then leaves safely with reward
+        if let Some(comp) = self.companion.take() {
+            if comp.alive && num != comp.origin_wagon {
+                self.companions_saved += 1;
+                let kt = self.rng.next_i32(4) as u8;
+                let kn = content::KEY_NAMES[self.rng.next_usize(content::KEY_NAMES.len())];
+                self.add_key(kt, kn);
+                self.sanity = (self.sanity + 8.0).min(100.0);
+                self.msg(format!("{} попрощался у двери и оставил тебе ключ.", comp.name));
+            }
+        }
+        // V16: skipping rest across wagons builds sleep debt
+        if self.wagon != num {
+            self.sleep_debt = (self.sleep_debt + 9.0).clamp(0.0, 100.0);
+        }
         self.wagon = num;
         self.comp = -1;
         self.gen_wagon(num);
+        if self.cur().map(|w| w.theme == 23).unwrap_or(false) {
+            self.sleep_debt = 0.0;
+            self.banner("ВАГОН СНА — собран из твоей вины");
+        }
+        if self.cur().map(|w| w.theme == 22).unwrap_or(false) {
+            self.banner("ВАГОН ТИШИНЫ — звук виден кругами, Он слышит ×2");
+        }
         if let Some(w) = self.wagons.get_mut(&num) {
             w.visited = true;
         }
@@ -2051,25 +2518,110 @@ impl Game {
     }
 
     pub fn locomotive(&mut self) {
-        self.ending_choice = true;
+        self.smoking = false;
+        self.coupling = false;
+        self.ending_choice = false;
         self.true_ending = false;
-        self.current_event = Some(&content::COMMON_EVENTS[0]);
-        self.set_state(State::Event);
-        self.sfx("bell_distant");
+        self.loco_hp = 120.0;
+        self.loco_favor = if self.coal > 0 { 1 } else { 0 } + if self.companions_saved > 0 { 1 } else { 0 };
+        self.loco_turn = 1;
+        self.loco_log = "Локомотив дышит горячим паром. Он ждёт твоего хода.".to_string();
+        self.set_state(State::Locomotive);
+        self.sfx("loco_breath");
+    }
+
+    pub fn locomotive_handle(&mut self, id: &str) {
+        if self.state != State::Locomotive { return; }
+        self.loco_turn += 1;
+        match id {
+            "loco_feed" => {
+                if self.coal > 0 {
+                    self.coal -= 1;
+                    self.loco_favor += 2;
+                    self.loco_log = "Уголь гудит в топке. Пар стал теплее (+2 доверия).".into();
+                } else if self.food > 0 {
+                    self.food -= 1;
+                    self.loco_favor += 1;
+                    self.loco_log = "Ты бросил паёк в жар — топка приняла (+1 доверия).".into();
+                } else {
+                    self.sanity = (self.sanity - 8.0).max(4.0);
+                    self.loco_favor += 1;
+                    self.loco_log = "Нечем кормить — отдал частичку памяти (+1 доверия).".into();
+                }
+                self.sfx("loco_furnace");
+                self.vibrate_ms = 40;
+                if self.loco_favor >= 3 {
+                    self.finish_ending(3); // Bargain ending
+                }
+            }
+            "loco_bargain" => {
+                if self.ticket_holes >= 3 || self.memories >= 2 {
+                    self.loco_favor += 2;
+                    self.loco_log = "«Твой билет уже оплачен». Давление падает.".into();
+                    self.sfx("loco_bargain");
+                    if self.loco_favor >= 3 {
+                        self.finish_ending(0); // Accept / Stop ending
+                    }
+                } else {
+                    self.loco_favor += 1;
+                    self.loco_log = "Машина слушает, но требует ещё дыр в билете или памяти.".into();
+                    self.sfx("loco_breath");
+                }
+            }
+            "loco_strike" => {
+                let d = 24.0 + self.weapon_dmg as f32 * 0.9 + self.atk_bonus() as f32;
+                self.loco_hp = (self.loco_hp - d).max(0.0);
+                self.hp = (self.hp - 8.0).max(1.0);
+                self.shake_t = 0.25;
+                self.sfx("hit");
+                self.vibrate_ms = 65;
+                self.loco_log = format!("Удар по топке (-{} прочности локомотива, пар обжёг тебя -8 ЗД).", d as i32);
+                if self.loco_hp <= 0.0 {
+                    self.finish_ending(4); // Destroy / Rebel ending
+                }
+            }
+            "loco_punch" => {
+                // V6 final ticket hole choice
+                self.ticket_holes = 5;
+                self.sfx("ticket_punch");
+                self.finish_ending(if self.true_ending_unlocked() { 0 } else if self.stole_count > self.helped_count { 2 } else { 1 });
+            }
+            "loco_stop" => {
+                self.sfx("brake_screech");
+                self.finish_ending(if self.helped_count >= self.stole_count { 0 } else { 1 });
+            }
+            _ => {}
+        }
     }
 
     pub fn finish_ending(&mut self, idx: usize) {
         self.won = true;
         self.ending_choice = false;
         self.current_event = None;
-        self.end_title = "ЛОКОМОТИВ".to_string();
+        self.end_title = match idx {
+            3 => "СДЕЛКА С ТОПКОЙ",
+            4 => "СЛОМАННЫЙ ПАРОВОЗ",
+            _ => "ЛОКОМОТИВ",
+        }.to_string();
         let sc = self.sc();
         self.end_text = match idx {
             0 => sc.ending_accept,
             1 => sc.ending_escape,
-            _ => sc.ending_stay,
+            2 => sc.ending_stay,
+            3 => sc.ending_bargain,
+            _ => sc.ending_destroy,
+        }.to_string();
+        if self.companions_saved > 0 {
+            self.end_text.push_str(&format!("\n\nСпасённых попутчиков: {}.", self.companions_saved));
         }
-        .to_string();
+        if self.companions_lost > 0 {
+            self.end_text.push_str(&format!("\nПогибших попутчиков: {}.", self.companions_lost));
+        }
+        if self.dog_active && !self.dog_lost {
+            self.end_text.push_str("\nСобака сошла на перрон рядом с тобой.");
+        }
+        self.end_text.push_str("\n\nОткрыта Новая Игра+: следующий пассажир.");
+        self.meta.ng_plus_runs += 1;
         self.settle_run(true);
         self.set_state(State::End);
         self.sfx("victory");
@@ -2178,6 +2730,8 @@ impl Game {
             "boots" => "ботинки",
             "backpack" => "рюкзак",
             "ticket" => "билет",
+            "coal" => "уголь",
+            "chalk" => "мел",
             _ => "предмет",
         }
     }
@@ -2242,6 +2796,13 @@ impl Game {
         if self.hidden {
             t.kind = TargetKind::HideToggle; t.label = "ВЫЛЕЗТИ".into(); t.style = 1; return t;
         }
+        // V18: Exterior swaying coupling between wagons (strictly <= 3 buttons!)
+        if self.coupling {
+            t.kind = TargetKind::CouplingCross;
+            t.label = if self.gust_active { "ПОРЫВ!" } else { "ПЕРЕЙТИ" }.into();
+            t.style = if self.gust_active { 2 } else { 1 };
+            return t;
+        }
         if self.smoking {
             if self.px >= 700.0 {
                 t.kind = TargetKind::SmokeRight; t.x = 840.0;
@@ -2272,6 +2833,16 @@ impl Game {
         let Some(w) = self.cur() else { return t };
         if self.comp >= 0 {
             let ci = self.comp as usize;
+            let exit_x = self.layout_exit_x();
+            // Standing directly at the compartment exit door always exposes ExitComp over distant loot
+            if (self.px - exit_x).abs() < 95.0 {
+                let closer_loot = w.loot.iter().any(|l| {
+                    !l.taken && l.comp == self.comp && !(l.dark_only && self.flashlight && self.battery > 0.0) && (l.x - self.px).abs() < 55.0
+                });
+                if !closer_loot {
+                    t.kind = TargetKind::ExitComp; t.x = exit_x; t.label = "ВЫЙТИ".into(); t.style = 3; return t;
+                }
+            }
             // Generous loot pickup (N27: dark-only items hidden while light ON)
             let mut best_l: Option<(&Loot, f32)> = None;
             for l in &w.loot {
@@ -2288,7 +2859,6 @@ impl Game {
                 t.label = format!("ВЗЯТЬ");
                 return t;
             }
-            let exit_x = self.layout_exit_x();
             if (self.px - exit_x).abs() < 190.0 {
                 t.kind = TargetKind::ExitComp; t.x = exit_x; t.label = "ВЫЙТИ".into(); t.style = 3; return t;
             }
@@ -2307,7 +2877,14 @@ impl Game {
                 t.kind = TargetKind::Hide; t.x = hide_x; t.label = "СПРЯТАТЬСЯ".into(); t.style = 1; return t;
             }
             if !w.tea_done[ci] && (self.px - 455.0).abs() < 155.0 {
-                t.kind = TargetKind::Tea; t.x = 455.0; t.label = "ЧАЙ".into(); t.style = 3; return t;
+                t.kind = TargetKind::Tea; t.x = 455.0;
+                t.label = if w.tea_state[ci] == 3 && w.npc_idx[ci] >= 0 { "УГОСТИТЬ" } else { "ЧАЙ" }.into();
+                t.style = if w.tea_state[ci] == 2 { 2 } else { 3 }; return t;
+            }
+            if w.has_photo[ci] && w.photo_views[ci] < 2 && (self.px - 360.0).abs() < 135.0 {
+                t.kind = TargetKind::Photo; t.x = 360.0;
+                t.label = if w.photo_views[ci] == 0 { "ФОТО" } else { "ФОТО x2" }.into();
+                t.style = 1; return t;
             }
             if !w.comp_action_done[ci] && (self.px - 520.0).abs() < 165.0 {
                 t.kind = TargetKind::CompAct; t.x = 520.0;
@@ -2370,9 +2947,22 @@ impl Game {
         if let Some((l, _)) = best_cl {
             t.kind = TargetKind::Loot; t.x = l.x; t.label = "ВЗЯТЬ".into(); t.style = 1; return t;
         }
-        // Corridor interactables between doors (N31 + N21 #2 dark wall writing)
+        // V5: Dog passenger feed prompt
+        if self.dog_active && !self.dog_lost && !self.dog_fed && self.food > 0 && (self.px - self.dog_x).abs() < 120.0 {
+            t.kind = TargetKind::Dog; t.x = self.dog_x; t.label = "ПЁС +ЕДА".into(); t.style = 3; return t;
+        }
+        // Corridor interactables between doors (N31 + N21 #2 + V11 mirror + V12 radio + V14 luggage)
         if !self.flashlight && !w.dark_wall_read && (self.px - DARK_WALL_X).abs() < 110.0 {
             t.kind = TargetKind::DarkWall; t.x = DARK_WALL_X; t.label = "НАДПИСЬ".into(); t.style = 1; return t;
+        }
+        if self.flashlight && !w.mirror_read && (self.px - DARK_WALL_X).abs() < 105.0 {
+            t.kind = TargetKind::Mirror; t.x = DARK_WALL_X; t.label = "ЗЕРКАЛО".into(); t.style = 1; return t;
+        }
+        if !w.radio_heard && (self.px - RADIO_CORR_X).abs() < 110.0 {
+            t.kind = TargetKind::Radio; t.x = RADIO_CORR_X; t.label = "РАДИО".into(); t.style = 1; return t;
+        }
+        if w.theme == 19 && !w.coal_taken && (self.px - KETTLE_CORR_X).abs() < 105.0 {
+            t.kind = TargetKind::BoilerCoal; t.x = KETTLE_CORR_X; t.label = "УГОЛЬ".into(); t.style = 1; return t;
         }
         if w.fuse_broken && !w.fuse_fixed && (self.px - FUSE_X).abs() < 115.0 {
             t.kind = TargetKind::Fuse; t.x = FUSE_X; t.label = "ЩИТОК".into(); t.style = 1; return t;
@@ -2387,7 +2977,9 @@ impl Game {
             t.kind = TargetKind::CorrCubby; t.x = CUBBY_CORR_X; t.label = "ШКАФ".into(); t.style = 1; return t;
         }
         if !w.corr_luggage_done && (self.px - LUGGAGE_CORR_X).abs() < 95.0 {
-            t.kind = TargetKind::CorrLuggage; t.x = LUGGAGE_CORR_X; t.label = "БАГАЖ".into(); t.style = 1; return t;
+            t.kind = TargetKind::CorrLuggage; t.x = LUGGAGE_CORR_X;
+            t.label = match w.luggage_kind { 1 => "ДЫШИТ?", 2 => "ТИКАЕТ?", 3 => "ЧУЖОЙ", _ => "БАГАЖ" }.into();
+            t.style = if w.luggage_kind > 0 { 2 } else { 1 }; return t;
         }
         if !w.corr_berth_done && (self.px - BERTH_CORR_X).abs() < 95.0 {
             t.kind = TargetKind::CorrBerth; t.x = BERTH_CORR_X; t.label = "ДИВАН".into(); t.style = 3; return t;
@@ -2405,7 +2997,7 @@ impl Game {
             if w.comp_locked[i] && !w.knocked[i] {
                 t.label = "СТУЧАТЬ".into(); t.style = 1;
             } else if w.comp_locked[i] {
-                t.label = "ЗАМОК".into(); t.style = 2;
+                t.label = if self.keys > 0 { "КЛЮЧ" } else { "ВЗЛОМ" }.into(); t.style = 2;
             } else {
                 t.label = format!("ВОЙТИ {}", i + 1); t.style = 1;
             }
@@ -2429,6 +3021,7 @@ impl Game {
     /// Context: Breath-hold while hidden; Hide when near bunk (N27 separates Hide from Take!);
     /// Rest when in comp & calm; else Flashlight toggle (with draw/holster anim).
     pub fn sec_button_label(&self) -> String {
+        if self.coupling { return "ОТЦЕПИТЬ".into(); }
         if self.hide_dir > 0 { return "ОТМЕНА".into(); }
         if self.hidden {
             if self.breath_exhaust_t > 0.0 { return "ВОЗДУХ!".into(); }
@@ -2447,6 +3040,7 @@ impl Game {
     }
 
     pub fn sec_button_style(&self) -> u8 {
+        if self.coupling { return 2; }
         if self.hidden {
             return if self.breath_exhaust_t > 0.0 { 2 } else if self.holding_breath { 3 } else { 1 };
         }
@@ -2455,12 +3049,14 @@ impl Game {
     }
 
     pub fn sec_button_disabled(&self) -> bool {
+        if self.coupling { return false; }
         if self.hidden && self.breath_exhaust_t > 0.0 { return true; }
         !self.hidden && self.battery <= 0.0 && self.batteries <= 0 && !self.flashlight
     }
 
     pub fn press_secondary(&mut self) {
         if self.state != State::Play { return; }
+        if self.coupling { self.coupling_uncouple(); return; }
         if self.hidden { self.hold_breath(); return; }
         if self.hide_dir > 0 { self.hide_dir = -1; self.sfx("ui_soft"); return; }
         if self.comp >= 0 && !self.smoking {
@@ -2485,7 +3081,8 @@ impl Game {
         }
         let base_sp = if self.comp < 0 && !self.smoking { 350.0 } else { 290.0 };
         let sprint = self.stamina > 25.0 && self.m_wagon == self.wagon && self.m_state >= M_ENTER;
-        let sp = if sprint { 435.0 } else { base_sp } * if self.limp { 0.72 } else { 1.0 };
+        let theme_spd = if self.cur().map(|w| w.theme == 2).unwrap_or(false) { 0.80 } else { 1.0 }; // V1 flooded wading
+        let sp = if sprint { 435.0 } else { base_sp } * if self.limp { 0.72 } else { 1.0 } * theme_spd;
         let prev = self.px;
         self.px = (self.px + dir as f32 * sp * dt).clamp(self.min_px(), self.max_px());
         let moved = (self.px - prev).abs();
@@ -2497,18 +3094,18 @@ impl Game {
         if sprint && moved > 0.0 {
             self.stamina = (self.stamina - dt * 11.0).max(0.0);
         }
-        self.noise += dt * 0.45 * self.noise_mult();
+        let flood_n = if self.cur().map(|w| w.theme == 2).unwrap_or(false) { 0.35 } else { 0.0 };
+        let spore_n = if self.cur().map(|w| w.theme == 12).unwrap_or(false) { 0.65 } else { 1.0 };
+        self.noise = (self.noise + dt * (0.45 + flood_n) * self.noise_mult() * spore_n * if self.is_silence_wagon() { 1.8 } else { 1.0 }).clamp(0.0, 4.0);
         self.step_sfx_t -= dt;
         if self.step_sfx_t <= 0.0 && moved > 0.1 {
             self.step_sfx_t = if sprint { 0.25 } else { 0.36 };
-            let bg_t = self.cur().map(|w| w.bg_theme()).unwrap_or(0);
-            let sfx_id = match bg_t {
-                1 => "step_snow",
-                2 => "step_water",
-                4 => "step_metal",
-                _ => "step",
-            };
+            let sfx_id = self.theme_def().step_sfx;
             self.sfx(sfx_id);
+            if self.is_silence_wagon() {
+                self.noise_rings.push((self.px, 632.0, 0.0, 0.90));
+                if self.noise_rings.len() > 14 { self.noise_rings.remove(0); }
+            }
         }
         self.step_dust_t -= dt;
         if self.step_dust_t <= 0.0 && moved > 0.1 {
@@ -2541,6 +3138,18 @@ impl Game {
         let t = self.resolve_target();
         match t.kind {
             TargetKind::HideToggle => self.hide(),
+            TargetKind::CouplingCross => self.coupling_cross(),
+            TargetKind::Mirror => self.inspect_mirror(),
+            TargetKind::Radio => self.listen_radio(),
+            TargetKind::Dog => self.feed_dog(),
+            TargetKind::Photo => self.inspect_photo(self.comp.max(0) as usize),
+            TargetKind::BoilerCoal => {
+                if let Some(w) = self.cur_mut() { w.coal_taken = true; }
+                self.coal += 2;
+                self.sfx("pickup");
+                self.float_text(KETTLE_CORR_X, 340.0, "+2 УГОЛЬ", 0xFFFF9E5E);
+                self.msg("Набрал угля для топки локомотива.");
+            }
             TargetKind::SmokeRight => {
                 let nxt = if self.smoke_right_wagon > 0 { self.smoke_right_wagon } else { self.smoke_next };
                 if nxt <= 1 && self.wagon == 1 { self.locomotive(); } else { self.start_door_scene(4, nxt); }
@@ -2584,19 +3193,26 @@ impl Game {
                     self.go_to_target(RIGHT_EXIT_X - 25.0, TargetKind::RightExit, -1);
                     return;
                 }
-                let locked = self.cur().map(|w| w.locked && !w.unlocked).unwrap_or(false);
+                let (locked, l_tooth) = self.cur().map(|w| (w.locked && !w.unlocked, w.lock_tooth)).unwrap_or((false, 0));
                 if locked {
-                    if self.keys > 0 {
-                        self.keys -= 1;
-                        if let Some(w) = self.cur_mut() { w.unlocked = true; }
-                        self.sfx("lock");
-                        self.float_text(RIGHT_EXIT_X - 60.0, 320.0, "ОТКРЫТО", 0xFF7FE692);
-                        self.msg("Ключ провернулся. Путь вперёд открыт.");
-                    } else {
-                        self.locked_rattle_t = 0.45;
-                        self.locked_rattle_idx = COMPS as i32;
-                        self.sfx("door_locked");
-                        self.msg("Тамбур заперт. Найди ключ в открытых купе.");
+                    match self.try_use_key(l_tooth) {
+                        Ok(()) => {
+                            if let Some(w) = self.cur_mut() { w.unlocked = true; }
+                            self.sfx("lock");
+                            self.float_text(RIGHT_EXIT_X - 60.0, 320.0, "ОТКРЫТО", 0xFF7FE692);
+                            self.msg("Ключ провернулся. Путь вперёд открыт.");
+                        }
+                        Err(true) => {
+                            self.sfx("key_snap");
+                            self.emit_noise(RIGHT_EXIT_X - 60.0, 500.0, 1.0);
+                            self.msg("Чужой зуб! Ключ погнулся — найди подходящий.");
+                        }
+                        Err(false) => {
+                            self.locked_rattle_t = 0.45;
+                            self.locked_rattle_idx = COMPS as i32;
+                            self.sfx("door_locked");
+                            self.msg("Тамбур заперт. Найди ключ в открытых купе.");
+                        }
                     }
                     return;
                 }
@@ -2646,57 +3262,59 @@ impl Game {
                 self.msg("Кипяток из титана обжигает ладони. Дрожь уходит.");
             }
             TargetKind::CorrCubby => {
+                let th = self.cur().map(|w| w.theme).unwrap_or(0);
                 if let Some(w) = self.cur_mut() { w.corr_cubby_done = true; }
-                if self.rng.next_bool() {
+                let roll = self.rng.next_i32(4);
+                if th == 4 && !self.ticket_forged {
+                    self.ticket_forged = true;
+                    self.float_text(CUBBY_CORR_X, 340.0, "ШТАМП ПОДДЕЛАН", 0xFFFFD166);
+                    self.msg("В почтовом ящике штемпель — −10% шанс обнаружения!");
+                } else if roll == 0 {
                     self.batteries += 1;
                     self.float_text(CUBBY_CORR_X, 340.0, "+БАТАРЕЯ", 0xFFFFD166);
                     self.msg("В шкафу проводника нашлась запасная батарейка!");
-                } else {
+                } else if roll == 1 {
                     self.bandages += 1;
                     self.float_text(CUBBY_CORR_X, 340.0, "+БИНТ", 0xFF7FE692);
                     self.msg("В шкафу проводника лежал чистый бинт.");
-                }
-                self.sfx("pickup");
-            }
-            TargetKind::CorrLuggage => {
-                if let Some(w) = self.cur_mut() { w.corr_luggage_done = true; }
-                let roll = self.rng.next_i32(3);
-                if roll == 0 {
-                    self.food += 1;
-                    self.float_text(LUGGAGE_CORR_X, 340.0, "+ЕДА", 0xFF7FE692);
-                    self.msg("В старом чемодане оказались сухари.");
-                } else if roll == 1 {
-                    self.sedative += 1;
-                    self.float_text(LUGGAGE_CORR_X, 340.0, "+СЕДАТИВ.", 0xFF9FE4D6);
-                    self.msg("В несессере нашёлся флакон седативного.");
+                } else if roll == 2 {
+                    self.chalk_uses += 2;
+                    self.float_text(CUBBY_CORR_X, 340.0, "+2 МЕЛ", 0xFFA8DCFF);
+                    self.msg("Кусок белого мела для меток на дверях (V7).");
                 } else {
-                    self.tool = "bottle".into();
-                    self.float_text(LUGGAGE_CORR_X, 340.0, "+БУТЫЛКА", 0xFFA8DCFF);
-                    self.msg("Тяжёлая бутылка — пригодится в бою.");
+                    let tooth = self.cur().map(|w| w.lock_tooth).unwrap_or(0);
+                    let kn = content::KEY_NAMES[self.rng.next_usize(content::KEY_NAMES.len())];
+                    self.add_key(tooth, kn);
+                    self.float_text(CUBBY_CORR_X, 340.0, "+КЛЮЧ", 0xFFFFD166);
+                    self.msg("В ящике висел чужой ключ с биркой.");
                 }
                 self.sfx("pickup");
             }
+            TargetKind::CorrLuggage => self.open_luggage_v14(),
             TargetKind::Door => {
                 let di = t.idx as usize;
                 if (self.px - DOOR_X[di]).abs() > 78.0 && !self.instant_transitions {
                     self.go_to_target(DOOR_X[di], TargetKind::Door, t.idx);
                     return;
                 }
-                let (locked, knocked) = self.cur().map(|w| (w.comp_locked[di], w.knocked[di])).unwrap_or((false, false));
+                let (locked, knocked, c_tooth) = self.cur().map(|w| (w.comp_locked[di], w.knocked[di], w.comp_lock_tooth[di])).unwrap_or((false, false, 0));
                 if locked && !knocked {
                     self.knock_door(di);
                 } else if locked {
-                    if self.keys > 0 {
-                        self.keys -= 1;
-                        if let Some(w) = self.cur_mut() { w.comp_locked[di] = false; }
-                        self.sfx("lock");
-                        self.float_text(DOOR_X[di], 320.0, "ОТКРЫТО", 0xFF7FE692);
-                        self.start_door_scene(0, di as i32);
-                    } else {
-                        self.locked_rattle_t = 0.45;
-                        self.locked_rattle_idx = di as i32;
-                        self.sfx("door_locked");
-                        self.msg("Заперто на ключ. Найди ключ или почини щиток.");
+                    match self.try_use_key(c_tooth) {
+                        Ok(()) => {
+                            if let Some(w) = self.cur_mut() { w.comp_locked[di] = false; }
+                            self.sfx("lock");
+                            self.float_text(DOOR_X[di], 320.0, "ОТКРЫТО", 0xFF7FE692);
+                            self.start_door_scene(0, di as i32);
+                        }
+                        Err(true) => {
+                            self.sfx("key_snap");
+                            self.msg("Ключ не подошёл и погнулся. Попробуй взлом без ключа.");
+                        }
+                        Err(false) => {
+                            self.pick_lock(di);
+                        }
                     }
                 } else {
                     self.try_screamer("door");
@@ -2763,9 +3381,14 @@ impl Game {
                 self.wagon_visited_any_comp = true;
                 self.transition_t = 0.35;
                 self.transition_label = format!("КУПЕ {} · ВАГОН {}", ci + 1, self.wagon);
-                if self.meta.verbs[3] {
-                    if let Some(w) = self.cur_mut() { w.chalk[ci] = true; }
-                    self.meta.remember_chalk(self.wagon, ci);
+                if self.meta.verbs[3] && self.chalk_uses > 0 {
+                    let already = self.cur().map(|w| w.chalk[ci]).unwrap_or(false);
+                    if !already {
+                        self.chalk_uses -= 1;
+                        if let Some(w) = self.cur_mut() { w.chalk[ci] = true; w.chalk_forged[ci] = false; }
+                        self.meta.remember_chalk(self.wagon, ci);
+                        self.sfx("chalk_scrape");
+                    }
                 }
                 let (old_ch, just_left, has_npc, ev_done, tea_done, has_le) = match self.cur() {
                     Some(w) => (
@@ -2819,7 +3442,19 @@ impl Game {
                 if next_w <= 0 || !self.wagons.get(&next_w).map(|w| w.visited).unwrap_or(false) {
                     self.wagons_passed += 1;
                 }
-                self.enter_smoking(next_w);
+                // V18: every 3rd wagon crossing steps through the windy exterior coupling!
+                if next_w > 0 && self.wagon % 3 == 0 && !self.instant_transitions {
+                    self.coupling = true;
+                    self.coupling_next_wagon = next_w;
+                    self.coupling_back_wagon = self.wagon;
+                    self.gust_t = 3.2;
+                    self.gust_active = false;
+                    self.px = 500.0; self.display_px = 500.0; self.facing = 1; self.cam_x = 0.0;
+                    self.sfx("coupling_wind");
+                    self.banner("СЦЕПКА — переходи между порывами ветра!");
+                } else {
+                    self.enter_smoking(next_w);
+                }
             }
             3 => self.enter_smoking(self.wagon + 1),
             4 => {
@@ -2879,18 +3514,31 @@ impl Game {
             "adren" => { self.adrenaline += 1; self.msg("Адреналин. Рывок в бою."); }
             "sedative" => { self.sedative += 1; self.msg("Седативное: возвращает рассудок."); }
             "vamp" => { self.vamp_serum += 1; self.msg("Сыворотка: лечит ударами в бою."); }
-            "key" => { self.keys += 1; self.msg("Ключ от двери."); }
+            "key" => {
+                let tooth = self.cur().map(|w| w.lock_tooth).unwrap_or(0);
+                let nm = content::KEY_NAMES[self.rng.next_usize(content::KEY_NAMES.len())];
+                self.add_key(tooth, nm);
+                self.msg(format!("Ключ «{}» (зуб {}).", nm, tooth + 1));
+            }
+            "coal" => {
+                self.coal += 1;
+                self.msg("Кусок угля — пригодится в топке локомотива (V17).");
+            }
+            "chalk" => {
+                self.chalk_uses += 2;
+                self.msg("Мел (+2) для меток на дверях.");
+            }
             "weapon" => {
-                let melee_count = 17usize;
+                let melee_count = 21usize; // fist=0, melee=1..=21, guns=22..=25
                 let wdef = &content::WEAPONS[1 + self.rng.next_usize(melee_count)];
                 self.weapon = wdef.name.to_string();
                 self.weapon_dmg = wdef.dmg;
                 self.weapon_dur = wdef.dur;
-                self.msg(format!("Находка: {} (урон {}, прочность {}).", wdef.name, wdef.dmg, wdef.dur));
+                self.msg(format!("Находка: {} (урон {}, прочн. {}).", wdef.name, wdef.dmg, wdef.dur));
             }
             "gun" => {
                 self.gun = true;
-                let gdef = &content::WEAPONS[18 + self.rng.next_usize(4)];
+                let gdef = &content::WEAPONS[22 + self.rng.next_usize(4)];
                 self.weapon = gdef.name.to_string();
                 self.weapon_dmg = gdef.dmg;
                 self.weapon_dur = gdef.dur;
@@ -3081,16 +3729,265 @@ impl Game {
 
     pub fn drink_tea(&mut self) {
         let cur_comp = self.comp;
+        let (ts, has_npc) = self.cur().map(|w| {
+            let ci = cur_comp.max(0) as usize;
+            (w.tea_state[ci], w.npc_idx[ci] >= 0)
+        }).unwrap_or((0, false));
         if let Some(w) = self.cur_mut() {
             if cur_comp >= 0 { w.tea_done[cur_comp as usize] = true; }
         }
-        self.cold = (self.cold - 40.0).max(0.0);
-        self.sanity = (self.sanity + 12.0).min(100.0);
-        self.hp = (self.hp + 8.0).min(100.0);
-        self.quiet_moment_t = 5.0;
         self.sfx("tea");
-        self.float_text(self.px, 280.0, "ЧАЙ +12 РАССУД.", 0xFFFFD166);
-        self.msg("Горячий чай согревает. Дрожь в руках прошла.");
+        if ts == 2 {
+            // V15 drugged/poisoned tea risk in Dining / Morgue / Lab!
+            self.cold = (self.cold - 25.0).max(0.0);
+            self.hp = (self.hp - 12.0).max(1.0);
+            self.sanity = (self.sanity - 10.0).max(0.0);
+            self.float_text(self.px, 280.0, "ГОРЬКИЙ! -12 ЗД", 0xFFFF6B5E);
+            self.msg("Горький миндаль! В чай что-то подмешали.");
+        } else if ts == 3 && has_npc {
+            // V15 shared tea builds trust!
+            self.pass_trust += 2;
+            self.helped_count += 1;
+            self.cold = (self.cold - 40.0).max(0.0);
+            self.sanity = (self.sanity + 16.0).min(100.0);
+            self.hp = (self.hp + 10.0).min(100.0);
+            self.quiet_moment_t = 6.0;
+            self.float_text(self.px, 280.0, "ЧАЙ ВДВОЁМ +ДОВЕР.", 0xFF7FE692);
+            self.msg("Вы молча выпили чай вдвоём. Доверие выросло.");
+        } else {
+            self.cold = (self.cold - 40.0).max(0.0);
+            self.sanity = (self.sanity + 12.0).min(100.0);
+            self.hp = (self.hp + 8.0).min(100.0);
+            self.quiet_moment_t = 5.0;
+            self.float_text(self.px, 280.0, "ЧАЙ +12 РАССУД.", 0xFFFFD166);
+            self.msg(if ts == 1 { "Пятно от чая на столе — здесь безопасно." } else { "Горячий чай согревает. Дрожь в руках прошла." });
+        }
+    }
+
+    // ---------- V1-V20 New World Interactions ----------
+    pub fn coupling_cross(&mut self) {
+        if !self.coupling { return; }
+        let next = self.coupling_next_wagon.max(1);
+        if self.gust_active {
+            self.hp = (self.hp - 8.0).max(1.0);
+            self.cold = (self.cold + 18.0).min(100.0);
+            self.limp = self.rng.next_f32() < 0.30;
+            self.sfx("hurt");
+            self.msg("Порыв ветра швырнул тебя о поручень (-8 ЗД, холод).");
+        } else {
+            self.sfx("door");
+        }
+        self.coupling = false;
+        self.enter_smoking(next);
+    }
+
+    pub fn coupling_uncouple(&mut self) {
+        if !self.coupling { return; }
+        self.uncoupled_wagons += 1;
+        self.emergency_brakes += 1;
+        self.stole_count += 1;
+        self.sanity = (self.sanity - 12.0).max(4.0);
+        if self.dog_active && !self.dog_lost && self.rng.next_f32() < 0.35 {
+            self.dog_lost = true;
+            self.dog_active = false;
+            self.msg("Вагон отцеплен… Собака осталась по ту сторону.");
+        } else {
+            self.msg("Ты срывал сцепку — хвост ушёл в метель. Он потерял след!");
+        }
+        self.m_state = M_COOLDOWN;
+        self.m_cooldown = 72.0;
+        self.m_loc = -1;
+        self.sfx("uncouple_clang");
+        self.sfx("brake_screech");
+        self.vibrate_ms = 120;
+        let next = self.coupling_next_wagon.max(1);
+        self.coupling = false;
+        self.enter_smoking(next);
+    }
+
+    pub fn inspect_mirror(&mut self) {
+        let (lying, dist) = (self.cur().map(|w| w.mirror_lying).unwrap_or(false), self.monster_distance());
+        if let Some(w) = self.cur_mut() { w.mirror_read = true; }
+        self.sfx("mirror_chime");
+        let text = if lying {
+            self.mirror_lie_known = true;
+            "«Кривое зеркало» — в нём пусто и тепло… но оно ВРЁТ о расстоянии до Контролёра!"
+        } else if dist <= 1 {
+            "В латунном зеркале за твоим плечом горит синий фонарь! Он в соседнем вагоне!"
+        } else if dist <= 3 {
+            "Отражение мутное — Контролёр в паре вагонов позади."
+        } else {
+            "Зеркало чистое. Позади далеко, пока тихо."
+        };
+        self.open_note(if lying { "Кривое зеркало" } else { "Зеркало в коридоре" }, text);
+    }
+
+    pub fn listen_radio(&mut self) {
+        if let Some(w) = self.cur_mut() { w.radio_heard = true; }
+        self.radio_listened += 1;
+        self.sfx("radio_static");
+        self.sfx("radio_chime");
+        let sc = self.scenario.min(4);
+        let line_idx = if self.wagon <= 3 { 5 }
+            else if self.companion.is_some() { 4 }
+            else if self.stole_count > self.helped_count { 3 }
+            else if self.helped_count >= 2 { 2 }
+            else { self.rng.next_usize(2) };
+        let body = content::RADIO_BROADCASTS[sc][line_idx];
+        // Radio sometimes reveals an enemy True Name (V3)
+        if self.rng.next_f32() < 0.40 {
+            let off = self.rng.next_usize(4);
+            self.learn_true_name(sc * 4 + off);
+        }
+        self.open_note("Эфир эпохи", body);
+    }
+
+    pub fn inspect_photo(&mut self, ci: usize) {
+        let Some(w) = self.cur_mut() else { return };
+        if ci >= COMPS || !w.has_photo[ci] { return; }
+        let v = w.photo_views[ci];
+        w.photo_views[ci] = (v + 1).min(2);
+        let pair_idx = (self.wagon.unsigned_abs() as usize + ci) % content::PHOTO_PAIRS.len();
+        let (first, second) = content::PHOTO_PAIRS[pair_idx];
+        self.sfx("page_turn");
+        if v == 0 {
+            self.open_note("Снимок (1-й взгляд)", first);
+        } else {
+            self.photos_compared += 1;
+            self.sanity = (self.sanity + 4.0).min(100.0);
+            self.learn_true_name(self.scenario.min(4) * 4 + (pair_idx % 4));
+            self.open_note("Снимок (ИЗМЕНИЛСЯ!)", second);
+        }
+    }
+
+    pub fn feed_dog(&mut self) {
+        if !self.dog_active || self.dog_lost || self.food <= 0 { return; }
+        self.food -= 1;
+        self.dog_fed = true;
+        self.sanity = (self.sanity + 14.0).min(100.0);
+        self.quiet_moment_t = 5.0;
+        self.sfx("dog_bark");
+        self.float_text(self.dog_x, 540.0, "+14 РАС · ВЕРНЫЙ ПЁС", 0xFF7FE692);
+        self.msg("Пёс съел сухарь и прижался к ноге. Он предупредит заранее.");
+    }
+
+    pub fn open_luggage_v14(&mut self) {
+        let lk = self.cur().map(|w| w.luggage_kind).unwrap_or(0);
+        if let Some(w) = self.cur_mut() { w.corr_luggage_done = true; }
+        self.luggage_opened += 1;
+        match lk {
+            1 => {
+                // Breathing suitcase: spooky, rare reward or sanity hit
+                self.sfx("suitcase_breath");
+                self.sanity = (self.sanity - 8.0).max(0.0);
+                self.vamp_serum += 1;
+                self.float_text(LUGGAGE_CORR_X, 340.0, "+СЫВОР. -8 РАС", 0xFFFF6B5E);
+                self.msg("Чемодан выдохнул тёплым паром. Внутри — сыворотка.");
+            }
+            2 => {
+                // Ticking suitcase: loud trap or rare gear
+                self.sfx("suitcase_tick");
+                self.emit_noise(LUGGAGE_CORR_X, 540.0, 1.8);
+                self.adrenaline += 1;
+                self.float_text(LUGGAGE_CORR_X, 340.0, "+АДРЕНАЛ. ШУМ!", 0xFFFFD166);
+                self.msg("Внутри тикал сломанный будильник — звук разнёсся по вагону!");
+            }
+            3 => {
+                // NPC-claimed suitcase: theft price!
+                self.stole_count += 1;
+                self.pass_grudge += 1;
+                self.med += 1;
+                self.sfx("pickup");
+                self.float_text(LUGGAGE_CORR_X, 340.0, "+ЛЕКАР. +ОБИДА", 0xFFFF9E5E);
+                self.msg("Ты забрал чужое лекарство. Пассажиры это запомнят.");
+            }
+            _ => {
+                let roll = self.rng.next_i32(3);
+                if roll == 0 {
+                    self.food += 1;
+                    self.float_text(LUGGAGE_CORR_X, 340.0, "+ЕДА", 0xFF7FE692);
+                } else if roll == 1 {
+                    self.sedative += 1;
+                    self.float_text(LUGGAGE_CORR_X, 340.0, "+СЕДАТИВ.", 0xFF9FE4D6);
+                } else {
+                    self.tool = "bottle".into();
+                    self.float_text(LUGGAGE_CORR_X, 340.0, "+БУТЫЛКА", 0xFFA8DCFF);
+                }
+                self.sfx("pickup");
+                self.msg("В старом чемодане нашлись полезные вещи.");
+            }
+        }
+    }
+
+    pub fn pick_lock(&mut self, di: usize) {
+        if self.stamina < 12.0 {
+            self.sfx("no");
+            self.msg("Мало сил для взлома (нужно 12).");
+            return;
+        }
+        self.stamina -= 12.0;
+        self.emit_noise(DOOR_X[di], 480.0, 1.8);
+        self.sfx("lockpick_click");
+        let chance = 60 + self.luck() * 4;
+        if self.rng.next_i32(100) < chance || self.cur().map(|w| w.knocked[di]).unwrap_or(false) {
+            if let Some(w) = self.cur_mut() { w.comp_locked[di] = false; }
+            self.float_text(DOOR_X[di], 320.0, "ВЗЛОМАНО!", 0xFF7FE692);
+            self.msg("Защёлка поддалась громко — заходи!");
+            self.start_door_scene(0, di as i32);
+        } else {
+            self.locked_rattle_t = 0.45;
+            self.locked_rattle_idx = di as i32;
+            self.msg("Скрежет металла — замок держится, попробуй ещё.");
+        }
+    }
+
+    pub fn dialogue_recruit_companion(&mut self) {
+        if self.companion.is_some() {
+            self.dialogue_text = "С тобой уже идёт попутчик.".into();
+            self.dialogue_chars = 0.0;
+            return;
+        }
+        if self.pass_trust < 1 {
+            self.sfx("no");
+            self.dialogue_text = "«Я тебя не знаю. Помоги или угости чаем сначала.»".into();
+            self.dialogue_chars = 0.0;
+            return;
+        }
+        let ci = self.active_npc_comp.max(0) as usize;
+        let Some(ni) = self.cur().map(|w| w.npc_idx[ci].max(0) as usize) else { return };
+        let npc = &content::SCENARIO_NPCS[self.scenario.min(4)][ni.min(3)];
+        self.companion = Some(Companion {
+            npc_idx: ni,
+            sprite_idx: npc.sprite_idx,
+            name: npc.name.to_string(),
+            hp: 40.0,
+            alive: true,
+            origin_wagon: self.wagon,
+        });
+        if let Some(w) = self.cur_mut() { w.npc_idx[ci] = -1; }
+        self.active_npc_comp = -1;
+        self.sfx("pickup");
+        self.set_state(State::Play);
+        self.msg(format!("{} идёт с тобой на один вагон!", npc.name));
+    }
+
+    pub fn tear_ticket_corner(&mut self) {
+        if self.ticket_torn { self.sfx("no"); self.msg("Угол билета уже оторван."); return; }
+        self.ticket_torn = true;
+        self.m_cooldown = (self.m_cooldown + 25.0).min(90.0);
+        self.sfx("page_turn");
+        self.msg("Угол билета оторван — Контролёр замедлится на время.");
+    }
+
+    pub fn mark_chalk(&mut self) {
+        if self.comp < 0 { self.msg("Метки мелом ставят на дверях купе."); return; }
+        if self.chalk_uses <= 0 { self.sfx("no"); self.msg("Мел кончился! Ищи в шкафах."); return; }
+        let ci = self.comp as usize;
+        self.chalk_uses -= 1;
+        if let Some(w) = self.cur_mut() { w.chalk[ci] = true; w.chalk_forged[ci] = false; }
+        self.meta.remember_chalk(self.wagon, ci);
+        self.sfx("chalk_scrape");
+        self.msg(format!("Поставлена метка мелом (осталось {}).", self.chalk_uses));
     }
 
     pub fn smoke_rest(&mut self) {
@@ -3100,6 +3997,7 @@ impl Game {
         self.stamina = 100.0;
         self.cold = 0.0;
         self.bleeding = false;
+        self.sleep_debt = (self.sleep_debt - 50.0).max(0.0);
         self.sfx("rest_sigh");
         self.float_text(self.px, 280.0, "ПЕРЕДЫШКА +22 ЗД", 0xFF7FE692);
         self.msg("Тишина курилки восстанавливает силы и сохраняет путь.");
@@ -3129,6 +4027,7 @@ impl Game {
         self.sanity = (self.sanity + 6.0).min(100.0);
         self.cold = (self.cold - 20.0).max(0.0);
         self.hunger = (self.hunger + 6.0).min(100.0);
+        self.sleep_debt = (self.sleep_debt - 45.0).max(0.0);
         self.m_cooldown = (self.m_cooldown - 22.0).max(6.0);
         self.living_train_t = 0.0;
         self.rest_t = 2.4;
@@ -3142,11 +4041,17 @@ impl Game {
         if self.comp < 0 { return; }
         let ci = self.comp as usize;
         let anom = self.cur().map(|w| w.anomaly).unwrap_or(-1);
-        if let Some(w) = self.cur_mut() { w.window_checked[ci] = true; }
-        // N21 #8: dark window shows outside / who stands behind you!
-        let body = if !self.flashlight || anom == 2 {
-            self.sanity = (self.sanity - 3.0).max(0.0);
-            content::WINDOW_ANOMALY_INSPECT
+        let stage = self.cur().map(|w| w.window_stage[ci]).unwrap_or(0);
+        if let Some(w) = self.cur_mut() {
+            w.window_checked[ci] = true;
+            w.window_stage[ci] = (w.window_stage[ci] + 1) % 3;
+        }
+        // V10: windows as second horror screen with causal gradual changes
+        let body = if !self.flashlight || anom == 2 || self.sanity < 45.0 {
+            self.sanity = (self.sanity - 4.0).max(0.0);
+            let idx = (self.wagon.unsigned_abs() as usize + stage as usize + ci) % content::WINDOW_HORROR_V10.len();
+            if idx == 8 { self.learn_true_name(self.scenario.min(4) * 4 + (ci % 4)); }
+            content::WINDOW_HORROR_V10[idx]
         } else {
             content::WINDOW_INSPECT[self.weather.min(3) as usize]
         };
@@ -3311,6 +4216,7 @@ impl Game {
     pub fn try_screamer(&mut self, _trigger: &str) -> bool {
         if self.state != State::Play || self.smoking || self.wagon == self.start_wagon
             || self.grace_t > 0.0 || self.screamer_cd > 0.0 || self.quiet_moment_t > 0.0
+            || self.cur().map(|w| w.theme == 10).unwrap_or(false) // V1 chapel silences screamers!
         {
             return false;
         }
@@ -3356,9 +4262,12 @@ impl Game {
         self.pending_attack = false;
         self.moving = false;
         let sc_def = &content::SCREAMERS[idx as usize];
-        self.sfx(sc_def.sfx);
+        // V19: Silence Wagon screamers are COMPLETELY silent and shake harder!
+        if !self.is_silence_wagon() && !sc_def.sfx.is_empty() {
+            self.sfx(sc_def.sfx);
+        }
         self.vibrate_ms = 140;
-        self.shake_t = 0.4;
+        self.shake_t = if self.is_silence_wagon() { 0.65 } else { 0.4 };
         self.screen_flash_t = 0.18;
         self.screen_flash_color = 0x88FFFFFF;
         self.msg(sc_def.desc);
@@ -3414,7 +4323,17 @@ impl Game {
         } else if self.pass_grudge >= 2 {
             self.dialogue_text = npc.grudge_line.to_string();
         } else {
-            self.dialogue_text = npc.hint_line.to_string();
+            // 10-beat NPC story arc progression across wagons + V3 True Name hint!
+            let sc_i = self.scenario.min(4);
+            let beat = content::NPC_ARC_BEATS[sc_i][self.npc_arc_idx % 10];
+            if self.cur().map(|w| !w.arc_beat_done[ci]).unwrap_or(false) {
+                self.npc_arc_idx = self.npc_arc_idx.saturating_add(1);
+                if let Some(wm) = self.cur_mut() { wm.arc_beat_done[ci] = true; }
+                if self.npc_arc_idx % 3 == 0 {
+                    self.learn_true_name(sc_i * 4 + (ci % 4));
+                }
+            }
+            self.dialogue_text = format!("{}\n{}", npc.hint_line, beat);
             self.sanity = (self.sanity + 3.0).min(100.0);
         }
     }
@@ -3557,6 +4476,10 @@ impl Game {
         if self.state == State::Combat && (id.starts_with("c_") || id.starts_with("sk_") || id.starts_with("it_")) {
             return Combat::handle(self, id);
         }
+        if self.state == State::Locomotive && id.starts_with("loco_") {
+            self.locomotive_handle(id);
+            return true;
+        }
         if self.state == State::Play && self.door_anim_t > 0.0 && (id == "action" || id == "sec") {
             self.queued_btn_id = Some(id.to_string());
             self.queued_btn_t = 0.45;
@@ -3653,7 +4576,10 @@ impl Game {
             "npc_threat" => { self.dialogue_threaten(); true }
             "npc_insight" => { self.dialogue_insight(); true }
             "npc_skip" => { self.dialogue_chars = self.dialogue_text.chars().count() as f32; true }
+            "npc_recruit" => { self.dialogue_recruit_companion(); true }
             "npc_leave" => { self.active_npc_comp = -1; self.set_state(State::Play); self.sfx("ui_soft"); true }
+            "tear_ticket" => { self.tear_ticket_corner(); true }
+            "mark_chalk" => { self.mark_chalk(); true }
             "wagon0" => { self.wagon_zero(); true }
             "ev0" => { self.choose_event(0); true }
             "ev1" => { self.choose_event(1); true }
@@ -3953,21 +4879,56 @@ impl Game {
             }
         }
 
-        // Living train (#7)
+        // Living train (#7 + V7 chalk erasure/forgery!)
         self.living_train_t -= dt;
         if self.living_train_t <= 0.0 && !self.smoking {
             self.living_train_t = 20.0 + self.rng.next_f32() * 12.0;
             let c = self.rng.next_usize(COMPS);
             if c as i32 != self.comp {
-                let roll = self.rng.next_i32(3);
+                let roll = self.rng.next_i32(4);
                 if let Some(w) = self.cur_mut() {
                     match roll {
                         0 => { w.passenger[c] = (w.passenger[c] + 1) % content::COMP_PASSENGER.len(); w.just_left[c] = true; }
                         1 => { w.note_continued[c] = true; }
+                        2 => { if w.chalk[c] { w.chalk[c] = false; } else { w.chalk[c] = true; w.chalk_forged[c] = true; } }
                         _ => {}
                     }
                 }
             }
+        }
+
+        // V18: Exterior coupling wind gust cycle
+        if self.coupling {
+            self.gust_t -= dt;
+            if self.gust_t <= 0.0 {
+                self.gust_active = !self.gust_active;
+                self.gust_t = if self.gust_active { 1.8 } else { 2.8 + self.rng.next_f32() * 1.4 };
+                if self.gust_active { self.sfx("coupling_wind"); }
+            }
+        }
+        // V19: Expanding visible noise rings
+        self.noise_rings.retain_mut(|r| { r.2 += dt; r.2 < r.3 });
+        // V16: Sleep debt microsleep blink
+        self.microsleep_t = (self.microsleep_t - dt).max(0.0);
+        if self.sleep_debt >= 40.0 && !self.smoking && self.microsleep_t <= 0.0 && self.rng.next_f32() < dt * 0.08 {
+            self.microsleep_t = 0.36;
+        }
+        // V5: Dog follows hero & warns 3s BEFORE normal Controller warning!
+        if self.dog_active && !self.dog_lost && !self.coupling {
+            let target_dx = (self.px - self.facing as f32 * 88.0).clamp(self.min_px(), self.max_px());
+            self.dog_x += (target_dx - self.dog_x) * (dt * 4.5).min(1.0);
+            if self.m_state == M_COOLDOWN && self.m_cooldown < 3.2 && self.dog_warn_t <= 0.0 && !self.smoking {
+                self.dog_warn_t = 6.0;
+                self.sfx("dog_growl");
+                self.float_text(self.dog_x, 520.0, "Р-Р-Р! ОН БЛИЗКО!", 0xFFFFD166);
+            }
+            self.dog_warn_t = (self.dog_warn_t - dt).max(0.0);
+        }
+        // V20: Autonomous shadow enters rooms ahead at low sanity (<38)
+        self.shadow_active = self.sanity < 38.0 && !self.smoking && !self.coupling;
+        if self.shadow_active {
+            let target_sx = (self.px + self.facing as f32 * 185.0).clamp(self.min_px(), self.max_px());
+            self.shadow_x += (target_sx - self.shadow_x) * (dt * 2.8).min(1.0);
         }
 
         // Slow honest flashlight battery drain: 0.28%/s (~6.0 min full) down to 0.16%/s (~10.4 min Lv3)
@@ -3987,11 +4948,22 @@ impl Game {
             if self.film_dark_sec >= 8.0 { self.film_developed = true; }
         }
 
-        // Body system (#15)
+        // Body system (#15 + V1 theme physics: frozen, bathhouse, boiler, burnt!)
+        let cur_th = self.cur().map(|w| w.theme).unwrap_or(0);
         if !self.smoking {
-            let cold_rate = match self.weather { W_SNOW => 0.56, W_TUNNEL => 0.42, _ => 0.30 } * (1.0 - self.cold_res());
-            self.cold = (self.cold + dt * cold_rate).min(100.0);
+            if cur_th == 16 {
+                self.cold = (self.cold - dt * 8.0).max(0.0); // bathhouse steam warms fast
+            } else if cur_th == 19 {
+                self.cold = 0.0; // boiler furnace heat
+            } else {
+                let th_cold_mul = if cur_th == 1 { 1.8 } else { 1.0 }; // frozen V1
+                let cold_rate = match self.weather { W_SNOW => 0.56, W_TUNNEL => 0.42, _ => 0.30 } * th_cold_mul * (1.0 - self.cold_res());
+                self.cold = (self.cold + dt * cold_rate).min(100.0);
+            }
             self.hunger = (self.hunger + dt * 0.20).min(100.0);
+            if cur_th == 5 {
+                self.stamina = (self.stamina - dt * 1.4).max(0.0); // burnt smoke drains stamina
+            }
             if self.cold > 40.0 {
                 self.breath_vapor_t -= dt;
                 if self.breath_vapor_t <= 0.0 {
@@ -4009,21 +4981,27 @@ impl Game {
             }
         }
 
-        // Sanity drain + N35 lethal zero-sanity check
+        // Sanity drain + V1 chapel sanctuary / circus / kids lullaby + N35 lethal zero-sanity check
         let d = Self::difficulty(self.wagon);
+        if cur_th == 10 && !self.smoking {
+            self.sanity = (self.sanity + dt * 1.2).min(100.0); // V1 chapel sanctuary!
+        } else if cur_th == 9 && !self.flashlight && !self.smoking {
+            self.sanity = (self.sanity + dt * 0.45).min(100.0); // V1 kids lullaby in dark
+        }
         let mut san_drain = (if self.flashlight { 0.07 } else { 0.42 }) + d * 0.18 - self.meta.upgrades[3] as f32 * 0.04;
+        if cur_th == 8 { san_drain *= 1.25; } // V1 circus
         if !self.flashlight && self.meta.chosen_keepsake == 2 { san_drain *= 0.75; }
         if self.weather == W_TUNNEL && !self.flashlight { san_drain *= 1.25; }
         if anom == 1 { san_drain *= 1.8; }
         if self.hidden { san_drain += 0.22; }
-        if self.smoking || self.quiet_moment_t > 0.0 { san_drain = 0.0; }
+        if self.smoking || self.quiet_moment_t > 0.0 || cur_th == 10 { san_drain = 0.0; }
         self.sanity = (self.sanity - dt * san_drain.max(0.0)).clamp(0.0, 100.0);
         if self.sanity <= 0.0 && !self.smoking {
             self.begin_suicide();
             return;
         }
         let max_stam = if self.hunger > 65.0 { 74.0 } else { 100.0 };
-        let stam_regen = (if anom == 1 { 8.0 } else { 14.0 }) * if self.cold > 55.0 { 0.75 } else { 1.0 };
+        let stam_regen = (if anom == 1 { 8.0 } else { 14.0 }) * if self.cold > 55.0 { 0.75 } else { 1.0 } * if cur_th == 1 { 0.75 } else { 1.0 };
         self.stamina = (self.stamina + dt * stam_regen).min(max_stam);
         self.noise = (self.noise - dt * 0.22).clamp(0.0, 4.0);
 
@@ -4268,6 +5246,7 @@ impl Game {
     pub fn monster_catch(&mut self) {
         self.hp -= 30.0;
         self.sanity = (self.sanity - 16.0).max(0.0);
+        self.ticket_holes = (self.ticket_holes + 1).min(5); // V6 ticket holes!
         self.hurt_t = 0.7;
         self.hidden = false;
         self.hide_blend = 0.0;
@@ -4305,7 +5284,7 @@ impl Game {
             return String::new();
         }
         let mut fields = vec![
-            "V6".to_string(),
+            "V7".to_string(),
             self.scenario.to_string(),
             self.wagon.to_string(),
             self.start_wagon.to_string(),
@@ -4376,6 +5355,24 @@ impl Game {
         } else {
             fields.push("-".into());
         }
+        // V7 extra run fields appended cleanly
+        fields.push(self.ticket_holes.to_string());
+        fields.push(if self.ticket_torn { "1" } else { "0" }.to_string());
+        fields.push(if self.ticket_forged { "1" } else { "0" }.to_string());
+        fields.push(self.coal.to_string());
+        fields.push(self.chalk_uses.to_string());
+        fields.push(format!("{:.1}", self.sleep_debt));
+        fields.push(if self.dog_active { "1" } else { "0" }.to_string());
+        fields.push(if self.dog_fed { "1" } else { "0" }.to_string());
+        fields.push(if self.dog_lost { "1" } else { "0" }.to_string());
+        fields.push(self.uncoupled_wagons.to_string());
+        let tns: Vec<String> = self.known_true_names.iter().map(|v| v.to_string()).collect();
+        fields.push(if tns.is_empty() { "-".into() } else { tns.join(",") });
+        let kr: Vec<String> = self.key_ring.iter().map(|k| format!("{}~{}~{}", enc(&k.name), k.tooth, k.bent as u8)).collect();
+        fields.push(if kr.is_empty() { "-".into() } else { kr.join(";") });
+        fields.push(self.boss_mod_idx.to_string());
+        fields.push(self.companions_saved.to_string());
+        fields.push(self.companions_lost.to_string());
         fields.join("|")
     }
 
@@ -4383,7 +5380,8 @@ impl Game {
         if data.is_empty() { return false; }
         let p: Vec<&str> = data.split('|').collect();
         if p.len() < 12 { return false; }
-        if p[0] == "V6" {
+        if p[0] == "V7" || p[0] == "V6" {
+            let is_v7 = p[0] == "V7";
             let g_i = |idx: usize, d: i32| p.get(idx).and_then(|s| s.parse().ok()).unwrap_or(d);
             let g_f = |idx: usize, d: f32| p.get(idx).and_then(|s| s.parse().ok()).unwrap_or(d);
             let g_b = |idx: usize| p.get(idx).map(|&s| s == "1").unwrap_or(false);
@@ -4502,6 +5500,41 @@ impl Game {
             self.disp_sanity = self.sanity; self.disp_battery = self.battery; self.disp_stamina = self.stamina;
             self.has_active_run = true;
             self.state = State::Menu;
+            if is_v7 {
+                self.ticket_holes = g_i(58, 0).clamp(0, 5) as u8;
+                self.ticket_torn = g_b(59);
+                self.ticket_forged = g_b(60);
+                self.coal = g_i(61, 0).max(0);
+                self.chalk_uses = g_i(62, 3).max(0);
+                self.sleep_debt = g_f(63, 0.0).clamp(0.0, 100.0);
+                self.dog_active = g_b(64);
+                self.dog_fed = g_b(65);
+                self.dog_lost = g_b(66);
+                self.uncoupled_wagons = g_i(67, 0).max(0);
+                self.known_true_names.clear();
+                if let Some(&s) = p.get(68) {
+                    if s != "-" && !s.is_empty() {
+                        for tok in s.split(',') {
+                            if let Ok(idx) = tok.parse::<usize>() { self.known_true_names.insert(idx); }
+                        }
+                    }
+                }
+                self.key_ring.clear();
+                if let Some(&s) = p.get(69) {
+                    if s != "-" && !s.is_empty() {
+                        for tok in s.split(';') {
+                            let kf: Vec<&str> = tok.split('~').collect();
+                            if kf.len() >= 3 {
+                                self.key_ring.push(KeyItem { name: dec(kf[0]), tooth: kf[1].parse().unwrap_or(0), bent: kf[2] == "1" });
+                            }
+                        }
+                    }
+                }
+                if !self.key_ring.is_empty() { self.keys = self.key_ring.len() as i32; }
+                self.boss_mod_idx = g_i(70, 0).clamp(0, (content::BOSS_MODIFIERS.len() - 1) as i32) as usize;
+                self.companions_saved = g_i(71, 0).max(0);
+                self.companions_lost = g_i(72, 0).max(0);
+            }
             return true;
         }
         // Legacy Java save migration: V1|..V5|

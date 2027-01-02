@@ -1,7 +1,10 @@
-//! Full Russian narrative & data tables for VAGON 0 (1.0+15 Rust engine).
-//! Preserves all 5 interconnected stories, 48 events, 30 notes, 16 compartment decors,
-//! 12 passengers, 20 scenario NPCs, plus 22 weapons, 5 bosses, 12 carriage themes,
-//! 20 screamers, 7 realistic combat skills, 3 clothing slots, and 10 light/dark rules.
+//! Full Russian narrative & data tables for VAGON 0 (1.0+16 Rust engine).
+//! 5 interconnected stories (5 endings each + Wagon 0), 48 events, 30 notes, 24 carriage themes
+//! (each with its own gameplay rule V1), 24 compartment decors, 18 signs, 18 passengers, 20 NPCs,
+//! 50 NPC arc beats, 26 weapons (with owners, bios, 9 anim styles & exact natural sizes), 9 enemy
+//! roles, 20 true names (V3), 12 boss modifiers, 5 bosses, 28 screamers, 30 decade radio broadcasts
+//! (V12), 10 changing photo pairs (V13), 12 physical keys (V8), 10 window horrors (V10),
+//! 7+1 combat skills, 3 clothing slots, and 10 light/dark rules.
 
 pub struct Scenario {
     pub title: &'static str,
@@ -19,6 +22,33 @@ pub struct Scenario {
     pub ending_accept: &'static str,
     pub ending_escape: &'static str,
     pub ending_stay: &'static str,
+    pub ending_bargain: &'static str,
+    pub ending_destroy: &'static str,
+}
+
+pub struct ThemeDef {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub desc: &'static str,
+    pub corr_bg: &'static str,
+    pub door_leaf: &'static str,
+    pub comp_bg: &'static str,
+    pub ambient_tint: u32,
+    pub rule_id: &'static str,
+    pub rule_desc: &'static str,
+    pub step_sfx: &'static str,
+}
+
+pub struct EnemyRoleDef {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub hp_mul: f32,
+    pub dmg_mul: f32,
+    pub spd_mul: f32,
+    pub scale: f32,
+    pub tint: u32,
+    pub voice_sfx: &'static str,
+    pub counter_hint: &'static str,
 }
 
 pub struct EventDef {
@@ -55,6 +85,14 @@ pub struct WeaponDef {
     pub fast: bool,
     pub ranged: bool,
     pub style: &'static str,
+    pub anim_style: u8,
+    pub crit_bonus: i32,
+    pub hit_bonus: i32,
+    pub armor_pierce: f32,
+    pub nat_w: f32,
+    pub nat_h: f32,
+    pub owner: &'static str,
+    pub bio: &'static str,
 }
 
 pub struct BossDef {
@@ -120,7 +158,7 @@ pub const WAGON_LIGHT: [u32; 6] = [
     0xFFFFBE5A, 0xFF9FD8C9, 0xFFFF8A6E, 0xFFB7C9FF, 0xFFFFD94D, 0xFFC9A0DC,
 ];
 
-pub const COMP_DECOR: [&str; 16] = [
+pub const COMP_DECOR: [&str; 24] = [
     "чемоданы и шинель на крючке",
     "самовар и две чашки, одна полная",
     "книги стопкой, закладка на середине",
@@ -137,15 +175,24 @@ pub const COMP_DECOR: [&str; 16] = [
     "фата и высохший букет на столе",
     "полевая карта и выцветший бинт",
     "обгоревшее расписание и зола в чашке",
+    "битый термометр и бинты в тазу",
+    "кружка с чаем, от неё всё ещё идёт пар",
+    "наручники пристёгнуты к поручню",
+    "театральная маска без глазниц на столе",
+    "старый радиоприёмник шипит сам по себе",
+    "высохший цветок в горшке из оранжереи",
+    "костяная шахматная доска с одним королём",
+    "смятый билет с шестью дырами вместо пяти",
 ];
 
-pub const COMP_SIGNS: [&str; 12] = [
+pub const COMP_SIGNS: [&str; 18] = [
     "тихо", "стучат изнутри", "пахнет дымом", "детский смех?", "не будить",
     "свет горит", "холодно", "кто-то дышит", "музыка?", "следы на полу",
-    "дверь тёплая", "нет таблички",
+    "дверь тёплая", "нет таблички", "пахнет йодом", "пятно чая у порога",
+    "запах озона", "тяжёлый табак", "слабый шёпот", "тик-так из багажа",
 ];
 
-pub const COMP_PASSENGER: [&str; 12] = [
+pub const COMP_PASSENGER: [&str; 18] = [
     "старуха вяжет и не смотрит",
     "мужчина спит лицом к стене",
     "девочка считает вагоны вслух",
@@ -158,6 +205,12 @@ pub const COMP_PASSENGER: [&str; 12] = [
     "врач молча протирает пустые очки",
     "жених с вырезанным лицом на фото",
     "никого, только иней на столе",
+    "священник перебирает порванные чётки",
+    "актриса снимает маску — под ней бинт",
+    "заключённый точит ложку о трубу",
+    "пьяный кочегар спит на мешке угля",
+    "старик слушает пустую раковину",
+    "никого, но зеркало запотело изнутри",
 ];
 
 pub const DELAYED_GOOD: [&str; 5] = [
@@ -222,6 +275,8 @@ pub const SCENARIOS: [Scenario; 5] = [
         ending_accept: "Ты выносишь друга к локомотиву на плечах, как должен был тогда.\nПоезд останавливается. Тишина наконец полная и честная.",
         ending_escape: "Ты дезертируешь из поезда в снег. Шаги за спиной считают до ста.\nПотом начинают сначала.",
         ending_stay: "Ты занимаешь его место в строю пассажиров без лиц.\nТеперь кто-то другой не вернётся за тобой.",
+        ending_bargain: "Ты бросаешь в топку старый приказ и жетон. Локомотив выдыхает пар и сбавляет ход до рассвета.",
+        ending_destroy: "Ты срываешь манометр и гасишь топку руками. Состав грохочет по мёрзлым рельсам, но замолкает навеки.",
     },
     Scenario {
         title: "Жена, которой не было",
@@ -256,6 +311,8 @@ pub const SCENARIOS: [Scenario; 5] = [
         ending_accept: "Ты просишь прощения вслух, по имени, без оправданий.\nФата поднимается. Поезд останавливается. Её нет — и это честно.",
         ending_escape: "Ты выбираешь любовницу-иллюзию в тёплом купе.\nШампанское снова с пузырьками. Жены не было. И тебя скоро не будет.",
         ending_stay: "Ты остаёшься в купе медового месяца навсегда.\nПроводник приносит шампанское каждую ночь. На двоих.",
+        ending_bargain: "Ты отдаёшь локомотиву обручальное кольцо. Взамен он возвращает тебе одно несказанное «прости».",
+        ending_destroy: "Ты разбиваешь свадебные бокалы о рычаг тормоза. Зеркала трескаются — и ты впервые один на перроне.",
     },
     Scenario {
         title: "Дочь в шестом купе",
@@ -290,6 +347,8 @@ pub const SCENARIOS: [Scenario; 5] = [
         ending_accept: "В кабине — настоящая память: её смех, а не двойники.\nТы отпускаешь её руку сам. Поезд останавливается мягко.",
         ending_escape: "Ты остаёшься искать по вагонам. Шестое купе всегда впереди.\nСмех девочки — за следующей дверью. Вечно.",
         ending_stay: "Ты становишься проводником и проверяешь каждое купе.\nОднажды она найдётся. Поезд в это верит. Ты — тоже.",
+        ending_bargain: "Локомотив просит назвать её имя без страха. Когда ты шепчешь его, перрон вспыхивает тёплым светом.",
+        ending_destroy: "Ты рвёшь громкоговоритель и останавливаешь состав. Красная шапка лежит у ног — тёплая и пустая.",
     },
     Scenario {
         title: "Последний рейс",
@@ -324,6 +383,8 @@ pub const SCENARIOS: [Scenario; 5] = [
         ending_accept: "Ты срываешь стоп-кран и остаёшься в кабине, как должен был тогда.\nТормоза кричат. Рассвет. Пустая кабина. Поезд стоит.",
         ending_escape: "Ты прыгаешь в снег на ходу, в кабину прошлого.\nПоезд уходит. Красный сигнал остаётся с тобой навсегда.",
         ending_stay: "Ты садишься в кресло машиниста. Теперь рейс ведёшь ты.\nПассажиры с переезда наконец спокойны. Навсегда.",
+        ending_bargain: "Ты скармливаешь печи путевой лист с подписью 04:09. Красный свет на переезде впервые гаснет.",
+        ending_destroy: "Ты бьёшь ломом в рычаг реверса. Колёса идут юзом по искрам, спасая тех, кто ждал на переезде.",
     },
     Scenario {
         title: "Свой труп",
@@ -358,6 +419,8 @@ pub const SCENARIOS: [Scenario; 5] = [
         ending_accept: "Ты сходишь на несуществующей станции. Перрон пуст и светел.\nПоезд уходит без тебя. Впервые — вовремя.",
         ending_escape: "Ты становишься проводником. Проверяешь билеты мёртвых.\nРабота спокойная. Смены вечные.",
         ending_stay: "Ты продолжаешь ехать. Пассажиры твоей жизни сменяются.\nТвоё старое тело сидит напротив и ждёт, когда ты моргнёшь.",
+        ending_bargain: "Ты сам пробиваешь последнюю дыру в билете. Машина принимает счёт и открывает дверь в тишину.",
+        ending_destroy: "Ты гасишь сердце локомотива. Ветеран, муж, отец и машинист наконец выходят на один и тот же перрон.",
     },
 ];
 
@@ -453,30 +516,79 @@ pub const CONTROLLER_RULES: [&str; 5] = [
     "Прислушивайся к дверям купе: на верхней полке и у окна могут таиться твари.",
 ];
 
-pub const CARRIAGE_THEME_KEYS: [&str; 6] = ["sleeper", "frozen", "flooded", "dining", "mail", "burnt"];
-
-/// 12 distinct carriage themes mapped across the 6 hand-painted corridor backgrounds.
-pub const CARRIAGE_THEMES: [&str; 12] = [
-    "Довоенный спальный", "Обледенелый вагон", "Затопленный вагон", "Вагон-ресторан",
-    "Почтовый вагон", "Сгоревший вагон", "Аптечный вагон", "Архивный вагон",
-    "Библиотечный вагон", "Багажный вагон", "Театральный вагон", "Свадебный салон",
+pub const CARRIAGE_THEME_KEYS: [&str; 24] = [
+    "sleeper", "frozen", "flooded", "dining", "mail", "burnt",
+    "hospital", "prison", "circus", "kids", "chapel", "library",
+    "greenhouse", "morgue", "barracks", "theatre", "bathhouse", "lab",
+    "wedding", "boiler", "luxury", "platzkart", "silence", "dream",
 ];
 
-pub const CARRIAGE_THEME_BG: [usize; 12] = [0, 1, 2, 3, 4, 5, 1, 4, 0, 4, 3, 0];
+/// 24 distinct carriage themes — every single one has painted art AND a real gameplay mechanic (V1).
+pub const CARRIAGE_THEMES: [&str; 24] = [
+    "Довоенный спальный", "Обледенелый вагон", "Затопленный вагон", "Вагон-ресторан",
+    "Почтовый вагон", "Сгоревший вагон", "Лазарет", "Тюремный вагон",
+    "Бродячий цирк", "Детский вагон", "Вагон-часовня", "Библиотека",
+    "Оранжерея", "Морг", "Казарма", "Театр",
+    "Банный вагон", "Лаборатория", "Свадебный салон", "Котельная",
+    "Люкс", "Плацкарт", "Вагон Тишины", "Вагон Сна",
+];
 
-pub const CARRIAGE_THEME_DESC: [&str; 12] = [
+pub const CARRIAGE_THEME_BG: [usize; 24] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
+];
+
+pub const CARRIAGE_THEME_DESC: [&str; 24] = [
     "красное дерево, латунные бра и выцветший ковёр",
     "иней на стенах, сосульки и снежные заносы у пола",
     "по колено ледяной воды, ржавые трубы и капель",
     "зеркала ар-деко, шахматный пол и битые бокалы",
     "клёпаная сталь, почтовые мешки и ящики в проходе",
     "обугленные доски, тлеющие угли и плющ с потолка",
-    "запах йода, разбитые склянки и холодные лампы",
-    "папки дел на полу, штампы и синяя тушь",
-    "пыльные тома, красные закладки и тихий шелест",
-    "чемоданы с оторванными бирками и ремнями",
-    "бархат, маски без глаз и тихий скрип сцены",
-    "белые ленты, сухой букет и два пустых бокала",
+    "кафельная стена, йод и крючья для капельниц",
+    "стальные решётки, заклёпки и номера камер",
+    "выцветшие шатры, флажки и эхо шарманки",
+    "звёзды на обоях и разбросанные кубики",
+    "витражи в стрельчатых окнах и тёплый воск",
+    "ряды книжных шкафов от пола до потолка",
+    "стеклянные своды, плющ и влажный мох",
+    "холодные стальные ячейки с бирками на ручках",
+    "оливковые шкафчики и запах сапожной ваксы",
+    "алый бархат, позолота и пустые маски",
+    "мокрая мозаика, медные трубы и густой пар",
+    "стеклянные склянки, приборы и мятный едкий запах",
+    "белый шёлк, сухие розы и два бокала",
+    "заклёпанное железо, рычаги и жар топки",
+    "бордовый дамаск, латунь и мягкий ковёр",
+    "тесные открытые отсеки и багажные сетки",
+    "пепельный войлок без единого эха",
+    "фиолетовая дымка и чужие окна в стенах",
+];
+
+pub const THEME_DEFS: [ThemeDef; 24] = [
+    ThemeDef { key: "sleeper", name: "Довоенный спальный", desc: "красное дерево и бра", corr_bg: "bg_corr_sleeper", door_leaf: "door_leaf_sleeper", comp_bg: "bg_compartment", ambient_tint: 0xFFFFBE5A, rule_id: "base", rule_desc: "Сбалансированный вагон.", step_sfx: "step" },
+    ThemeDef { key: "frozen", name: "Обледенелый вагон", desc: "иней и снег", corr_bg: "bg_corr_frozen", door_leaf: "door_leaf_frozen", comp_bg: "bg_compartment", ambient_tint: 0xFFA8DCFF, rule_id: "cold", rule_desc: "Холод ×1.8, выносливость тает быстрее.", step_sfx: "step_snow" },
+    ThemeDef { key: "flooded", name: "Затопленный вагон", desc: "ледяная вода", corr_bg: "bg_corr_flooded", door_leaf: "door_leaf_flooded", comp_bg: "bg_compartment", ambient_tint: 0xFF8CCAD8, rule_id: "flood", rule_desc: "Шаг ×0.80, шум плеска выше.", step_sfx: "step_water" },
+    ThemeDef { key: "dining", name: "Вагон-ресторан", desc: "столики и бокалы", corr_bg: "bg_corr_dining", door_leaf: "door_leaf_dining", comp_bg: "bg_comp_lounge", ambient_tint: 0xFFFFD18A, rule_id: "poison_tea", rule_desc: "Много еды, но 35% чая отравлено.", step_sfx: "step" },
+    ThemeDef { key: "mail", name: "Почтовый вагон", desc: "посылки и штампы", corr_bg: "bg_corr_mail", door_leaf: "door_leaf_mail", comp_bg: "bg_comp_coupe_alt", ambient_tint: 0xFFC9B48A, rule_id: "parcels", rule_desc: "Посылки с ключами и поддельным штампом.", step_sfx: "step_metal" },
+    ThemeDef { key: "burnt", name: "Сгоревший вагон", desc: "угли и зола", corr_bg: "bg_corr_burnt", door_leaf: "door_leaf_burnt", comp_bg: "bg_comp_burnt", ambient_tint: 0xFFFF8A52, rule_id: "smoke", rule_desc: "Дым жжёт лёгкие и режет обзор.", step_sfx: "step_snow" },
+    ThemeDef { key: "hospital", name: "Лазарет", desc: "йод и кафель", corr_bg: "bg_corr_hospital", door_leaf: "door_leaf_hospital", comp_bg: "bg_comp_hospital", ambient_tint: 0xFFB8F0E8, rule_id: "infection", rule_desc: "Больше бинтов/лекарств; риск заражения.", step_sfx: "step_metal" },
+    ThemeDef { key: "prison", name: "Тюремный вагон", desc: "решётки и замки", corr_bg: "bg_corr_prison", door_leaf: "door_leaf_prison", comp_bg: "bg_comp_prison", ambient_tint: 0xFF98A8BC, rule_id: "cells", rule_desc: "Больше запертых дверей, гарантированный ключ.", step_sfx: "step_metal" },
+    ThemeDef { key: "circus", name: "Бродячий цирк", desc: "шатры и флажки", corr_bg: "bg_corr_circus", door_leaf: "door_leaf_circus", comp_bg: "bg_comp_kid", ambient_tint: 0xFFFFAA6E, rule_id: "deception", rule_desc: "Рассудок ×1.25; кривые зеркала врут.", step_sfx: "step" },
+    ThemeDef { key: "kids", name: "Детский вагон", desc: "кубики и звёзды", corr_bg: "bg_corr_kids", door_leaf: "door_leaf_kids", comp_bg: "bg_comp_kid", ambient_tint: 0xFFCED8FF, rule_id: "lullaby", rule_desc: "Без света колыбельная успокаивает.", step_sfx: "step" },
+    ThemeDef { key: "chapel", name: "Вагон-часовня", desc: "витражи и воск", corr_bg: "bg_corr_chapel", door_leaf: "door_leaf_chapel", comp_bg: "bg_comp_chapel", ambient_tint: 0xFFFFCE8A, rule_id: "sanctuary", rule_desc: "+1.2 рассудка/с, скримеры заглушены.", step_sfx: "step" },
+    ThemeDef { key: "library", name: "Библиотека", desc: "полки с томами", corr_bg: "bg_corr_library", door_leaf: "door_leaf_library", comp_bg: "bg_comp_library", ambient_tint: 0xFFE8BC78, rule_id: "truenames", rule_desc: "Подсказки истинных имён врагов (V3).", step_sfx: "step" },
+    ThemeDef { key: "greenhouse", name: "Оранжерея", desc: "плющ и стекло", corr_bg: "bg_corr_greenhouse", door_leaf: "door_leaf_greenhouse", comp_bg: "bg_comp_lounge", ambient_tint: 0xFFA2E6A8, rule_id: "spores", rule_desc: "Споры замедляют врагов (×0.82) и гасят шум.", step_sfx: "step_water" },
+    ThemeDef { key: "morgue", name: "Морг", desc: "стальные ячейки", corr_bg: "bg_corr_morgue", door_leaf: "door_leaf_morgue", comp_bg: "bg_comp_morgue", ambient_tint: 0xFF8CB4CC, rule_id: "risen", rule_desc: "Павшие могут встать снова без крита в голову.", step_sfx: "step_metal" },
+    ThemeDef { key: "barracks", name: "Казарма", desc: "шкафчики и ящики", corr_bg: "bg_corr_barracks", door_leaf: "door_leaf_barracks", comp_bg: "bg_comp_military", ambient_tint: 0xFFB8C496, rule_id: "armory", rule_desc: "Больше оружия и патронов; шумные ловушки.", step_sfx: "step_metal" },
+    ThemeDef { key: "theatre", name: "Театр", desc: "бархат и маски", corr_bg: "bg_corr_theatre", door_leaf: "door_leaf_theatre", comp_bg: "bg_comp_wedding", ambient_tint: 0xFFFF969E, rule_id: "mimics", rule_desc: "Высокий шанс мимиков под видом людей.", step_sfx: "step" },
+    ThemeDef { key: "bathhouse", name: "Банный вагон", desc: "мозаика и пар", corr_bg: "bg_corr_bathhouse", door_leaf: "door_leaf_bathhouse", comp_bg: "bg_comp_hospital", ambient_tint: 0xFFCAE6EE, rule_id: "steam", rule_desc: "Горячий пар быстро снимает холод.", step_sfx: "step_water" },
+    ThemeDef { key: "lab", name: "Лаборатория", desc: "колбы и трубы", corr_bg: "bg_corr_lab", door_leaf: "door_leaf_lab", comp_bg: "bg_comp_morgue", ambient_tint: 0xFF9CE8CC, rule_id: "serums", rule_desc: "Чаще сыворотка/адреналин и мутанты.", step_sfx: "step_metal" },
+    ThemeDef { key: "wedding", name: "Свадебный салон", desc: "шёлк и цветы", corr_bg: "bg_corr_wedding", door_leaf: "door_leaf_wedding", comp_bg: "bg_comp_wedding", ambient_tint: 0xFFFFE2DC, rule_id: "trust", rule_desc: "Доверие пассажиров +1, больше памяти.", step_sfx: "step" },
+    ThemeDef { key: "boiler", name: "Котельная", desc: "жар и уголь", corr_bg: "bg_corr_boiler", door_leaf: "door_leaf_boiler", comp_bg: "bg_comp_burnt", ambient_tint: 0xFFFF8C4A, rule_id: "coal", rule_desc: "Снимает холод; даёт уголь для Локомотива.", step_sfx: "step_metal" },
+    ThemeDef { key: "luxury", name: "Люкс", desc: "бархат и золото", corr_bg: "bg_corr_luxury", door_leaf: "door_leaf_luxury", comp_bg: "bg_comp_luxury", ambient_tint: 0xFFFFDA8A, rule_id: "luxury", rule_desc: "Редкое снаряжение, зеркала и ключи.", step_sfx: "step" },
+    ThemeDef { key: "platzkart", name: "Плацкарт", desc: "тесные полки", corr_bg: "bg_corr_platzkart", door_leaf: "door_leaf_platzkart", comp_bg: "bg_comp_coupe_alt", ambient_tint: 0xFFBCCCA8, rule_id: "crowded", rule_desc: "Больше пассажиров; прятаться чуть сложнее.", step_sfx: "step" },
+    ThemeDef { key: "silence", name: "Вагон Тишины", desc: "без звука и эха", corr_bg: "bg_corr_silence", door_leaf: "door_leaf_silence", comp_bg: "bg_comp_morgue", ambient_tint: 0xFFC6CCD6, rule_id: "silence", rule_desc: "V19: видны кольца шума, Он слышит ×2.", step_sfx: "step" },
+    ThemeDef { key: "dream", name: "Вагон Сна", desc: "собран из вины", corr_bg: "bg_corr_dream", door_leaf: "door_leaf_dream", comp_bg: "bg_comp_chapel", ambient_tint: 0xFFB89EFF, rule_id: "dream", rule_desc: "V16: сон снимает усталость, память рядом.", step_sfx: "step_snow" },
 ];
 
 /// 10 phosphor wall clues readable ONLY with flashlight OFF (N21 #2).
@@ -516,8 +628,8 @@ pub const LIGHT_REASONS: [&str; 10] = [
     "10. Тьма ест рассудок, но открывает тайные воспоминания.",
 ];
 
-/// 20 adaptive screamers (N33).
-pub const SCREAMERS: [ScreamerDef; 20] = [
+/// 28 adaptive screamers (N33 + silent/mirror/radio/photo/luggage/shadow).
+pub const SCREAMERS: [ScreamerDef; 28] = [
     ScreamerDef { title: "СИЛУЭТ ЗА СПИНОЙ!", desc: "Кто-то стоял вплотную, пока ты не обернулся.", sfx: "screamer_stinger", visual: 0 },
     ScreamerDef { title: "ЛИЦО В ОКНЕ!", desc: "Бледное лицо ударилось в стекло снаружи.", sfx: "screamer_whisper", visual: 1 },
     ScreamerDef { title: "РУКА ИЗ ТЕМНОТЫ!", desc: "Пальцы рванули предмет прямо у тебя из руки.", sfx: "scream_man", visual: 2 },
@@ -538,10 +650,18 @@ pub const SCREAMERS: [ScreamerDef; 20] = [
     ScreamerDef { title: "ГОЛОС В ЧАЕ!", desc: "В тёплом стакане на миг открылись чьи-то глаза.", sfx: "screamer_whisper", visual: 5 },
     ScreamerDef { title: "ЧУЖОЙ ВДОХ!", desc: "В затылок дыхнули ледяным воздухом.", sfx: "gasp_self_corpse", visual: 2 },
     ScreamerDef { title: "ГУДОК!", desc: "Локомотив проревел прямо сквозь стены купе.", sfx: "horn_machinist", visual: 4 },
+    ScreamerDef { title: "ДВОЙНИК В ДВЕРИ!", desc: "Ты сам стоял по ту сторону стекла и качал головой.", sfx: "shadow_whisper", visual: 5 },
+    ScreamerDef { title: "ТИХИЙ КРИК!", desc: "Рот распахнулся широко — и не издал ни звука.", sfx: "", visual: 0 },
+    ScreamerDef { title: "ПОМЕХИ РАДИО!", desc: "Диктор произнёс твоё полное имя и рассмеялся.", sfx: "radio_static", visual: 4 },
+    ScreamerDef { title: "ЧУЖАЯ РУКА В ЧЕМОДАНЕ!", desc: "Пальцы скользнули по крышке прямо изнутри замка.", sfx: "suitcase_breath", visual: 3 },
+    ScreamerDef { title: "ЛАЙ В ПУСТОТЕ!", desc: "За стеной залаяла собака, которой не было.", sfx: "dog_bark", visual: 2 },
+    ScreamerDef { title: "МЕЛ СМЁРТ!", desc: "Стрелка мелом сама развернулась назад.", sfx: "chalk_scrape", visual: 4 },
+    ScreamerDef { title: "КАДР ИЗ ТЬМЫ!", desc: "На проявленном фото кто-то подошёл вплотную.", sfx: "mirror_chime", visual: 5 },
+    ScreamerDef { title: "СЕРДЦЕ ПАРОВОЗА!", desc: "Пол под ногами ударил, как живая грудь.", sfx: "loco_breath", visual: 4 },
 ];
 
-/// 7 realistic space-agnostic combat skills (N24).
-pub const COMBAT_SKILLS: [SkillDef; 7] = [
+/// 7 realistic space-agnostic combat skills + V3 True Name.
+pub const COMBAT_SKILLS: [SkillDef; 8] = [
     SkillDef { id: "sk_bottle", name: "БУТЫЛКА", cost_text: "1 бут.", desc: "Урон + оглушение и срыв натиска" },
     SkillDef { id: "sk_flash", name: "ВСПЫШКА", cost_text: "12% бат.", desc: "Ослепляет на 2 хода (жжёт призраков)" },
     SkillDef { id: "sk_breath", name: "ТИХИЙ ШАГ", cost_text: "10 сил", desc: "Уклонение +55%, срыв захвата" },
@@ -549,33 +669,220 @@ pub const COMBAT_SKILLS: [SkillDef; 7] = [
     SkillDef { id: "sk_bandage", name: "ПЕРЕВЯЗКА", cost_text: "1 бинт", desc: "Стоп кровь/травмы, +42 ЗД" },
     SkillDef { id: "sk_shove", name: "ТОЛЧОК", cost_text: "14 сил", desc: "Сбивает блок/разбег, +26 натиск" },
     SkillDef { id: "sk_listen", name: "ВСЛУШАТЬСЯ", cost_text: "5 сил", desc: "Виден ход, +20% точн., +15% крит" },
+    SkillDef { id: "sk_truename", name: "ИМЯ", cost_text: "10 рас.", desc: "V3: сбивает защиту, -28% урона врага" },
 ];
 
-/// All 22 playable weapons matching the sprites in `app/src/main/assets/wpn_*.png`.
-pub const WEAPONS: [WeaponDef; 22] = [
-    WeaponDef { id: "fist", name: "Кулаки", sprite: "wpn_fist", dmg: 10, dur: 999, reach: 95.0, stam_cost: 7.0, heavy: false, fast: true, ranged: false, style: "быстрый" },
-    WeaponDef { id: "pipe", name: "Труба", sprite: "wpn_pipe", dmg: 20, dur: 10, reach: 118.0, stam_cost: 9.0, heavy: false, fast: false, ranged: false, style: "ударный" },
-    WeaponDef { id: "axe", name: "Топор", sprite: "wpn_axe", dmg: 28, dur: 8, reach: 120.0, stam_cost: 12.0, heavy: true, fast: false, ranged: false, style: "тяжёлый" },
-    WeaponDef { id: "knife", name: "Нож", sprite: "wpn_knife", dmg: 17, dur: 11, reach: 102.0, stam_cost: 7.0, heavy: false, fast: true, ranged: false, style: "быстрый" },
-    WeaponDef { id: "wrench", name: "Гаечный ключ", sprite: "wpn_wrench", dmg: 23, dur: 12, reach: 114.0, stam_cost: 11.0, heavy: true, fast: false, ranged: false, style: "тяжёлый" },
-    WeaponDef { id: "bottle", name: "Бутылка", sprite: "wpn_bottle", dmg: 14, dur: 2, reach: 108.0, stam_cost: 7.0, heavy: false, fast: true, ranged: false, style: "хрупкий" },
-    WeaponDef { id: "brick", name: "Кирпич", sprite: "wpn_brick", dmg: 22, dur: 5, reach: 100.0, stam_cost: 10.0, heavy: true, fast: false, ranged: false, style: "дробящий" },
-    WeaponDef { id: "chain", name: "Цепь", sprite: "wpn_chain", dmg: 21, dur: 10, reach: 135.0, stam_cost: 10.0, heavy: false, fast: false, ranged: false, style: "длинный" },
-    WeaponDef { id: "ext", name: "Огнетушитель", sprite: "wpn_ext", dmg: 27, dur: 6, reach: 112.0, stam_cost: 13.0, heavy: true, fast: false, ranged: false, style: "тяжёлый" },
-    WeaponDef { id: "fork", name: "Вилка", sprite: "wpn_fork", dmg: 13, dur: 8, reach: 98.0, stam_cost: 6.0, heavy: false, fast: true, ranged: false, style: "колющий" },
-    WeaponDef { id: "glass", name: "Осколок", sprite: "wpn_glass", dmg: 16, dur: 4, reach: 98.0, stam_cost: 6.0, heavy: false, fast: true, ranged: false, style: "режущий" },
-    WeaponDef { id: "hammer", name: "Молоток", sprite: "wpn_hammer", dmg: 24, dur: 11, reach: 110.0, stam_cost: 10.0, heavy: true, fast: false, ranged: false, style: "тяжёлый" },
-    WeaponDef { id: "rod", name: "Штанга", sprite: "wpn_rod", dmg: 19, dur: 9, reach: 132.0, stam_cost: 9.0, heavy: false, fast: false, ranged: false, style: "длинный" },
-    WeaponDef { id: "sabre", name: "Сабля", sprite: "wpn_sabre", dmg: 26, dur: 9, reach: 128.0, stam_cost: 10.0, heavy: false, fast: true, ranged: false, style: "клинок" },
-    WeaponDef { id: "scissors", name: "Ножницы", sprite: "wpn_scissors", dmg: 18, dur: 7, reach: 100.0, stam_cost: 7.0, heavy: false, fast: true, ranged: false, style: "быстрый" },
-    WeaponDef { id: "sickle", name: "Серп", sprite: "wpn_sickle", dmg: 25, dur: 8, reach: 115.0, stam_cost: 9.0, heavy: false, fast: true, ranged: false, style: "крюк" },
-    WeaponDef { id: "torch", name: "Факел", sprite: "wpn_torch", dmg: 21, dur: 5, reach: 116.0, stam_cost: 8.0, heavy: false, fast: false, ranged: false, style: "огонь" },
-    WeaponDef { id: "whip", name: "Плётка", sprite: "wpn_whip", dmg: 18, dur: 10, reach: 145.0, stam_cost: 8.0, heavy: false, fast: true, ranged: false, style: "длинный" },
-    WeaponDef { id: "gun", name: "Пистолет", sprite: "wpn_gun", dmg: 52, dur: 99, reach: 420.0, stam_cost: 8.0, heavy: false, fast: true, ranged: true, style: "огнестрел" },
-    WeaponDef { id: "revolver", name: "Револьвер", sprite: "wpn_revolver", dmg: 58, dur: 99, reach: 420.0, stam_cost: 9.0, heavy: true, fast: false, ranged: true, style: "огнестрел" },
-    WeaponDef { id: "rifle", name: "Винтовка", sprite: "wpn_rifle", dmg: 68, dur: 99, reach: 520.0, stam_cost: 12.0, heavy: true, fast: false, ranged: true, style: "огнестрел" },
-    WeaponDef { id: "crossbow", name: "Арбалет", sprite: "wpn_crossbow", dmg: 48, dur: 99, reach: 460.0, stam_cost: 9.0, heavy: false, fast: false, ranged: true, style: "тихий" },
+/// All 26 playable weapons matching `app/src/main/assets/wpn_*.png` with exact natural sizes.
+pub const WEAPONS: [WeaponDef; 26] = [
+    WeaponDef { id: "fist", name: "Кулаки", sprite: "wpn_fist", dmg: 10, dur: 999, reach: 95.0, stam_cost: 6.0, heavy: false, fast: true, ranged: false, style: "быстрый", anim_style: 0, crit_bonus: 2, hit_bonus: 6, armor_pierce: 0.0, nat_w: 44.0, nat_h: 22.0, owner: "Ты", bio: "Перебинтованные костяшки. Не ломаются, но не пробивают броню." },
+    WeaponDef { id: "pipe", name: "Труба", sprite: "wpn_pipe", dmg: 20, dur: 10, reach: 118.0, stam_cost: 10.0, heavy: false, fast: false, ranged: false, style: "ударный", anim_style: 3, crit_bonus: 4, hit_bonus: 0, armor_pierce: 0.20, nat_w: 78.0, nat_h: 18.0, owner: "Слесарь депо", bio: "Тяжёлый кусок водопровода из 3-го вагона." },
+    WeaponDef { id: "axe", name: "Топор", sprite: "wpn_axe", dmg: 29, dur: 8, reach: 120.0, stam_cost: 14.0, heavy: true, fast: false, ranged: false, style: "тяжёлый", anim_style: 2, crit_bonus: 10, hit_bonus: -4, armor_pierce: 0.35, nat_w: 80.0, nat_h: 38.0, owner: "Пожарный щит", bio: "Пожарный топор с зазубренным лезвием." },
+    WeaponDef { id: "knife", name: "Нож", sprite: "wpn_knife", dmg: 17, dur: 11, reach: 102.0, stam_cost: 7.0, heavy: false, fast: true, ranged: false, style: "быстрый", anim_style: 1, crit_bonus: 14, hit_bonus: 5, armor_pierce: 0.15, nat_w: 60.0, nat_h: 18.0, owner: "Буфетчица", bio: "Тонкое кухонное лезвие. Бьёт часто и точно." },
+    WeaponDef { id: "wrench", name: "Гаечный ключ", sprite: "wpn_wrench", dmg: 24, dur: 12, reach: 114.0, stam_cost: 12.0, heavy: true, fast: false, ranged: false, style: "тяжёлый", anim_style: 7, crit_bonus: 5, hit_bonus: 0, armor_pierce: 0.30, nat_w: 74.0, nat_h: 28.0, owner: "Обходчик", bio: "Стальной разводной ключ со следами мазута." },
+    WeaponDef { id: "bottle", name: "Бутылка", sprite: "wpn_bottle", dmg: 14, dur: 2, reach: 108.0, stam_cost: 7.0, heavy: false, fast: true, ranged: false, style: "хрупкий", anim_style: 1, crit_bonus: 8, hit_bonus: 2, armor_pierce: 0.0, nat_w: 64.0, nat_h: 30.0, owner: "Вагон-ресторан", bio: "Хрупкое зелёное стекло — годится на один громкий удар." },
+    WeaponDef { id: "brick", name: "Кирпич", sprite: "wpn_brick", dmg: 22, dur: 5, reach: 100.0, stam_cost: 11.0, heavy: true, fast: false, ranged: false, style: "дробящий", anim_style: 7, crit_bonus: 6, hit_bonus: -2, armor_pierce: 0.25, nat_w: 52.0, nat_h: 32.0, owner: "Печь вагона", bio: "Тяжёлый огнеупорный кирпич в саже." },
+    WeaponDef { id: "chain", name: "Цепь", sprite: "wpn_chain", dmg: 21, dur: 10, reach: 135.0, stam_cost: 11.0, heavy: false, fast: false, ranged: false, style: "длинный", anim_style: 6, crit_bonus: 8, hit_bonus: 0, armor_pierce: 0.15, nat_w: 84.0, nat_h: 32.0, owner: "Сцепщик", bio: "Ржавые звенья бьют по площади и сбивают стаю." },
+    WeaponDef { id: "ext", name: "Огнетушитель", sprite: "wpn_ext", dmg: 28, dur: 6, reach: 112.0, stam_cost: 15.0, heavy: true, fast: false, ranged: false, style: "тяжёлый", anim_style: 7, crit_bonus: 6, hit_bonus: -5, armor_pierce: 0.40, nat_w: 44.0, nat_h: 64.0, owner: "Тамбур №4", bio: "Алый баллон без пломбы — ломает блок одним ударом." },
+    WeaponDef { id: "fork", name: "Вилка", sprite: "wpn_fork", dmg: 13, dur: 8, reach: 98.0, stam_cost: 6.0, heavy: false, fast: true, ranged: false, style: "колющий", anim_style: 4, crit_bonus: 12, hit_bonus: 8, armor_pierce: 0.10, nat_w: 110.0, nat_h: 40.0, owner: "Вагон-ресторан", bio: "Погнутая мельхиоровая вилка — быстрый укол в лицо." },
+    WeaponDef { id: "glass", name: "Осколок", sprite: "wpn_glass", dmg: 16, dur: 4, reach: 98.0, stam_cost: 6.0, heavy: false, fast: true, ranged: false, style: "режущий", anim_style: 1, crit_bonus: 16, hit_bonus: 3, armor_pierce: 0.15, nat_w: 50.0, nat_h: 24.0, owner: "Битое окно", bio: "Кусок зеркала в тряпке. Опасно острый." },
+    WeaponDef { id: "hammer", name: "Молоток", sprite: "wpn_hammer", dmg: 25, dur: 11, reach: 110.0, stam_cost: 12.0, heavy: true, fast: false, ranged: false, style: "тяжёлый", anim_style: 2, crit_bonus: 8, hit_bonus: 1, armor_pierce: 0.35, nat_w: 72.0, nat_h: 36.0, owner: "Путеец", bio: "Костыльный молоток для проверки осей." },
+    WeaponDef { id: "rod", name: "Штанга", sprite: "wpn_rod", dmg: 19, dur: 9, reach: 132.0, stam_cost: 9.0, heavy: false, fast: false, ranged: false, style: "длинный", anim_style: 4, crit_bonus: 5, hit_bonus: 4, armor_pierce: 0.10, nat_w: 84.0, nat_h: 16.0, owner: "Люкс №12", bio: "Латунный карниз, сорванный в панике." },
+    WeaponDef { id: "sabre", name: "Сабля", sprite: "wpn_sabre", dmg: 26, dur: 9, reach: 128.0, stam_cost: 10.0, heavy: false, fast: true, ranged: false, style: "клинок", anim_style: 3, crit_bonus: 14, hit_bonus: 5, armor_pierce: 0.20, nat_w: 96.0, nat_h: 28.0, owner: "Офицер 1944", bio: "Трофейная шашка с вытертым темляком." },
+    WeaponDef { id: "scissors", name: "Ножницы", sprite: "wpn_scissors", dmg: 18, dur: 7, reach: 100.0, stam_cost: 7.0, heavy: false, fast: true, ranged: false, style: "быстрый", anim_style: 4, crit_bonus: 12, hit_bonus: 4, armor_pierce: 0.15, nat_w: 64.0, nat_h: 36.0, owner: "Портниха", bio: "Портновские ножницы — точные и звонкие." },
+    WeaponDef { id: "sickle", name: "Серп", sprite: "wpn_sickle", dmg: 25, dur: 8, reach: 115.0, stam_cost: 9.0, heavy: false, fast: true, ranged: false, style: "крюк", anim_style: 5, crit_bonus: 15, hit_bonus: 2, armor_pierce: 0.20, nat_w: 64.0, nat_h: 48.0, owner: "Садовник", bio: "Ржавый кривой серп из оранжереи." },
+    WeaponDef { id: "torch", name: "Факел", sprite: "wpn_torch", dmg: 21, dur: 5, reach: 116.0, stam_cost: 9.0, heavy: false, fast: false, ranged: false, style: "огонь", anim_style: 3, crit_bonus: 10, hit_bonus: 2, armor_pierce: 0.25, nat_w: 72.0, nat_h: 32.0, owner: "Кочегар", bio: "Промасленная пакля. Жжёт трупов в морге и пугает тени." },
+    WeaponDef { id: "whip", name: "Плётка", sprite: "wpn_whip", dmg: 18, dur: 10, reach: 145.0, stam_cost: 8.0, heavy: false, fast: true, ranged: false, style: "длинный", anim_style: 6, crit_bonus: 10, hit_bonus: 4, armor_pierce: 0.05, nat_w: 96.0, nat_h: 36.0, owner: "Дрессировщик", bio: "Цирковой кнут. Сбивает рой и держит дистанцию." },
+    WeaponDef { id: "crowbar", name: "Лом", sprite: "wpn_crowbar", dmg: 27, dur: 14, reach: 122.0, stam_cost: 12.0, heavy: true, fast: false, ranged: false, style: "тяжёлый", anim_style: 2, crit_bonus: 8, hit_bonus: 1, armor_pierce: 0.40, nat_w: 84.0, nat_h: 24.0, owner: "Сцепка", bio: "Алый железнодорожный лом — открывает замки и рёбра." },
+    WeaponDef { id: "poker", name: "Кочерга", sprite: "wpn_poker", dmg: 23, dur: 11, reach: 124.0, stam_cost: 10.0, heavy: false, fast: false, ranged: false, style: "огонь", anim_style: 4, crit_bonus: 10, hit_bonus: 3, armor_pierce: 0.25, nat_w: 88.0, nat_h: 20.0, owner: "Котельная", bio: "Краснеет на конце даже без угля." },
+    WeaponDef { id: "scalpel", name: "Скальпель", sprite: "wpn_scalpel", dmg: 19, dur: 9, reach: 96.0, stam_cost: 6.0, heavy: false, fast: true, ranged: false, style: "хирург", anim_style: 1, crit_bonus: 22, hit_bonus: 9, armor_pierce: 0.25, nat_w: 56.0, nat_h: 16.0, owner: "Лазарет", bio: "Тонкий блеск. Высок шанс критического разреза." },
+    WeaponDef { id: "hook", name: "Крюк", sprite: "wpn_hook", dmg: 24, dur: 10, reach: 126.0, stam_cost: 10.0, heavy: false, fast: false, ranged: false, style: "крюк", anim_style: 5, crit_bonus: 11, hit_bonus: 2, armor_pierce: 0.20, nat_w: 78.0, nat_h: 26.0, owner: "Проводник", bio: "Латунный крюк для съёма фонарей в коридоре." },
+    WeaponDef { id: "gun", name: "Пистолет", sprite: "wpn_gun", dmg: 50, dur: 99, reach: 420.0, stam_cost: 8.0, heavy: false, fast: true, ranged: true, style: "огнестрел", anim_style: 8, crit_bonus: 14, hit_bonus: 6, armor_pierce: 0.50, nat_w: 46.0, nat_h: 30.0, owner: "Охрана", bio: "Табельный пистолет. Патроны дороже жизни." },
+    WeaponDef { id: "revolver", name: "Револьвер", sprite: "wpn_revolver", dmg: 56, dur: 99, reach: 420.0, stam_cost: 9.0, heavy: true, fast: false, ranged: true, style: "огнестрел", anim_style: 8, crit_bonus: 18, hit_bonus: 4, armor_pierce: 0.55, nat_w: 64.0, nat_h: 36.0, owner: "Следователь", bio: "Тяжёлый барабан с вытертым номером." },
+    WeaponDef { id: "rifle", name: "Винтовка", sprite: "wpn_rifle", dmg: 66, dur: 99, reach: 520.0, stam_cost: 12.0, heavy: true, fast: false, ranged: true, style: "огнестрел", anim_style: 8, crit_bonus: 20, hit_bonus: 8, armor_pierce: 0.65, nat_w: 120.0, nat_h: 32.0, owner: "Часовой", bio: "Точный выстрел на весь коридор. Грохот будит всех." },
+    WeaponDef { id: "crossbow", name: "Арбалет", sprite: "wpn_crossbow", dmg: 46, dur: 99, reach: 460.0, stam_cost: 9.0, heavy: false, fast: false, ranged: true, style: "тихий", anim_style: 8, crit_bonus: 16, hit_bonus: 7, armor_pierce: 0.45, nat_w: 84.0, nat_h: 44.0, owner: "Охотник", bio: "Тихий спуск. Не зовёт Контролёра." },
 ];
+
+/// 9 distinct enemy roles (each with silhouette scale, tint, voice & counterplay).
+pub const ENEMY_ROLES: [EnemyRoleDef; 9] = [
+    EnemyRoleDef { id: "stalker", name: "Преследователь", hp_mul: 1.00, dmg_mul: 1.00, spd_mul: 1.05, scale: 1.00, tint: 0xFFFFFF, voice_sfx: "voice_stalker", counter_hint: "Фонарь замедляет." },
+    EnemyRoleDef { id: "ambusher", name: "Засадник", hp_mul: 0.85, dmg_mul: 1.22, spd_mul: 1.20, scale: 0.96, tint: 0xD2D8E6, voice_sfx: "voice_stalker", counter_hint: "Смотри полки и шум." },
+    EnemyRoleDef { id: "blocker", name: "Страж", hp_mul: 1.20, dmg_mul: 0.92, spd_mul: 0.82, scale: 1.04, tint: 0xC8BFA8, voice_sfx: "voice_tank", counter_hint: "Толчок или тяжёлый удар ломают щит." },
+    EnemyRoleDef { id: "thrower", name: "Метатель", hp_mul: 0.82, dmg_mul: 1.05, spd_mul: 0.90, scale: 0.98, tint: 0xD6C2FF, voice_sfx: "voice_thrower", counter_hint: "Вспышка и удар в руки." },
+    EnemyRoleDef { id: "swarm", name: "Стая", hp_mul: 0.78, dmg_mul: 0.88, spd_mul: 1.28, scale: 0.78, tint: 0xB8C4B0, voice_sfx: "voice_swarm", counter_hint: "Цепь, кнут, бутылка или вспышка." },
+    EnemyRoleDef { id: "tank", name: "Громада", hp_mul: 1.55, dmg_mul: 1.28, spd_mul: 0.72, scale: 1.14, tint: 0xB8A69A, voice_sfx: "voice_tank", counter_hint: "Броню пробивают топор, лом и выстрел." },
+    EnemyRoleDef { id: "light_ent", name: "Тень света", hp_mul: 1.00, dmg_mul: 1.00, spd_mul: 1.00, scale: 1.00, tint: 0xA8DCFF, voice_sfx: "light_entity", counter_hint: "4 щелчка — добивай с включённым светом." },
+    EnemyRoleDef { id: "mimic", name: "Мимик", hp_mul: 1.08, dmg_mul: 1.18, spd_mul: 1.12, scale: 1.00, tint: 0xE6C6C6, voice_sfx: "voice_mimic", counter_hint: "Выдаёт себя без света и лаем собаки." },
+    EnemyRoleDef { id: "boss", name: "Хозяин вагона", hp_mul: 1.00, dmg_mul: 1.00, spd_mul: 1.00, scale: 1.20, tint: 0xFFD8A8, voice_sfx: "voice_boss", counter_hint: "Чередуй цели и назови истинное имя!" },
+];
+
+/// V3: 20 True Names (4 per story) that weaken named enemies in combat & dialogue.
+pub const TRUE_NAMES: [&str; 20] = [
+    "Сержант Волков", "Рядовой Тишин", "Связист Орёл", "Сапёр Крот",
+    "Анна с переулка", "Гость №2", "Портье Сизов", "Сваха Глухарь",
+    "Вера в красном", "Тётя с перрона", "Швея Моль", "Смотритель Линь",
+    "Стрелочник Бобр", "Пассажир 04:09", "Слесарь Ржа", "Инспектор Воск",
+    "Вчерашний Ты", "Мальчик с вокзала", "Старик у окна", "Безымянный Счётчик",
+];
+
+/// 12 procedural boss modifiers ensuring no two runs end with the same boss fight.
+pub const BOSS_MODIFIERS: [&str; 12] = [
+    "Бронированный", "Стремительный", "Безглазый", "Рваный", "Одержимый", "Ледяной",
+    "Обугленный", "Тихий", "Зеркальный", "Неумолимый", "Голодный", "Двуликий",
+];
+
+/// 50 NPC arc beats (10 sequential beats per story across wagons).
+pub const NPC_ARC_BEATS: [[&str; 10]; 5] = [
+    [
+        "«Ты слышал этот свист? Так свистели перед переправой.»",
+        "«В списке потерь рядом с твоей фамилией стоит карандашная галочка.»",
+        "«Жетон на твоей шее ещё тёплый. Мать ждёт его на станции.»",
+        "«Если найдёшь санитарный шкаф — не трогай зелёный бинт.»",
+        "«Командир без лица помнит только тех, кто повернул назад.»",
+        "«Я оставил тебе мел на косяке четвёртого купе.»",
+        "«Назови его настоящее имя в бою — он вздрогнет.»",
+        "«У меня застрял ключ. Возьмёшь меня на один вагон?»",
+        "«За нами в тамбуре уже нет рельсов, только вода.»",
+        "«В локомотиве скажи ему прямо: ты вернулся.»",
+    ],
+    [
+        "«Она ждала ровно до шести. Потом села в пустой поезд.»",
+        "«Письмо без марки лежит под столиком. Не читай при свете.»",
+        "«Зеркало в коридоре честно показывает, где шагает Контролёр.»",
+        "«Блюда в ресторане остыли. Чай с миндалём не пей!»",
+        "«В чемодане тикает не будильник, а старые обещания.»",
+        "«Её имя выцарапано на обратной стороне свадебного фото.»",
+        "«При свете ты врёшь даже себе. Погаси фонарь и спроси снова.»",
+        "«Проведи меня через следующий вагон — открою тебе люкс.»",
+        "«Две половины кольца тянут поезд в разные стороны.»",
+        "«У топки отдай то, что берег сильнее правды.»",
+    ],
+    [
+        "«На перроне было слишком громко. Ты отпустил на секунду.»",
+        "«У шестого купе ручка всегда чуть теплее остальных.»",
+        "«Девочка оставила мел на стене — стрелка смотрит к кабине.»",
+        "«Не открывай багаж, который дышит в такт твоему сердцу.»",
+        "«Фотография меняется, если взглянуть на неё во второй раз.»",
+        "«Если слышишь лай — доверяй собаке больше, чем глазам.»",
+        "«Зови её не «двойником», а настоящим именем.»",
+        "«Возьми меня с собой до тамбура, мне одной страшно.»",
+        "«Окна в темноте показывают не снег, а ту платформу.»",
+        "«Останови поезд мягко, не срывай стоп-кран со злости.»",
+    ],
+    [
+        "«Стрелка была переведена в 04:08. Кто-то ошибся на минуту.»",
+        "«Красная лампа горит в кабине даже без тока.»",
+        "«Рапорт в почтовом вагоне ещё можно вычеркнуть.»",
+        "«Не жалей тормоз на сцепке, если хвост уже потерян.»",
+        "«Принеси уголь из котельной — локомотив выслушает.»",
+        "«Пассажир с переезда помнит номер машины лучше тебя.»",
+        "«Выслушай его радио на конце коридора — оно называет вину.»",
+        "«Я знаю замок перед кабиной. Пошли вместе.»",
+        "«Пятая дыра в билете — последняя перед судом.»",
+        "«Заберись в кабину сам. Больше некому нести смену.»",
+    ],
+    [
+        "«Мы едем по кругу, но номера вагонов всё-таки падают.»",
+        "«Твоя тень уже заходила в это купе минуту назад.»",
+        "«Ты прятался здесь в прошлом забеге — мел помнит.»",
+        "«Назови себя по имени, пока двойник не сделал это первым.»",
+        "«В вагоне тишины слышнее всего, как бьётся чужой страх.»",
+        "«Две фотографии складываются в один паспорт без даты.»",
+        "«Пассажиры не прощают украденное, даже когда умирают.»",
+        "«Пойдём вместе — один ты забудешь, зачем вышел.»",
+        "«Локомотив дышит, как живой. Ему не нужен враг.»",
+        "«На конечной нет судьи. Только ты и твой билет.»",
+    ],
+];
+
+/// V12: Decade-specific radio broadcasts reacting to player behavior (5 stories × 6 lines).
+pub const RADIO_BROADCASTS: [[&str; 6]; 5] = [
+    [
+        "1944 · «Говорит полевой узел… состав идёт вне графика.»",
+        "1944 · «Внимание: среди пассажиров числится сбежавший санитар.»",
+        "1944 · «Благодарность за вынесенных с переправы. Держитесь.»",
+        "1944 · «Замечена кража пайка. Контролёр усилен в хвосте.»",
+        "1944 · «Попутчик в пути — половина спасения.»",
+        "1944 · «Локомотив принимает доклады. Назовите имя павшего.»",
+    ],
+    [
+        "1974 · «Ночной эфир… играет забытый вальс из ресторана.»",
+        "1974 · «Гороскоп: остерегайтесь зеркал и остывшего чая.»",
+        "1974 · «Прощение приходит раньше конечной станции.»",
+        "1974 · «Кто-то вынес чужие вещи из четвёртого купе.»",
+        "1974 · «Вместе ехать тише, даже под дождём.»",
+        "1974 · «Кабина вызывает: кольцо или правда — решай.»",
+    ],
+    [
+        "1986 · «Объявление на вокзале: потерянный билет найден…»",
+        "1986 · «Погода на линии: буран, видимость два шага.»",
+        "1986 · «Ребёнок накрыт тёплым шарфом. Спасибо тебе.»",
+        "1986 · «Чужие руки шарили по детским полкам.»",
+        "1986 · «Не отпускай руку спутника в переходе.»",
+        "1986 · «Голос в рубке: «Папа, мы почти доехали».»",
+    ],
+    [
+        "1993 · «Диспетчерская… переезд закрыт, время 04:09.»",
+        "1993 · «Внимание: в котельной скачет давление, несите уголь.»",
+        "1993 · «Рапорт исправлен: пассажиры живы в третьем вагоне.»",
+        "1993 · «Украдена связка ключей из почтового ящика.»",
+        "1993 · «Сцепка проверена, держись за поручни вдвоём.»",
+        "1993 · «Машинист: локомотив ждёт последнего тормоза.»",
+    ],
+    [
+        "??? · «Эфир без даты… помехи складываются в твоё дыхание.»",
+        "??? · «Поезд насчитывает пять имён на один билет.»",
+        "??? · «Все, кому ты помог, ждут у переднего окна.»",
+        "??? · «То, что ты отнял, поедет в соседнем вагоне.»",
+        "??? · «Один вагон вместе — уже не одиночество.»",
+        "??? · «Конечная близко. Спроси у паровоза свою цену.»",
+    ],
+];
+
+/// V13: Changing photographs (1st look vs 2nd look reveals a clue / true name).
+pub const PHOTO_PAIRS: [(&str, &str); 10] = [
+    ("На снимке пустой перрон под снегом.", "Второй взгляд: в углу перрона стоишь ТЫ и держишь билет. На обороте имя."),
+    ("Свадебный стол, два полных бокала.", "Второй взгляд: один бокал разбит, а за занавеской стоит фигура без лица."),
+    ("Ребёнок улыбается у окна вагона.", "Второй взгляд: ладонь прижата к стеклу СНАРУЖИ. Подпись — имя врага."),
+    ("Кабина машиниста, зелёный семафор.", "Второй взгляд: семафор красный, а стрелки часов стоят на 04:09."),
+    ("Рота бойцов на старом вокзале.", "Второй взгляд: у всех лиц одинаковые глаза — твои. Обведено одно имя."),
+    ("Семейный пикник у реки в июле.", "Второй взгляд: вода чёрная, а лодка пуста. В уголке: «Не смотри назад»."),
+    ("Старый проводник с зажжённым фонарём.", "Второй взгляд: фонарь синий, как перед входом Контролёра."),
+    ("Две чашки чая на кружевной салфетке.", "Второй взгляд: из одной чашки поднимается тёмное кольцо — след безопасного купе."),
+    ("Билетная касса без кассира.", "Второй взгляд: на стекле свежий штамп «ОПЛАЧЕНО ЧУЖИМ СТРАХОМ»."),
+    ("Локомотив в тумане без номера.", "Второй взгляд: мел проступает на железе — «ВАГОН 0»."),
+];
+
+/// V8: Physical keys with owner stories & tooth tags.
+pub const KEY_NAMES: [&str; 12] = [
+    "Ключ санитара", "Латунь люкса", "Ключ от почты", "Тюремная отмычка",
+    "Ключ портье", "Медный от купе 6", "Железный кочегара", "Ключ архивариуса",
+    "Связка обходчика", "Ключ диспетчера", "Старый от часовни", "Ключ без бирки",
+];
+
+/// V10: Windows as second horror screen (gradual causal reflections).
+pub const WINDOW_HORROR_V10: [&str; 10] = [
+    "В стекле за твоим плечом стоит знакомый силуэт — но в комнате пусто.",
+    "Мимо плывёт несуществующая станция «ЗАБЫТЫЙ». На перроне ждут пять копий тебя.",
+    "В тёмном окне ты выглядишь на двадцать лет старше и держишь фонарь Контролёра.",
+    "Снег летит не вниз, а вверх — ровно к крыше вагона.",
+    "За стеклом бежит кто-то вдоль поезда с той же скоростью, стуча ногтями.",
+    "Станция «04:09» горит жёлтым светом; часы на башне идут назад.",
+    "В окне отражается купе, но дверь позади тебя ПРИОТКРЫТА.",
+    "За стеклом блеснули два янтарных глаза — рядом стоит собака и тихо рычит.",
+    "Снежинки рисуют на раме фамилию. Ты запоминаешь имя для боя.",
+    "В отражении вместо шрама на руке светится дыра от компостера.",
+];
+
+/// Provable procedural combination space calculator for report & audit.
+pub fn combination_space_summary() -> String {
+    // 24 themes * 4 layouts * 24 decors * 18 signs * 18 passengers * 4 weather * 6 anomalies * 9 roles * 12 boss mods * 26 weapons
+    let per_wagon: u128 = 24u128 * 4 * 24 * 18 * 18 * 6 * 9;
+    let per_run: u128 = per_wagon * 5 * 12 * 4 * 26;
+    format!(
+        "Комбинаций на вагон: ~{} · на забег (с историей/боссом/погодой/оружием): ~{} · тем: {} · ролей: {} · оружий: {} · скримеров: {}",
+        per_wagon, per_run, THEME_DEFS.len(), ENEMY_ROLES.len(), WEAPONS.len(), SCREAMERS.len()
+    )
+}
 
 pub fn find_weapon(name: &str) -> &'static WeaponDef {
     for w in &WEAPONS {

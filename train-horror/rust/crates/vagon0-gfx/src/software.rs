@@ -153,8 +153,8 @@ impl SoftwareRenderer {
                 DrawCmd::Circle { cx, cy, rx, ry, color } => self.draw_oval(*cx, *cy, *rx, *ry, *color),
                 DrawCmd::Poly { pts, color } => self.draw_poly(pts, *color),
                 DrawCmd::Line { x0, y0, x1, y1, color, width } => self.draw_line(*x0, *y0, *x1, *y1, *color, *width),
-                DrawCmd::Image { name, x, y, w, h, flip, alpha, rot_deg, piv_x, piv_y } => {
-                    self.draw_image(name, *x, *y, *w, *h, *flip, *alpha, *rot_deg, *piv_x, *piv_y);
+                DrawCmd::Image { name, x, y, w, h, flip, alpha, tint, rot_deg, piv_x, piv_y } => {
+                    self.draw_image(name, *x, *y, *w, *h, *flip, *alpha, *tint, *rot_deg, *piv_x, *piv_y);
                 }
                 DrawCmd::Text { text, x, y, size, color, bold, center, serif } => {
                     self.draw_text(text, *x, *y, *size, *color, *bold, *center, *serif);
@@ -306,12 +306,16 @@ impl SoftwareRenderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn draw_image(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32, flip: bool, alpha: u8, rot_deg: f32, piv_x: f32, piv_y: f32) {
+    fn draw_image(&mut self, name: &str, x: f32, y: f32, w: f32, h: f32, flip: bool, alpha: u8, tint: u32, rot_deg: f32, piv_x: f32, piv_y: f32) {
         if w <= 0.0 || h <= 0.0 || alpha == 0 { return; }
         let Some(img) = self.images.get(name) else { return };
         let img_ptr = img as *const ImageRgba;
         // Safety: we only read `img`, while mutating `self.fb` exclusively.
         let src = unsafe { &*img_ptr };
+        let use_tint = (tint & 0xFFFFFF) != 0xFFFFFF;
+        let tr = ((tint >> 16) & 0xFF) as u32;
+        let tg = ((tint >> 8) & 0xFF) as u32;
+        let tb = (tint & 0xFF) as u32;
         let (cx0, cy0, cx1, cy1) = self.clip();
         if rot_deg.abs() < 0.05 {
             let dx0 = (x.floor() as i32).max(cx0);
@@ -329,7 +333,14 @@ impl SoftwareRenderer {
                     let si = (sy * src.w as usize + sx) * 4;
                     let sa = ((src.data[si + 3] as u32 * alpha as u32) / 255) as u8;
                     if sa > 0 {
-                        self.blend_px(px, py, src.data[si], src.data[si + 1], src.data[si + 2], sa);
+                        if use_tint {
+                            let r = (src.data[si] as u32 * tr / 255) as u8;
+                            let g = (src.data[si + 1] as u32 * tg / 255) as u8;
+                            let b = (src.data[si + 2] as u32 * tb / 255) as u8;
+                            self.blend_px(px, py, r, g, b, sa);
+                        } else {
+                            self.blend_px(px, py, src.data[si], src.data[si + 1], src.data[si + 2], sa);
+                        }
                     }
                 }
             }
@@ -357,7 +368,14 @@ impl SoftwareRenderer {
                     let si = (sy * src.w as usize + sx) * 4;
                     let sa = ((src.data[si + 3] as u32 * alpha as u32) / 255) as u8;
                     if sa > 0 {
-                        self.blend_px(px, py, src.data[si], src.data[si + 1], src.data[si + 2], sa);
+                        if use_tint {
+                            let r = (src.data[si] as u32 * tr / 255) as u8;
+                            let g = (src.data[si + 1] as u32 * tg / 255) as u8;
+                            let b = (src.data[si + 2] as u32 * tb / 255) as u8;
+                            self.blend_px(px, py, r, g, b, sa);
+                        } else {
+                            self.blend_px(px, py, src.data[si], src.data[si + 1], src.data[si + 2], sa);
+                        }
                     }
                 }
             }

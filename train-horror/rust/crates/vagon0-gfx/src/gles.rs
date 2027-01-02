@@ -474,10 +474,15 @@ impl GlesRenderer {
                         self.push_v(*x1 - nx, *y1 - ny, 0.0, 0.0, c);
                         self.push_v(*x1 + nx, *y1 + ny, 0.0, 0.0, c);
                     }
-                    DrawCmd::Image { name, x, y, w, h, flip, alpha, rot_deg, piv_x, piv_y } => {
+                    DrawCmd::Image { name, x, y, w, h, flip, alpha, tint, rot_deg, piv_x, piv_y } => {
                         if let Some(&tex) = self.textures.get(*name) {
                             self.set_batch(1, tex);
-                            let c = [1.0, 1.0, 1.0, *alpha as f32 / 255.0];
+                            let c = [
+                                ((*tint >> 16) & 0xFF) as f32 / 255.0,
+                                ((*tint >> 8) & 0xFF) as f32 / 255.0,
+                                (*tint & 0xFF) as f32 / 255.0,
+                                *alpha as f32 / 255.0,
+                            ];
                             let (u0, u1) = if *flip { (1.0, 0.0) } else { (0.0, 1.0) };
                             if rot_deg.abs() < 0.05 {
                                 self.push_quad(*x, *y, *w, *h, u0, 0.0, u1, 1.0, c);

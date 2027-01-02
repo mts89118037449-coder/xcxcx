@@ -100,22 +100,37 @@ unsafe fn read_asset(mgr: *mut c_void, path: &str) -> Option<Vec<u8>> {
 }
 
 const ASSET_NAMES: &[&str] = &[
-    "bg_menu_keyart", "bg_corridor", "bg_corr_sleeper", "bg_corr_frozen", "bg_corr_flooded",
-    "bg_corr_dining", "bg_corr_mail", "bg_corr_burnt", "bg_compartment", "bg_comp_kid",
-    "bg_comp_wedding", "bg_comp_military", "bg_comp_burnt", "bg_comp_coupe_alt", "bg_comp_lounge",
-    "bg_smoking", "bg_locomotive", "logo", "paper_scroll", "journal_book", "screamer_face",
-    "light_entity",
-    "door_leaf", "door_leaf_sleeper", "door_leaf_frozen", "door_leaf_flooded",
-    "door_leaf_dining", "door_leaf_mail", "door_leaf_burnt",
-    "npc_0", "npc_1", "npc_2", "npc_3", "npc_4", "npc_5",
+    "bg_menu_keyart", "bg_corridor",
+    "bg_corr_sleeper", "bg_corr_frozen", "bg_corr_flooded", "bg_corr_dining", "bg_corr_mail", "bg_corr_burnt",
+    "bg_corr_hospital", "bg_corr_prison", "bg_corr_circus", "bg_corr_kids", "bg_corr_chapel", "bg_corr_library",
+    "bg_corr_greenhouse", "bg_corr_morgue", "bg_corr_barracks", "bg_corr_theatre", "bg_corr_bathhouse", "bg_corr_lab",
+    "bg_corr_wedding", "bg_corr_boiler", "bg_corr_luxury", "bg_corr_platzkart", "bg_corr_silence", "bg_corr_dream",
+    "bg_compartment", "bg_comp_kid", "bg_comp_wedding", "bg_comp_military", "bg_comp_burnt",
+    "bg_comp_coupe_alt", "bg_comp_lounge",
+    "bg_comp_hospital", "bg_comp_prison", "bg_comp_chapel", "bg_comp_library", "bg_comp_morgue", "bg_comp_luxury",
+    "bg_smoking", "bg_coupling", "bg_locomotive",
+    "logo", "paper_scroll", "journal_book", "screamer_face", "light_entity",
+    "prop_mirror", "prop_radio", "prop_suitcase", "prop_samovar",
+    "door_leaf",
+    "door_leaf_sleeper", "door_leaf_frozen", "door_leaf_flooded", "door_leaf_dining", "door_leaf_mail", "door_leaf_burnt",
+    "door_leaf_hospital", "door_leaf_prison", "door_leaf_circus", "door_leaf_kids", "door_leaf_chapel", "door_leaf_library",
+    "door_leaf_greenhouse", "door_leaf_morgue", "door_leaf_barracks", "door_leaf_theatre", "door_leaf_bathhouse", "door_leaf_lab",
+    "door_leaf_wedding", "door_leaf_boiler", "door_leaf_luxury", "door_leaf_platzkart", "door_leaf_silence", "door_leaf_dream",
+    "npc_0", "npc_1", "npc_2", "npc_3", "npc_4", "npc_5", "npc_dog_0", "npc_dog_1",
     "rig_hero_head", "rig_hero_torso", "rig_hero_arm", "rig_hero_leg_b", "rig_hero_leg_f",
-    "rig_hero_scarf", "rig_hero_under",
-    "rig_cond_head", "rig_cond_torso", "rig_cond_leg_b", "rig_cond_leg_f", "rig_cond_lantern",
+    "rig_hero_idle_legs", "rig_hero_scarf", "rig_hero_under",
+    "rig_cond_head", "rig_cond_torso", "rig_cond_arm", "rig_cond_leg_b", "rig_cond_leg_f", "rig_cond_lantern",
+    "rig_e0_head", "rig_e0_torso", "rig_e0_leg_b", "rig_e0_leg_f", "rig_e0_arm",
+    "rig_e1_head", "rig_e1_torso", "rig_e1_leg_b", "rig_e1_leg_f", "rig_e1_arm",
+    "rig_e2_head", "rig_e2_torso", "rig_e2_leg_b", "rig_e2_leg_f", "rig_e2_arm",
+    "rig_e3_head", "rig_e3_torso", "rig_e3_leg_b", "rig_e3_leg_f", "rig_e3_arm",
+    "rig_e4_head", "rig_e4_torso", "rig_e4_leg_b", "rig_e4_leg_f", "rig_e4_arm",
     "enemy0_0", "enemy0_1", "enemy1_0", "enemy1_1", "enemy2_0", "enemy2_1",
     "enemy3_0", "enemy3_1", "enemy4_0", "enemy4_1",
     "wpn_fist", "wpn_pipe", "wpn_axe", "wpn_knife", "wpn_wrench", "wpn_bottle",
     "wpn_brick", "wpn_chain", "wpn_ext", "wpn_fork", "wpn_glass", "wpn_hammer",
     "wpn_rod", "wpn_sabre", "wpn_scissors", "wpn_sickle", "wpn_torch", "wpn_whip",
+    "wpn_crowbar", "wpn_poker", "wpn_scalpel", "wpn_hook",
     "wpn_gun", "wpn_revolver", "wpn_rifle", "wpn_crossbow",
     "wpn_flashlight_on", "wpn_flashlight_off",
 ];
@@ -371,7 +386,7 @@ pub extern "C" fn Java_com_danil_trainhorror_MainActivity_nativeBack(_env: JniEn
         State::Help | State::Journal | State::Backpack | State::Settings => { e.game.handle_button("back"); 1 }
         State::Photo => { e.game.handle_button("photo_exit"); 1 }
         State::Intro => { e.game.set_state(State::Menu); 1 }
-        State::Combat | State::Suicide => 1,
+        State::Combat | State::Suicide | State::Locomotive => 1,
         _ => 0,
     }
 }

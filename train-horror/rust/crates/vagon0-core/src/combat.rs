@@ -4,7 +4,10 @@
 //! 7 realistic animated skills, and adaptive scenario bosses.
 
 use crate::content;
-use crate::game::{Enemy, Game, State, E_ALERT, E_DEATH, E_IDLE, E_STAGGER, E_STRIKE};
+use crate::game::{
+    Enemy, Game, MutatedEnemy, State, E_ALERT, E_DEATH, E_IDLE, E_STAGGER, E_STRIKE,
+    ROLE_BLOCKER, ROLE_MIMIC, ROLE_SWARM, ROLE_TANK, ROLE_THROWER,
+};
 
 pub const PART_NAMES: [&str; 4] = ["ГОЛОВА", "ТУЛОВИЩЕ", "РУКИ", "НОГИ"];
 pub const BASE_CHANCE: [i32; 4] = [54, 86, 70, 74];
@@ -35,6 +38,13 @@ impl Combat {
         let ex = e.x;
         let eloc = e.loc;
         let is_boss = e.is_boss;
+        let role = e.role;
+        let true_name_idx = e.true_name_idx;
+        let mut mimic_first = false;
+        if role == ROLE_MIMIC && !e.mimic_revealed {
+            e.mimic_revealed = true;
+            if !g.dog_active && g.flashlight { mimic_first = true; }
+        }
         e.sleeping = false;
         e.disguised = false;
         e.on_rack = false;
@@ -54,8 +64,10 @@ impl Combat {
         g.c_arm_weak = 0;
         g.c_listen = false;
         g.c_guard_up = false;
-        g.c_enemy_guard = false;
+        g.c_enemy_guard = role == ROLE_BLOCKER; // Blocker starts guarded!
         g.c_flee_fail = false;
+        g.c_enemy_pressure = 0.0;
+        g.c_passive_streak = 0;
         g.c_last_part = -1;
         g.c_last_hit = false;
         g.c_last_crit = false;
@@ -69,16 +81,22 @@ impl Combat {
         Self::roll_intent(g);
         Self::update_pressure(g);
         g.set_state(State::Combat);
-        g.sfx(if is_boss { "monster_warn" } else { "windup" });
+        let role_sfx = content::ENEMY_ROLES[role.min(8) as usize].voice_sfx;
+        g.sfx(if is_boss { "voice_boss" } else { role_sfx });
         g.vibrate_ms = 42;
+        let first_ok = player_first && !mimic_first;
         g.c_log = if is_boss {
-            content::BOSSES[g.scenario.min(4)].taunt.to_string()
-        } else if player_first {
-            "Твой ход: выбери цель, навык или сумку.".to_string()
+            format!("{} ({}): {}", content::BOSSES[g.scenario.min(4)].name, content::BOSS_MODIFIERS[g.boss_mod_idx % 12], content::BOSSES[g.scenario.min(4)].taunt)
+        } else if mimic_first {
+            "МИМИК! Он бросился первым из тени!".to_string()
+        } else if true_name_idx >= 0 && g.known_true_names.contains(&(true_name_idx as usize)) {
+            format!("Уязвимость: ты знаешь его имя («{}») — НАВЫКИ -> ИМЯ!", content::TRUE_NAMES[true_name_idx as usize])
+        } else if first_ok {
+            format!("{} ({}): выбери цель, навык или сумку.", content::ENEMY_ROLES[role.min(8) as usize].name, content::ENEMY_ROLES[role.min(8) as usize].counter_hint)
         } else {
             format!("{} атакует первым!", g.sc().enemy_name)
         };
-        if player_first {
+        if first_ok {
             g.c_phase = 0;
             g.c_t = 0.0;
         } else {
@@ -88,17 +106,22 @@ impl Combat {
     }
 
     pub fn hit_chance(g: &Game, part: usize) -> i32 {
-        let mut c = BASE_CHANCE[part.min(3)];
+        let wdef = content::find_weapon(&g.weapon);
+        let mut c = BASE_CHANCE[part.min(3)] + wdef.hit_bonus;
         if g.flashlight && g.battery > 0.0 { c += 6; }
         if g.c_listen { c += 20; }
         if g.c_blind > 0 { c += 15; }
         if g.c_stun > 0 { c += 10; }
-        if g.stamina < 30.0 { c -= 10; }
+        if g.companion.as_ref().map(|x| x.alive).unwrap_or(false) { c += 8; } // V4 companion bonus
+        if g.stamina < 20.0 { c -= 15; } else if g.stamina < 30.0 { c -= 10; }
         if g.hurt_hand { c -= 5; if part == 2 { c -= 10; } }
         if g.limp { c -= 4; }
         if g.scenario == 2 { c -= 12; }
         if g.scenario == 4 && part == 0 { c -= 6; }
         if g.sanity >= 70.0 { c += 4; }
+        if let Some(e) = Self::enemy(g) {
+            if e.role == ROLE_SWARM && part == 0 { c -= 20; } // Swarm resists single headshots
+        }
         c.clamp(5, 95)
     }
 
@@ -114,15 +137,17 @@ impl Combat {
     }
 
     pub fn crit_chance(g: &Game) -> i32 {
-        let mut c = 8 + (g.luck() as f32 * 0.7).round() as i32;
+        let wdef = content::find_weapon(&g.weapon);
+        let mut c = 8 + wdef.crit_bonus + (g.luck() as f32 * 0.7).round() as i32;
         if g.c_listen { c += 15; }
         if g.c_blind > 0 { c += 5; }
-        c.clamp(1, 60)
+        c.clamp(1, 68)
     }
 
     pub fn base_damage(g: &Game) -> f32 {
         let mut d = if g.weapon.is_empty() { 10.0 } else { g.weapon_dmg as f32 };
         d += g.atk_bonus() as f32;
+        if g.companion.as_ref().map(|x| x.alive).unwrap_or(false) { d += 4.0; } // V4 companion
         if g.hurt_hand { d *= 0.75; }
         if g.c_adren > 0 { d *= 1.45; }
         d
@@ -186,6 +211,10 @@ impl Combat {
             "c_back" => { g.c_phase = 0; true }
             "c_guard" => {
                 g.c_guard_up = true;
+                g.c_passive_streak += 1;
+                if g.c_passive_streak >= 2 {
+                    g.c_enemy_pressure = (g.c_enemy_pressure + 0.35).min(1.0);
+                }
                 g.stamina = (g.stamina + 16.0).min(100.0);
                 g.c_log = "Ты закрылся и перевёл дух (+16 сил).".into();
                 g.float_text(g.px, 290.0, "ЗАЩИТА +16", 0xFFA8DCFF);
@@ -212,24 +241,28 @@ impl Combat {
     }
 
     fn player_attack(g: &mut Game, part: usize) {
-        if g.stamina < AIM_STAMINA {
-            Self::deny(g, "Мало сил для удара.");
+        let wdef = content::find_weapon(&g.weapon);
+        let stam_cost = wdef.stam_cost.max(6.0);
+        if g.stamina < stam_cost {
+            Self::deny(g, "Мало сил для этого оружия! Защитись.");
             g.c_phase = 0;
             return;
         }
-        g.stamina -= AIM_STAMINA;
-        g.noise += 0.8;
+        g.c_passive_streak = 0;
+        g.last_weapon_anim = wdef.anim_style;
+        g.stamina -= stam_cost;
+        g.noise = (g.noise + if wdef.id == "crossbow" { 0.1 } else { 0.8 }).clamp(0.0, 4.0);
         g.c_last_part = part as i32;
         let chance = Self::hit_chance(g, part);
         let hit = g.rng.next_i32(100) < chance;
-        let ranged = content::find_weapon(&g.weapon).ranged && g.gun && g.ammo > 0;
+        let ranged = wdef.ranged && g.gun && g.ammo > 0;
         if ranged {
             g.ammo -= 1;
             g.muzzle_t = 0.18;
             g.sfx("gun");
         }
-        g.attack_dur = 0.44;
-        g.attack_t = 0.44;
+        g.attack_dur = if wdef.heavy { 0.52 } else if wdef.fast { 0.36 } else { 0.44 };
+        g.attack_t = g.attack_dur;
         g.c_last_hit = hit;
         g.c_last_crit = false;
 
@@ -245,9 +278,24 @@ impl Combat {
         } else {
             let crit = g.rng.next_i32(100) < Self::crit_chance(g);
             let mut dmg = Self::base_damage(g) * DMG_MULT[part] * if crit { 1.75 } else { 1.0 };
+            let e_role = Self::enemy(g).map(|e| e.role).unwrap_or(0);
+            // Tank armor reduced by weapon armor_pierce / heavy / crits
+            if e_role == ROLE_TANK && !crit {
+                let armor = (0.28 - wdef.armor_pierce * 0.5).max(0.0);
+                dmg *= 1.0 - armor;
+            }
+            // Swarm weak to sweeping chain/whip
+            if e_role == ROLE_SWARM && matches!(wdef.anim_style, 3 | 6) {
+                dmg *= 1.40;
+            }
             if g.c_enemy_guard {
-                dmg *= 0.5;
-                g.c_enemy_guard = false;
+                if wdef.heavy {
+                    dmg *= 0.90;
+                    g.c_enemy_guard = false; // Heavy shatters Blocker shield!
+                } else {
+                    dmg *= 0.5;
+                    g.c_enemy_guard = false;
+                }
             }
             // Adaptive boss counters repeated same-part attacks
             let boss_block = Self::enemy_mut(g).map(|e| {
@@ -395,6 +443,38 @@ impl Combat {
                 g.float_text(g.px, 280.0, "ВСЛУШАЛСЯ", 0xFF9FE4D6);
                 g.c_log = "Ход врага виден, +20% точность, +15% крит.".into();
             }
+            "sk_truename" => {
+                let (tn_idx, used) = Self::enemy(g).map(|e| (e.true_name_idx, e.true_name_used)).unwrap_or((-1, true));
+                if tn_idx < 0 || !g.known_true_names.contains(&(tn_idx as usize)) {
+                    Self::deny(g, "Истинное имя врага неизвестно. Ищи в библиотеке, фото, радио.");
+                    return true;
+                }
+                if used {
+                    Self::deny(g, "Имя уже названо.");
+                    return true;
+                }
+                if g.sanity < 10.0 {
+                    Self::deny(g, "Нужно ≥10 рассудка.");
+                    return true;
+                }
+                g.sanity = (g.sanity - 10.0).max(1.0);
+                g.c_enemy_guard = false;
+                g.c_stun = g.c_stun.max(1);
+                let nm = content::TRUE_NAMES[tn_idx as usize];
+                let ex = if let Some(e) = Self::enemy_mut(g) {
+                    e.true_name_used = true;
+                    e.dmg *= 0.72;
+                    e.hp -= 14.0;
+                    e.flash_t = 0.4;
+                    e.set_anim_state(E_STAGGER, 0.7);
+                    e.x
+                } else { g.px };
+                g.skill_anim_id = "sk_flash";
+                g.skill_anim_t = 0.75;
+                g.sfx("truename_shatter");
+                g.float_text(ex, 220.0, format!("{}!", nm), 0xFFFFD166);
+                g.c_log = format!("Ты назвал его имя «{}»! -14 ХП, -28% урона, оглушён!", nm);
+            }
             _ => return false,
         }
         Self::end_player_turn(g);
@@ -446,12 +526,34 @@ impl Combat {
             let dir = if ex >= g.px { -1.0 } else { 1.0 };
             g.px = (g.px + dir * 220.0).clamp(g.min_px(), g.max_px());
             g.display_px = g.px;
+            let mut ret_opt: Option<MutatedEnemy> = None;
+            let cur_w = g.wagon;
+            let miss = g.c_leg_slow > 0 || g.c_arm_weak > 0;
+            let carry = if !g.tool.is_empty() { g.tool.clone() } else { "bandage".into() };
             if let Some(e) = Self::enemy_mut(g) {
                 e.atk_cd = 3.0;
                 e.notice_t = 0.0;
                 e.set_anim_state(E_ALERT, 0.8);
+                // V2: Fleeing spawns a mutated scarred returnee 2-3 wagons ahead!
+                if !e.is_boss && cur_w > 3 {
+                    ret_opt = Some(MutatedEnemy {
+                        role: e.role,
+                        scar_level: e.scar_level.max(1),
+                        missing_limb: miss,
+                        carrying_item: carry,
+                        true_name_idx: e.true_name_idx,
+                        spawn_wagon: (cur_w - 2).max(2),
+                    });
+                }
             }
-            Self::exit(g, "Ты вырвался и отступил!");
+            if let Some(ret) = ret_opt {
+                g.mutated_returnees.push(ret);
+            }
+            if g.dog_active && !g.dog_lost && g.rng.next_f32() < 0.15 {
+                g.dog_lost = true; g.dog_active = false;
+                g.msg("В панике бегства ты потерял собаку…");
+            }
+            Self::exit(g, "Ты вырвался и отступил! Он запомнит тебя.");
             g.float_text(g.px, 270.0, "УШЁЛ!", 0xFF7FE692);
         } else {
             g.c_flee_fail = true;
@@ -556,9 +658,32 @@ impl Combat {
             return;
         }
         let dmg = Self::enemy_damage(g, heavy);
-        g.hp -= dmg as f32;
+        // V1 Hospital infection / extra bleed risk; Thrower chip
+        let th = g.cur().map(|w| w.theme).unwrap_or(0);
+        let e_role = Self::enemy(g).map(|e| e.role).unwrap_or(0);
+        let mut final_dmg = dmg;
+        if g.c_enemy_pressure > 0.65 && heavy { final_dmg = (final_dmg as f32 * 1.15).round() as i32; }
+        // V4 Companion may soak a hit and die permanently at low sanity!
+        if let Some(comp) = g.companion.as_mut() {
+            if comp.alive && g.sanity < 25.0 && g.rng.next_f32() < 0.30 {
+                comp.hp -= final_dmg as f32;
+                if comp.hp <= 0.0 {
+                    comp.alive = false;
+                    g.companions_lost += 1;
+                    g.c_log = format!("{} закрыл тебя собой и погиб!", comp.name);
+                } else {
+                    g.c_log = format!("{} принял удар на себя!", comp.name);
+                }
+                g.sfx("hurt");
+                return;
+            }
+        }
+        g.hp -= final_dmg as f32;
         g.sanity = (g.sanity - if heavy { 5.0 } else { 3.0 }).max(0.0);
-        if heavy && g.rng.next_i32(100) < 30 { g.bleeding = true; }
+        if (heavy && g.rng.next_i32(100) < 30) || (th == 6 && g.rng.next_i32(100) < 20) || (e_role == ROLE_THROWER && g.rng.next_i32(100) < 15) {
+            g.bleeding = true;
+        }
+        let dmg = final_dmg;
         if g.hp < 45.0 && g.rng.next_i32(100) < 22 { g.limp = true; }
         g.hurt_t = 0.45;
         g.set_anim("hurt", 0.45);
@@ -584,13 +709,30 @@ impl Combat {
     }
 
     fn win(g: &mut Game) {
-        let (ex, eloc, is_boss) = if let Some(e) = Self::enemy_mut(g) {
+        // V1 Morgue: downed corpses may rise once (30%) unless killed by headshot/crit or fire weapon!
+        let cur_th = g.cur().map(|w| w.theme).unwrap_or(0);
+        let fire_wpn = matches!(g.weapon.as_str(), "Факел" | "Кочерга");
+        let already_risen = Self::enemy(g).map(|e| e.risen || e.is_boss).unwrap_or(true);
+        if cur_th == 13 && !already_risen && !g.c_last_crit && g.c_last_part != 0 && !fire_wpn && g.rng.next_f32() < 0.30 {
+            if let Some(e) = Self::enemy_mut(g) {
+                e.risen = true;
+                e.hp = (e.max_hp * 0.40).max(12.0);
+                e.set_anim_state(E_ALERT, 0.7);
+            }
+            g.c_phase = 0;
+            g.c_t = 0.0;
+            g.sfx("voice_mimic");
+            g.c_log = "МОРГ: тело вздрогнуло и снова встало! Бей в голову или факелом!".into();
+            return;
+        }
+        let (ex, eloc, is_boss, carried) = if let Some(e) = Self::enemy_mut(g) {
             e.dead = true;
             e.hp = 0.0;
             e.death_t = 0.85;
             e.anim_state = E_DEATH;
-            (e.x, e.loc, e.is_boss)
-        } else { (g.px, g.comp, false) };
+            let ci = std::mem::take(&mut e.carrying_item);
+            (e.x, e.loc, e.is_boss, ci)
+        } else { (g.px, g.comp, false, String::new()) };
         g.combats_won += 1;
         g.sanity = (g.sanity - 2.0).max(0.0);
         if is_boss {
@@ -600,7 +742,11 @@ impl Combat {
             g.gain_memory();
         }
         g.float_text(ex, 190.0, "ПОВЕРЖЕН", 0xFFFF6E64);
-        if g.rng.next_f32() < 0.40 {
+        if !carried.is_empty() {
+            if let Some(w) = g.cur_mut() {
+                w.loot.push(crate::game::Loot::new(eloc, ex.clamp(120.0, if eloc < 0 { 3000.0 } else { 880.0 }), carried));
+            }
+        } else if g.rng.next_f32() < 0.42 {
             let kind = ["bandage", "adren", "sedative"][g.rng.next_usize(3)];
             if let Some(w) = g.cur_mut() {
                 w.loot.push(crate::game::Loot::new(eloc, ex.clamp(120.0, if eloc < 0 { 3000.0 } else { 880.0 }), kind));

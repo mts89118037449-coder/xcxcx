@@ -46,6 +46,7 @@ pub enum DrawCmd {
         h: f32,
         flip: bool,
         alpha: u8,
+        tint: u32,
         rot_deg: f32,
         piv_x: f32,
         piv_y: f32,
@@ -105,6 +106,22 @@ impl DrawCmd {
             h,
             flip,
             alpha,
+            tint: 0xFFFFFF,
+            rot_deg: 0.0,
+            piv_x: x + w * 0.5,
+            piv_y: y + h * 0.5,
+        }
+    }
+    pub fn image_tint(name: &'static str, x: f32, y: f32, w: f32, h: f32, flip: bool, alpha: u8, tint: u32) -> Self {
+        Self::Image {
+            name,
+            x,
+            y,
+            w,
+            h,
+            flip,
+            alpha,
+            tint: tint & 0xFFFFFF,
             rot_deg: 0.0,
             piv_x: x + w * 0.5,
             piv_y: y + h * 0.5,
@@ -123,7 +140,23 @@ impl DrawCmd {
         piv_x: f32,
         piv_y: f32,
     ) -> Self {
-        Self::Image { name, x, y, w, h, flip, alpha, rot_deg, piv_x, piv_y }
+        Self::Image { name, x, y, w, h, flip, alpha, tint: 0xFFFFFF, rot_deg, piv_x, piv_y }
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn image_rot_tint(
+        name: &'static str,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        flip: bool,
+        alpha: u8,
+        tint: u32,
+        rot_deg: f32,
+        piv_x: f32,
+        piv_y: f32,
+    ) -> Self {
+        Self::Image { name, x, y, w, h, flip, alpha, tint: tint & 0xFFFFFF, rot_deg, piv_x, piv_y }
     }
     pub fn text(text: impl Into<String>, x: f32, y: f32, size: f32, color: u32, bold: bool, center: bool) -> Self {
         Self::Text { text: text.into(), x, y, size, color, bold, center, serif: false }

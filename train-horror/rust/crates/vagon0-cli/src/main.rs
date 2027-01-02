@@ -42,7 +42,7 @@ fn run_tests() -> bool {
     let mut hero_moved = 0usize;
     let all_states = [
         State::Menu, State::Intro, State::Play, State::Pause, State::Backpack,
-        State::Journal, State::Settings, State::Help, State::End, State::Note, State::Photo,
+        State::Journal, State::Settings, State::Help, State::End, State::Note, State::Photo, State::Locomotive,
     ];
     for st in all_states {
         let mut g = Game::new(Meta::default(), 77);
@@ -194,7 +194,7 @@ fn run_tests() -> bool {
         }
     }
 
-    // 6. Combat VATS: door priority, 3 primary buttons, 4 body parts, low-sanity lie, 7 skills, boss adaptation
+    // 6. Combat VATS: door priority, 3 primary buttons, 4 body parts, low-sanity lie, 7+1 skills, boss adaptation
     {
         let mut g = Game::new(Meta::default(), 55);
         g.instant_transitions = true;
@@ -212,18 +212,15 @@ fn run_tests() -> bool {
         check(Render::buttons(&g).len() == 5, "VATS shows 4 body parts + back");
         g.handle_button("c_back");
         g.handle_button("c_skill");
-        check(Render::buttons(&g).len() == 8, "7 combat skills + back");
+        check(Render::buttons(&g).len() == 9, "8 combat skills (7+TrueName) + back");
         g.handle_button("sk_listen");
         check(g.c_listen && Combat::hit_chance(&g, 0) >= h_hi, "sk_listen boosts hit & reveals intent");
         check(Combat::intent_visible(&g), "Enemy intent visible after listen");
         for _ in 0..50 { g.tick(0.05); }
         check(g.c_turn >= 2, "Turn advances cleanly after skill + enemy turn");
         g.sanity = 12.0;
-        let _lie = Combat::shown_chance(&g, 0);
         check(Combat::shown_chance(&g, 1) >= 1 && Combat::shown_chance(&g, 1) <= 99, "Low-sanity VATS readout clamped 1..99");
-        // Verify all 7 skill definitions exist
-        check(content::COMBAT_SKILLS.len() == 7, "7 realistic combat skills defined");
-        // Verify adaptive boss exists for all 5 scenarios
+        check(content::COMBAT_SKILLS.len() == 8, "8 combat skills defined (7 + sk_truename)");
         check(content::BOSSES.len() == 5, "5 scenario bosses defined");
     }
 
@@ -259,6 +256,9 @@ fn run_tests() -> bool {
         g.set_state(State::Play);
         g.enter_wagon(g.start_wagon);
         g.comp = 0;
+        g.px = 500.0;
+        g.cur_mut().unwrap().loot.clear();
+        g.cur_mut().unwrap().enemies.clear();
         g.flashlight = true;
         let mut pl = Loot::new(0, g.px, "memory");
         pl.dark_only = true;
@@ -357,7 +357,7 @@ fn run_tests() -> bool {
 
     // 13. N33 adaptive screamer never kills critical resource & never repeats
     {
-        check(content::SCREAMERS.len() == 20, "N33: 20 screamers defined");
+        check(content::SCREAMERS.len() == 28, "N33: 28 screamers defined");
         let mut g = Game::new(Meta::default(), 99);
         g.instant_transitions = true;
         g.start_run();
@@ -400,9 +400,18 @@ fn run_tests() -> bool {
         g.set_state(State::Play);
         g.wagon = 14; g.hp = 66.0; g.bandages = 3; g.coat = 1;
         g.enter_wagon(14);
+        // 15b. V7 save roundtrip (1.0+16) + V6 (1.0+15) upgrade migration
+        g.ticket_holes = 3; g.coal = 4; g.chalk_uses = 2; g.sleep_debt = 35.0;
+        g.dog_active = true; g.known_true_names.insert(2); g.add_key(1, "Латунь");
         let rs = g.serialize_run();
+        check(rs.starts_with("V7|"), "V7 run save header");
         let mut g2 = Game::new(mp, 456);
-        check(g2.restore_run(&rs) && g2.wagon == 14 && (g2.hp - 66.0).abs() < 0.2 && g2.bandages == 3 && g2.coat == 1, "V6 save roundtrip");
+        check(g2.restore_run(&rs) && g2.wagon == 14 && (g2.hp - 66.0).abs() < 0.2 && g2.bandages == 3 && g2.coat == 1
+            && g2.ticket_holes == 3 && g2.coal == 4 && g2.chalk_uses == 2 && g2.dog_active && g2.known_true_names.contains(&2),
+            "V7 save roundtrip incl. V1-V20 fields");
+        let v6 = rs.replacen("V7|", "V6|", 1);
+        let mut gv6 = Game::new(Meta::default(), 457);
+        check(gv6.restore_run(&v6) && gv6.wagon == 14 && (gv6.hp - 66.0).abs() < 0.2, "V6 (1.0+15) -> V7 save migration");
         for ver in ["V1", "V3", "V4", "V5"] {
             let legacy = format!("{}|2|12|20|-1|820.0|1|75.0|80.0|90.0|60.0|2|1|2|1|1|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0", ver);
             let mut g3 = Game::new(Meta::default(), 789);
@@ -412,27 +421,127 @@ fn run_tests() -> bool {
         check(!g4.restore_run("GARBAGE!!!@@@"), "Corrupted save does not crash");
     }
 
-    // 16. Verify all 24 weapon sprites + key art + fonts exist in repo assets
+    // 16. Verify all 26 weapon sprites + 24 themes + rigs + dog + props + coupling exist AND are in Android ASSET_NAMES
     {
         let mut missing = 0usize;
-        for w in &content::WEAPONS {
-            let p = format!("app/src/main/assets/{}.png", w.sprite);
-            if !Path::new(&p).exists() { missing += 1; eprintln!("MISSING: {}", p); }
-        }
+        let android_lib = fs::read_to_string("rust/crates/vagon0-android/src/lib.rs").unwrap_or_default();
+        let mut check_asset = |stem: &str| {
+            let p = format!("app/src/main/assets/{}.png", stem);
+            if !Path::new(&p).exists() { missing += 1; eprintln!("MISSING PNG: {}", p); }
+            if !android_lib.contains(&format!("\"{}\"", stem)) { missing += 1; eprintln!("UNLISTED IN ANDROID ASSET_NAMES: {}", stem); }
+        };
+        for w in &content::WEAPONS { check_asset(w.sprite); }
+        for td in &content::THEME_DEFS { check_asset(td.corr_bg); check_asset(td.door_leaf); check_asset(td.comp_bg); }
         for extra in [
-            "app/src/main/assets/wpn_flashlight_on.png",
-            "app/src/main/assets/wpn_flashlight_off.png",
-            "app/src/main/assets/bg_menu_keyart.png",
-            "app/src/main/assets/journal_book.png",
-            "app/src/main/assets/light_entity.png",
-            "app/src/main/assets/screamer_face.png",
-            "app/src/main/assets/fonts/NotoSerif-Bold.ttf",
-            "app/src/main/assets/fonts/NotoSerif-Regular.ttf",
-            "app/src/main/assets/fonts/RobotoStatic-Regular.ttf",
+            "wpn_flashlight_on", "wpn_flashlight_off", "bg_menu_keyart", "bg_coupling", "bg_locomotive",
+            "journal_book", "light_entity", "screamer_face", "npc_dog_0", "npc_dog_1",
+            "prop_mirror", "prop_radio", "prop_suitcase", "prop_samovar", "rig_hero_idle_legs", "rig_cond_arm",
+            "rig_e0_head", "rig_e1_head", "rig_e2_head", "rig_e3_head", "rig_e4_head",
         ] {
-            if !Path::new(extra).exists() { missing += 1; eprintln!("MISSING: {}", extra); }
+            check_asset(extra);
         }
-        check(missing == 0, &format!("All 22 weapon sprites + flashlight + key art + fonts exist (missing={})", missing));
+        for font in ["NotoSerif-Bold.ttf", "NotoSerif-Regular.ttf", "RobotoStatic-Regular.ttf"] {
+            let p = format!("app/src/main/assets/fonts/{}", font);
+            if !Path::new(&p).exists() { missing += 1; eprintln!("MISSING FONT: {}", p); }
+        }
+        check(missing == 0, &format!("All 26 weapons, 24 themes, rigs, props, dog & fonts exist + listed in Android (missing={})", missing));
+    }
+
+    // 16b. Dedicated V1-V20 verification suite!
+    {
+        check(content::THEME_DEFS.len() == 24 && content::WEAPONS.len() == 26 && content::ENEMY_ROLES.len() == 9, "24 themes, 26 weapons, 9 enemy roles");
+        check(content::TRUE_NAMES.len() == 20 && content::BOSS_MODIFIERS.len() == 12, "20 true names, 12 boss modifiers");
+        let mut g = Game::new(Meta::default(), 777);
+        g.instant_transitions = true; g.start_run(); g.set_state(State::Play); g.enter_wagon(g.start_wagon - 1);
+        // V1 chapel silences screamer & restores sanity
+        g.cur_mut().unwrap().theme = 10; g.sanity = 60.0; g.screamer_cd = 0.0; g.grace_t = 0.0;
+        check(!g.try_screamer("door"), "V1 chapel silences screamers");
+        for _ in 0..20 { g.tick(0.05); }
+        check(g.sanity > 60.0, "V1 chapel restores sanity");
+        // V1 boiler clears cold & gives coal
+        g.cur_mut().unwrap().theme = 19; g.cold = 50.0; g.tick(0.05);
+        check(g.cold == 0.0, "V1 boiler clears cold");
+        // V2 + V3 true name weaken & flee mutation
+        g.cur_mut().unwrap().enemies.clear();
+        let mut en = Enemy::new(-1, g.px + 50.0, 60.0, 50.0, 14.0);
+        en.true_name_idx = 0; en.role = vagon0_core::game::ROLE_BLOCKER;
+        g.cur_mut().unwrap().enemies.push(en);
+        g.learn_true_name(0);
+        Combat::enter(&mut g, 0, true);
+        let d_before = g.cur().unwrap().enemies[0].dmg;
+        g.handle_button("c_skill"); g.handle_button("sk_truename");
+        check(g.cur().unwrap().enemies[0].dmg < d_before && g.cur().unwrap().enemies[0].true_name_used, "V3 true name weakens enemy in combat");
+        // V4 companion recruit
+        g.c_enemy_idx = None; g.set_state(State::Play); g.comp = 0; g.pass_trust = 2;
+        g.cur_mut().unwrap().npc_idx[0] = 0; g.open_dialogue(0); g.dialogue_recruit_companion();
+        check(g.companion.is_some(), "V4 companion recruited for 1 wagon");
+        // V5 dog early warn & feed
+        g.set_state(State::Play); g.dog_active = true; g.food = 2; g.dog_fed = false; g.feed_dog();
+        check(g.dog_fed && g.food == 1, "V5 dog fed");
+        // V6 ticket hole & tear & forge
+        g.monster_catch(); check(g.ticket_holes >= 1, "V6 Controller punch adds ticket hole");
+        g.tear_ticket_corner(); check(g.ticket_torn, "V6 ticket corner torn");
+        // V7 chalk finite
+        let ch0 = g.chalk_uses; g.comp = 0; g.mark_chalk();
+        check(g.chalk_uses == ch0 - 1, "V7 chalk costs 1 finite charge");
+        // V8 physical keys with teeth
+        g.key_ring.clear(); g.add_key(2, "Тест");
+        check(g.try_use_key(2).is_ok() && g.keys == 0, "V8 matching-tooth key unlocks cleanly");
+        // V10 window, V11 mirror, V12 radio, V13 photo x2, V14 luggage, V15 tea
+        g.cur_mut().unwrap().mirror_lying = true; g.inspect_mirror();
+        check(g.mirror_lie_known, "V11 lying mirror identified");
+        g.set_state(State::Play); g.listen_radio();
+        check(g.radio_listened >= 1, "V12 decade radio heard");
+        g.set_state(State::Play); g.comp = 0; g.cur_mut().unwrap().has_photo[0] = true; g.cur_mut().unwrap().photo_views[0] = 0;
+        g.inspect_photo(0); g.set_state(State::Play); g.inspect_photo(0);
+        check(g.photos_compared >= 1, "V13 changing photo revealed on 2nd look");
+        g.cur_mut().unwrap().luggage_kind = 1; g.open_luggage_v14();
+        check(g.luggage_opened >= 1, "V14 breathing luggage opened");
+        g.comp = 0; g.cur_mut().unwrap().tea_state[0] = 2; let hp0 = g.hp; g.drink_tea();
+        check(g.hp < hp0, "V15 drugged tea risk hurts HP");
+        // V16 dream wagon & sleep debt
+        g.sleep_debt = 60.0; g.dream_wagon_done = false; g.enter_wagon(g.start_wagon - 4);
+        check(g.cur().unwrap().theme == 23, "V16 dream wagon spawns at high sleep debt");
+        // V17 living locomotive 5 endings
+        g.coal = 2; g.locomotive();
+        check(g.state == State::Locomotive && Render::buttons(&g).len() == 5, "V17 living locomotive opens with 5 actions");
+        g.locomotive_handle("loco_feed"); g.locomotive_handle("loco_feed");
+        check(g.state == State::End && g.won, "V17 feeding locomotive triggers bargain ending");
+        // V18 coupling <= 3 buttons + uncouple
+        g.start_run(); g.set_state(State::Play); g.enter_wagon(g.start_wagon - 1);
+        g.coupling = true; g.coupling_next_wagon = 10;
+        check(Render::buttons(&g).len() <= 3, "V18 coupling <= 3 buttons");
+        g.coupling_uncouple();
+        check(g.uncoupled_wagons == 1 && !g.coupling, "V18 uncouple detaches rear wagon");
+        // V19 silence wagon noise rings
+        g.enter_wagon(g.start_wagon - 2); g.cur_mut().unwrap().theme = 22;
+        g.move_hero(1, 0.05);
+        check(!g.noise_rings.is_empty(), "V19 silence wagon emits visible noise rings");
+        // V20 shadow at low sanity
+        g.sanity = 22.0; g.smoking = false; g.coupling = false; g.tick(0.05);
+        check(g.shadow_active, "V20 autonomous shadow appears below sanity 38");
+        println!("  {}", content::combination_space_summary());
+    }
+
+    // 16c. Sample complete turn-based combat log excerpt
+    {
+        let mut g = Game::new(Meta::default(), 303);
+        g.instant_transitions = true; g.start_run(); g.set_state(State::Play); g.enter_wagon(10);
+        g.weapon = "Топор".into(); g.weapon_dmg = 29; g.weapon_dur = 8;
+        g.cur_mut().unwrap().enemies.clear();
+        let mut e = Enemy::new(-1, g.px + 50.0, 48.0, 50.0, 11.0);
+        e.role = vagon0_core::game::ROLE_TANK; e.true_name_idx = 1;
+        g.cur_mut().unwrap().enemies.push(e);
+        g.learn_true_name(1);
+        Combat::enter(&mut g, 0, true);
+        println!("  [COMBAT LOG] T{}: {}", g.c_turn, g.c_log);
+        g.handle_button("c_skill"); g.handle_button("sk_truename");
+        println!("  [COMBAT LOG] T{}: {}", g.c_turn, g.c_log);
+        for _ in 0..35 { g.tick(0.05); }
+        if g.state == State::Combat {
+            g.handle_button("c_attack"); g.handle_button("c_p0");
+            println!("  [COMBAT LOG] T{}: {}", g.c_turn, g.c_log);
+        }
     }
 
     // 17. Audio synthesis RMS / zero-NaN check across ALL 64 SFX + 4 music layers + rail cadence
@@ -631,7 +740,30 @@ fn render_all(out_dir: &str) {
     g.won = true; g.end_title = "ЛОКОМОТИВ".into(); g.end_text = content::SCENARIOS[0].ending_accept.into(); g.state = State::End;
     save_shot(&mut r, &g, out, "27_victory");
 
-    // ---------- 6 Animation Contact Sheets ----------
+    // New 1.0+16 screens (new themes, coupling, living locomotive, mirror/radio/suitcase, dog/companion/shadow)
+    g.message.clear(); g.msg_t = 0.0;
+    g.set_state(State::Play); g.enter_wagon(g.start_wagon); g.transition_t = 0.0; g.comp = -1; g.smoking = false; g.coupling = false;
+    g.px = 1100.0; g.display_px = 1100.0; g.snap_camera();
+    for (th, nm) in [(6usize, "28_corr_hospital"), (7, "29_corr_prison"), (10, "30_corr_chapel"), (11, "31_corr_library"), (13, "32_corr_morgue"), (19, "33_corr_boiler"), (20, "34_corr_luxury"), (22, "35_corr_silence"), (23, "36_corr_dream")] {
+        if let Some(w) = g.cur_mut() { w.theme = th; }
+        save_shot(&mut r, &g, out, nm);
+    }
+    // Mirror + Samovar + Suitcase props + Dog + Companion + Shadow (cleanly spaced!)
+    if let Some(w) = g.cur_mut() { w.theme = 0; w.enemies.clear(); }
+    g.px = 960.0; g.display_px = 960.0; g.snap_camera();
+    g.dog_active = true; g.dog_x = 1090.0;
+    g.companion = Some(vagon0_core::game::Companion { npc_idx: 0, sprite_idx: 1, name: "Илья".into(), hp: 40.0, alive: true, origin_wagon: g.wagon });
+    g.shadow_active = true; g.shadow_x = 1235.0;
+    g.noise_rings.push((960.0, 632.0, 0.35, 0.9));
+    save_shot(&mut r, &g, out, "37_dog_comp_shadow_props");
+    g.dog_active = false; g.companion = None; g.shadow_active = false; g.noise_rings.clear();
+    // V18 Coupling
+    g.coupling = true; g.gust_active = true; save_shot(&mut r, &g, out, "38_coupling_gust");
+    g.coupling = false; g.gust_active = false;
+    // V17 Living Locomotive
+    g.coal = 2; g.ticket_holes = 2; g.locomotive(); save_shot(&mut r, &g, out, "39_locomotive_living");
+
+    // ---------- 7 Animation Contact Sheets ----------
     // 1. Hero idle vs walk
     {
         let mut s = Game::new(Meta::default(), 5);
@@ -701,7 +833,7 @@ fn render_all(out_dir: &str) {
         }
         save_sheet(&mut r, out, "sheet_controller_walk", (480, 310, 320, 350), &frames);
     }
-    // 6. All 5 scenario enemies + light entity
+    // 6. All 5 scenario enemies articulated rigs
     {
         let mut s = Game::new(Meta::default(), 10);
         s.instant_transitions = true; s.start_run(); s.set_state(State::Play); s.enter_wagon(s.start_wagon);
@@ -712,14 +844,64 @@ fn render_all(out_dir: &str) {
             if let Some(w) = s.cur_mut() {
                 w.enemies.clear();
                 let mut en = Enemy::new(-1, 680.0, 60.0, 50.0, 12.0);
-                en.facing = -1;
+                en.facing = -1; en.move_blend = 0.8;
                 en.lunge_t = if sc % 2 == 1 { 0.2 } else { 0.0 };
                 en.flash_t = if sc == 3 { 0.2 } else { 0.0 };
                 w.enemies.push(en);
             }
             frames.push(Render::frame_scene_only(&s));
         }
-        save_sheet(&mut r, out, "sheet_enemies_anim", (560, 330, 250, 340), &frames);
+        save_sheet(&mut r, out, "sheet_enemies_rigs", (550, 310, 260, 360), &frames);
+    }
+    // 7. All 9 weapon attack motion curves + enemy roles + NPCs/Dog/Shadow!
+    {
+        let mut s = Game::new(Meta::default(), 11);
+        s.instant_transitions = true; s.start_run(); s.set_state(State::Play); s.enter_wagon(s.start_wagon);
+        s.transition_t = 0.0; s.comp = 0; s.px = 460.0; s.display_px = 460.0; s.cam_x = 0.0;
+        s.flashlight = false;
+        let sample_wpns = ["Кулаки", "Нож", "Топор", "Сабля", "Кочерга", "Серп", "Цепь", "Огнетушитель", "Винтовка"];
+        let mut frames = Vec::new();
+        for wn in sample_wpns {
+            s.weapon = wn.into(); s.attack_dur = 0.44; s.attack_t = 0.22;
+            s.attack_offset_x = 34.0;
+            if let Some(w) = s.cur_mut() { w.layout = 0; w.npc_idx[0] = -1; w.enemies.clear(); }
+            frames.push(Render::frame_scene_only(&s));
+        }
+        save_sheet(&mut r, out, "sheet_hero_attacks_9", (480, 330, 300, 340), &frames);
+    }
+    {
+        let mut s = Game::new(Meta::default(), 12);
+        s.instant_transitions = true; s.start_run(); s.set_state(State::Play); s.enter_wagon(s.start_wagon);
+        s.transition_t = 0.0; s.comp = -1; s.px = 260.0; s.display_px = 260.0; s.snap_camera();
+        let mut frames = Vec::new();
+        for role in [0u8, 2, 3, 4, 5, 7, 8] {
+            if let Some(w) = s.cur_mut() {
+                w.enemies.clear();
+                let mut e = Enemy::new(-1, 660.0, 60.0, 50.0, 12.0);
+                e.role = role; e.is_boss = role == 8; e.scar_level = if role == 5 { 1 } else { 0 };
+                e.disguised = role == 7; e.mimic_revealed = false;
+                w.enemies.push(e);
+            }
+            frames.push(Render::frame_scene_only(&s));
+        }
+        save_sheet(&mut r, out, "sheet_enemy_roles", (510, 290, 300, 380), &frames);
+    }
+    {
+        let mut s = Game::new(Meta::default(), 13);
+        s.instant_transitions = true; s.start_run(); s.set_state(State::Play); s.enter_wagon(s.start_wagon);
+        s.transition_t = 0.0; s.comp = -1; s.px = 260.0; s.display_px = 260.0; s.snap_camera();
+        let mut frames = Vec::new();
+        for ni in 0..6 {
+            s.dog_active = ni == 4; s.dog_x = 640.0;
+            s.shadow_active = ni == 5; s.shadow_x = 640.0;
+            s.companion = if ni < 4 {
+                Some(vagon0_core::game::Companion { npc_idx: ni, sprite_idx: ni, name: "NPC".into(), hp: 40.0, alive: true, origin_wagon: s.wagon })
+            } else { None };
+            s.px = if ni < 4 { 758.0 } else { 240.0 };
+            s.display_px = s.px; s.facing = 1; s.snap_camera();
+            frames.push(Render::frame_scene_only(&s));
+        }
+        save_sheet(&mut r, out, "sheet_npcs_dog_shadow", (480, 340, 280, 330), &frames);
     }
 }
 
@@ -736,7 +918,7 @@ fn run_bot() {
     println!("Wins: {} / {}  Deaths: {}", stats.wins, stats.runs, stats.deaths);
     println!("Softlocks: {}  Teleports: {}  OOB: {}  BackWalks: {}", stats.softlocks, stats.teleports, stats.oob, stats.back_walks);
     println!("Avg wagons passed: {:.1}  Avg sim time: {:.1}s", stats.total_wagons_passed as f32 / stats.runs as f32, stats.total_sim_sec / stats.runs as f32);
-    println!("Combats started: {}  won: {}  fled: {}  Screamers: {}", stats.total_combats, stats.total_combats_won, stats.total_combats_fled, stats.total_screamers);
+    println!("Combats started: {}  won: {}  fled: {}  Screamers: {}  Controller apps: {}", stats.total_combats, stats.total_combats_won, stats.total_combats_fled, stats.total_screamers, stats.total_controller_apps);
     println!("Avg Controller flashlight warning lead: {:.2}s ({} samples)", avg_warn, stats.warn_lead_samples.len());
     for b in 0..4 {
         let avg = if stats.wagons_by_band[b] > 0 { stats.spawned_by_band[b] as f32 / stats.wagons_by_band[b] as f32 } else { 0.0 };

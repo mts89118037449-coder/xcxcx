@@ -21,6 +21,7 @@ pub struct BotStats {
     pub total_combats_won: i32,
     pub total_combats_fled: i32,
     pub total_screamers: i32,
+    pub total_controller_apps: i32,
     pub spawned_by_band: [i32; 4],
     pub wagons_by_band: [i32; 4],
     pub warn_lead_samples: Vec<f32>,
@@ -76,6 +77,15 @@ impl BotStats {
                         g.handle_button("npc_ask");
                         if g.sanity >= 70.0 { g.handle_button("npc_insight"); }
                         g.handle_button("npc_leave");
+                    }
+                    State::Locomotive => {
+                        if g.loco_turn < 3 && (g.coal > 0 || g.food > 0) {
+                            g.handle_button("loco_feed");
+                        } else if g.ticket_holes >= 3 || g.memories >= 2 {
+                            g.handle_button("loco_bargain");
+                        } else {
+                            g.handle_button("loco_stop");
+                        }
                     }
                     State::Combat => {
                         if g.c_phase == 0 {
@@ -148,6 +158,8 @@ impl BotStats {
                             }
                         } else if g.hidden || g.hide_dir > 0 {
                             if g.hide_dir == 0 { g.hide(); }
+                        } else if g.coupling {
+                            if !g.gust_active { g.coupling_cross(); }
                         } else if g.smoking {
                             if !g.smoke_rested { g.smoke_rest(); }
                             g.move_hero(1, dt);
@@ -284,6 +296,7 @@ impl BotStats {
             st.total_combats_won += g.combats_won;
             st.total_combats_fled += g.combats_fled;
             st.total_screamers += g.screamer_count;
+            st.total_controller_apps += g.m_appearances;
             for b in 0..4 {
                 st.spawned_by_band[b] += g.spawned_normal_by_band[b];
                 st.wagons_by_band[b] += g.wagons_by_band[b];
