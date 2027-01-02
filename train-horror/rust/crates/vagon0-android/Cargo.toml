@@ -1,0 +1,12 @@
+[package]
+name = "vagon0-android"
+version = "1.0.15"
+edition = "2021"
+
+[lib]
+name = "vagon0"
+crate-type = ["cdylib"]
+
+[dependencies]
+vagon0-core = { path = "../vagon0-core" }
+vagon0-gfx = { path = "../vagon0-gfx" }

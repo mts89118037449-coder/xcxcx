@@ -1,0 +1,9 @@
+[package]
+name = "vagon0-gfx"
+version = "1.0.15"
+edition = "2021"
+
+[dependencies]
+vagon0-core = { path = "../vagon0-core" }
+png = "0.17"
+fontdue = "0.9"

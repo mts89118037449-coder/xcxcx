@@ -1,11 +1,11 @@
 #!/bin/bash
-# Сборка APK «Вагон 0» вручную: aapt2 + javac + d8 + zipalign + apksigner.
-# Автоматически находит JDK, Android SDK (35 или 34) и build-tools на устройстве.
-# Постоянный ключ подписи лежит ВНЕ репозитория: $HOME/train-horror-signing/
+# Сборка APK «Вагон 0» (Rust engine: libvagon0.so + тонкая Java-обёртка MainActivity):
+# cargo -> libvagon0.so (arm64-v8a, pure NDK DT_NEEDED, zero RUNPATH, 16KB align)
+# aapt2 + javac + d8 + zip(ZIP_STORED .so) + zipalign + apksigner.
+# Постоянный ключ подписи вне репозитория: $HOME/train-horror-signing/
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-# 1) Ключ подписи вне репозитория (проверяем старый путь Muse, затем $HOME)
 if [ -f "$HOME/workspace/train-horror-signing/train-horror.keystore" ]; then
   SIGN_DIR="$HOME/workspace/train-horror-signing"
 else
@@ -14,7 +14,6 @@ fi
 KEYSTORE="$SIGN_DIR/train-horror.keystore"
 mkdir -p "$SIGN_DIR"
 
-# 2) Каталог выгрузки готовых APK/ZIP (в shared storage для кликабельных ссылок на Android)
 if [ -d "/storage/emulated/0/Download" ]; then
   OUT_DIR="/storage/emulated/0/Download"
 else
@@ -22,7 +21,6 @@ else
   mkdir -p "$OUT_DIR"
 fi
 
-# 3) Поиск android.jar (приоритет android-35, затем android-34)
 ANDROID_JAR=""
 for cand in \
   "${ANDROID_HOME:-}/platforms/android-35/android.jar" \
@@ -34,10 +32,9 @@ for cand in \
   if [ -n "$cand" ] && [ -f "$cand" ]; then ANDROID_JAR="$cand"; break; fi
 done
 if [ -z "$ANDROID_JAR" ]; then
-  echo "ERR: android.jar not found (install android-35 or android-34)" >&2; exit 1
+  echo "ERR: android.jar not found" >&2; exit 1
 fi
 
-# 4) Поиск утилит сборки в PATH или build-tools
 find_tool() {
   local name="$1"
   if command -v "$name" >/dev/null 2>&1; then command -v "$name"; return 0; fi
@@ -56,27 +53,47 @@ ZIPALIGN="$(find_tool zipalign)"
 APKSIGNER="$(find_tool apksigner)"
 KEYTOOL="$(find_tool keytool)"
 
-echo "Toolchain:"
-echo "  android.jar : $ANDROID_JAR"
-echo "  aapt2       : $AAPT2"
-echo "  d8          : $D8"
-echo "  zipalign    : $ZIPALIGN"
-echo "  apksigner   : $APKSIGNER"
-
 if [ ! -f "$KEYSTORE" ]; then
-  "$KEYTOOL" -genkeypair -keystore "$KEYSTORE" -alias train-horror -keyalg RSA -keysize 2048 \
-    -validity 10000 -storepass train-horror-test -keypass train-horror-test \
-    -dname "CN=Train Horror Test, O=Danil, C=RU"
-  echo "Создан постоянный ключ подписи вне репозитория: $KEYSTORE"
+  echo "ERR: permanent keystore missing at $KEYSTORE — refusing to generate a new key!" >&2
+  exit 1
 fi
 
 BUILD_NO="$(tr -d '[:space:]' < "$HERE/build-number.txt")"
-echo "Сборка №$BUILD_NO, versionCode=$BUILD_NO, versionName=1.0+$BUILD_NO"
+echo "Сборка Rust VAGON 0 №$BUILD_NO, versionCode=$BUILD_NO, versionName=1.0+$BUILD_NO"
+
+# 1) Rust cdylib build (libvagon0.so, arm64-v8a)
+chmod +x "$HERE/rust/norpath-ld"
+CARGO_BIN="$PREFIX/bin/cargo"
+if [ ! -x "$CARGO_BIN" ]; then CARGO_BIN="$(command -v cargo)"; fi
+LIB4_DIR=""
+if [ -d "$HOME/.cache/openssl4/data" ]; then
+  LIB4_FILE="$(find "$HOME/.cache/openssl4/data" -name "libssl.so.4" 2>/dev/null | head -1 || true)"
+  if [ -n "$LIB4_FILE" ]; then LIB4_DIR="$(dirname "$LIB4_FILE")"; fi
+fi
+RUSTFLAGS_V="-C panic=abort -C link-arg=--ld-path=$HERE/rust/norpath-ld -C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--as-needed"
+if [ -n "$LIB4_DIR" ]; then
+  RUSTFLAGS="$RUSTFLAGS_V" LD_LIBRARY_PATH="$LIB4_DIR:$PREFIX/lib" "$CARGO_BIN" build --release --manifest-path "$HERE/rust/Cargo.toml" -p vagon0-android
+else
+  RUSTFLAGS="$RUSTFLAGS_V" "$CARGO_BIN" build --release --manifest-path "$HERE/rust/Cargo.toml" -p vagon0-android
+fi
+
+SO_PATH="$HERE/rust/target/release/libvagon0.so"
+if [ ! -f "$SO_PATH" ]; then
+  echo "ERR: $SO_PATH not built" >&2; exit 1
+fi
+echo "Checking libvagon0.so ELF DT_NEEDED / RUNPATH..."
+ELF_INFO="$(llvm-readelf -d "$SO_PATH")"
+echo "$ELF_INFO" | grep -E "NEEDED|RPATH|RUNPATH" || true
+if echo "$ELF_INFO" | grep -qE "RPATH|RUNPATH|com\.agyru\.t2|termux|libc\+\+_shared|execinfo"; then
+  echo "ERR: forbidden RUNPATH or non-NDK dependency in libvagon0.so!" >&2
+  exit 1
+fi
 
 WORK="$HERE/build/manual"
 rm -rf "$WORK"
 mkdir -p "$WORK/gen" "$WORK/classes" "$WORK/dex"
 
+# 2) Compile Android resources & slim Java host
 "$AAPT2" compile --dir "$HERE/app/src/main/res" -o "$WORK/res.zip"
 sed -e "s/<manifest /<manifest android:versionCode=\"$BUILD_NO\" android:versionName=\"1.0+$BUILD_NO\" /" \
     "$HERE/app/src/main/AndroidManifest.xml" > "$WORK/AndroidManifest.xml"
@@ -85,18 +102,20 @@ sed -e "s/<manifest /<manifest android:versionCode=\"$BUILD_NO\" android:version
 
 find "$HERE/app/src/main/java" "$WORK/gen" -name '*.java' > "$WORK/sources.txt"
 javac -encoding UTF-8 -source 17 -target 17 -cp "$ANDROID_JAR" -d "$WORK/classes" @"$WORK/sources.txt"
-
 "$D8" --min-api 26 --lib "$ANDROID_JAR" --output "$WORK/dex" $(find "$WORK/classes" -name '*.class')
 
+# 3) Pack classes.dex (DEFLATED) and lib/arm64-v8a/libvagon0.so (ZIP_STORED for Android page mapping)
 cp "$WORK/unsigned.apk" "$WORK/packed.apk"
-python3 - "$WORK/packed.apk" "$WORK/dex" <<'PY'
+python3 - "$WORK/packed.apk" "$WORK/dex" "$SO_PATH" <<'PY'
 import glob, os, sys, zipfile
-apk_path, dex_dir = sys.argv[1], sys.argv[2]
-with zipfile.ZipFile(apk_path, "a", compression=zipfile.ZIP_DEFLATED) as z:
+apk_path, dex_dir, so_path = sys.argv[1], sys.argv[2], sys.argv[3]
+with zipfile.ZipFile(apk_path, "a") as z:
     for p in sorted(glob.glob(os.path.join(dex_dir, "classes*.dex"))):
-        z.write(p, os.path.basename(p))
+        z.write(p, os.path.basename(p), compress_type=zipfile.ZIP_DEFLATED)
+    z.write(so_path, "lib/arm64-v8a/libvagon0.so", compress_type=zipfile.ZIP_STORED)
 PY
-"$ZIPALIGN" -f -p 4 "$WORK/packed.apk" "$WORK/aligned.apk"
+
+"$ZIPALIGN" -f -P 16 4 "$WORK/packed.apk" "$WORK/aligned.apk" 2>/dev/null || "$ZIPALIGN" -f -p 4 "$WORK/packed.apk" "$WORK/aligned.apk"
 
 APK_OUT="$OUT_DIR/Vagon0-1.0+${BUILD_NO}.apk"
 ZIP_OUT="$OUT_DIR/Vagon0-1.0+${BUILD_NO}.zip"
@@ -114,7 +133,7 @@ with zipfile.ZipFile(zip_out, "w", compression=zipfile.ZIP_DEFLATED) as z:
     z.write(apk_out, os.path.basename(apk_out))
 PY
 sha256sum "$APK_OUT" "$ZIP_OUT"
-ls -lh "$APK_OUT" "$ZIP_OUT"
+ls -lh "$APK_OUT" "$ZIP_OUT" "$SO_PATH"
 
 echo $((BUILD_NO + 1)) > "$HERE/build-number.txt"
 echo "ГОТОВО: $APK_OUT"

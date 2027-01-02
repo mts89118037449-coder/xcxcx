@@ -1,0 +1,8 @@
+[package]
+name = "vagon0-cli"
+version = "1.0.15"
+edition = "2021"
+
+[dependencies]
+vagon0-core = { path = "../vagon0-core" }
+vagon0-gfx = { path = "../vagon0-gfx" }

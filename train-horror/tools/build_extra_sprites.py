@@ -106,6 +106,26 @@ def build_weapons():
     d.rectangle([38, 4, 42, 7], fill=(198, 162, 78, 255))  # brass sight
     save_rgba("wpn_gun", im)
 
+    # 9) Vintage Railway Flashlight ON & OFF (62x28) — unmistakable torch silhouette (N7, NEVER looks like a gun!)
+    for on in (True, False):
+        im = Image.new("RGBA", (62, 28), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        d.ellipse([0, 10, 8, 18], outline=(168, 134, 62, 255), width=2)
+        d.rectangle([6, 8, 38, 20], fill=(46, 42, 38, 255), outline=(16, 14, 12, 255))
+        for rx in (12, 17, 22, 27, 32):
+            d.line([(rx, 9), (rx, 19)], fill=(86, 78, 68, 255), width=1)
+        d.rectangle([20, 5, 29, 8], fill=(214, 172, 78, 255) if on else (138, 108, 48, 255), outline=(36, 26, 12, 255))
+        d.polygon([(38, 8), (52, 2), (56, 2), (56, 26), (52, 26), (38, 20)], fill=(176, 136, 56, 255), outline=(34, 24, 10, 255))
+        d.line([(40, 10), (52, 4)], fill=(238, 204, 118, 255), width=2)
+        d.line([(40, 18), (52, 24)], fill=(96, 68, 26, 255), width=2)
+        if on:
+            d.rectangle([55, 4, 61, 24], fill=(255, 232, 148, 255), outline=(196, 152, 62, 255))
+            d.rectangle([57, 7, 61, 21], fill=(255, 250, 216, 255))
+        else:
+            d.rectangle([55, 4, 61, 24], fill=(54, 62, 72, 255), outline=(28, 30, 34, 255))
+            d.line([(56, 6), (60, 12)], fill=(116, 130, 148, 255), width=1)
+        save_rgba("wpn_flashlight_on" if on else "wpn_flashlight_off", im)
+
 
 def make_arm(name, sleeve_col, hi_col, hand_col, prop=None):
     # Tapered, dither-shaded pixel-art sleeve pointing RIGHT (+X), shoulder pivot at (8, 12) of (64x24)
@@ -324,11 +344,13 @@ def build_npcs():
 
 
 def main():
+    import sys
     build_weapons()
     build_arms()
     build_hide_poses()
-    build_npcs()
-    print("built 8 weapons, 7 arms, 3 full-scale hide poses, 6 NPCs")
+    if "--legacy-npcs" in sys.argv:
+        build_npcs()
+    print("built 10 weapons (incl. flashlight on/off), 7 arms, hide poses" + (" + 6 legacy NPCs" if "--legacy-npcs" in sys.argv else ""))
 
 
 if __name__ == "__main__":
